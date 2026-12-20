@@ -1,0 +1,604 @@
+{
+  "schema": 1,
+  "id": "zoom-kidney",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-kidney:model",
+      "scenes": [
+        "renal-cortex",
+        "renal-corpuscle",
+        "glomerulus",
+        "glomerular-capillary",
+        "filtration-barrier",
+        "glomerular-endothelium",
+        "fenestral-coat",
+        "glomerular-fenestra",
+        "glomerular-basement-membrane",
+        "podocyte-laminin"
+      ],
+      "materials": [
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        },
+        {
+          "key": "material-21",
+          "id": 21
+        },
+        {
+          "key": "material-22",
+          "id": 22
+        },
+        {
+          "key": "material-23",
+          "id": 23
+        },
+        {
+          "key": "material-24",
+          "id": 24
+        },
+        {
+          "key": "material-25",
+          "id": 25
+        },
+        {
+          "key": "material-26",
+          "id": 26
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "kidney",
+      "organ": "@zoom-kidney.organ",
+      "shader": "zoom-kidney:model",
+      "target": {
+        "layer": 9,
+        "stems": [
+          "kidney",
+          "renal",
+          "nephr"
+        ]
+      },
+      "levels": [
+        {
+          "key": "renal-cortex",
+          "title": "@zoom-kidney.renal-cortex.title",
+          "body": "@zoom-kidney.renal-cortex.body",
+          "scene": "renal-cortex",
+          "camera": {
+            "yaw": 0.2,
+            "pitch": 0.25,
+            "dist": 3.92,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.47,
+            0.06,
+            0.34
+          ],
+          "span_m": 0.0019,
+          "parts": [
+            {
+              "material": "material-2",
+              "name": "@zoom-kidney.renal-cortex.material-2.name",
+              "note": "@zoom-kidney.renal-cortex.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-kidney.renal-cortex.material-3.name",
+              "note": "@zoom-kidney.renal-cortex.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-kidney.renal-cortex.material-4.name",
+              "note": "@zoom-kidney.renal-cortex.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-kidney.renal-cortex.material-5.name",
+              "note": "@zoom-kidney.renal-cortex.material-5.note"
+            }
+          ]
+        },
+        {
+          "key": "renal-corpuscle",
+          "title": "@zoom-kidney.renal-corpuscle.title",
+          "body": "@zoom-kidney.renal-corpuscle.body",
+          "scene": "renal-corpuscle",
+          "camera": {
+            "yaw": 0.17,
+            "pitch": 0.14,
+            "dist": 3.96,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.12,
+            0.16,
+            0.28
+          ],
+          "span_m": 0.00029,
+          "parts": [
+            {
+              "material": "material-3",
+              "name": "@zoom-kidney.renal-corpuscle.material-3.name",
+              "note": "@zoom-kidney.renal-corpuscle.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-kidney.renal-corpuscle.material-4.name",
+              "note": "@zoom-kidney.renal-corpuscle.material-4.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-kidney.renal-corpuscle.material-2.name",
+              "note": "@zoom-kidney.renal-corpuscle.material-2.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-kidney.renal-corpuscle.material-7.name",
+              "note": "@zoom-kidney.renal-corpuscle.material-7.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-kidney.renal-corpuscle.material-5.name",
+              "note": "@zoom-kidney.renal-corpuscle.material-5.note"
+            }
+          ]
+        },
+        {
+          "key": "glomerulus",
+          "title": "@zoom-kidney.glomerulus.title",
+          "body": "@zoom-kidney.glomerulus.body",
+          "scene": "glomerulus",
+          "camera": {
+            "yaw": -0.31,
+            "pitch": 0.24,
+            "dist": 3.82,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.43,
+            0.24,
+            0.34
+          ],
+          "span_m": 0.000215,
+          "parts": [
+            {
+              "material": "material-4",
+              "name": "@zoom-kidney.glomerulus.material-4.name",
+              "note": "@zoom-kidney.glomerulus.material-4.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-kidney.glomerulus.material-6.name",
+              "note": "@zoom-kidney.glomerulus.material-6.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-kidney.glomerulus.material-8.name",
+              "note": "@zoom-kidney.glomerulus.material-8.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-kidney.glomerulus.material-2.name",
+              "note": "@zoom-kidney.glomerulus.material-2.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-kidney.glomerulus.material-7.name",
+              "note": "@zoom-kidney.glomerulus.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "glomerular-capillary",
+          "title": "@zoom-kidney.glomerular-capillary.title",
+          "body": "@zoom-kidney.glomerular-capillary.body",
+          "scene": "glomerular-capillary",
+          "camera": {
+            "yaw": 0.32,
+            "pitch": 0.23,
+            "dist": 3.94,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.35,
+            0.49,
+            0.32
+          ],
+          "span_m": 2.5e-05,
+          "parts": [
+            {
+              "material": "material-11",
+              "name": "@zoom-kidney.glomerular-capillary.material-11.name",
+              "note": "@zoom-kidney.glomerular-capillary.material-11.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-kidney.glomerular-capillary.material-9.name",
+              "note": "@zoom-kidney.glomerular-capillary.material-9.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-kidney.glomerular-capillary.material-10.name",
+              "note": "@zoom-kidney.glomerular-capillary.material-10.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-kidney.glomerular-capillary.material-8.name",
+              "note": "@zoom-kidney.glomerular-capillary.material-8.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-kidney.glomerular-capillary.material-12.name",
+              "note": "@zoom-kidney.glomerular-capillary.material-12.note"
+            }
+          ]
+        },
+        {
+          "key": "filtration-barrier",
+          "title": "@zoom-kidney.filtration-barrier.title",
+          "body": "@zoom-kidney.filtration-barrier.body",
+          "scene": "filtration-barrier",
+          "camera": {
+            "yaw": 0.32,
+            "pitch": 0.56,
+            "dist": 3.87,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.21,
+            -0.27,
+            0.57
+          ],
+          "span_m": 2.3e-06,
+          "parts": [
+            {
+              "material": "material-9",
+              "name": "@zoom-kidney.filtration-barrier.material-9.name",
+              "note": "@zoom-kidney.filtration-barrier.material-9.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-kidney.filtration-barrier.material-10.name",
+              "note": "@zoom-kidney.filtration-barrier.material-10.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-kidney.filtration-barrier.material-12.name",
+              "note": "@zoom-kidney.filtration-barrier.material-12.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-kidney.filtration-barrier.material-13.name",
+              "note": "@zoom-kidney.filtration-barrier.material-13.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-kidney.filtration-barrier.material-14.name",
+              "note": "@zoom-kidney.filtration-barrier.material-14.note"
+            }
+          ]
+        },
+        {
+          "key": "glomerular-endothelium",
+          "title": "@zoom-kidney.glomerular-endothelium.title",
+          "body": "@zoom-kidney.glomerular-endothelium.body",
+          "scene": "glomerular-endothelium",
+          "camera": {
+            "yaw": -0.21,
+            "pitch": 0.84,
+            "dist": 3.87,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.29,
+            0.04,
+            0.29
+          ],
+          "span_m": 1.4e-06,
+          "parts": [
+            {
+              "material": "material-9",
+              "name": "@zoom-kidney.glomerular-endothelium.material-9.name",
+              "note": "@zoom-kidney.glomerular-endothelium.material-9.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-kidney.glomerular-endothelium.material-15.name",
+              "note": "@zoom-kidney.glomerular-endothelium.material-15.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-kidney.glomerular-endothelium.material-10.name",
+              "note": "@zoom-kidney.glomerular-endothelium.material-10.note"
+            }
+          ]
+        },
+        {
+          "key": "fenestral-coat",
+          "title": "@zoom-kidney.fenestral-coat.title",
+          "body": "@zoom-kidney.fenestral-coat.body",
+          "scene": "fenestral-coat",
+          "camera": {
+            "yaw": 0.24,
+            "pitch": 0.49,
+            "dist": 3.91,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.21,
+            0
+          ],
+          "span_m": 3.1e-07,
+          "parts": [
+            {
+              "material": "material-9",
+              "name": "@zoom-kidney.fenestral-coat.material-9.name",
+              "note": "@zoom-kidney.fenestral-coat.material-9.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-kidney.fenestral-coat.material-16.name",
+              "note": "@zoom-kidney.fenestral-coat.material-16.note"
+            },
+            {
+              "material": "material-17",
+              "name": "@zoom-kidney.fenestral-coat.material-17.name",
+              "note": "@zoom-kidney.fenestral-coat.material-17.note"
+            }
+          ]
+        },
+        {
+          "key": "glomerular-fenestra",
+          "title": "@zoom-kidney.glomerular-fenestra.title",
+          "body": "@zoom-kidney.glomerular-fenestra.body",
+          "scene": "glomerular-fenestra",
+          "camera": {
+            "yaw": 0.14,
+            "pitch": 0.65,
+            "dist": 3.94,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.26,
+            0
+          ],
+          "span_m": 2.1e-07,
+          "parts": [
+            {
+              "material": "material-9",
+              "name": "@zoom-kidney.glomerular-fenestra.material-9.name",
+              "note": "@zoom-kidney.glomerular-fenestra.material-9.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-kidney.glomerular-fenestra.material-18.name",
+              "note": "@zoom-kidney.glomerular-fenestra.material-18.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-kidney.glomerular-fenestra.material-19.name",
+              "note": "@zoom-kidney.glomerular-fenestra.material-19.note"
+            }
+          ]
+        },
+        {
+          "key": "glomerular-basement-membrane",
+          "title": "@zoom-kidney.glomerular-basement-membrane.title",
+          "body": "@zoom-kidney.glomerular-basement-membrane.body",
+          "scene": "glomerular-basement-membrane",
+          "camera": {
+            "yaw": 0.28,
+            "pitch": 0.55,
+            "dist": 3.91,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.15,
+            0
+          ],
+          "span_m": 1.8e-07,
+          "parts": [
+            {
+              "material": "material-10",
+              "name": "@zoom-kidney.glomerular-basement-membrane.material-10.name",
+              "note": "@zoom-kidney.glomerular-basement-membrane.material-10.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-kidney.glomerular-basement-membrane.material-20.name",
+              "note": "@zoom-kidney.glomerular-basement-membrane.material-20.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-kidney.glomerular-basement-membrane.material-21.name",
+              "note": "@zoom-kidney.glomerular-basement-membrane.material-21.note"
+            }
+          ]
+        },
+        {
+          "key": "podocyte-laminin",
+          "title": "@zoom-kidney.podocyte-laminin.title",
+          "body": "@zoom-kidney.podocyte-laminin.body",
+          "scene": "podocyte-laminin",
+          "camera": {
+            "yaw": 0.22,
+            "pitch": 0.12,
+            "dist": 4.05,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.76,
+            0
+          ],
+          "span_m": 1.25e-07,
+          "parts": [
+            {
+              "material": "material-22",
+              "name": "@zoom-kidney.podocyte-laminin.material-22.name",
+              "note": "@zoom-kidney.podocyte-laminin.material-22.note"
+            },
+            {
+              "material": "material-23",
+              "name": "@zoom-kidney.podocyte-laminin.material-23.name",
+              "note": "@zoom-kidney.podocyte-laminin.material-23.note"
+            },
+            {
+              "material": "material-24",
+              "name": "@zoom-kidney.podocyte-laminin.material-24.name",
+              "note": "@zoom-kidney.podocyte-laminin.material-24.note"
+            },
+            {
+              "material": "material-25",
+              "name": "@zoom-kidney.podocyte-laminin.material-25.name",
+              "note": "@zoom-kidney.podocyte-laminin.material-25.note"
+            },
+            {
+              "material": "material-26",
+              "name": "@zoom-kidney.podocyte-laminin.material-26.name",
+              "note": "@zoom-kidney.podocyte-laminin.material-26.note"
+            }
+          ]
+        }
+      ],
+      "diagram": {
+        "diagram": "kidney",
+        "label": "@zoom-kidney.diagram"
+      }
+    }
+  ]
+}

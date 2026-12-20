@@ -1,0 +1,7 @@
+*.gray binary
+*.rgb binary
+*.idx binary
+*.ctz binary
+*.mesh binary
+*.vox binary
+*.bin binary

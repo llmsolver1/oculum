@@ -1,0 +1,517 @@
+{
+  "schema": 1,
+  "id": "vision",
+  "version": "1.0.0",
+  "title": "@vision.title",
+  "requires": ["eye"],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "vision_tiers": [
+    {
+      "key": "reference",
+      "label": "@vision.tier.reference.label",
+      "title": "@vision.tier.reference.title",
+      "color": "#4fd1c5"
+    },
+    {
+      "key": "case",
+      "label": "@vision.tier.case.label",
+      "title": "@vision.tier.case.title",
+      "color": "#f6b45b"
+    },
+    {
+      "key": "plausible",
+      "label": "@vision.tier.plausible.label",
+      "title": "@vision.tier.plausible.title",
+      "color": "#67e8f9"
+    },
+    {
+      "key": "speculative",
+      "label": "@vision.tier.speculative.label",
+      "title": "@vision.tier.speculative.title",
+      "color": "#c4a1ff"
+    },
+    {
+      "key": "comparator",
+      "label": "@vision.tier.comparator.label",
+      "title": "@vision.tier.comparator.title",
+      "color": "#94a3b8"
+    }
+  ],
+  "vision_scenarios": [
+    {
+      "key": "healthy",
+      "title": "@vision.healthy.title",
+      "short_title": "@vision.healthy.short_title",
+      "tier": "reference",
+      "summary": "@vision.healthy.summary",
+      "mechanism": "@vision.healthy.mechanism",
+      "anatomy": [
+        "cornea",
+        "lens",
+        "retina",
+        "fovea",
+        "optic-disc",
+        "optic-nerve"
+      ],
+      "time_label": "@vision.healthy.time_label",
+      "time_unit": "@vision.healthy.time_unit",
+      "caveats": [
+        "@vision.healthy.caveats.0"
+      ],
+      "next_tests": [],
+      "active_eye_default": "OD",
+      "legend": [
+        {
+          "color": "#4fd1c5",
+          "label": "@vision.healthy.legend.0"
+        },
+        {
+          "color": "#0b0e14",
+          "label": "@vision.healthy.legend.1"
+        }
+      ],
+      "captions": [
+        {
+          "key": "frame",
+          "text": "@vision.healthy.caption.frame"
+        }
+      ]
+    },
+    {
+      "key": "baseline",
+      "title": "@vision.baseline.title",
+      "short_title": "@vision.baseline.short_title",
+      "tier": "case",
+      "summary": "@vision.baseline.summary",
+      "mechanism": "@vision.baseline.mechanism",
+      "anatomy": [
+        "retina",
+        "rpe",
+        "fovea",
+        "choroid",
+        "retinal-arteries"
+      ],
+      "time_label": "@vision.baseline.time_label",
+      "time_unit": "@vision.baseline.time_unit",
+      "caveats": [
+        "@vision.baseline.caveats.0",
+        "@vision.baseline.caveats.1",
+        "@vision.baseline.caveats.2",
+        "@vision.baseline.caveats.3"
+      ],
+      "next_tests": [
+        "@vision.baseline.next_tests.0",
+        "@vision.baseline.next_tests.1",
+        "@vision.baseline.next_tests.2",
+        "@vision.baseline.next_tests.3"
+      ],
+      "active_eye_default": "OD",
+      "legend": [
+        {
+          "color": "#ffb866",
+          "label": "@vision.baseline.legend.0"
+        },
+        {
+          "color": "#ff6b6b",
+          "label": "@vision.baseline.legend.1"
+        },
+        {
+          "color": "#67e8f9",
+          "label": "@vision.baseline.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "accumulating",
+          "text": "@vision.baseline.caption.accumulating"
+        },
+        {
+          "key": "new-blind-spot-2025",
+          "text": "@vision.baseline.caption.new-blind-spot-2025"
+        },
+        {
+          "key": "new-scotoma-2026",
+          "text": "@vision.baseline.caption.new-scotoma-2026"
+        }
+      ]
+    },
+    {
+      "key": "vasospasm",
+      "title": "@vision.vasospasm.title",
+      "short_title": "@vision.vasospasm.short_title",
+      "tier": "plausible",
+      "summary": "@vision.vasospasm.summary",
+      "mechanism": "@vision.vasospasm.mechanism",
+      "anatomy": [
+        "retinal-arteries",
+        "posterior-ciliary-arteries",
+        "choroid",
+        "retina",
+        "fovea"
+      ],
+      "time_label": "@vision.vasospasm.time_label",
+      "time_unit": "@vision.vasospasm.time_unit",
+      "caveats": [
+        "@vision.vasospasm.caveats.0",
+        "@vision.vasospasm.caveats.1",
+        "@vision.vasospasm.caveats.2",
+        "@vision.vasospasm.caveats.3"
+      ],
+      "next_tests": [
+        "@vision.vasospasm.next_tests.0",
+        "@vision.vasospasm.next_tests.1",
+        "@vision.vasospasm.next_tests.2",
+        "@vision.vasospasm.next_tests.3"
+      ],
+      "active_eye_default": "OD",
+      "legend": [
+        {
+          "color": "#67e8f9",
+          "label": "@vision.vasospasm.legend.0"
+        },
+        {
+          "color": "#ffd27a",
+          "label": "@vision.vasospasm.legend.1"
+        },
+        {
+          "color": "#ff8a5c",
+          "label": "@vision.vasospasm.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "onset",
+          "text": "@vision.vasospasm.caption.onset"
+        },
+        {
+          "key": "peak",
+          "text": "@vision.vasospasm.caption.peak"
+        },
+        {
+          "key": "resolution",
+          "text": "@vision.vasospasm.caption.resolution"
+        },
+        {
+          "key": "resolving",
+          "text": "@vision.vasospasm.caption.resolving"
+        },
+        {
+          "key": "residual",
+          "text": "@vision.vasospasm.caption.residual"
+        }
+      ]
+    },
+    {
+      "key": "migraine-aura",
+      "title": "@vision.migraine-aura.title",
+      "short_title": "@vision.migraine-aura.short_title",
+      "tier": "plausible",
+      "summary": "@vision.migraine-aura.summary",
+      "mechanism": "@vision.migraine-aura.mechanism",
+      "anatomy": [
+        "v1",
+        "visual-pathway",
+        "optic-nerve"
+      ],
+      "time_label": "@vision.migraine-aura.time_label",
+      "time_unit": "@vision.migraine-aura.time_unit",
+      "caveats": [
+        "@vision.migraine-aura.caveats.0",
+        "@vision.migraine-aura.caveats.1",
+        "@vision.migraine-aura.caveats.2",
+        "@vision.migraine-aura.caveats.3"
+      ],
+      "next_tests": [
+        "@vision.migraine-aura.next_tests.0",
+        "@vision.migraine-aura.next_tests.1",
+        "@vision.migraine-aura.next_tests.2"
+      ],
+      "active_eye_default": "OU",
+      "legend": [
+        {
+          "color": "#f6b45b",
+          "label": "@vision.migraine-aura.legend.0"
+        },
+        {
+          "color": "#ff6b6b",
+          "label": "@vision.migraine-aura.legend.1"
+        },
+        {
+          "color": "#c4a1ff",
+          "label": "@vision.migraine-aura.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "tia",
+          "text": "@vision.migraine-aura.caption.tia"
+        },
+        {
+          "key": "onset",
+          "text": "@vision.migraine-aura.caption.onset"
+        },
+        {
+          "key": "spreading",
+          "text": "@vision.migraine-aura.caption.spreading"
+        },
+        {
+          "key": "recovery",
+          "text": "@vision.migraine-aura.caption.recovery"
+        },
+        {
+          "key": "resolved",
+          "text": "@vision.migraine-aura.caption.resolved"
+        }
+      ]
+    },
+    {
+      "key": "susac",
+      "title": "@vision.susac.title",
+      "short_title": "@vision.susac.short_title",
+      "tier": "plausible",
+      "summary": "@vision.susac.summary",
+      "mechanism": "@vision.susac.mechanism",
+      "anatomy": [
+        "retinal-arteries",
+        "retina",
+        "optic-nerve",
+        "visual-pathway"
+      ],
+      "time_label": "@vision.susac.time_label",
+      "time_unit": "@vision.susac.time_unit",
+      "caveats": [
+        "@vision.susac.caveats.0",
+        "@vision.susac.caveats.1",
+        "@vision.susac.caveats.2"
+      ],
+      "next_tests": [
+        "@vision.susac.next_tests.0",
+        "@vision.susac.next_tests.1",
+        "@vision.susac.next_tests.2",
+        "@vision.susac.next_tests.3"
+      ],
+      "active_eye_default": "OD",
+      "legend": [
+        {
+          "color": "#67e8f9",
+          "label": "@vision.susac.legend.0"
+        },
+        {
+          "color": "#ffd27a",
+          "label": "@vision.susac.legend.1"
+        },
+        {
+          "color": "#94a3b8",
+          "label": "@vision.susac.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "frame",
+          "text": "@vision.susac.caption.frame"
+        }
+      ]
+    },
+    {
+      "key": "vzv",
+      "title": "@vision.vzv.title",
+      "short_title": "@vision.vzv.short_title",
+      "tier": "comparator",
+      "summary": "@vision.vzv.summary",
+      "mechanism": "@vision.vzv.mechanism",
+      "anatomy": [
+        "retina",
+        "retinal-arteries",
+        "optic-nerve",
+        "vitreous",
+        "iris"
+      ],
+      "time_label": "@vision.vzv.time_label",
+      "time_unit": "@vision.vzv.time_unit",
+      "caveats": [
+        "@vision.vzv.caveats.0",
+        "@vision.vzv.caveats.1",
+        "@vision.vzv.caveats.2"
+      ],
+      "next_tests": [
+        "@vision.vzv.next_tests.0",
+        "@vision.vzv.next_tests.1",
+        "@vision.vzv.next_tests.2",
+        "@vision.vzv.next_tests.3"
+      ],
+      "active_eye_default": "OD",
+      "legend": [
+        {
+          "color": "#b48cff",
+          "label": "@vision.vzv.legend.0"
+        },
+        {
+          "color": "#ff8a5c",
+          "label": "@vision.vzv.legend.1"
+        },
+        {
+          "color": "#cfe3f5",
+          "label": "@vision.vzv.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "frame",
+          "text": "@vision.vzv.caption.frame"
+        }
+      ]
+    },
+    {
+      "key": "immune",
+      "title": "@vision.immune.title",
+      "short_title": "@vision.immune.short_title",
+      "tier": "speculative",
+      "summary": "@vision.immune.summary",
+      "mechanism": "@vision.immune.mechanism",
+      "anatomy": [
+        "retina",
+        "rpe",
+        "fovea",
+        "choroid"
+      ],
+      "time_label": "@vision.immune.time_label",
+      "time_unit": "@vision.immune.time_unit",
+      "caveats": [
+        "@vision.immune.caveats.0",
+        "@vision.immune.caveats.1",
+        "@vision.immune.caveats.2"
+      ],
+      "next_tests": [
+        "@vision.immune.next_tests.0",
+        "@vision.immune.next_tests.1",
+        "@vision.immune.next_tests.2",
+        "@vision.immune.next_tests.3"
+      ],
+      "active_eye_default": "OD",
+      "legend": [
+        {
+          "color": "#f6b45b",
+          "label": "@vision.immune.legend.0"
+        },
+        {
+          "color": "#ffb866",
+          "label": "@vision.immune.legend.1"
+        },
+        {
+          "color": "#ffe9b0",
+          "label": "@vision.immune.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "frame",
+          "text": "@vision.immune.caption.frame"
+        }
+      ]
+    },
+    {
+      "key": "mitochondrial",
+      "title": "@vision.mitochondrial.title",
+      "short_title": "@vision.mitochondrial.short_title",
+      "tier": "speculative",
+      "summary": "@vision.mitochondrial.summary",
+      "mechanism": "@vision.mitochondrial.mechanism",
+      "anatomy": [
+        "retina",
+        "rpe",
+        "fovea",
+        "choroid"
+      ],
+      "time_label": "@vision.mitochondrial.time_label",
+      "time_unit": "@vision.mitochondrial.time_unit",
+      "caveats": [
+        "@vision.mitochondrial.caveats.0",
+        "@vision.mitochondrial.caveats.1",
+        "@vision.mitochondrial.caveats.2"
+      ],
+      "next_tests": [
+        "@vision.mitochondrial.next_tests.0",
+        "@vision.mitochondrial.next_tests.1",
+        "@vision.mitochondrial.next_tests.2"
+      ],
+      "active_eye_default": "OU",
+      "legend": [
+        {
+          "color": "#4fd1c5",
+          "label": "@vision.mitochondrial.legend.0"
+        },
+        {
+          "color": "#67e8f9",
+          "label": "@vision.mitochondrial.legend.1"
+        },
+        {
+          "color": "#ffb866",
+          "label": "@vision.mitochondrial.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "frame",
+          "text": "@vision.mitochondrial.caption.frame"
+        }
+      ]
+    },
+    {
+      "key": "infectious",
+      "title": "@vision.infectious.title",
+      "short_title": "@vision.infectious.short_title",
+      "tier": "comparator",
+      "summary": "@vision.infectious.summary",
+      "mechanism": "@vision.infectious.mechanism",
+      "anatomy": [
+        "vitreous",
+        "retina",
+        "choroid",
+        "retinal-arteries",
+        "iris"
+      ],
+      "time_label": "@vision.infectious.time_label",
+      "time_unit": "@vision.infectious.time_unit",
+      "caveats": [
+        "@vision.infectious.caveats.0",
+        "@vision.infectious.caveats.1",
+        "@vision.infectious.caveats.2"
+      ],
+      "next_tests": [
+        "@vision.infectious.next_tests.0",
+        "@vision.infectious.next_tests.1",
+        "@vision.infectious.next_tests.2"
+      ],
+      "active_eye_default": "OD",
+      "legend": [
+        {
+          "color": "#ff8f6b",
+          "label": "@vision.infectious.legend.0"
+        },
+        {
+          "color": "#b48cff",
+          "label": "@vision.infectious.legend.1"
+        },
+        {
+          "color": "#cfe3f5",
+          "label": "@vision.infectious.legend.2"
+        }
+      ],
+      "captions": [
+        {
+          "key": "frame",
+          "text": "@vision.infectious.caption.frame"
+        }
+      ]
+    }
+  ]
+}

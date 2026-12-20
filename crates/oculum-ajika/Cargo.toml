@@ -1,0 +1,14 @@
+[package]
+name = "oculum-ajika"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Native Ajika-backed incremental query cache for fast OCULUM scenario/optics iteration"
+
+[dependencies]
+ajika = { git = "https://github.com/rust-glancer/ajika", rev = "90233b35a15e49cf0b80b671b9e7c01af4e99f99" }
+wincode = { version = "0.6.3", features = ["derive"] }
+oculum-core.workspace = true
+oculum-optics.workspace = true
+oculum-vision.workspace = true

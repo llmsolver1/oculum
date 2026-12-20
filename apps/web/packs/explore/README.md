@@ -1,0 +1,47 @@
+# Adding a ladder
+
+Use the heart in `pack.json` as a working example. A new pack lives in a sibling
+folder with `pack.json` and `text/en.json`. The build embeds the metadata and
+localised text. Once the first body is visible, the web app preloads the
+corresponding `scenes/*.wgsl`, prioritising the selected system. All levels of
+one chain share one shader. Rebuild the app to pick up changes.
+
+1. To supply a new shader, put its WGSL in `scenes/<stem>.wgsl`. The shader key is
+   `<folder>:<stem>`. The shared marcher (`crates/oculum/src/body/zoom/common.wgsl`)
+   calls `sdf`, `paint` and `tint`. In `tint`, `background_ray` gives the
+   current viewing direction for an optional surrounding environment.
+   Declare the key in `explore_shaders`, with
+   `scenes` in zero-based `sdf` scene order (one scene can use `default`) and
+   `materials` mapping each name to its positive `paint` case number. Include
+   the source in the pack's licence. To reuse an existing shader just reference
+   its key and list its pack in `requires`.
+2. Add an `explore_chains` item with a unique `key`, `organ`, `shader`, `target`
+   and ordered `levels`. For example, `"target": {"layer": 7, "stems": ["lung"]}`
+   offers the ladder for a respiratory structure with a title or part name
+   containing a word starting with `lung`. Omit `stems` to match the layer.
+   `also` lists other layer indexes, `exclude` blocks word prefixes and `priority`
+   breaks ties. At equal priority a matching stem beats a whole-layer rule.
+   The first level title labels the reading-card link.
+3. Give each level a local key, title, body, scene name, resting `camera`
+   (angles in radians, distance and look point in scene units), `dive` point,
+   `span_m` and ordered `parts` with material names. For a mesh section add
+   `cut` (plane is the side removed, e.g. `"-z"`) and define the chain's
+   `cut_parts` selectors. Selectors append primary parts in catalogue order,
+   ignoring duplicates. Each selector matches its layers and any of its rules.
+4. Put prose in `text/en.json`; reference it as `"@<pack>.<item>.<field>"`.
+   An optional `diagram` links to an `explore_diagrams` key. Diagram pages
+   name a built-in `drawing` and list `hotspots` in marker order. A hotspot's
+   key names a drawing anchor, or `at: [x, y]` specifies a point in the 640 × 420 frame.
+5. Put `dive` on the visible surface of the structure the reader will visit
+   next. For a section use offsets from `cut.centre` in units of `cut.half`
+   along the atlas axes. For an unrelated site or change of orientation use
+   `"crossfade": true` on the level being left. A `guide` chain uses a short
+   dissolve throughout and a step counter in place of a scale bar.
+6. To connect a branch, add `branches` with chain keys. A `mesh_entries` row
+   can use `jump: [chain, level]` to open a teaching scene directly. Its
+   `parts` provide the system preview. A mesh row can name a following mesh
+   entry with `next`. See the regional and visual clinic packs for examples.
+
+From the repository root run `cargo run -p oculum-wgslcheck` to validate all
+scene sources with the marcher and `cargo test -p oculum body::zoom` to check
+the chain, scene and material references. Run the full suite before shipping.

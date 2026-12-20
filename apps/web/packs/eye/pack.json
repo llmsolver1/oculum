@@ -1,0 +1,941 @@
+{
+  "schema": 1,
+  "id": "eye",
+  "version": "1.0.0",
+  "title": "@eye.title",
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "eye_systems": [
+    {
+      "key": "fibrous",
+      "name": "@eye.system.fibrous.name",
+      "short": "@eye.system.fibrous.short",
+      "description": "@eye.system.fibrous.description",
+      "color": "#e9e2d3"
+    },
+    {
+      "key": "vascular",
+      "name": "@eye.system.vascular.name",
+      "short": "@eye.system.vascular.short",
+      "description": "@eye.system.vascular.description",
+      "color": "#e05245"
+    },
+    {
+      "key": "uvea",
+      "name": "@eye.system.uvea.name",
+      "short": "@eye.system.uvea.short",
+      "description": "@eye.system.uvea.description",
+      "color": "#b06a4b"
+    },
+    {
+      "key": "optical",
+      "name": "@eye.system.optical.name",
+      "short": "@eye.system.optical.short",
+      "description": "@eye.system.optical.description",
+      "color": "#8fd3e8"
+    },
+    {
+      "key": "neural",
+      "name": "@eye.system.neural.name",
+      "short": "@eye.system.neural.short",
+      "description": "@eye.system.neural.description",
+      "color": "#f2c9a0"
+    },
+    {
+      "key": "muscles",
+      "name": "@eye.system.muscles.name",
+      "short": "@eye.system.muscles.short",
+      "description": "@eye.system.muscles.description",
+      "color": "#c46a60"
+    }
+  ],
+  "eye_structures": [
+    {
+      "key": "sclera",
+      "system": "fibrous",
+      "name": "@eye.sclera.name",
+      "dimensions": "@eye.sclera.dimensions",
+      "description": "@eye.sclera.description",
+      "clinical": "@eye.sclera.clinical",
+      "color": "#ece5d6",
+      "tags": [
+        "outer shell",
+        "collagen",
+        "tunica fibrosa"
+      ],
+      "scenario_tags": [
+        "structural"
+      ],
+      "label_priority": 9,
+      "anchor_mm": [
+        -8.2,
+        6.2,
+        2.2
+      ]
+    },
+    {
+      "key": "cornea",
+      "system": "fibrous",
+      "name": "@eye.cornea.name",
+      "dimensions": "@eye.cornea.dimensions",
+      "description": "@eye.cornea.description",
+      "clinical": "@eye.cornea.clinical",
+      "color": "#bfe8f5",
+      "tags": [
+        "refraction",
+        "aspheric",
+        "tear film",
+        "transparency"
+      ],
+      "scenario_tags": [
+        "refractive"
+      ],
+      "label_priority": 1,
+      "anchor_mm": [
+        0.0,
+        0.0,
+        12.45
+      ]
+    },
+    {
+      "key": "tear-film",
+      "system": "optical",
+      "name": "@eye.tear-film.name",
+      "dimensions": "@eye.tear-film.dimensions",
+      "description": "@eye.tear-film.description",
+      "clinical": "@eye.tear-film.clinical",
+      "color": "#d8f5ff",
+      "tags": [
+        "ocular surface",
+        "first surface"
+      ],
+      "scenario_tags": [],
+      "label_priority": 11,
+      "anchor_mm": [
+        0.8,
+        3.4,
+        12.6
+      ],
+      "pickable": false
+    },
+    {
+      "key": "limbus",
+      "system": "fibrous",
+      "name": "@eye.limbus.name",
+      "dimensions": "@eye.limbus.dimensions",
+      "description": "@eye.limbus.description",
+      "clinical": "@eye.limbus.clinical",
+      "color": "#e8d3c2",
+      "tags": [
+        "stem cells",
+        "trabecular meshwork"
+      ],
+      "scenario_tags": [],
+      "label_priority": 16,
+      "anchor_mm": [
+        4.3,
+        3.2,
+        10.6
+      ]
+    },
+    {
+      "key": "anterior-chamber",
+      "system": "optical",
+      "name": "@eye.anterior-chamber.name",
+      "dimensions": "@eye.anterior-chamber.dimensions",
+      "description": "@eye.anterior-chamber.description",
+      "clinical": "@eye.anterior-chamber.clinical",
+      "color": "#cfeaf2",
+      "tags": [
+        "aqueous",
+        "angle"
+      ],
+      "scenario_tags": [],
+      "label_priority": 18,
+      "anchor_mm": [
+        2.6,
+        3.6,
+        9.6
+      ],
+      "pickable": false
+    },
+    {
+      "key": "iris",
+      "system": "uvea",
+      "name": "@eye.iris.name",
+      "dimensions": "@eye.iris.dimensions",
+      "description": "@eye.iris.description",
+      "clinical": "@eye.iris.clinical",
+      "color": "#8a5a2d",
+      "tags": [
+        "pupil",
+        "uvea",
+        "sphincter",
+        "dilator"
+      ],
+      "scenario_tags": [
+        "inflammation"
+      ],
+      "label_priority": 4,
+      "anchor_mm": [
+        2.9,
+        2.4,
+        9.9
+      ]
+    },
+    {
+      "key": "pupil",
+      "system": "optical",
+      "name": "@eye.pupil.name",
+      "dimensions": "@eye.pupil.dimensions",
+      "description": "@eye.pupil.description",
+      "clinical": "@eye.pupil.clinical",
+      "color": "#05070c",
+      "tags": [
+        "aperture",
+        "light reflex"
+      ],
+      "scenario_tags": [
+        "autonomic"
+      ],
+      "label_priority": 6,
+      "anchor_mm": [
+        0.0,
+        0.0,
+        9.6
+      ]
+    },
+    {
+      "key": "lens",
+      "system": "optical",
+      "name": "@eye.lens.name",
+      "dimensions": "@eye.lens.dimensions",
+      "description": "@eye.lens.description",
+      "clinical": "@eye.lens.clinical",
+      "color": "#f3ead8",
+      "tags": [
+        "accommodation",
+        "refraction",
+        "lens fibres"
+      ],
+      "scenario_tags": [
+        "refractive"
+      ],
+      "label_priority": 3,
+      "anchor_mm": [
+        0.0,
+        0.0,
+        8.1
+      ]
+    },
+    {
+      "key": "ciliary-body",
+      "system": "uvea",
+      "name": "@eye.ciliary-body.name",
+      "dimensions": "@eye.ciliary-body.dimensions",
+      "description": "@eye.ciliary-body.description",
+      "clinical": "@eye.ciliary-body.clinical",
+      "color": "#a8543c",
+      "tags": [
+        "accommodation",
+        "aqueous production",
+        "ciliary muscle"
+      ],
+      "scenario_tags": [],
+      "label_priority": 8,
+      "anchor_mm": [
+        5.0,
+        3.6,
+        9.3
+      ]
+    },
+    {
+      "key": "zonules",
+      "system": "uvea",
+      "name": "@eye.zonules.name",
+      "dimensions": "@eye.zonules.dimensions",
+      "description": "@eye.zonules.description",
+      "clinical": "@eye.zonules.clinical",
+      "color": "#e5e8ef",
+      "tags": [
+        "suspensory ligament",
+        "accommodation"
+      ],
+      "scenario_tags": [],
+      "label_priority": 14,
+      "anchor_mm": [
+        4.5,
+        0.2,
+        9.0
+      ],
+      "pickable": false
+    },
+    {
+      "key": "aqueous",
+      "system": "optical",
+      "name": "@eye.aqueous.name",
+      "dimensions": "@eye.aqueous.dimensions",
+      "description": "@eye.aqueous.description",
+      "clinical": "@eye.aqueous.clinical",
+      "color": "#d4eef5",
+      "tags": [
+        "fluid",
+        "intraocular pressure"
+      ],
+      "scenario_tags": [],
+      "label_priority": 22,
+      "anchor_mm": [
+        0.9,
+        2.7,
+        10.0
+      ],
+      "pickable": false
+    },
+    {
+      "key": "vitreous",
+      "system": "optical",
+      "name": "@eye.vitreous.name",
+      "dimensions": "@eye.vitreous.dimensions",
+      "description": "@eye.vitreous.description",
+      "clinical": "@eye.vitreous.clinical",
+      "color": "#b8d7e6",
+      "tags": [
+        "gel",
+        "floaters",
+        "vitritis"
+      ],
+      "scenario_tags": [
+        "inflammation",
+        "infection"
+      ],
+      "label_priority": 12,
+      "anchor_mm": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "pickable": false
+    },
+    {
+      "key": "retina",
+      "system": "neural",
+      "name": "@eye.retina.name",
+      "dimensions": "@eye.retina.dimensions",
+      "description": "@eye.retina.description",
+      "clinical": "@eye.retina.clinical",
+      "color": "#f2b89b",
+      "tags": [
+        "photoreceptors",
+        "rods",
+        "cones",
+        "ganglion cells",
+        "scotoma"
+      ],
+      "scenario_tags": [
+        "baseline",
+        "vasospasm",
+        "vzv",
+        "susac",
+        "immune",
+        "mitochondrial",
+        "infectious"
+      ],
+      "label_priority": 5,
+      "anchor_mm": [
+        4.6,
+        -4.2,
+        -8.0
+      ]
+    },
+    {
+      "key": "macula",
+      "system": "neural",
+      "name": "@eye.macula.name",
+      "dimensions": "@eye.macula.dimensions",
+      "description": "@eye.macula.description",
+      "clinical": "@eye.macula.clinical",
+      "color": "#e0a45a",
+      "tags": [
+        "central vision",
+        "cones",
+        "xanthophyll"
+      ],
+      "scenario_tags": [
+        "baseline",
+        "immune",
+        "mitochondrial"
+      ],
+      "label_priority": 7,
+      "anchor_mm": [
+        0.6,
+        0.5,
+        -10.9
+      ]
+    },
+    {
+      "key": "fovea",
+      "system": "neural",
+      "name": "@eye.fovea.name",
+      "dimensions": "@eye.fovea.dimensions",
+      "description": "@eye.fovea.description",
+      "clinical": "@eye.fovea.clinical",
+      "color": "#e8ad52",
+      "tags": [
+        "central 1 degree",
+        "foveal avascular zone",
+        "cones"
+      ],
+      "scenario_tags": [
+        "baseline",
+        "vasospasm",
+        "immune",
+        "mitochondrial"
+      ],
+      "label_priority": 10,
+      "anchor_mm": [
+        0.0,
+        0.0,
+        -11.0
+      ]
+    },
+    {
+      "key": "rpe",
+      "system": "neural",
+      "name": "@eye.rpe.name",
+      "dimensions": "@eye.rpe.dimensions",
+      "description": "@eye.rpe.description",
+      "clinical": "@eye.rpe.clinical",
+      "color": "#5c3a2b",
+      "tags": [
+        "outer blood-retinal barrier",
+        "visual cycle",
+        "atrophy"
+      ],
+      "scenario_tags": [
+        "baseline",
+        "immune",
+        "mitochondrial",
+        "vzv"
+      ],
+      "label_priority": 20,
+      "anchor_mm": [
+        3.2,
+        -5.6,
+        -8.8
+      ]
+    },
+    {
+      "key": "choroid",
+      "system": "vascular",
+      "name": "@eye.choroid.name",
+      "dimensions": "@eye.choroid.dimensions",
+      "description": "@eye.choroid.description",
+      "clinical": "@eye.choroid.clinical",
+      "color": "#7a2f2a",
+      "tags": [
+        "blood flow",
+        "outer retina",
+        "choriocapillaris"
+      ],
+      "scenario_tags": [
+        "vasospasm",
+        "baseline",
+        "vzv",
+        "susac"
+      ],
+      "label_priority": 13,
+      "anchor_mm": [
+        -8.6,
+        -4.2,
+        -4.0
+      ]
+    },
+    {
+      "key": "optic-disc",
+      "system": "neural",
+      "name": "@eye.optic-disc.name",
+      "dimensions": "@eye.optic-disc.dimensions",
+      "description": "@eye.optic-disc.description",
+      "clinical": "@eye.optic-disc.clinical",
+      "color": "#f0c6a2",
+      "tags": [
+        "optic nerve head",
+        "blind spot",
+        "cup"
+      ],
+      "scenario_tags": [
+        "vzv",
+        "susac"
+      ],
+      "label_priority": 15,
+      "anchor_mm": [
+        -2.86,
+        0.5,
+        -10.6
+      ]
+    },
+    {
+      "key": "optic-nerve",
+      "system": "neural",
+      "name": "@eye.optic-nerve.name",
+      "dimensions": "@eye.optic-nerve.dimensions",
+      "description": "@eye.optic-nerve.description",
+      "clinical": "@eye.optic-nerve.clinical",
+      "color": "#e8c4a4",
+      "tags": [
+        "cranial nerve II",
+        "demyelination",
+        "axons"
+      ],
+      "scenario_tags": [
+        "vzv",
+        "susac",
+        "tia",
+        "migraine-aura"
+      ],
+      "label_priority": 2,
+      "anchor_mm": [
+        -3.1,
+        0.6,
+        -16.0
+      ]
+    },
+    {
+      "key": "retinal-arteries",
+      "system": "vascular",
+      "name": "@eye.retinal-arteries.name",
+      "dimensions": "@eye.retinal-arteries.dimensions",
+      "description": "@eye.retinal-arteries.description",
+      "clinical": "@eye.retinal-arteries.clinical",
+      "color": "#e24a38",
+      "tags": [
+        "end arteries",
+        "arcades",
+        "vasospasm",
+        "BRAO",
+        "CRAO"
+      ],
+      "scenario_tags": [
+        "vasospasm",
+        "susac",
+        "vzv",
+        "tia"
+      ],
+      "label_priority": 8,
+      "anchor_mm": [
+        4.8,
+        3.0,
+        -8.2
+      ]
+    },
+    {
+      "key": "retinal-veins",
+      "system": "vascular",
+      "name": "@eye.retinal-veins.name",
+      "dimensions": "@eye.retinal-veins.dimensions",
+      "description": "@eye.retinal-veins.description",
+      "clinical": "@eye.retinal-veins.clinical",
+      "color": "#5f3b7a",
+      "tags": [
+        "drainage",
+        "arcades"
+      ],
+      "scenario_tags": [
+        "vzv",
+        "susac"
+      ],
+      "label_priority": 21,
+      "anchor_mm": [
+        4.8,
+        -3.0,
+        -8.2
+      ]
+    },
+    {
+      "key": "central-retinal-vessels",
+      "system": "vascular",
+      "name": "@eye.central-retinal-vessels.name",
+      "dimensions": "@eye.central-retinal-vessels.dimensions",
+      "description": "@eye.central-retinal-vessels.description",
+      "clinical": "@eye.central-retinal-vessels.clinical",
+      "color": "#d94b3c",
+      "tags": [
+        "optic nerve",
+        "central vessels"
+      ],
+      "scenario_tags": [
+        "vasospasm",
+        "tia",
+        "susac"
+      ],
+      "label_priority": 24,
+      "anchor_mm": [
+        -3.0,
+        0.5,
+        -14.2
+      ],
+      "pickable": false
+    },
+    {
+      "key": "posterior-ciliary-arteries",
+      "system": "vascular",
+      "name": "@eye.posterior-ciliary-arteries.name",
+      "dimensions": "@eye.posterior-ciliary-arteries.dimensions",
+      "description": "@eye.posterior-ciliary-arteries.description",
+      "clinical": "@eye.posterior-ciliary-arteries.clinical",
+      "color": "#c9483c",
+      "tags": [
+        "choroidal supply",
+        "optic disc",
+        "anterior segment"
+      ],
+      "scenario_tags": [
+        "vasospasm",
+        "vzv"
+      ],
+      "label_priority": 25,
+      "anchor_mm": [
+        -5.4,
+        -1.6,
+        -7.8
+      ],
+      "pickable": false
+    },
+    {
+      "key": "vortex-veins",
+      "system": "vascular",
+      "name": "@eye.vortex-veins.name",
+      "dimensions": "@eye.vortex-veins.dimensions",
+      "description": "@eye.vortex-veins.description",
+      "clinical": "@eye.vortex-veins.clinical",
+      "color": "#5b3a8a",
+      "tags": [
+        "choroidal drainage",
+        "equator"
+      ],
+      "scenario_tags": [],
+      "label_priority": 26,
+      "anchor_mm": [
+        8.6,
+        -4.2,
+        -4.0
+      ],
+      "pickable": false
+    },
+    {
+      "key": "episcleral-vessels",
+      "system": "vascular",
+      "name": "@eye.episcleral-vessels.name",
+      "dimensions": "@eye.episcleral-vessels.dimensions",
+      "description": "@eye.episcleral-vessels.description",
+      "clinical": "@eye.episcleral-vessels.clinical",
+      "color": "#d8695a",
+      "tags": [
+        "red eye",
+        "conjunctiva",
+        "plexus"
+      ],
+      "scenario_tags": [],
+      "label_priority": 27,
+      "anchor_mm": [
+        7.0,
+        4.4,
+        6.8
+      ],
+      "pickable": false
+    },
+    {
+      "key": "extraocular-muscles",
+      "system": "muscles",
+      "name": "@eye.extraocular-muscles.name",
+      "dimensions": "@eye.extraocular-muscles.dimensions",
+      "description": "@eye.extraocular-muscles.description",
+      "clinical": "@eye.extraocular-muscles.clinical",
+      "color": "#c46a60",
+      "tags": [
+        "rectus",
+        "oblique",
+        "gaze",
+        "cranial nerves III IV VI"
+      ],
+      "scenario_tags": [],
+      "label_priority": 17,
+      "anchor_mm": [
+        7.6,
+        6.4,
+        -0.5
+      ]
+    },
+    {
+      "key": "visual-pathway",
+      "system": "neural",
+      "name": "@eye.visual-pathway.name",
+      "dimensions": "@eye.visual-pathway.dimensions",
+      "description": "@eye.visual-pathway.description",
+      "clinical": "@eye.visual-pathway.clinical",
+      "color": "#d9b8a8",
+      "tags": [
+        "chiasm",
+        "LGN",
+        "optic radiations",
+        "homonymous",
+        "cortical spreading depression"
+      ],
+      "scenario_tags": [
+        "migraine-aura",
+        "tia",
+        "susac"
+      ],
+      "label_priority": 19,
+      "anchor_mm": [
+        -31.0,
+        7.0,
+        -53.0
+      ],
+      "pickable": false
+    },
+    {
+      "key": "v1",
+      "system": "neural",
+      "name": "@eye.v1.name",
+      "dimensions": "@eye.v1.dimensions",
+      "description": "@eye.v1.description",
+      "clinical": "@eye.v1.clinical",
+      "color": "#d8a99b",
+      "tags": [
+        "occipital cortex",
+        "retinotopy",
+        "aura",
+        "hemianopia",
+        "calcarine",
+        "striate cortex",
+        "macular sparing"
+      ],
+      "scenario_tags": [
+        "migraine-aura",
+        "tia"
+      ],
+      "label_priority": 23,
+      "anchor_mm": [
+        -24.0,
+        22.6,
+        -134.0
+      ]
+    },
+    {
+      "key": "short-ciliary-nerves",
+      "system": "neural",
+      "name": "@eye.short-ciliary-nerves.name",
+      "dimensions": "@eye.short-ciliary-nerves.dimensions",
+      "description": "@eye.short-ciliary-nerves.description",
+      "clinical": "@eye.short-ciliary-nerves.clinical",
+      "color": "#e6d39a",
+      "tags": [
+        "ciliary ganglion",
+        "parasympathetic",
+        "pupil",
+        "accommodation",
+        "autonomic"
+      ],
+      "scenario_tags": [],
+      "label_priority": 20,
+      "anchor_mm": [
+        -6.2,
+        0.5,
+        -17.5
+      ]
+    },
+    {
+      "key": "orbital-bones",
+      "system": "fibrous",
+      "name": "@eye.orbital-bones.name",
+      "dimensions": "@eye.orbital-bones.dimensions",
+      "description": "@eye.orbital-bones.description",
+      "clinical": "@eye.orbital-bones.clinical",
+      "color": "#e6dcc6",
+      "tags": [
+        "orbit",
+        "optic canal",
+        "lamina papyracea",
+        "blow-out",
+        "apex"
+      ],
+      "scenario_tags": [],
+      "label_priority": 26,
+      "anchor_mm": [
+        11.2,
+        4.0,
+        -9.0
+      ]
+    },
+    {
+      "key": "lacrimal-gland",
+      "system": "optical",
+      "name": "@eye.lacrimal-gland.name",
+      "dimensions": "@eye.lacrimal-gland.dimensions",
+      "description": "@eye.lacrimal-gland.description",
+      "clinical": "@eye.lacrimal-gland.clinical",
+      "color": "#e0a090",
+      "tags": [
+        "tears",
+        "dry eye",
+        "dacryoadenitis",
+        "tear film"
+      ],
+      "scenario_tags": [],
+      "label_priority": 24,
+      "anchor_mm": [
+        13.0,
+        10.0,
+        -0.5
+      ]
+    },
+    {
+      "key": "levator-palpebrae",
+      "system": "muscles",
+      "name": "@eye.levator-palpebrae.name",
+      "dimensions": "@eye.levator-palpebrae.dimensions",
+      "description": "@eye.levator-palpebrae.description",
+      "clinical": "@eye.levator-palpebrae.clinical",
+      "color": "#c46a60",
+      "tags": [
+        "eyelid",
+        "ptosis",
+        "CN III",
+        "Horner",
+        "aponeurosis"
+      ],
+      "scenario_tags": [],
+      "label_priority": 22,
+      "anchor_mm": [
+        -1.8,
+        13.4,
+        -6.0
+      ]
+    },
+    {
+      "key": "ophthalmic-veins",
+      "system": "vascular",
+      "name": "@eye.ophthalmic-veins.name",
+      "dimensions": "@eye.ophthalmic-veins.dimensions",
+      "description": "@eye.ophthalmic-veins.description",
+      "clinical": "@eye.ophthalmic-veins.clinical",
+      "color": "#5a4a8a",
+      "tags": [
+        "superior ophthalmic vein",
+        "cavernous sinus",
+        "carotid-cavernous fistula",
+        "venous drainage"
+      ],
+      "scenario_tags": [],
+      "label_priority": 25,
+      "anchor_mm": [
+        -8.0,
+        13.6,
+        -2.5
+      ]
+    },
+    {
+      "key": "optic-chiasm",
+      "system": "neural",
+      "name": "@eye.optic-chiasm.name",
+      "dimensions": "@eye.optic-chiasm.dimensions",
+      "description": "@eye.optic-chiasm.description",
+      "clinical": "@eye.optic-chiasm.clinical",
+      "color": "#e3cdb8",
+      "tags": [
+        "chiasm",
+        "decussation",
+        "bitemporal hemianopia",
+        "pituitary",
+        "junctional scotoma",
+        "heteronymous"
+      ],
+      "scenario_tags": [],
+      "label_priority": 20,
+      "anchor_mm": [
+        -31.0,
+        7.4,
+        -53.0
+      ]
+    },
+    {
+      "key": "optic-tract",
+      "system": "neural",
+      "name": "@eye.optic-tract.name",
+      "dimensions": "@eye.optic-tract.dimensions",
+      "description": "@eye.optic-tract.description",
+      "clinical": "@eye.optic-tract.clinical",
+      "color": "#dcc6b0",
+      "tags": [
+        "optic tract",
+        "incongruous hemianopia",
+        "RAPD",
+        "band atrophy",
+        "anterior choroidal artery"
+      ],
+      "scenario_tags": [],
+      "label_priority": 21,
+      "anchor_mm": [
+        -20.5,
+        9.6,
+        -65.5
+      ]
+    },
+    {
+      "key": "lgn",
+      "system": "neural",
+      "name": "@eye.lgn.name",
+      "dimensions": "@eye.lgn.dimensions",
+      "description": "@eye.lgn.description",
+      "clinical": "@eye.lgn.clinical",
+      "color": "#c9a3a0",
+      "tags": [
+        "thalamus",
+        "lateral geniculate",
+        "magnocellular",
+        "parvocellular",
+        "sectoranopia"
+      ],
+      "scenario_tags": [],
+      "label_priority": 21,
+      "anchor_mm": [
+        -9.2,
+        15.2,
+        -80.0
+      ]
+    },
+    {
+      "key": "optic-radiation",
+      "system": "neural",
+      "name": "@eye.optic-radiation.name",
+      "dimensions": "@eye.optic-radiation.dimensions",
+      "description": "@eye.optic-radiation.description",
+      "clinical": "@eye.optic-radiation.clinical",
+      "color": "#e0d2bf",
+      "tags": [
+        "Meyer's loop",
+        "geniculocalcarine",
+        "quadrantanopia",
+        "pie in the sky",
+        "temporal lobe",
+        "parietal lobe"
+      ],
+      "scenario_tags": [],
+      "label_priority": 21,
+      "anchor_mm": [
+        3.6,
+        12.6,
+        -96.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+[package]
+name = "oculum-wgslcheck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "CI check: parse + validate OCULUM's WGSL shaders (with Rune's element-shader prelude stubbed) using naga."
+
+[dependencies]
+naga = { path = "../../vendor/naga", features = ["wgsl-in"] }

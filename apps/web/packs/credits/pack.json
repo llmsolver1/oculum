@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "id": "credits",
+  "version": "1.0.0",
+  "title": "@credits.title",
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    },
+    {
+      "files": [
+        "../../anatomy/ATTRIBUTION.md",
+        "../../anatomy/catalog.json",
+        "../../anatomy/arterial.mesh", "../../anatomy/cardiac.mesh", "../../anatomy/connective.mesh",
+        "../../anatomy/digestive.mesh", "../../anatomy/endocrine.mesh", "../../anatomy/integumentary.mesh",
+        "../../anatomy/lymphatic.mesh", "../../anatomy/mr-eye.mesh", "../../anatomy/muscular.mesh",
+        "../../anatomy/nervous.mesh", "../../anatomy/reproductive.mesh", "../../anatomy/respiratory.mesh",
+        "../../anatomy/sensory.mesh", "../../anatomy/skeletal.mesh", "../../anatomy/urinary.mesh", "../../anatomy/venous.mesh",
+        "../../anatomy/mr-eye.json",
+        "../../anatomy/mr-male.bin",
+        "../../anatomy/mr-female.bin"
+      ],
+      "spdx": "CC-BY-4.0",
+      "attribution": "BodyParts3D, © The Database Center for Life Science, Kousaku Okubo; MR-Eye atlas v1.0, © 2024 Medical Image Analysis Laboratory, CHUV / UNIL and CIBM",
+      "source": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html"
+    },
+    {
+      "files": [
+        "../../anatomy/detail/DETAIL.md",
+        "../../anatomy/detail/catalog.json",
+        "../../anatomy/detail/*.mesh",
+        "../../anatomy/detail/*.surface",
+        "../../anatomy/survey-home.mesh",
+        "../../anatomy/survey-systems.mesh",
+        "../../anatomy/respiratory-context.mesh",
+        "../../anatomy/detail/fibres.bin",
+        "../../anatomy/detail/sources.json"
+      ],
+      "spdx": "CC-BY-SA-4.0",
+      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; Easy Anat; BodyParts3D, Kousaku Okubo; Cranial Nerves and Foramina, University of Dundee · CAHID",
+      "source": "https://www.z-anatomy.com/"
+    },
+    {
+      "files": [
+        "../../anatomy/extras/README.md",
+        "../../anatomy/extras/catalog.json",
+        "../../anatomy/extras/*.mesh",
+        "../../anatomy/extras/sources.json"
+      ],
+      "spdx": "CC-BY-SA-4.0",
+      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; Easy Anat; BodyParts3D, Kousaku Okubo; Cranial Nerves and Foramina, University of Dundee · CAHID",
+      "source": "https://github.com/Z-Anatomy/Models-of-human-anatomy"
+    },
+    {
+      "files": [
+        "../../anatomy/archive/README.md",
+        "../../anatomy/archive/*.idx",
+        "../../anatomy/archive/sources.tsv"
+      ],
+      "spdx": "LicenseRef-PublicDomain",
+      "attribution": "Henry Gray, Anatomy of the Human Body (1918); illustrations credited to Henry Vandyke Carter"
+    },
+    {
+      "files": [
+        "../../anatomy/exams/README.md",
+        "../../anatomy/exams/*.bin"
+      ],
+      "spdx": "CC-BY-4.0",
+      "attribution": "Open Knee(s) Development Team, Cleveland Clinic",
+      "source": "https://doi.org/10.18735/4e78-1311"
+    },
+    {
+      "files": [
+        "../../anatomy/volumes/README.md",
+        "../../anatomy/volumes/SHA256SUMS",
+        "../../anatomy/volumes/*.bin",
+        "../../anatomy/volumes/*.ctz"
+      ],
+      "spdx": "CC-BY-4.0",
+      "attribution": "Jakob Wasserthal, University Hospital Basel (2023), Small subset of TotalSegmentator Dataset, v2.0.1",
+      "source": "https://doi.org/10.5281/zenodo.10047263"
+    },
+    {
+      "files": [
+        "../../anatomy/voxels/README.md",
+        "../../anatomy/voxels/*.vox"
+      ],
+      "spdx": "CC-BY-SA-4.0",
+      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; BodyParts3D, Kousaku Okubo; Cranial Nerves and Foramina, University of Dundee · CAHID; Easy Anat"
+    },
+    {
+      "files": [
+        "../../anatomy/scans/README.md",
+        "../../anatomy/scans/*.bin"
+      ],
+      "spdx": "CC-BY-4.0",
+      "attribution": "B. B. Avants and N. J. Tustison, OASIS30 (TemplateFlow); Jakob Wasserthal and Tugba Akinci D'Antonoli, University Hospital of Basel, TotalSegmentator MRI dataset v3.0.0"
+    },
+    {
+      "files": [
+        "../../anatomy/sections/README.md",
+        "../../anatomy/sections/*.rgb"
+      ],
+      "spdx": "LicenseRef-PublicDomain",
+      "attribution": "Visible Human Project®, courtesy of the U.S. National Library of Medicine",
+      "source": "https://www.nlm.nih.gov/research/visible/visible_human.html"
+    },
+    {
+      "files": [
+        "../../anatomy/radiograph/README.md",
+        "../../anatomy/radiograph/chest.gray",
+        "../../anatomy/radiograph/chest-lat.gray",
+        "../../anatomy/radiograph/elbow-ap.gray",
+        "../../anatomy/radiograph/elbow-lat.gray",
+        "../../anatomy/radiograph/hand.gray",
+        "../../anatomy/radiograph/hand-obl.gray",
+        "../../anatomy/radiograph/knee-ap.gray",
+        "../../anatomy/radiograph/knee-lat.gray"
+      ],
+      "spdx": "CC0-1.0",
+      "attribution": "Stillwaterising; Mikael Häggström"
+    },
+    {
+      "files": [
+        "../../anatomy/radiograph/README.md",
+        "../../anatomy/radiograph/flexion.gray",
+        "../../anatomy/radiograph/extension.gray"
+      ],
+      "spdx": "CC-BY-SA-3.0",
+      "attribution": "Stillwaterising, derivative by F. Lamiot",
+      "source": "https://commons.wikimedia.org/wiki/Special:PermanentLink/853530669"
+    },
+    {
+      "files": [
+        "../../anatomy/radiograph/README.md",
+        "../../anatomy/radiograph/lumbar.gray"
+      ],
+      "spdx": "CC-BY-SA-4.0",
+      "attribution": "FitBro",
+      "source": "https://commons.wikimedia.org/wiki/Special:PermanentLink/1182116137"
+    },
+    {
+      "files": [
+        "../../../../crates/oculum/assets/fonts/NOTICE.md",
+        "../../../../crates/oculum/assets/fonts/*.woff2"
+      ],
+      "spdx": "OFL-1.1",
+      "attribution": "The Geist Project Authors; The Newsreader Project Authors; Adobe (Source Sans 3)"
+    }
+  ]
+}

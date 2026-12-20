@@ -1,0 +1,300 @@
+{
+  "schema": 1,
+  "id": "zoom-bone",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-bone:model",
+      "scenes": [
+        "long-bone",
+        "marrow-cavity",
+        "trabecula",
+        "osteon",
+        "osteocyte"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "bone",
+      "organ": "@zoom-bone.organ",
+      "shader": "zoom-bone:model",
+      "target": {
+        "layer": 0,
+        "exclude": [
+          "cartilage",
+          "disc",
+          "pelvic cavity"
+        ]
+      },
+      "levels": [
+        {
+          "key": "long-bone",
+          "title": "@zoom-bone.long-bone.title",
+          "body": "@zoom-bone.long-bone.body",
+          "scene": "long-bone",
+          "camera": {
+            "yaw": 0.28,
+            "pitch": 0.08,
+            "dist": 4.23,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.03,
+            0.12,
+            0
+          ],
+          "span_m": 0.53,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-bone.long-bone.material-1.name",
+              "note": "@zoom-bone.long-bone.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-bone.long-bone.material-2.name",
+              "note": "@zoom-bone.long-bone.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-bone.long-bone.material-3.name",
+              "note": "@zoom-bone.long-bone.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-bone.long-bone.material-4.name",
+              "note": "@zoom-bone.long-bone.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-bone.long-bone.material-5.name",
+              "note": "@zoom-bone.long-bone.material-5.note"
+            }
+          ]
+        },
+        {
+          "key": "marrow-cavity",
+          "title": "@zoom-bone.marrow-cavity.title",
+          "body": "@zoom-bone.marrow-cavity.body",
+          "scene": "marrow-cavity",
+          "camera": {
+            "yaw": -0.28,
+            "pitch": 0.19,
+            "dist": 3.98,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.29,
+            0.71,
+            -0.06
+          ],
+          "span_m": 0.034,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-bone.marrow-cavity.material-1.name",
+              "note": "@zoom-bone.marrow-cavity.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-bone.marrow-cavity.material-2.name",
+              "note": "@zoom-bone.marrow-cavity.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-bone.marrow-cavity.material-3.name",
+              "note": "@zoom-bone.marrow-cavity.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-bone.marrow-cavity.material-4.name",
+              "note": "@zoom-bone.marrow-cavity.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "trabecula",
+          "title": "@zoom-bone.trabecula.title",
+          "body": "@zoom-bone.trabecula.body",
+          "scene": "trabecula",
+          "camera": {
+            "yaw": -0.25,
+            "pitch": 0.25,
+            "dist": 4.24,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.84,
+            0.12,
+            0.6
+          ],
+          "span_m": 0.0028,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-bone.trabecula.material-1.name",
+              "note": "@zoom-bone.trabecula.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-bone.trabecula.material-2.name",
+              "note": "@zoom-bone.trabecula.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-bone.trabecula.material-3.name",
+              "note": "@zoom-bone.trabecula.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-bone.trabecula.material-4.name",
+              "note": "@zoom-bone.trabecula.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "osteon",
+          "title": "@zoom-bone.osteon.title",
+          "body": "@zoom-bone.osteon.body",
+          "scene": "osteon",
+          "camera": {
+            "yaw": 0.31,
+            "pitch": 0.32,
+            "dist": 4.05,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.29,
+            0,
+            0.37
+          ],
+          "span_m": 0.000295,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-bone.osteon.material-1.name",
+              "note": "@zoom-bone.osteon.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-bone.osteon.material-2.name",
+              "note": "@zoom-bone.osteon.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-bone.osteon.material-3.name",
+              "note": "@zoom-bone.osteon.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-bone.osteon.material-4.name",
+              "note": "@zoom-bone.osteon.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-bone.osteon.material-5.name",
+              "note": "@zoom-bone.osteon.material-5.note"
+            }
+          ]
+        },
+        {
+          "key": "osteocyte",
+          "title": "@zoom-bone.osteocyte.title",
+          "body": "@zoom-bone.osteocyte.body",
+          "scene": "osteocyte",
+          "camera": {
+            "yaw": 0.13,
+            "pitch": 0.24,
+            "dist": 3.97,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0.05
+          ],
+          "span_m": 5.4e-05,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-bone.osteocyte.material-1.name",
+              "note": "@zoom-bone.osteocyte.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-bone.osteocyte.material-2.name",
+              "note": "@zoom-bone.osteocyte.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-bone.osteocyte.material-3.name",
+              "note": "@zoom-bone.osteocyte.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-bone.osteocyte.material-4.name",
+              "note": "@zoom-bone.osteocyte.material-4.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,282 @@
+[
+  {
+    "id": "REG-upper-R",
+    "name": "Right upper eyelid",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.076175,
+        1.58992505,
+        0.07033011
+      ],
+      [
+        0.013825,
+        1.63003767,
+        0.07779589
+      ]
+    ],
+    "vertexCount": 22575,
+    "indexCount": 133200
+  },
+  {
+    "id": "REG-rim-upper-R",
+    "name": "Right upper lid margin",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.04387496,
+        1.58991754,
+        0.07444462
+      ],
+      [
+        -0.01847921,
+        1.59620821,
+        0.07782859
+      ]
+    ],
+    "vertexCount": 1180,
+    "indexCount": 7020
+  },
+  {
+    "id": "REG-lash-upper-R",
+    "name": "Right upper eyelashes",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.04744906,
+        1.59177351,
+        0.07486716
+      ],
+      [
+        -0.01971779,
+        1.60296476,
+        0.08164937
+      ]
+    ],
+    "vertexCount": 9120,
+    "indexCount": 49248
+  },
+  {
+    "id": "REG-lower-R",
+    "name": "Right lower eyelid",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.076175,
+        1.55290139,
+        0.0703301
+      ],
+      [
+        0.013825,
+        1.59136498,
+        0.07786966
+      ]
+    ],
+    "vertexCount": 22575,
+    "indexCount": 133200
+  },
+  {
+    "id": "REG-rim-lower-R",
+    "name": "Right lower lid margin",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.04385689,
+        1.58673131,
+        0.07444467
+      ],
+      [
+        -0.01849328,
+        1.59139228,
+        0.07789562
+      ]
+    ],
+    "vertexCount": 1180,
+    "indexCount": 7020
+  },
+  {
+    "id": "REG-lash-lower-R",
+    "name": "Right lower eyelashes",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.04534432,
+        1.58338344,
+        0.07485666
+      ],
+      [
+        -0.02069329,
+        1.59088564,
+        0.07967925
+      ]
+    ],
+    "vertexCount": 3240,
+    "indexCount": 17496
+  },
+  {
+    "id": "REG-corner-R",
+    "name": "Right lacrimal caruncle",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.02113182,
+        1.58931673,
+        0.07275
+      ],
+      [
+        -0.01791818,
+        1.59105325,
+        0.07565
+      ]
+    ],
+    "vertexCount": 1154,
+    "indexCount": 6912
+  },
+  {
+    "id": "REG-upper-L",
+    "name": "Left upper eyelid",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.013825,
+        1.58992505,
+        0.07033011
+      ],
+      [
+        0.076175,
+        1.63003767,
+        0.07779589
+      ]
+    ],
+    "vertexCount": 22575,
+    "indexCount": 133200
+  },
+  {
+    "id": "REG-rim-upper-L",
+    "name": "Left upper lid margin",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        0.01847921,
+        1.58991754,
+        0.07444462
+      ],
+      [
+        0.04387496,
+        1.59620821,
+        0.07782859
+      ]
+    ],
+    "vertexCount": 1180,
+    "indexCount": 7020
+  },
+  {
+    "id": "REG-lash-upper-L",
+    "name": "Left upper eyelashes",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        0.01971779,
+        1.59177351,
+        0.07486716
+      ],
+      [
+        0.04744906,
+        1.60296476,
+        0.08164937
+      ]
+    ],
+    "vertexCount": 9120,
+    "indexCount": 49248
+  },
+  {
+    "id": "REG-lower-L",
+    "name": "Left lower eyelid",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        -0.013825,
+        1.55290139,
+        0.0703301
+      ],
+      [
+        0.076175,
+        1.59136498,
+        0.07786966
+      ]
+    ],
+    "vertexCount": 22575,
+    "indexCount": 133200
+  },
+  {
+    "id": "REG-rim-lower-L",
+    "name": "Left lower lid margin",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        0.01849328,
+        1.58673131,
+        0.07444467
+      ],
+      [
+        0.04385689,
+        1.59139228,
+        0.07789562
+      ]
+    ],
+    "vertexCount": 1180,
+    "indexCount": 7020
+  },
+  {
+    "id": "REG-lash-lower-L",
+    "name": "Left lower eyelashes",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        0.02069329,
+        1.58338344,
+        0.07485666
+      ],
+      [
+        0.04534432,
+        1.59088564,
+        0.07967925
+      ]
+    ],
+    "vertexCount": 3240,
+    "indexCount": 17496
+  },
+  {
+    "id": "REG-corner-L",
+    "name": "Left lacrimal caruncle",
+    "conceptId": "Illustration",
+    "layer": 12,
+    "bounds": [
+      [
+        0.01791818,
+        1.58931673,
+        0.07275
+      ],
+      [
+        0.02113182,
+        1.59105325,
+        0.07565
+      ]
+    ],
+    "vertexCount": 1154,
+    "indexCount": 6912
+  }
+]

@@ -1,0 +1,142 @@
+[
+  {
+    "id": "REG-face",
+    "name": "Facial skin",
+    "conceptId": "UBERON:0002097",
+    "layer": 14,
+    "bounds": [
+      [
+        -0.09691601,
+        1.49900806,
+        -0.04498838
+      ],
+      [
+        0.09875454,
+        1.73017383,
+        0.12425871
+      ]
+    ],
+    "vertexCount": 20568,
+    "indexCount": 122235
+  },
+  {
+    "id": "REG-hand",
+    "name": "Left hand surface",
+    "conceptId": "FMA7163",
+    "layer": 14,
+    "bounds": [
+      [
+        0.214283,
+        0.72542018,
+        -0.0129621
+      ],
+      [
+        0.33282501,
+        0.8909772,
+        0.108939
+      ]
+    ],
+    "vertexCount": 9328,
+    "indexCount": 55638
+  },
+  {
+    "id": "REG-tip",
+    "name": "Left index fingertip",
+    "conceptId": "FMA7163",
+    "layer": 14,
+    "bounds": [
+      [
+        0.29826784,
+        0.73119909,
+        0.0671681
+      ],
+      [
+        0.31753084,
+        0.77022445,
+        0.08666914
+      ]
+    ],
+    "vertexCount": 795,
+    "indexCount": 4599
+  },
+  {
+    "id": "REG-plate",
+    "name": "Nail plate",
+    "conceptId": "Illustration",
+    "layer": 14,
+    "bounds": [
+      [
+        0.3021,
+        0.74400002,
+        0.08114203
+      ],
+      [
+        0.3132,
+        0.764,
+        0.08740707
+      ]
+    ],
+    "vertexCount": 3960,
+    "indexCount": 23004
+  },
+  {
+    "id": "REG-bed",
+    "name": "Nail bed",
+    "conceptId": "Illustration",
+    "layer": 14,
+    "bounds": [
+      [
+        0.3021,
+        0.74400002,
+        0.08080203
+      ],
+      [
+        0.3132,
+        0.764,
+        0.08682507
+      ]
+    ],
+    "vertexCount": 3960,
+    "indexCount": 23004
+  },
+  {
+    "id": "REG-lunula",
+    "name": "Lunula",
+    "conceptId": "Illustration",
+    "layer": 14,
+    "bounds": [
+      [
+        0.30299273,
+        0.74400002,
+        0.08532768
+      ],
+      [
+        0.31230727,
+        0.74878973,
+        0.08749609
+      ]
+    ],
+    "vertexCount": 640,
+    "indexCount": 3468
+  },
+  {
+    "id": "REG-edge",
+    "name": "Free edge of nail",
+    "conceptId": "Illustration",
+    "layer": 14,
+    "bounds": [
+      [
+        0.30234841,
+        0.76020777,
+        0.08121203
+      ],
+      [
+        0.31295159,
+        0.764,
+        0.0834836
+      ]
+    ],
+    "vertexCount": 441,
+    "indexCount": 2253
+  }
+]

@@ -1,0 +1,466 @@
+{
+  "schema": 1,
+  "id": "zoom-skin",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-skin:model",
+      "scenes": [
+        "hair-bearing-skin",
+        "hair-follicle",
+        "sebaceous-gland",
+        "papillary-dermis",
+        "epidermal-strata",
+        "spinous-keratinocyte"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        },
+        {
+          "key": "material-21",
+          "id": 21
+        },
+        {
+          "key": "material-22",
+          "id": 22
+        },
+        {
+          "key": "material-23",
+          "id": 23
+        },
+        {
+          "key": "material-24",
+          "id": 24
+        },
+        {
+          "key": "material-25",
+          "id": 25
+        },
+        {
+          "key": "material-26",
+          "id": 26
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "skin",
+      "organ": "@zoom-skin.organ",
+      "shader": "zoom-skin:model",
+      "target": {
+        "layer": 14,
+        "stems": [
+          "skin",
+          "hair",
+          "lip",
+          "scalp",
+          "eyebrow"
+        ]
+      },
+      "levels": [
+        {
+          "key": "hair-bearing-skin",
+          "title": "@zoom-skin.hair-bearing-skin.title",
+          "body": "@zoom-skin.hair-bearing-skin.body",
+          "scene": "hair-bearing-skin",
+          "camera": {
+            "yaw": 0.35,
+            "pitch": 0.31,
+            "dist": 4.65,
+            "look": [
+              0,
+              0.04,
+              0
+            ]
+          },
+          "dive": [
+            -0.1,
+            0.04,
+            0.5
+          ],
+          "span_m": 0.0058,
+          "parts": [
+            {
+              "material": "material-3",
+              "name": "@zoom-skin.hair-bearing-skin.material-3.name",
+              "note": "@zoom-skin.hair-bearing-skin.material-3.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-skin.hair-bearing-skin.material-1.name",
+              "note": "@zoom-skin.hair-bearing-skin.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-skin.hair-bearing-skin.material-2.name",
+              "note": "@zoom-skin.hair-bearing-skin.material-2.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-skin.hair-bearing-skin.material-4.name",
+              "note": "@zoom-skin.hair-bearing-skin.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-skin.hair-bearing-skin.material-5.name",
+              "note": "@zoom-skin.hair-bearing-skin.material-5.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-skin.hair-bearing-skin.material-8.name",
+              "note": "@zoom-skin.hair-bearing-skin.material-8.note"
+            }
+          ]
+        },
+        {
+          "key": "hair-follicle",
+          "title": "@zoom-skin.hair-follicle.title",
+          "body": "@zoom-skin.hair-follicle.body",
+          "scene": "hair-follicle",
+          "camera": {
+            "yaw": 0.24,
+            "pitch": 0.09,
+            "dist": 4.32,
+            "look": [
+              -0.055,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.353,
+            0.28,
+            0.13
+          ],
+          "span_m": 0.0043,
+          "parts": [
+            {
+              "material": "material-6",
+              "name": "@zoom-skin.hair-follicle.material-6.name",
+              "note": "@zoom-skin.hair-follicle.material-6.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-skin.hair-follicle.material-5.name",
+              "note": "@zoom-skin.hair-follicle.material-5.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-skin.hair-follicle.material-9.name",
+              "note": "@zoom-skin.hair-follicle.material-9.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-skin.hair-follicle.material-10.name",
+              "note": "@zoom-skin.hair-follicle.material-10.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-skin.hair-follicle.material-11.name",
+              "note": "@zoom-skin.hair-follicle.material-11.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-skin.hair-follicle.material-7.name",
+              "note": "@zoom-skin.hair-follicle.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "sebaceous-gland",
+          "title": "@zoom-skin.sebaceous-gland.title",
+          "body": "@zoom-skin.sebaceous-gland.body",
+          "scene": "sebaceous-gland",
+          "camera": {
+            "yaw": 0.19,
+            "pitch": 0.18,
+            "dist": 4.12,
+            "look": [
+              0,
+              0.01,
+              0
+            ]
+          },
+          "dive": [
+            -0.164,
+            0.753,
+            0.164
+          ],
+          "span_m": 0.00121,
+          "parts": [
+            {
+              "material": "material-13",
+              "name": "@zoom-skin.sebaceous-gland.material-13.name",
+              "note": "@zoom-skin.sebaceous-gland.material-13.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-skin.sebaceous-gland.material-7.name",
+              "note": "@zoom-skin.sebaceous-gland.material-7.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-skin.sebaceous-gland.material-12.name",
+              "note": "@zoom-skin.sebaceous-gland.material-12.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-skin.sebaceous-gland.material-14.name",
+              "note": "@zoom-skin.sebaceous-gland.material-14.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-skin.sebaceous-gland.material-1.name",
+              "note": "@zoom-skin.sebaceous-gland.material-1.note"
+            }
+          ]
+        },
+        {
+          "key": "papillary-dermis",
+          "title": "@zoom-skin.papillary-dermis.title",
+          "body": "@zoom-skin.papillary-dermis.body",
+          "scene": "papillary-dermis",
+          "camera": {
+            "yaw": 0.2,
+            "pitch": 0.17,
+            "dist": 4.23,
+            "look": [
+              0,
+              0,
+              0.08
+            ]
+          },
+          "dive": [
+            0.025,
+            0.326,
+            0.405
+          ],
+          "span_m": 0.00036,
+          "parts": [
+            {
+              "material": "material-2",
+              "name": "@zoom-skin.papillary-dermis.material-2.name",
+              "note": "@zoom-skin.papillary-dermis.material-2.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-skin.papillary-dermis.material-8.name",
+              "note": "@zoom-skin.papillary-dermis.material-8.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-skin.papillary-dermis.material-16.name",
+              "note": "@zoom-skin.papillary-dermis.material-16.note"
+            },
+            {
+              "material": "material-17",
+              "name": "@zoom-skin.papillary-dermis.material-17.name",
+              "note": "@zoom-skin.papillary-dermis.material-17.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-skin.papillary-dermis.material-15.name",
+              "note": "@zoom-skin.papillary-dermis.material-15.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-skin.papillary-dermis.material-1.name",
+              "note": "@zoom-skin.papillary-dermis.material-1.note"
+            }
+          ]
+        },
+        {
+          "key": "epidermal-strata",
+          "title": "@zoom-skin.epidermal-strata.title",
+          "body": "@zoom-skin.epidermal-strata.body",
+          "scene": "epidermal-strata",
+          "camera": {
+            "yaw": 0.265,
+            "pitch": 0.22,
+            "dist": 4.3,
+            "look": [
+              0,
+              -0.043,
+              0.075
+            ]
+          },
+          "dive": [
+            0.117,
+            -0.035,
+            0.399
+          ],
+          "span_m": 0.000143,
+          "parts": [
+            {
+              "material": "material-18",
+              "name": "@zoom-skin.epidermal-strata.material-18.name",
+              "note": "@zoom-skin.epidermal-strata.material-18.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-skin.epidermal-strata.material-19.name",
+              "note": "@zoom-skin.epidermal-strata.material-19.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-skin.epidermal-strata.material-20.name",
+              "note": "@zoom-skin.epidermal-strata.material-20.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-skin.epidermal-strata.material-21.name",
+              "note": "@zoom-skin.epidermal-strata.material-21.note"
+            },
+            {
+              "material": "material-22",
+              "name": "@zoom-skin.epidermal-strata.material-22.name",
+              "note": "@zoom-skin.epidermal-strata.material-22.note"
+            }
+          ]
+        },
+        {
+          "key": "spinous-keratinocyte",
+          "title": "@zoom-skin.spinous-keratinocyte.title",
+          "body": "@zoom-skin.spinous-keratinocyte.body",
+          "scene": "spinous-keratinocyte",
+          "camera": {
+            "yaw": 0.175,
+            "pitch": 0.119,
+            "dist": 3.92,
+            "look": [
+              0,
+              0,
+              0.038
+            ]
+          },
+          "dive": [
+            0.806,
+            0,
+            0.105
+          ],
+          "span_m": 2.6e-05,
+          "parts": [
+            {
+              "material": "material-23",
+              "name": "@zoom-skin.spinous-keratinocyte.material-23.name",
+              "note": "@zoom-skin.spinous-keratinocyte.material-23.note"
+            },
+            {
+              "material": "material-22",
+              "name": "@zoom-skin.spinous-keratinocyte.material-22.name",
+              "note": "@zoom-skin.spinous-keratinocyte.material-22.note"
+            },
+            {
+              "material": "material-24",
+              "name": "@zoom-skin.spinous-keratinocyte.material-24.name",
+              "note": "@zoom-skin.spinous-keratinocyte.material-24.note"
+            },
+            {
+              "material": "material-26",
+              "name": "@zoom-skin.spinous-keratinocyte.material-26.name",
+              "note": "@zoom-skin.spinous-keratinocyte.material-26.note"
+            },
+            {
+              "material": "material-25",
+              "name": "@zoom-skin.spinous-keratinocyte.material-25.name",
+              "note": "@zoom-skin.spinous-keratinocyte.material-25.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

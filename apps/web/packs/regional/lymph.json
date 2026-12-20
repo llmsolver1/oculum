@@ -1,0 +1,82 @@
+[
+  {
+    "id": "REG-duct",
+    "name": "Thoracic duct",
+    "conceptId": "Illustration",
+    "layer": 11,
+    "bounds": [
+      [
+        -0.00792985,
+        1.10579395,
+        -0.04367516
+      ],
+      [
+        0.04074093,
+        1.44533968,
+        0.01044015
+      ]
+    ],
+    "vertexCount": 3870,
+    "indexCount": 23112
+  },
+  {
+    "id": "REG-cistern",
+    "name": "Cisterna chyli",
+    "conceptId": "Illustration",
+    "layer": 11,
+    "bounds": [
+      [
+        -0.00929349,
+        1.0940237,
+        -0.0261
+      ],
+      [
+        -0.00270651,
+        1.11797631,
+        -0.0199
+      ]
+    ],
+    "vertexCount": 1154,
+    "indexCount": 6912
+  },
+  {
+    "id": "REG-trunk-0",
+    "name": "Right lumbar lymphatic trunk",
+    "conceptId": "Illustration",
+    "layer": 11,
+    "bounds": [
+      [
+        -0.02218771,
+        1.06751668,
+        -0.02421866
+      ],
+      [
+        -0.004983,
+        1.10080981,
+        -0.0151121
+      ]
+    ],
+    "vertexCount": 420,
+    "indexCount": 2460
+  },
+  {
+    "id": "REG-trunk-1",
+    "name": "Left lumbar lymphatic trunk",
+    "conceptId": "Illustration",
+    "layer": 11,
+    "bounds": [
+      [
+        -0.007017,
+        1.06751668,
+        -0.02421866
+      ],
+      [
+        0.01018771,
+        1.10080981,
+        -0.0151121
+      ]
+    ],
+    "vertexCount": 420,
+    "indexCount": 2460
+  }
+]

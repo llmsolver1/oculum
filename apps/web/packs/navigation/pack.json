@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "navigation",
+  "version": "1.0.0",
+  "licences": [
+    {"files":["pack.json","text/en.json"],"spdx":"MIT","attribution":"OCULUM authors"}
+  ],
+  "atlas_navigation": [
+    {"key":"inside","nearby":"@nav.nearby","more":"@nav.more","all":"@nav.all","notes":"@nav.notes","sources":"@nav.sources","fewer":"@nav.fewer"}
+  ]
+}

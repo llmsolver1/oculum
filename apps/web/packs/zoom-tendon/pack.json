@@ -1,0 +1,230 @@
+{
+  "schema": 1,
+  "id": "zoom-tendon",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-tendon:model",
+      "scenes": [
+        "myotendinous-junction",
+        "tendon-fascicles",
+        "parallel-collagen",
+        "collagen-fibrils"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "tendon",
+      "organ": "@zoom-tendon.organ",
+      "shader": "zoom-tendon:model",
+      "target": {
+        "layer": 1,
+        "also": [
+          2
+        ],
+        "stems": [
+          "tendon",
+          "achilles",
+          "calcaneal tendon"
+        ],
+        "priority": 1
+      },
+      "levels": [
+        {
+          "key": "myotendinous-junction",
+          "title": "@zoom-tendon.myotendinous-junction.title",
+          "body": "@zoom-tendon.myotendinous-junction.body",
+          "scene": "myotendinous-junction",
+          "camera": {
+            "yaw": 0.3,
+            "pitch": 0.16,
+            "dist": 4.21,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.55,
+            0.29
+          ],
+          "span_m": 0.0011,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-tendon.myotendinous-junction.material-1.name",
+              "note": "@zoom-tendon.myotendinous-junction.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-tendon.myotendinous-junction.material-2.name",
+              "note": "@zoom-tendon.myotendinous-junction.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-tendon.myotendinous-junction.material-3.name",
+              "note": "@zoom-tendon.myotendinous-junction.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "tendon-fascicles",
+          "title": "@zoom-tendon.tendon-fascicles.title",
+          "body": "@zoom-tendon.tendon-fascicles.body",
+          "scene": "tendon-fascicles",
+          "camera": {
+            "yaw": 0.38,
+            "pitch": 0.53,
+            "dist": 4.33,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.05,
+            0.44,
+            0.17
+          ],
+          "span_m": 0.00079,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-tendon.tendon-fascicles.material-1.name",
+              "note": "@zoom-tendon.tendon-fascicles.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-tendon.tendon-fascicles.material-2.name",
+              "note": "@zoom-tendon.tendon-fascicles.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-tendon.tendon-fascicles.material-3.name",
+              "note": "@zoom-tendon.tendon-fascicles.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-tendon.tendon-fascicles.material-4.name",
+              "note": "@zoom-tendon.tendon-fascicles.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "parallel-collagen",
+          "title": "@zoom-tendon.parallel-collagen.title",
+          "body": "@zoom-tendon.parallel-collagen.body",
+          "scene": "parallel-collagen",
+          "camera": {
+            "yaw": 0.24,
+            "pitch": 0.14,
+            "dist": 4.16,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.17,
+            0.23,
+            0.25
+          ],
+          "span_m": 0.000158,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-tendon.parallel-collagen.material-1.name",
+              "note": "@zoom-tendon.parallel-collagen.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-tendon.parallel-collagen.material-2.name",
+              "note": "@zoom-tendon.parallel-collagen.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-tendon.parallel-collagen.material-3.name",
+              "note": "@zoom-tendon.parallel-collagen.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "collagen-fibrils",
+          "title": "@zoom-tendon.collagen-fibrils.title",
+          "body": "@zoom-tendon.collagen-fibrils.body",
+          "scene": "collagen-fibrils",
+          "camera": {
+            "yaw": 0.33,
+            "pitch": 0.23,
+            "dist": 4.02,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.36,
+            0.19
+          ],
+          "span_m": 5.4e-07,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-tendon.collagen-fibrils.material-1.name",
+              "note": "@zoom-tendon.collagen-fibrils.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-tendon.collagen-fibrils.material-2.name",
+              "note": "@zoom-tendon.collagen-fibrils.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-tendon.collagen-fibrils.material-3.name",
+              "note": "@zoom-tendon.collagen-fibrils.material-3.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

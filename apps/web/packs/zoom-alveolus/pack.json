@@ -1,0 +1,250 @@
+{
+  "schema": 1,
+  "id": "zoom-alveolus",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-alveolus:model",
+      "scenes": [
+        "pulmonary-lobule",
+        "alveolus",
+        "air-blood-barrier"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "alveolus",
+      "organ": "@zoom-alveolus.organ",
+      "shader": "zoom-alveolus:model",
+      "target": {
+        "layer": 7,
+        "stems": [
+          "alveol",
+          "lobule"
+        ],
+        "priority": 1
+      },
+      "levels": [
+        {
+          "key": "pulmonary-lobule",
+          "title": "@zoom-alveolus.pulmonary-lobule.title",
+          "body": "@zoom-alveolus.pulmonary-lobule.body",
+          "scene": "pulmonary-lobule",
+          "camera": {
+            "yaw": 0.18,
+            "pitch": 0.23,
+            "dist": 4.37,
+            "look": [
+              0,
+              -0.01,
+              0
+            ]
+          },
+          "dive": [
+            -0.42,
+            -0.14,
+            0.42
+          ],
+          "span_m": 0.024,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-alveolus.pulmonary-lobule.material-1.name",
+              "note": "@zoom-alveolus.pulmonary-lobule.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-alveolus.pulmonary-lobule.material-2.name",
+              "note": "@zoom-alveolus.pulmonary-lobule.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-alveolus.pulmonary-lobule.material-3.name",
+              "note": "@zoom-alveolus.pulmonary-lobule.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-alveolus.pulmonary-lobule.material-4.name",
+              "note": "@zoom-alveolus.pulmonary-lobule.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "alveolus",
+          "title": "@zoom-alveolus.alveolus.title",
+          "body": "@zoom-alveolus.alveolus.body",
+          "scene": "alveolus",
+          "camera": {
+            "yaw": 0.17,
+            "pitch": 0.12,
+            "dist": 4.42,
+            "look": [
+              0,
+              0,
+              -0.13
+            ]
+          },
+          "dive": [
+            0.19,
+            0.16,
+            -0.63
+          ],
+          "span_m": 0.00048,
+          "parts": [
+            {
+              "material": "material-5",
+              "name": "@zoom-alveolus.alveolus.material-5.name",
+              "note": "@zoom-alveolus.alveolus.material-5.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-alveolus.alveolus.material-6.name",
+              "note": "@zoom-alveolus.alveolus.material-6.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-alveolus.alveolus.material-7.name",
+              "note": "@zoom-alveolus.alveolus.material-7.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-alveolus.alveolus.material-8.name",
+              "note": "@zoom-alveolus.alveolus.material-8.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-alveolus.alveolus.material-10.name",
+              "note": "@zoom-alveolus.alveolus.material-10.note"
+            }
+          ]
+        },
+        {
+          "key": "air-blood-barrier",
+          "title": "@zoom-alveolus.air-blood-barrier.title",
+          "body": "@zoom-alveolus.air-blood-barrier.body",
+          "scene": "air-blood-barrier",
+          "camera": {
+            "yaw": 0.15,
+            "pitch": 0.14,
+            "dist": 4.03,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.4,
+            0.15
+          ],
+          "span_m": 2.6e-05,
+          "parts": [
+            {
+              "material": "material-14",
+              "name": "@zoom-alveolus.air-blood-barrier.material-14.name",
+              "note": "@zoom-alveolus.air-blood-barrier.material-14.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-alveolus.air-blood-barrier.material-13.name",
+              "note": "@zoom-alveolus.air-blood-barrier.material-13.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-alveolus.air-blood-barrier.material-12.name",
+              "note": "@zoom-alveolus.air-blood-barrier.material-12.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-alveolus.air-blood-barrier.material-11.name",
+              "note": "@zoom-alveolus.air-blood-barrier.material-11.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-alveolus.air-blood-barrier.material-15.name",
+              "note": "@zoom-alveolus.air-blood-barrier.material-15.note"
+            }
+          ]
+        }
+      ],
+      "diagram": {
+        "diagram": "lung",
+        "label": "@zoom-alveolus.diagram"
+      }
+    }
+  ]
+}

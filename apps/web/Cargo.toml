@@ -1,0 +1,20 @@
+[package]
+name = "oculum-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "OCULUM in the browser: thin wasm32 entry over the Rune app"
+
+[lib]
+name = "oculum_web"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+oculum = { path = "../../crates/oculum" }
+
+[features]
+review = ["oculum/review"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

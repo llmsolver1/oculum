@@ -1,0 +1,62 @@
+{
+  "skeletal": {
+    "url": "https://easyanat.com/assets/lod/squelette_v2.glb?v=81f4c86764",
+    "sha256": "49112641539b251de33d8ff5a1e05483d2ad1fa669ac8099102bd69cc26ff48d"
+  },
+  "muscular": {
+    "url": "https://easyanat.com/assets/lod/muscles_corps.glb?v=a03d716801",
+    "sha256": "af6b4cd4b07a6064d771888f119c35cab1bd43e01084b97d2483425f0e9a85fe"
+  },
+  "connective": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_articulations.glb?v=fa1f47e12f",
+    "sha256": "7b0ae1a85f3fc3c402909deb4613119bea3edd522c86c66bfe8c2edba660becd"
+  },
+  "arterial": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_arteres.glb?v=6446061445",
+    "sha256": "e3b570ab93c9474b0e7a28f2481835981bdb7cebf645899926169a2307088f0f"
+  },
+  "venous": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_veines.glb?v=9fe0a138b8",
+    "sha256": "8a7107bf8245c39b52f39f2671798dc1295908b8da583929c6207ba8fa5ec7ea"
+  },
+  "cardiac": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_coeur.glb?v=7b534a56bd",
+    "sha256": "321d200c6a0ad738a37b8a99c57dcc53deb2dbcf6168927db50d2700868cb989"
+  },
+  "nervous": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_encephale.glb?v=6d51b6753b",
+    "sha256": "1bdd74d1dc60845c198d026a3c66b08e4e73189346f25063f32a7395bd7f6210"
+  },
+  "respiratory": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_respiratoire.glb?v=20cc3bfde1",
+    "sha256": "88b30a8feb8870fd500f895054036f406c9aeaf16e9a93d40a048cd0226b58b9"
+  },
+  "digestive": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_digestif.glb?v=3c3d5cfd3a",
+    "sha256": "d1c083fe6c34d095b19cc6223317c84e564963da2def78151fbef31a9c9e7ffd"
+  },
+  "endocrine": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_endocrine.glb?v=e26c954c10",
+    "sha256": "62077c4097c0ebf2a79c904b9ccf963adce4c0b842c9049f2d0ee322cb93da13"
+  },
+  "lymphatic": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_lymphatique.glb?v=68a9d49589",
+    "sha256": "ca9f65bcc5feaa20b2d9b516d0dc0842c7d7b14b522db3096a1ed053b0a54598"
+  },
+  "sensory": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_sens.glb?v=8bf326a61e",
+    "sha256": "d4d9c3df97c0f6b5947b003e706b26e1bc974132c945f3ef888127d17bbf3b8b"
+  },
+  "reproductive": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_genital.glb?v=6205ec0acf",
+    "sha256": "0ab7835757c79dc4b838f81feee7b6661b67de31ac07656be827e84c41f03d03"
+  },
+  "attachments": {
+    "url": "https://easyanat.com/assets/lod/insertions_corps.glb?v=bb5b5c689e",
+    "sha256": "f481b7c4298fa246a4a1dddfa1ba2cc1c11dbad71e307999355458e00c999396"
+  },
+  "peripheral": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_nerfs.glb?v=5981cadec6",
+    "sha256": "0121d3519e9455b9c40a59313b28d264bf100d4b6b68f0783362f8e8e1d5f9d1"
+  }
+}

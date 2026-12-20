@@ -1,0 +1,9 @@
+[package]
+name = "oculum-serve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Tiny zero-dependency Rust static server for the OCULUM web bundle (correct wasm MIME, HTTP/1.1)"
+
+[dependencies]

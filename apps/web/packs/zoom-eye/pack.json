@@ -1,0 +1,848 @@
+{
+  "schema": 1,
+  "id": "zoom-eye",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-eye:model",
+      "scenes": [
+        "eyeball",
+        "optic-chiasm",
+        "optic-nerve",
+        "retina",
+        "ganglion-cell",
+        "cone-bipolar-cell",
+        "aii-amacrine-cell",
+        "bipolar-cell",
+        "photoreceptor",
+        "rod-synapse",
+        "outer-segment",
+        "membrane-disc",
+        "rhodopsin",
+        "retinal",
+        "visual-pathway"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        },
+        {
+          "key": "material-21",
+          "id": 21
+        },
+        {
+          "key": "material-22",
+          "id": 22
+        },
+        {
+          "key": "material-23",
+          "id": 23
+        },
+        {
+          "key": "material-24",
+          "id": 24
+        },
+        {
+          "key": "material-25",
+          "id": 25
+        },
+        {
+          "key": "material-26",
+          "id": 26
+        },
+        {"key":"ciliary-body","id":27},
+        {"key":"disc","id":28},
+        {"key":"light","id":29},
+        {"key":"septa","id":30},
+        {"key":"cones","id":31},
+        {"key":"nuclear","id":32},
+        {"key":"mitochondria","id":33},
+        {"key":"paired-nerves","id":34},
+        {"key":"tracts","id":35},
+        {"key":"geniculate","id":36},
+        {"key":"temporal-radiation","id":37},
+        {"key":"parietal-radiation","id":38},
+        {"key":"calcarine","id":39},
+        {"key":"crossing","id":40}
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "eye",
+      "organ": "@zoom-eye.organ",
+      "shader": "zoom-eye:model",
+      "branches": ["visual-clinic"],
+      "target": {
+        "layer": 12,
+        "also": [
+          15
+        ],
+        "stems": [
+          "eye",
+          "retina",
+          "cornea",
+          "iris",
+          "vitreous",
+          "sclera",
+          "lens",
+          "optic nerve",
+          "optic chiasm",
+          "choroid"
+        ],
+        "priority": 1
+      },
+      "levels": [
+        {
+          "key": "eyeball",
+          "title": "@zoom-eye.eyeball.title",
+          "body": "@zoom-eye.eyeball.body",
+          "scene": "eyeball",
+          "crossfade": true,
+          "camera": {
+            "yaw": -0.18,
+            "pitch": 0.14,
+            "dist": 4.05,
+            "look": [
+              0.05,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.86,
+            -0.15,
+            0
+          ],
+          "span_m": 0.033,
+          "parts": [
+            {"material":"light","name":"@zoom-eye.light","note":"@zoom-eye.light.note"},
+            {"material":"ciliary-body","name":"@zoom-eye.ciliary","note":"@zoom-eye.ciliary.note"},
+            {"material":"disc","name":"@zoom-eye.disc","note":"@zoom-eye.disc.note"},
+            {
+              "material": "material-4",
+              "name": "@zoom-eye.eyeball.material-4.name",
+              "note": "@zoom-eye.eyeball.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-eye.eyeball.material-5.name",
+              "note": "@zoom-eye.eyeball.material-5.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-eye.eyeball.material-6.name",
+              "note": "@zoom-eye.eyeball.material-6.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-eye.eyeball.material-3.name",
+              "note": "@zoom-eye.eyeball.material-3.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-eye.eyeball.material-2.name",
+              "note": "@zoom-eye.eyeball.material-2.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-eye.eyeball.material-1.name",
+              "note": "@zoom-eye.eyeball.material-1.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-eye.eyeball.material-7.name",
+              "note": "@zoom-eye.eyeball.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "visual-pathway",
+          "title": "@zoom-eye.pathway.title",
+          "body": "@zoom-eye.pathway.body",
+          "scene": "visual-pathway",
+          "camera": {"yaw":0.04,"pitch":-0.18,"dist":4.05,"look":[0,-0.01,0]},
+          "dive": [0,0.304,0.09],
+          "span_m": 0.196,
+          "parts": [
+            {"material":"paired-nerves","name":"@zoom-eye.pathway.nerves","note":"@zoom-eye.pathway.nerves.note"},
+            {"material":"crossing","name":"@zoom-eye.pathway.crossing","note":"@zoom-eye.pathway.crossing.note"},
+            {"material":"tracts","name":"@zoom-eye.pathway.tracts","note":"@zoom-eye.pathway.tracts.note"},
+            {"material":"geniculate","name":"@zoom-eye.pathway.lgn","note":"@zoom-eye.pathway.lgn.note"},
+            {"material":"temporal-radiation","name":"@zoom-eye.pathway.temporal","note":"@zoom-eye.pathway.temporal.note"},
+            {"material":"parietal-radiation","name":"@zoom-eye.pathway.parietal","note":"@zoom-eye.pathway.parietal.note"},
+            {"material":"calcarine","name":"@zoom-eye.pathway.cortex","note":"@zoom-eye.pathway.cortex.note"}
+          ]
+        },
+        {
+          "key": "optic-chiasm",
+          "title": "@zoom-eye.optic-chiasm.title",
+          "body": "@zoom-eye.optic-chiasm.body",
+          "scene": "optic-chiasm",
+          "camera": {
+            "yaw": 0.09,
+            "pitch": 0.17,
+            "dist": 4.27,
+            "look": [
+              0,
+              0.07,
+              0
+            ]
+          },
+          "dive": [
+            0.402,
+            0.439,
+            0.042
+          ],
+          "span_m": 0.045,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-eye.optic-chiasm.material-1.name",
+              "note": "@zoom-eye.optic-chiasm.material-1.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-eye.optic-chiasm.material-8.name",
+              "note": "@zoom-eye.optic-chiasm.material-8.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-eye.optic-chiasm.material-7.name",
+              "note": "@zoom-eye.optic-chiasm.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "optic-nerve",
+          "title": "@zoom-eye.optic-nerve.title",
+          "body": "@zoom-eye.optic-nerve.body",
+          "scene": "optic-nerve",
+          "crossfade": true,
+          "camera": {
+            "yaw": 0.68,
+            "pitch": 0.38,
+            "dist": 4.12,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.2,
+            0,
+            0.76
+          ],
+          "span_m": 0.0075,
+          "parts": [
+            {"material":"septa","name":"@zoom-eye.septa","note":"@zoom-eye.septa.note"},
+            {
+              "material": "material-7",
+              "name": "@zoom-eye.optic-nerve.material-7.name",
+              "note": "@zoom-eye.optic-nerve.material-7.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-eye.optic-nerve.material-9.name",
+              "note": "@zoom-eye.optic-nerve.material-9.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-eye.optic-nerve.material-10.name",
+              "note": "@zoom-eye.optic-nerve.material-10.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-eye.optic-nerve.material-1.name",
+              "note": "@zoom-eye.optic-nerve.material-1.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-eye.optic-nerve.material-4.name",
+              "note": "@zoom-eye.optic-nerve.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "retina",
+          "title": "@zoom-eye.retina.title",
+          "body": "@zoom-eye.retina.body",
+          "scene": "retina",
+          "camera": {
+            "yaw": 0.34,
+            "pitch": 0.16,
+            "dist": 4.1,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.61,
+            0.242
+          ],
+          "span_m": 0.00032,
+          "parts": [
+            {"material":"cones","name":"@zoom-eye.cones","note":"@zoom-eye.cones.note"},
+            {"material":"nuclear","name":"@zoom-eye.nuclear","note":"@zoom-eye.nuclear.note"},
+            {"material":"material-17","name":"@zoom-eye.amacrine","note":"@zoom-eye.amacrine.note"},
+            {
+              "material": "material-2",
+              "name": "@zoom-eye.retina.material-2.name",
+              "note": "@zoom-eye.retina.material-2.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-eye.retina.material-11.name",
+              "note": "@zoom-eye.retina.material-11.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-eye.retina.material-14.name",
+              "note": "@zoom-eye.retina.material-14.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-eye.retina.material-12.name",
+              "note": "@zoom-eye.retina.material-12.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-eye.retina.material-13.name",
+              "note": "@zoom-eye.retina.material-13.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-eye.retina.material-7.name",
+              "note": "@zoom-eye.retina.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "ganglion-cell",
+          "title": "@zoom-eye.ganglion-cell.title",
+          "body": "@zoom-eye.ganglion-cell.body",
+          "scene": "ganglion-cell",
+          "camera": {
+            "yaw": 0.33,
+            "pitch": 0.45,
+            "dist": 4,
+            "look": [
+              0,
+              -0.03,
+              0
+            ]
+          },
+          "dive": [
+            0.315,
+            0.447,
+            0.401
+          ],
+          "span_m": 0.00011,
+          "parts": [
+            {"material":"material-16","name":"@zoom-eye.cone-input","note":"@zoom-eye.cone-input.note"},
+            {
+              "material": "material-15",
+              "name": "@zoom-eye.ganglion-cell.material-15.name",
+              "note": "@zoom-eye.ganglion-cell.material-15.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-eye.ganglion-cell.material-13.name",
+              "note": "@zoom-eye.ganglion-cell.material-13.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-eye.ganglion-cell.material-7.name",
+              "note": "@zoom-eye.ganglion-cell.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "cone-bipolar-cell",
+          "title": "@zoom-eye.cone-bipolar-cell.title",
+          "body": "@zoom-eye.cone-bipolar-cell.body",
+          "scene": "cone-bipolar-cell",
+          "camera": {
+            "yaw": 0.28,
+            "pitch": 0.16,
+            "dist": 4.07,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.55,
+            -0.81,
+            0.12
+          ],
+          "span_m": 9.1e-05,
+          "parts": [
+            {
+              "material": "material-15",
+              "name": "@zoom-eye.cone-bipolar-cell.material-15.name",
+              "note": "@zoom-eye.cone-bipolar-cell.material-15.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-eye.cone-bipolar-cell.material-12.name",
+              "note": "@zoom-eye.cone-bipolar-cell.material-12.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-eye.cone-bipolar-cell.material-7.name",
+              "note": "@zoom-eye.cone-bipolar-cell.material-7.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-eye.cone-bipolar-cell.material-16.name",
+              "note": "@zoom-eye.cone-bipolar-cell.material-16.note"
+            },
+            {
+              "material": "material-17",
+              "name": "@zoom-eye.cone-bipolar-cell.material-17.name",
+              "note": "@zoom-eye.cone-bipolar-cell.material-17.note"
+            }
+          ]
+        },
+        {
+          "key": "aii-amacrine-cell",
+          "title": "@zoom-eye.aii-amacrine-cell.title",
+          "body": "@zoom-eye.aii-amacrine-cell.body",
+          "scene": "aii-amacrine-cell",
+          "camera": {
+            "yaw": -0.27,
+            "pitch": 0.29,
+            "dist": 3.92,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.309,
+            -0.502,
+            0.382
+          ],
+          "span_m": 6.5e-05,
+          "parts": [
+            {"material":"material-16","name":"@zoom-eye.rod-input","note":"@zoom-eye.rod-input.note"},
+            {
+              "material": "material-17",
+              "name": "@zoom-eye.aii-amacrine-cell.material-17.name",
+              "note": "@zoom-eye.aii-amacrine-cell.material-17.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-eye.aii-amacrine-cell.material-18.name",
+              "note": "@zoom-eye.aii-amacrine-cell.material-18.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-eye.aii-amacrine-cell.material-15.name",
+              "note": "@zoom-eye.aii-amacrine-cell.material-15.note"
+            }
+          ]
+        },
+        {
+          "key": "bipolar-cell",
+          "title": "@zoom-eye.bipolar-cell.title",
+          "body": "@zoom-eye.bipolar-cell.body",
+          "scene": "bipolar-cell",
+          "camera": {
+            "yaw": 0.19,
+            "pitch": 0.27,
+            "dist": 4.27,
+            "look": [
+              0,
+              0.05,
+              0
+            ]
+          },
+          "dive": [
+            0.65,
+            0.91,
+            0
+          ],
+          "span_m": 8.6e-05,
+          "parts": [
+            {
+              "material": "material-11",
+              "name": "@zoom-eye.bipolar-cell.material-11.name",
+              "note": "@zoom-eye.bipolar-cell.material-11.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-eye.bipolar-cell.material-15.name",
+              "note": "@zoom-eye.bipolar-cell.material-15.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-eye.bipolar-cell.material-12.name",
+              "note": "@zoom-eye.bipolar-cell.material-12.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-eye.bipolar-cell.material-7.name",
+              "note": "@zoom-eye.bipolar-cell.material-7.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-eye.bipolar-cell.material-16.name",
+              "note": "@zoom-eye.bipolar-cell.material-16.note"
+            }
+          ]
+        },
+        {
+          "key": "photoreceptor",
+          "title": "@zoom-eye.photoreceptor.title",
+          "body": "@zoom-eye.photoreceptor.body",
+          "scene": "photoreceptor",
+          "camera": {
+            "yaw": 0.32,
+            "pitch": 0.08,
+            "dist": 4.13,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.88,
+            0.11
+          ],
+          "span_m": 7.1e-05,
+          "parts": [
+            {"material":"mitochondria","name":"@zoom-eye.mito","note":"@zoom-eye.mito.note"},
+            {"material":"material-12","name":"@zoom-eye.dendrite","note":"@zoom-eye.dendrite.note"},
+            {
+              "material": "material-11",
+              "name": "@zoom-eye.photoreceptor.material-11.name",
+              "note": "@zoom-eye.photoreceptor.material-11.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-eye.photoreceptor.material-19.name",
+              "note": "@zoom-eye.photoreceptor.material-19.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-eye.photoreceptor.material-20.name",
+              "note": "@zoom-eye.photoreceptor.material-20.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-eye.photoreceptor.material-16.name",
+              "note": "@zoom-eye.photoreceptor.material-16.note"
+            }
+          ]
+        },
+        {
+          "key": "rod-synapse",
+          "title": "@zoom-eye.rod-synapse.title",
+          "body": "@zoom-eye.rod-synapse.body",
+          "scene": "rod-synapse",
+          "crossfade": true,
+          "camera": {
+            "yaw": 0.21,
+            "pitch": -0.14,
+            "dist": 3.97,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.41,
+            0.11
+          ],
+          "span_m": 5.2e-06,
+          "parts": [
+            {
+              "material": "material-16",
+              "name": "@zoom-eye.rod-synapse.material-16.name",
+              "note": "@zoom-eye.rod-synapse.material-16.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-eye.rod-synapse.material-21.name",
+              "note": "@zoom-eye.rod-synapse.material-21.note"
+            },
+            {
+              "material": "material-22",
+              "name": "@zoom-eye.rod-synapse.material-22.name",
+              "note": "@zoom-eye.rod-synapse.material-22.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-eye.rod-synapse.material-12.name",
+              "note": "@zoom-eye.rod-synapse.material-12.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-eye.rod-synapse.material-15.name",
+              "note": "@zoom-eye.rod-synapse.material-15.note"
+            }
+          ]
+        },
+        {
+          "key": "outer-segment",
+          "title": "@zoom-eye.outer-segment.title",
+          "body": "@zoom-eye.outer-segment.body",
+          "scene": "outer-segment",
+          "camera": {
+            "yaw": 0.39,
+            "pitch": 0.31,
+            "dist": 4.03,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.19,
+            0.47
+          ],
+          "span_m": 4.1e-06,
+          "parts": [
+            {
+              "material": "material-19",
+              "name": "@zoom-eye.outer-segment.material-19.name",
+              "note": "@zoom-eye.outer-segment.material-19.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-eye.outer-segment.material-11.name",
+              "note": "@zoom-eye.outer-segment.material-11.note"
+            }
+          ]
+        },
+        {
+          "key": "membrane-disc",
+          "title": "@zoom-eye.membrane-disc.title",
+          "body": "@zoom-eye.membrane-disc.body",
+          "scene": "membrane-disc",
+          "camera": {
+            "yaw": 0.29,
+            "pitch": 0.67,
+            "dist": 3.81,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.19,
+            0.12,
+            0.18
+          ],
+          "span_m": 2.6e-06,
+          "parts": [
+            {
+              "material": "material-11",
+              "name": "@zoom-eye.membrane-disc.material-11.name",
+              "note": "@zoom-eye.membrane-disc.material-11.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-eye.membrane-disc.material-19.name",
+              "note": "@zoom-eye.membrane-disc.material-19.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-eye.membrane-disc.material-4.name",
+              "note": "@zoom-eye.membrane-disc.material-4.note"
+            },
+            {
+              "material": "material-23",
+              "name": "@zoom-eye.membrane-disc.material-23.name",
+              "note": "@zoom-eye.membrane-disc.material-23.note"
+            }
+          ]
+        },
+        {
+          "key": "rhodopsin",
+          "title": "@zoom-eye.rhodopsin.title",
+          "body": "@zoom-eye.rhodopsin.body",
+          "scene": "rhodopsin",
+          "camera": {
+            "yaw": -0.24,
+            "pitch": 0.22,
+            "dist": 3.77,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.11,
+            0.09,
+            0.17
+          ],
+          "span_m": 9e-09,
+          "parts": [
+            {
+              "material": "material-23",
+              "name": "@zoom-eye.rhodopsin.material-23.name",
+              "note": "@zoom-eye.rhodopsin.material-23.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-eye.rhodopsin.material-19.name",
+              "note": "@zoom-eye.rhodopsin.material-19.note"
+            },
+            {
+              "material": "material-24",
+              "name": "@zoom-eye.rhodopsin.material-24.name",
+              "note": "@zoom-eye.rhodopsin.material-24.note"
+            }
+          ]
+        },
+        {
+          "key": "retinal",
+          "title": "@zoom-eye.retinal.title",
+          "body": "@zoom-eye.retinal.body",
+          "scene": "retinal",
+          "camera": {
+            "yaw": -0.11,
+            "pitch": 0.52,
+            "dist": 3.97,
+            "look": [
+              -0.08,
+              0.23,
+              0
+            ]
+          },
+          "dive": [
+            0.4,
+            0.07,
+            0
+          ],
+          "span_m": 2.7e-09,
+          "parts": [
+            {
+              "material": "material-24",
+              "name": "@zoom-eye.retinal.material-24.name",
+              "note": "@zoom-eye.retinal.material-24.note"
+            },
+            {
+              "material": "material-25",
+              "name": "@zoom-eye.retinal.material-25.name",
+              "note": "@zoom-eye.retinal.material-25.note"
+            },
+            {
+              "material": "material-26",
+              "name": "@zoom-eye.retinal.material-26.name",
+              "note": "@zoom-eye.retinal.material-26.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

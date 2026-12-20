@@ -1,0 +1,15 @@
+{
+  "schema":1, "id":"cardiac-views", "version":"1.0.0", "requires":["geometry"],
+  "licences":[{"files":["pack.json","text/en.json"],"spdx":"MIT","attribution":"OCULUM authors"}],
+  "mesh_stations":[
+    {"key":"valves","intact":true,"title":"@cardiac.valves","text":"@cardiac.valves.text","groups":["heart:mitral","heart:tricuspid","heart:outflow"],"angles":[0.18,1.04],"half":0.065},
+    {"key":"coronary","intact":true,"title":"@cardiac.coronary","text":"@cardiac.coronary.text","groups":["heart:coronary"],"angles":[0.16,0.12],"half":0.079},
+    {"key":"right-ventricle","title":"@cardiac.rv","text":"@cardiac.rv.text","groups":["heart:right-ventricle"],"angles":[-0.18,0.06],"half":0.062},
+    {"key":"left-atrium","title":"@cardiac.la","text":"@cardiac.la.text","groups":["heart:left-atrium"],"angles":[0.32,0.17],"half":0.062},
+    {"key":"right-atrium","title":"@cardiac.ra","text":"@cardiac.ra.text","groups":["heart:right-atrium"],"angles":[-0.24,0.12],"half":0.06},
+    {"key":"septum","title":"@cardiac.septum","text":"@cardiac.septum.text","groups":["heart:ventricles"],"centre":[0.031,1.277,0.034],"angles":[0.02,0.18],"half":0.044},
+    {"key":"mitral","title":"@cardiac.mitral","text":"@cardiac.mitral.text","groups":["heart:mitral"],"angles":[0.26,0.30],"half":0.038},
+    {"key":"aortic","title":"@cardiac.aortic","text":"@cardiac.aortic.text","groups":["heart:aortic"],"angles":[0.05,0.70],"half":0.032},
+    {"key":"papillary","title":"@cardiac.papillary","text":"@cardiac.papillary.text","groups":["heart:papillary"],"angles":[0.12,0.15],"half":0.059}
+  ]
+}

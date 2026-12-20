@@ -1,0 +1,235 @@
+{
+  "schema": 1,
+  "id": "zoom-tooth",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-tooth:model",
+      "scenes": [
+        "molar-section",
+        "dentin",
+        "odontoblasts"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "tooth",
+      "organ": "@zoom-tooth.organ",
+      "shader": "zoom-tooth:model",
+      "target": {
+        "layer": 0,
+        "also": [
+          8
+        ],
+        "stems": [
+          "tooth",
+          "teeth",
+          "molar",
+          "premolar",
+          "canine",
+          "incisor",
+          "oral cavity"
+        ],
+        "priority": 1
+      },
+      "levels": [
+        {
+          "key": "molar-section",
+          "title": "@zoom-tooth.molar-section.title",
+          "body": "@zoom-tooth.molar-section.body",
+          "scene": "molar-section",
+          "camera": {
+            "yaw": 0.16,
+            "pitch": 0.14,
+            "dist": 4.17,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.351,
+            0.434,
+            -0.016
+          ],
+          "span_m": 0.026,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-tooth.molar-section.material-1.name",
+              "note": "@zoom-tooth.molar-section.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-tooth.molar-section.material-2.name",
+              "note": "@zoom-tooth.molar-section.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-tooth.molar-section.material-3.name",
+              "note": "@zoom-tooth.molar-section.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-tooth.molar-section.material-4.name",
+              "note": "@zoom-tooth.molar-section.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-tooth.molar-section.material-5.name",
+              "note": "@zoom-tooth.molar-section.material-5.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-tooth.molar-section.material-6.name",
+              "note": "@zoom-tooth.molar-section.material-6.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-tooth.molar-section.material-7.name",
+              "note": "@zoom-tooth.molar-section.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "dentin",
+          "title": "@zoom-tooth.dentin.title",
+          "body": "@zoom-tooth.dentin.body",
+          "scene": "dentin",
+          "camera": {
+            "yaw": 0.46,
+            "pitch": 0.39,
+            "dist": 4.28,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.08,
+            0.56
+          ],
+          "span_m": 3.2e-05,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-tooth.dentin.material-1.name",
+              "note": "@zoom-tooth.dentin.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-tooth.dentin.material-2.name",
+              "note": "@zoom-tooth.dentin.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-tooth.dentin.material-3.name",
+              "note": "@zoom-tooth.dentin.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "odontoblasts",
+          "title": "@zoom-tooth.odontoblasts.title",
+          "body": "@zoom-tooth.odontoblasts.body",
+          "scene": "odontoblasts",
+          "camera": {
+            "yaw": 0.17,
+            "pitch": 0.12,
+            "dist": 4.02,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.19,
+            0
+          ],
+          "span_m": 2.8e-05,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-tooth.odontoblasts.material-1.name",
+              "note": "@zoom-tooth.odontoblasts.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-tooth.odontoblasts.material-2.name",
+              "note": "@zoom-tooth.odontoblasts.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-tooth.odontoblasts.material-3.name",
+              "note": "@zoom-tooth.odontoblasts.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-tooth.odontoblasts.material-4.name",
+              "note": "@zoom-tooth.odontoblasts.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-tooth.odontoblasts.material-5.name",
+              "note": "@zoom-tooth.odontoblasts.material-5.note"
+            }
+          ]
+        }
+      ],
+      "diagram": {
+        "diagram": "tooth",
+        "label": "@zoom-tooth.diagram"
+      }
+    }
+  ]
+}

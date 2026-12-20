@@ -1,0 +1,82 @@
+[
+  {
+    "id": "REG-anterior-R",
+    "name": "Right anterior renal fascia",
+    "conceptId": "Illustration",
+    "layer": 2,
+    "bounds": [
+      [
+        -0.10156387,
+        1.03657842,
+        -0.01305264
+      ],
+      [
+        -0.01443516,
+        1.18280458,
+        0.01241541
+      ]
+    ],
+    "vertexCount": 5244,
+    "indexCount": 29823
+  },
+  {
+    "id": "REG-posterior-R",
+    "name": "Right posterior renal fascia",
+    "conceptId": "Illustration",
+    "layer": 2,
+    "bounds": [
+      [
+        -0.10156387,
+        1.03657842,
+        -0.04830496
+      ],
+      [
+        -0.01443516,
+        1.18280458,
+        -0.01080301
+      ]
+    ],
+    "vertexCount": 9690,
+    "indexCount": 56964
+  },
+  {
+    "id": "REG-anterior-L",
+    "name": "Left anterior renal fascia",
+    "conceptId": "Illustration",
+    "layer": 2,
+    "bounds": [
+      [
+        0.01443516,
+        1.05557835,
+        -0.02305264
+      ],
+      [
+        0.10156387,
+        1.20180464,
+        0.01430468
+      ]
+    ],
+    "vertexCount": 9690,
+    "indexCount": 56964
+  },
+  {
+    "id": "REG-posterior-L",
+    "name": "Left posterior renal fascia",
+    "conceptId": "Illustration",
+    "layer": 2,
+    "bounds": [
+      [
+        0.01443516,
+        1.05557835,
+        -0.05830496
+      ],
+      [
+        0.10156387,
+        1.20180464,
+        -0.02080301
+      ]
+    ],
+    "vertexCount": 9690,
+    "indexCount": 56964
+  }
+]

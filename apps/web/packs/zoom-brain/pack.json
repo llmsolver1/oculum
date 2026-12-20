@@ -1,0 +1,569 @@
+{
+  "schema": 1,
+  "id": "zoom-brain",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-brain:model",
+      "scenes": [
+        "frontal-lobe",
+        "corona-radiata",
+        "thalamocortical-radiation",
+        "internal-capsule",
+        "precentral-gyrus",
+        "motor-cortex",
+        "betz-cell",
+        "betz-nucleus",
+        "betz-nissl",
+        "betz-lipofuscin"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        },
+        {
+          "key": "material-21",
+          "id": 21
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "brain",
+      "organ": "@zoom-brain.organ",
+      "shader": "zoom-brain:model",
+      "target": {
+        "layer": 6,
+        "stems": [
+          "brain",
+          "cerebr",
+          "cortex",
+          "gyrus",
+          "lobe",
+          "capsule",
+          "thalam",
+          "frontal"
+        ]
+      },
+      "levels": [
+        {
+          "key": "frontal-lobe",
+          "title": "@zoom-brain.frontal-lobe.title",
+          "body": "@zoom-brain.frontal-lobe.body",
+          "scene": "frontal-lobe",
+          "camera": {
+            "yaw": -0.24,
+            "pitch": 0.21,
+            "dist": 4.05,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.02,
+            0.28,
+            0.51
+          ],
+          "span_m": 0.19,
+          "parts": [
+            {
+              "material": "material-2",
+              "name": "@zoom-brain.frontal-lobe.material-2.name",
+              "note": "@zoom-brain.frontal-lobe.material-2.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-brain.frontal-lobe.material-1.name",
+              "note": "@zoom-brain.frontal-lobe.material-1.note"
+            }
+          ]
+        },
+        {
+          "key": "corona-radiata",
+          "title": "@zoom-brain.corona-radiata.title",
+          "body": "@zoom-brain.corona-radiata.body",
+          "scene": "corona-radiata",
+          "camera": {
+            "yaw": 0.29,
+            "pitch": 0.12,
+            "dist": 4.12,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.04,
+            -0.23,
+            0.12
+          ],
+          "span_m": 0.105,
+          "parts": [
+            {
+              "material": "material-2",
+              "name": "@zoom-brain.corona-radiata.material-2.name",
+              "note": "@zoom-brain.corona-radiata.material-2.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-brain.corona-radiata.material-4.name",
+              "note": "@zoom-brain.corona-radiata.material-4.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-brain.corona-radiata.material-3.name",
+              "note": "@zoom-brain.corona-radiata.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "thalamocortical-radiation",
+          "title": "@zoom-brain.thalamocortical-radiation.title",
+          "body": "@zoom-brain.thalamocortical-radiation.body",
+          "scene": "thalamocortical-radiation",
+          "camera": {
+            "yaw": -0.24,
+            "pitch": 0.16,
+            "dist": 3.94,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.22,
+            -0.14,
+            0.2
+          ],
+          "span_m": 0.077,
+          "parts": [
+            {
+              "material": "material-5",
+              "name": "@zoom-brain.thalamocortical-radiation.material-5.name",
+              "note": "@zoom-brain.thalamocortical-radiation.material-5.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-brain.thalamocortical-radiation.material-6.name",
+              "note": "@zoom-brain.thalamocortical-radiation.material-6.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-brain.thalamocortical-radiation.material-4.name",
+              "note": "@zoom-brain.thalamocortical-radiation.material-4.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-brain.thalamocortical-radiation.material-2.name",
+              "note": "@zoom-brain.thalamocortical-radiation.material-2.note"
+            }
+          ]
+        },
+        {
+          "key": "internal-capsule",
+          "title": "@zoom-brain.internal-capsule.title",
+          "body": "@zoom-brain.internal-capsule.body",
+          "scene": "internal-capsule",
+          "camera": {
+            "yaw": 0.14,
+            "pitch": 0.21,
+            "dist": 3.91,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.01,
+            -0.33,
+            0.07
+          ],
+          "span_m": 0.054,
+          "parts": [
+            {
+              "material": "material-4",
+              "name": "@zoom-brain.internal-capsule.material-4.name",
+              "note": "@zoom-brain.internal-capsule.material-4.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-brain.internal-capsule.material-3.name",
+              "note": "@zoom-brain.internal-capsule.material-3.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-brain.internal-capsule.material-5.name",
+              "note": "@zoom-brain.internal-capsule.material-5.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-brain.internal-capsule.material-7.name",
+              "note": "@zoom-brain.internal-capsule.material-7.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-brain.internal-capsule.material-8.name",
+              "note": "@zoom-brain.internal-capsule.material-8.note"
+            }
+          ]
+        },
+        {
+          "key": "precentral-gyrus",
+          "title": "@zoom-brain.precentral-gyrus.title",
+          "body": "@zoom-brain.precentral-gyrus.body",
+          "scene": "precentral-gyrus",
+          "camera": {
+            "yaw": 0.23,
+            "pitch": 0.6,
+            "dist": 3.76,
+            "look": [
+              0,
+              -0.08,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.37,
+            0.46
+          ],
+          "span_m": 0.045,
+          "parts": [
+            {
+              "material": "material-2",
+              "name": "@zoom-brain.precentral-gyrus.material-2.name",
+              "note": "@zoom-brain.precentral-gyrus.material-2.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-brain.precentral-gyrus.material-1.name",
+              "note": "@zoom-brain.precentral-gyrus.material-1.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-brain.precentral-gyrus.material-3.name",
+              "note": "@zoom-brain.precentral-gyrus.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "motor-cortex",
+          "title": "@zoom-brain.motor-cortex.title",
+          "body": "@zoom-brain.motor-cortex.body",
+          "scene": "motor-cortex",
+          "camera": {
+            "yaw": 0.25,
+            "pitch": 0.14,
+            "dist": 3.93,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.27,
+            0.42
+          ],
+          "span_m": 0.006,
+          "parts": [
+            {
+              "material": "material-10",
+              "name": "@zoom-brain.motor-cortex.material-10.name",
+              "note": "@zoom-brain.motor-cortex.material-10.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-brain.motor-cortex.material-1.name",
+              "note": "@zoom-brain.motor-cortex.material-1.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-brain.motor-cortex.material-9.name",
+              "note": "@zoom-brain.motor-cortex.material-9.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-brain.motor-cortex.material-11.name",
+              "note": "@zoom-brain.motor-cortex.material-11.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-brain.motor-cortex.material-3.name",
+              "note": "@zoom-brain.motor-cortex.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "betz-cell",
+          "title": "@zoom-brain.betz-cell.title",
+          "body": "@zoom-brain.betz-cell.body",
+          "scene": "betz-cell",
+          "camera": {
+            "yaw": 0.28,
+            "pitch": 0.13,
+            "dist": 4.12,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.17,
+            0.14
+          ],
+          "span_m": 0.00038,
+          "parts": [
+            {
+              "material": "material-11",
+              "name": "@zoom-brain.betz-cell.material-11.name",
+              "note": "@zoom-brain.betz-cell.material-11.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-brain.betz-cell.material-12.name",
+              "note": "@zoom-brain.betz-cell.material-12.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-brain.betz-cell.material-13.name",
+              "note": "@zoom-brain.betz-cell.material-13.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-brain.betz-cell.material-4.name",
+              "note": "@zoom-brain.betz-cell.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "betz-nucleus",
+          "title": "@zoom-brain.betz-nucleus.title",
+          "body": "@zoom-brain.betz-nucleus.body",
+          "scene": "betz-nucleus",
+          "camera": {
+            "yaw": -0.22,
+            "pitch": 0.18,
+            "dist": 3.86,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.86,
+            0,
+            0.17
+          ],
+          "span_m": 2.1e-05,
+          "parts": [
+            {
+              "material": "material-12",
+              "name": "@zoom-brain.betz-nucleus.material-12.name",
+              "note": "@zoom-brain.betz-nucleus.material-12.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-brain.betz-nucleus.material-14.name",
+              "note": "@zoom-brain.betz-nucleus.material-14.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-brain.betz-nucleus.material-15.name",
+              "note": "@zoom-brain.betz-nucleus.material-15.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-brain.betz-nucleus.material-4.name",
+              "note": "@zoom-brain.betz-nucleus.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "betz-nissl",
+          "title": "@zoom-brain.betz-nissl.title",
+          "body": "@zoom-brain.betz-nissl.body",
+          "scene": "betz-nissl",
+          "camera": {
+            "yaw": 0.38,
+            "pitch": 0.39,
+            "dist": 3.94,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.4,
+            -0.21,
+            0.42
+          ],
+          "span_m": 2.8e-06,
+          "parts": [
+            {
+              "material": "material-16",
+              "name": "@zoom-brain.betz-nissl.material-16.name",
+              "note": "@zoom-brain.betz-nissl.material-16.note"
+            },
+            {
+              "material": "material-17",
+              "name": "@zoom-brain.betz-nissl.material-17.name",
+              "note": "@zoom-brain.betz-nissl.material-17.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-brain.betz-nissl.material-18.name",
+              "note": "@zoom-brain.betz-nissl.material-18.note"
+            }
+          ]
+        },
+        {
+          "key": "betz-lipofuscin",
+          "title": "@zoom-brain.betz-lipofuscin.title",
+          "body": "@zoom-brain.betz-lipofuscin.body",
+          "scene": "betz-lipofuscin",
+          "camera": {
+            "yaw": 0.22,
+            "pitch": 0.21,
+            "dist": 3.66,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0.16
+          ],
+          "span_m": 1.5e-06,
+          "parts": [
+            {
+              "material": "material-16",
+              "name": "@zoom-brain.betz-lipofuscin.material-16.name",
+              "note": "@zoom-brain.betz-lipofuscin.material-16.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-brain.betz-lipofuscin.material-19.name",
+              "note": "@zoom-brain.betz-lipofuscin.material-19.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-brain.betz-lipofuscin.material-20.name",
+              "note": "@zoom-brain.betz-lipofuscin.material-20.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-brain.betz-lipofuscin.material-21.name",
+              "note": "@zoom-brain.betz-lipofuscin.material-21.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

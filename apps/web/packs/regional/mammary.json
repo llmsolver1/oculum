@@ -1,0 +1,82 @@
+[
+  {
+    "id": "REG-mammary_lobes",
+    "name": "Mammary lobes",
+    "conceptId": "UBERON:0018140",
+    "layer": 13,
+    "bounds": [
+      [
+        0.05829666,
+        1.21716928,
+        0.06533909
+      ],
+      [
+        0.12931107,
+        1.32791924,
+        0.12057964
+      ]
+    ],
+    "vertexCount": 37747,
+    "indexCount": 227262
+  },
+  {
+    "id": "REG-main_lactiferous_ducts",
+    "name": "Lactiferous ducts",
+    "conceptId": "UBERON:0015134",
+    "layer": 13,
+    "bounds": [
+      [
+        0.06889749,
+        1.22015393,
+        0.07569256
+      ],
+      [
+        0.12638639,
+        1.32164311,
+        0.13282505
+      ]
+    ],
+    "vertexCount": 17647,
+    "indexCount": 104265
+  },
+  {
+    "id": "REG-main_lactiferous_sinuses",
+    "name": "Lactiferous sinuses",
+    "conceptId": "FMA:58088",
+    "layer": 13,
+    "bounds": [
+      [
+        0.09056051,
+        1.24566221,
+        0.1178887
+      ],
+      [
+        0.10890473,
+        1.25636196,
+        0.13095123
+      ]
+    ],
+    "vertexCount": 6035,
+    "indexCount": 34368
+  },
+  {
+    "id": "REG-suspensory_ligaments",
+    "name": "Suspensory ligaments of breast",
+    "conceptId": "FMA:73119",
+    "layer": 13,
+    "bounds": [
+      [
+        0.06027237,
+        1.21505952,
+        0.07836092
+      ],
+      [
+        0.12866572,
+        1.28913212,
+        0.12558191
+      ]
+    ],
+    "vertexCount": 22143,
+    "indexCount": 132834
+  }
+]

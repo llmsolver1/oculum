@@ -1,0 +1,975 @@
+{
+  "schema": 1,
+  "id": "zoom-ear",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-ear:model",
+      "scenes": [
+        "auricular-concha",
+        "auditory-canal",
+        "tympanic-membrane",
+        "umbo",
+        "malleus",
+        "incus",
+        "stapes",
+        "oval-window",
+        "cochlea",
+        "cochlear-spiral",
+        "basilar-membrane",
+        "organ-of-corti",
+        "inner-hair-cell",
+        "inner-hair-bundle",
+        "inner-stereocilium",
+        "tip-link",
+        "cadherin-23"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        },
+        {
+          "key": "material-21",
+          "id": 21
+        },
+        {
+          "key": "material-22",
+          "id": 22
+        },
+        {
+          "key": "material-23",
+          "id": 23
+        },
+        {
+          "key": "material-24",
+          "id": 24
+        },
+        {
+          "key": "material-25",
+          "id": 25
+        },
+        {
+          "key": "material-26",
+          "id": 26
+        },
+        {
+          "key": "material-27",
+          "id": 27
+        },
+        {
+          "key": "material-28",
+          "id": 28
+        },
+        {
+          "key": "material-29",
+          "id": 29
+        },
+        {
+          "key": "material-30",
+          "id": 30
+        },
+        {
+          "key": "material-31",
+          "id": 31
+        },
+        {
+          "key": "material-32",
+          "id": 32
+        },
+        {
+          "key": "material-33",
+          "id": 33
+        },
+        {
+          "key": "material-34",
+          "id": 34
+        },
+        {
+          "key": "material-35",
+          "id": 35
+        },
+        {
+          "key": "material-36",
+          "id": 36
+        },
+        {
+          "key": "material-37",
+          "id": 37
+        },
+        {
+          "key": "material-38",
+          "id": 38
+        },
+        {
+          "key": "material-39",
+          "id": 39
+        },
+        {
+          "key": "material-40",
+          "id": 40
+        },
+        {
+          "key": "material-41",
+          "id": 41
+        },
+        {
+          "key": "material-42",
+          "id": 42
+        },
+        {
+          "key": "material-43",
+          "id": 43
+        },
+        {
+          "key": "material-44",
+          "id": 44
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "ear",
+      "organ": "@zoom-ear.organ",
+      "shader": "zoom-ear:model",
+      "target": {
+        "layer": 12,
+        "stems": [
+          "ear",
+          "cochle",
+          "tympan",
+          "auditory",
+          "stapes",
+          "vestibul",
+          "malleus",
+          "incus"
+        ]
+      },
+      "levels": [
+        {
+          "key": "auricular-concha",
+          "title": "@zoom-ear.auricular-concha.title",
+          "body": "@zoom-ear.auricular-concha.body",
+          "scene": "auricular-concha",
+          "camera": {
+            "yaw": -0.15,
+            "pitch": 0.06,
+            "dist": 4.24,
+            "look": [
+              0,
+              -0.04,
+              0
+            ]
+          },
+          "dive": [
+            -0.2,
+            -0.14,
+            -0.17
+          ],
+          "span_m": 0.074,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-ear.auricular-concha.material-1.name",
+              "note": "@zoom-ear.auricular-concha.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-ear.auricular-concha.material-2.name",
+              "note": "@zoom-ear.auricular-concha.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-ear.auricular-concha.material-3.name",
+              "note": "@zoom-ear.auricular-concha.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-ear.auricular-concha.material-4.name",
+              "note": "@zoom-ear.auricular-concha.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "auditory-canal",
+          "title": "@zoom-ear.auditory-canal.title",
+          "body": "@zoom-ear.auditory-canal.body",
+          "scene": "auditory-canal",
+          "camera": {
+            "yaw": -0.39,
+            "pitch": 0.22,
+            "dist": 3.99,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.91,
+            0.04,
+            0
+          ],
+          "span_m": 0.029,
+          "parts": [
+            {
+              "material": "material-4",
+              "name": "@zoom-ear.auditory-canal.material-4.name",
+              "note": "@zoom-ear.auditory-canal.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-ear.auditory-canal.material-5.name",
+              "note": "@zoom-ear.auditory-canal.material-5.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-ear.auditory-canal.material-7.name",
+              "note": "@zoom-ear.auditory-canal.material-7.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-ear.auditory-canal.material-6.name",
+              "note": "@zoom-ear.auditory-canal.material-6.note"
+            }
+          ]
+        },
+        {
+          "key": "tympanic-membrane",
+          "title": "@zoom-ear.tympanic-membrane.title",
+          "body": "@zoom-ear.tympanic-membrane.body",
+          "scene": "tympanic-membrane",
+          "camera": {
+            "yaw": 0.33,
+            "pitch": 0.14,
+            "dist": 4.06,
+            "look": [
+              0,
+              0,
+              -0.07
+            ]
+          },
+          "dive": [
+            -0.01,
+            -0.115,
+            -0.26
+          ],
+          "span_m": 0.0115,
+          "parts": [
+            {
+              "material": "material-6",
+              "name": "@zoom-ear.tympanic-membrane.material-6.name",
+              "note": "@zoom-ear.tympanic-membrane.material-6.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-ear.tympanic-membrane.material-8.name",
+              "note": "@zoom-ear.tympanic-membrane.material-8.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-ear.tympanic-membrane.material-11.name",
+              "note": "@zoom-ear.tympanic-membrane.material-11.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-ear.tympanic-membrane.material-9.name",
+              "note": "@zoom-ear.tympanic-membrane.material-9.note"
+            }
+          ]
+        },
+        {
+          "key": "umbo",
+          "title": "@zoom-ear.umbo.title",
+          "body": "@zoom-ear.umbo.body",
+          "scene": "umbo",
+          "camera": {
+            "yaw": 0.42,
+            "pitch": -0.19,
+            "dist": 4.04,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.11,
+            0.61,
+            0.29
+          ],
+          "span_m": 0.0077,
+          "parts": [
+            {
+              "material": "material-9",
+              "name": "@zoom-ear.umbo.material-9.name",
+              "note": "@zoom-ear.umbo.material-9.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-ear.umbo.material-10.name",
+              "note": "@zoom-ear.umbo.material-10.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-ear.umbo.material-11.name",
+              "note": "@zoom-ear.umbo.material-11.note"
+            }
+          ]
+        },
+        {
+          "key": "malleus",
+          "title": "@zoom-ear.malleus.title",
+          "body": "@zoom-ear.malleus.body",
+          "scene": "malleus",
+          "camera": {
+            "yaw": 0.36,
+            "pitch": 0.12,
+            "dist": 3.94,
+            "look": [
+              -0.06,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.26,
+            0.54,
+            0.11
+          ],
+          "span_m": 0.0097,
+          "parts": [
+            {
+              "material": "material-11",
+              "name": "@zoom-ear.malleus.material-11.name",
+              "note": "@zoom-ear.malleus.material-11.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-ear.malleus.material-12.name",
+              "note": "@zoom-ear.malleus.material-12.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-ear.malleus.material-13.name",
+              "note": "@zoom-ear.malleus.material-13.note"
+            }
+          ]
+        },
+        {
+          "key": "incus",
+          "title": "@zoom-ear.incus.title",
+          "body": "@zoom-ear.incus.body",
+          "scene": "incus",
+          "camera": {
+            "yaw": -0.28,
+            "pitch": 0.16,
+            "dist": 3.92,
+            "look": [
+              -0.04,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.35,
+            -0.71,
+            0.12
+          ],
+          "span_m": 0.009,
+          "parts": [
+            {
+              "material": "material-13",
+              "name": "@zoom-ear.incus.material-13.name",
+              "note": "@zoom-ear.incus.material-13.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-ear.incus.material-14.name",
+              "note": "@zoom-ear.incus.material-14.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-ear.incus.material-15.name",
+              "note": "@zoom-ear.incus.material-15.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-ear.incus.material-12.name",
+              "note": "@zoom-ear.incus.material-12.note"
+            }
+          ]
+        },
+        {
+          "key": "stapes",
+          "title": "@zoom-ear.stapes.title",
+          "body": "@zoom-ear.stapes.body",
+          "scene": "stapes",
+          "camera": {
+            "yaw": -0.45,
+            "pitch": 0.19,
+            "dist": 3.98,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.62,
+            0,
+            0.12
+          ],
+          "span_m": 0.0045,
+          "parts": [
+            {
+              "material": "material-15",
+              "name": "@zoom-ear.stapes.material-15.name",
+              "note": "@zoom-ear.stapes.material-15.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-ear.stapes.material-16.name",
+              "note": "@zoom-ear.stapes.material-16.note"
+            },
+            {
+              "material": "material-17",
+              "name": "@zoom-ear.stapes.material-17.name",
+              "note": "@zoom-ear.stapes.material-17.note"
+            }
+          ]
+        },
+        {
+          "key": "oval-window",
+          "title": "@zoom-ear.oval-window.title",
+          "body": "@zoom-ear.oval-window.body",
+          "scene": "oval-window",
+          "camera": {
+            "yaw": 0.37,
+            "pitch": 0.27,
+            "dist": 4.12,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            -0.09
+          ],
+          "span_m": 0.0058,
+          "parts": [
+            {
+              "material": "material-17",
+              "name": "@zoom-ear.oval-window.material-17.name",
+              "note": "@zoom-ear.oval-window.material-17.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-ear.oval-window.material-18.name",
+              "note": "@zoom-ear.oval-window.material-18.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-ear.oval-window.material-5.name",
+              "note": "@zoom-ear.oval-window.material-5.note"
+            }
+          ]
+        },
+        {
+          "key": "cochlea",
+          "title": "@zoom-ear.cochlea.title",
+          "body": "@zoom-ear.cochlea.body",
+          "scene": "cochlea",
+          "camera": {
+            "yaw": 0.24,
+            "pitch": 0.35,
+            "dist": 4.11,
+            "look": [
+              0,
+              0,
+              -0.06
+            ]
+          },
+          "dive": [
+            0.6,
+            0.06,
+            -0.04
+          ],
+          "span_m": 0.0092,
+          "parts": [
+            {
+              "material": "material-19",
+              "name": "@zoom-ear.cochlea.material-19.name",
+              "note": "@zoom-ear.cochlea.material-19.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-ear.cochlea.material-20.name",
+              "note": "@zoom-ear.cochlea.material-20.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-ear.cochlea.material-21.name",
+              "note": "@zoom-ear.cochlea.material-21.note"
+            }
+          ]
+        },
+        {
+          "key": "cochlear-spiral",
+          "title": "@zoom-ear.cochlear-spiral.title",
+          "body": "@zoom-ear.cochlear-spiral.body",
+          "scene": "cochlear-spiral",
+          "camera": {
+            "yaw": 0.29,
+            "pitch": 0.14,
+            "dist": 4.26,
+            "look": [
+              0,
+              0,
+              0.08
+            ]
+          },
+          "dive": [
+            0.19,
+            -0.16,
+            0.41
+          ],
+          "span_m": 0.0028,
+          "parts": [
+            {
+              "material": "material-22",
+              "name": "@zoom-ear.cochlear-spiral.material-22.name",
+              "note": "@zoom-ear.cochlear-spiral.material-22.note"
+            },
+            {
+              "material": "material-26",
+              "name": "@zoom-ear.cochlear-spiral.material-26.name",
+              "note": "@zoom-ear.cochlear-spiral.material-26.note"
+            },
+            {
+              "material": "material-23",
+              "name": "@zoom-ear.cochlear-spiral.material-23.name",
+              "note": "@zoom-ear.cochlear-spiral.material-23.note"
+            },
+            {
+              "material": "material-25",
+              "name": "@zoom-ear.cochlear-spiral.material-25.name",
+              "note": "@zoom-ear.cochlear-spiral.material-25.note"
+            },
+            {
+              "material": "material-24",
+              "name": "@zoom-ear.cochlear-spiral.material-24.name",
+              "note": "@zoom-ear.cochlear-spiral.material-24.note"
+            },
+            {
+              "material": "material-27",
+              "name": "@zoom-ear.cochlear-spiral.material-27.name",
+              "note": "@zoom-ear.cochlear-spiral.material-27.note"
+            }
+          ]
+        },
+        {
+          "key": "basilar-membrane",
+          "title": "@zoom-ear.basilar-membrane.title",
+          "body": "@zoom-ear.basilar-membrane.body",
+          "scene": "basilar-membrane",
+          "camera": {
+            "yaw": -0.32,
+            "pitch": 0.65,
+            "dist": 4.09,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.19,
+            0.115,
+            0
+          ],
+          "span_m": 0.0024,
+          "parts": [
+            {
+              "material": "material-25",
+              "name": "@zoom-ear.basilar-membrane.material-25.name",
+              "note": "@zoom-ear.basilar-membrane.material-25.note"
+            },
+            {
+              "material": "material-28",
+              "name": "@zoom-ear.basilar-membrane.material-28.name",
+              "note": "@zoom-ear.basilar-membrane.material-28.note"
+            },
+            {
+              "material": "material-27",
+              "name": "@zoom-ear.basilar-membrane.material-27.name",
+              "note": "@zoom-ear.basilar-membrane.material-27.note"
+            }
+          ]
+        },
+        {
+          "key": "organ-of-corti",
+          "title": "@zoom-ear.organ-of-corti.title",
+          "body": "@zoom-ear.organ-of-corti.body",
+          "scene": "organ-of-corti",
+          "camera": {
+            "yaw": 0.29,
+            "pitch": 0.16,
+            "dist": 4.21,
+            "look": [
+              0,
+              0.06,
+              0
+            ]
+          },
+          "dive": [
+            -0.59,
+            0.045,
+            0.28
+          ],
+          "span_m": 0.00025,
+          "parts": [
+            {
+              "material": "material-29",
+              "name": "@zoom-ear.organ-of-corti.material-29.name",
+              "note": "@zoom-ear.organ-of-corti.material-29.note"
+            },
+            {
+              "material": "material-31",
+              "name": "@zoom-ear.organ-of-corti.material-31.name",
+              "note": "@zoom-ear.organ-of-corti.material-31.note"
+            },
+            {
+              "material": "material-32",
+              "name": "@zoom-ear.organ-of-corti.material-32.name",
+              "note": "@zoom-ear.organ-of-corti.material-32.note"
+            },
+            {
+              "material": "material-30",
+              "name": "@zoom-ear.organ-of-corti.material-30.name",
+              "note": "@zoom-ear.organ-of-corti.material-30.note"
+            },
+            {
+              "material": "material-25",
+              "name": "@zoom-ear.organ-of-corti.material-25.name",
+              "note": "@zoom-ear.organ-of-corti.material-25.note"
+            }
+          ]
+        },
+        {
+          "key": "inner-hair-cell",
+          "title": "@zoom-ear.inner-hair-cell.title",
+          "body": "@zoom-ear.inner-hair-cell.body",
+          "scene": "inner-hair-cell",
+          "camera": {
+            "yaw": 0.25,
+            "pitch": 0.11,
+            "dist": 4.26,
+            "look": [
+              0,
+              -0.05,
+              0
+            ]
+          },
+          "dive": [
+            0.054,
+            0.75,
+            0
+          ],
+          "span_m": 4.6e-05,
+          "parts": [
+            {
+              "material": "material-33",
+              "name": "@zoom-ear.inner-hair-cell.material-33.name",
+              "note": "@zoom-ear.inner-hair-cell.material-33.note"
+            },
+            {
+              "material": "material-34",
+              "name": "@zoom-ear.inner-hair-cell.material-34.name",
+              "note": "@zoom-ear.inner-hair-cell.material-34.note"
+            },
+            {
+              "material": "material-35",
+              "name": "@zoom-ear.inner-hair-cell.material-35.name",
+              "note": "@zoom-ear.inner-hair-cell.material-35.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-ear.inner-hair-cell.material-21.name",
+              "note": "@zoom-ear.inner-hair-cell.material-21.note"
+            }
+          ]
+        },
+        {
+          "key": "inner-hair-bundle",
+          "title": "@zoom-ear.inner-hair-bundle.title",
+          "body": "@zoom-ear.inner-hair-bundle.body",
+          "scene": "inner-hair-bundle",
+          "camera": {
+            "yaw": 0.89,
+            "pitch": 0.35,
+            "dist": 4.23,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.4,
+            0
+          ],
+          "span_m": 9e-06,
+          "parts": [
+            {
+              "material": "material-36",
+              "name": "@zoom-ear.inner-hair-bundle.material-36.name",
+              "note": "@zoom-ear.inner-hair-bundle.material-36.note"
+            },
+            {
+              "material": "material-33",
+              "name": "@zoom-ear.inner-hair-bundle.material-33.name",
+              "note": "@zoom-ear.inner-hair-bundle.material-33.note"
+            },
+            {
+              "material": "material-37",
+              "name": "@zoom-ear.inner-hair-bundle.material-37.name",
+              "note": "@zoom-ear.inner-hair-bundle.material-37.note"
+            },
+            {
+              "material": "material-38",
+              "name": "@zoom-ear.inner-hair-bundle.material-38.name",
+              "note": "@zoom-ear.inner-hair-bundle.material-38.note"
+            }
+          ]
+        },
+        {
+          "key": "inner-stereocilium",
+          "title": "@zoom-ear.inner-stereocilium.title",
+          "body": "@zoom-ear.inner-stereocilium.body",
+          "scene": "inner-stereocilium",
+          "camera": {
+            "yaw": 0.29,
+            "pitch": 0.08,
+            "dist": 4.29,
+            "look": [
+              0,
+              -0.015,
+              0
+            ]
+          },
+          "dive": [
+            0.15,
+            0.84,
+            0
+          ],
+          "span_m": 4.8e-06,
+          "parts": [
+            {
+              "material": "material-33",
+              "name": "@zoom-ear.inner-stereocilium.material-33.name",
+              "note": "@zoom-ear.inner-stereocilium.material-33.note"
+            },
+            {
+              "material": "material-39",
+              "name": "@zoom-ear.inner-stereocilium.material-39.name",
+              "note": "@zoom-ear.inner-stereocilium.material-39.note"
+            },
+            {
+              "material": "material-36",
+              "name": "@zoom-ear.inner-stereocilium.material-36.name",
+              "note": "@zoom-ear.inner-stereocilium.material-36.note"
+            },
+            {
+              "material": "material-38",
+              "name": "@zoom-ear.inner-stereocilium.material-38.name",
+              "note": "@zoom-ear.inner-stereocilium.material-38.note"
+            }
+          ]
+        },
+        {
+          "key": "tip-link",
+          "title": "@zoom-ear.tip-link.title",
+          "body": "@zoom-ear.tip-link.body",
+          "scene": "tip-link",
+          "camera": {
+            "yaw": 0.1,
+            "pitch": 0.13,
+            "dist": 4.14,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.045,
+            0.051,
+            0.11
+          ],
+          "span_m": 3.2e-07,
+          "parts": [
+            {
+              "material": "material-41",
+              "name": "@zoom-ear.tip-link.material-41.name",
+              "note": "@zoom-ear.tip-link.material-41.note"
+            },
+            {
+              "material": "material-42",
+              "name": "@zoom-ear.tip-link.material-42.name",
+              "note": "@zoom-ear.tip-link.material-42.note"
+            },
+            {
+              "material": "material-40",
+              "name": "@zoom-ear.tip-link.material-40.name",
+              "note": "@zoom-ear.tip-link.material-40.note"
+            },
+            {
+              "material": "material-43",
+              "name": "@zoom-ear.tip-link.material-43.name",
+              "note": "@zoom-ear.tip-link.material-43.note"
+            }
+          ]
+        },
+        {
+          "key": "cadherin-23",
+          "title": "@zoom-ear.cadherin-23.title",
+          "body": "@zoom-ear.cadherin-23.body",
+          "scene": "cadherin-23",
+          "camera": {
+            "yaw": -0.21,
+            "pitch": 0.28,
+            "dist": 4.11,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0.1
+          ],
+          "span_m": 3.2e-08,
+          "parts": [
+            {
+              "material": "material-42",
+              "name": "@zoom-ear.cadherin-23.material-42.name",
+              "note": "@zoom-ear.cadherin-23.material-42.note"
+            },
+            {
+              "material": "material-41",
+              "name": "@zoom-ear.cadherin-23.material-41.name",
+              "note": "@zoom-ear.cadherin-23.material-41.note"
+            },
+            {
+              "material": "material-44",
+              "name": "@zoom-ear.cadherin-23.material-44.name",
+              "note": "@zoom-ear.cadherin-23.material-44.note"
+            }
+          ]
+        }
+      ],
+      "diagram": {
+        "diagram": "ear",
+        "label": "@zoom-ear.diagram"
+      }
+    }
+  ]
+}

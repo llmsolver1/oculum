@@ -1,0 +1,20 @@
+{
+  "cardiac.valves":"Heart valves",
+  "cardiac.valves.text":"The mitral and tricuspid valves admit blood to the ventricles. The aortic and pulmonary valves open as blood leaves them. Pressure changes move the leaflets.",
+  "cardiac.coronary":"Coronary vessels",
+  "cardiac.coronary.text":"The short left coronary artery divides into the anterior interventricular and circumflex branches. The great cardiac vein accompanies them and drains towards the coronary sinus.",
+  "cardiac.rv":"Right ventricle",
+  "cardiac.rv.text":"The right ventricle wraps around the front of the left ventricle. Its muscular outflow tract narrows as it approaches the pulmonary valve.",
+  "cardiac.la":"Left atrium",
+  "cardiac.la.text":"Pulmonary veins bring oxygenated blood into this chamber behind the aortic root. The blood crosses the mitral valve to enter the left ventricle.",
+  "cardiac.ra":"Right atrium",
+  "cardiac.ra.text":"Blood returning through the venae cavae mixes here with blood from the coronary sinus before passing through the tricuspid valve.",
+  "cardiac.septum":"Interventricular septum",
+  "cardiac.septum.text":"The wall shared by the ventricles curves into the right chamber. Its muscular portion contributes to the pumping action of both sides.",
+  "cardiac.mitral":"Mitral valve",
+  "cardiac.mitral.text":"The two leaflets meet as pressure rises in the left ventricle. Fibrous cords tether their edges to papillary muscles below.",
+  "cardiac.aortic":"Aortic valve",
+  "cardiac.aortic.text":"Three pocket-shaped cusps sit at the aortic root. A brief reversal of flow fills the pockets and brings their edges together.",
+  "cardiac.papillary":"Papillary muscles",
+  "cardiac.papillary.text":"These projections of the ventricular muscle tension the cords during contraction. The cords restrain the valve leaflets as pressure builds."
+}

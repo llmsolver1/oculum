@@ -1,0 +1,24 @@
+{
+  "dermatomes": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_dermatomes.glb?v=1399fc7ed3",
+    "sha256": "bd5c51c49d2336c8a90cdb33c0bc8ae10ff7a95e926d37160ab13f09c05b0af0"
+  },
+  "territories": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_territoires.glb?v=38ab707d75",
+    "sha256": "c5d8c6493c3fdd973eedbf0f77d2712f42e933d396a0fce499b65b524dc3ad4f"
+  },
+  "female": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_genital_f.glb?v=f43ea02d2f",
+    "sha256": "3415f170b7b0e2260f64e8bc99f34ae23996cebfa173c34f8ae954e09a0d5df3"
+  },
+  "ear": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_sens.glb?v=8bf326a61e",
+    "sha256": "d4d9c3df97c0f6b5947b003e706b26e1bc974132c945f3ef888127d17bbf3b8b",
+    "include": ["Anterior cochlear nucleus", "Auditory tube", "Cochlear nerve", "Posterior cochlear nucleus", "Tympanic membrane", "Vestibulocochlear nerve (VIII)"]
+  },
+  "pelvis": {
+    "url": "https://easyanat.com/assets/lod/systemes/sys_urinaire.glb?v=9c57707511",
+    "sha256": "7352ffbc80e98602b6ec4cccafabf9e93e67161ad184262df591c03073a60309",
+    "include": ["Renal pelvis"]
+  }
+}

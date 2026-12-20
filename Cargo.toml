@@ -1,0 +1,60 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/web",
+    "crates/oculum",
+    "crates/oculum-content",
+    "crates/oculum-mesh",
+    "crates/oculum-first",
+    "crates/oculum-core",
+    "crates/oculum-optics",
+    "crates/oculum-vision",
+    "crates/oculum-ajika",
+    "crates/oculum-serve",
+    "crates/oculum-wgslcheck",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# Rune: GPU-rendered Rust UI framework, pinned like anomalyco/opencode-rune pins it.
+rune = { git = "https://github.com/anomalyco/rune", rev = "ebb7f1ed090048f6df9c74b5cbfdab7a657c76b1", default-features = true }
+
+oculum-content = { path = "crates/oculum-content" }
+oculum-mesh = { path = "crates/oculum-mesh" }
+oculum-core = { path = "crates/oculum-core" }
+oculum-optics = { path = "crates/oculum-optics" }
+oculum-vision = { path = "crates/oculum-vision" }
+
+[profile.dev]
+debug = 0
+opt-level = 1
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
+incremental = false
+
+[profile.first]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Rune's vendored engine crates (patched wgpu/wgpu-hal/naga/parley_engine from the Rune tree, same
+# pattern Rune documents for apps that consume it as a dependency).
+[patch.crates-io]
+wgpu = { path = "vendor/wgpu" }
+wgpu-hal = { path = "vendor/wgpu-hal" }
+naga = { path = "vendor/naga" }
+parley_engine = { path = "vendor/parley_engine" }

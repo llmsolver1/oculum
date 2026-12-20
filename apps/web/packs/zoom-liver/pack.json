@@ -1,0 +1,500 @@
+{
+  "schema": 1,
+  "id": "zoom-liver",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-liver:model",
+      "scenes": [
+        "hepatic-lobule",
+        "hepatic-sinusoid",
+        "space-of-disse",
+        "hepatocyte",
+        "glycogen",
+        "glycogen-beta",
+        "glycogen-branch"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        },
+        {
+          "key": "material-21",
+          "id": 21
+        },
+        {
+          "key": "material-22",
+          "id": 22
+        },
+        {
+          "key": "material-23",
+          "id": 23
+        },
+        {
+          "key": "material-24",
+          "id": 24
+        },
+        {
+          "key": "material-25",
+          "id": 25
+        },
+        {
+          "key": "material-26",
+          "id": 26
+        },
+        {
+          "key": "material-27",
+          "id": 27
+        },
+        {
+          "key": "material-28",
+          "id": 28
+        },
+        {
+          "key": "material-29",
+          "id": 29
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "liver",
+      "organ": "@zoom-liver.organ",
+      "shader": "zoom-liver:model",
+      "target": {
+        "layer": 8,
+        "stems": [
+          "hepat",
+          "liver"
+        ]
+      },
+      "levels": [
+        {
+          "key": "hepatic-lobule",
+          "title": "@zoom-liver.hepatic-lobule.title",
+          "body": "@zoom-liver.hepatic-lobule.body",
+          "scene": "hepatic-lobule",
+          "camera": {
+            "yaw": 0.31,
+            "pitch": 0.91,
+            "dist": 4.05,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.52,
+            0.37,
+            0.14
+          ],
+          "span_m": 0.00155,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-liver.hepatic-lobule.material-1.name",
+              "note": "@zoom-liver.hepatic-lobule.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-liver.hepatic-lobule.material-2.name",
+              "note": "@zoom-liver.hepatic-lobule.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-liver.hepatic-lobule.material-3.name",
+              "note": "@zoom-liver.hepatic-lobule.material-3.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-liver.hepatic-lobule.material-5.name",
+              "note": "@zoom-liver.hepatic-lobule.material-5.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-liver.hepatic-lobule.material-6.name",
+              "note": "@zoom-liver.hepatic-lobule.material-6.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-liver.hepatic-lobule.material-7.name",
+              "note": "@zoom-liver.hepatic-lobule.material-7.note"
+            }
+          ]
+        },
+        {
+          "key": "hepatic-sinusoid",
+          "title": "@zoom-liver.hepatic-sinusoid.title",
+          "body": "@zoom-liver.hepatic-sinusoid.body",
+          "scene": "hepatic-sinusoid",
+          "camera": {
+            "yaw": -0.21,
+            "pitch": 0.16,
+            "dist": 4.16,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.31,
+            -0.31,
+            0.13
+          ],
+          "span_m": 6.7e-05,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-liver.hepatic-sinusoid.material-1.name",
+              "note": "@zoom-liver.hepatic-sinusoid.material-1.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-liver.hepatic-sinusoid.material-8.name",
+              "note": "@zoom-liver.hepatic-sinusoid.material-8.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-liver.hepatic-sinusoid.material-9.name",
+              "note": "@zoom-liver.hepatic-sinusoid.material-9.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-liver.hepatic-sinusoid.material-10.name",
+              "note": "@zoom-liver.hepatic-sinusoid.material-10.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-liver.hepatic-sinusoid.material-11.name",
+              "note": "@zoom-liver.hepatic-sinusoid.material-11.note"
+            }
+          ]
+        },
+        {
+          "key": "space-of-disse",
+          "title": "@zoom-liver.space-of-disse.title",
+          "body": "@zoom-liver.space-of-disse.body",
+          "scene": "space-of-disse",
+          "camera": {
+            "yaw": 0.26,
+            "pitch": 0.38,
+            "dist": 3.99,
+            "look": [
+              0,
+              -0.06,
+              0
+            ]
+          },
+          "dive": [
+            0.35,
+            -0.23,
+            0.39
+          ],
+          "span_m": 3.4e-05,
+          "parts": [
+            {
+              "material": "material-9",
+              "name": "@zoom-liver.space-of-disse.material-9.name",
+              "note": "@zoom-liver.space-of-disse.material-9.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-liver.space-of-disse.material-1.name",
+              "note": "@zoom-liver.space-of-disse.material-1.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-liver.space-of-disse.material-12.name",
+              "note": "@zoom-liver.space-of-disse.material-12.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-liver.space-of-disse.material-13.name",
+              "note": "@zoom-liver.space-of-disse.material-13.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-liver.space-of-disse.material-14.name",
+              "note": "@zoom-liver.space-of-disse.material-14.note"
+            }
+          ]
+        },
+        {
+          "key": "hepatocyte",
+          "title": "@zoom-liver.hepatocyte.title",
+          "body": "@zoom-liver.hepatocyte.body",
+          "scene": "hepatocyte",
+          "camera": {
+            "yaw": 0.18,
+            "pitch": 0.26,
+            "dist": 3.97,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.4,
+            0.15,
+            0.17
+          ],
+          "span_m": 3.2e-05,
+          "parts": [
+            {
+              "material": "material-15",
+              "name": "@zoom-liver.hepatocyte.material-15.name",
+              "note": "@zoom-liver.hepatocyte.material-15.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-liver.hepatocyte.material-8.name",
+              "note": "@zoom-liver.hepatocyte.material-8.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-liver.hepatocyte.material-16.name",
+              "note": "@zoom-liver.hepatocyte.material-16.note"
+            },
+            {
+              "material": "material-17",
+              "name": "@zoom-liver.hepatocyte.material-17.name",
+              "note": "@zoom-liver.hepatocyte.material-17.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-liver.hepatocyte.material-18.name",
+              "note": "@zoom-liver.hepatocyte.material-18.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-liver.hepatocyte.material-19.name",
+              "note": "@zoom-liver.hepatocyte.material-19.note"
+            }
+          ]
+        },
+        {
+          "key": "glycogen",
+          "title": "@zoom-liver.glycogen.title",
+          "body": "@zoom-liver.glycogen.body",
+          "scene": "glycogen",
+          "camera": {
+            "yaw": 0.41,
+            "pitch": 0.32,
+            "dist": 3.95,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.69,
+            0,
+            0.23
+          ],
+          "span_m": 2.4e-07,
+          "parts": [
+            {
+              "material": "material-19",
+              "name": "@zoom-liver.glycogen.material-19.name",
+              "note": "@zoom-liver.glycogen.material-19.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-liver.glycogen.material-20.name",
+              "note": "@zoom-liver.glycogen.material-20.note"
+            }
+          ]
+        },
+        {
+          "key": "glycogen-beta",
+          "title": "@zoom-liver.glycogen-beta.title",
+          "body": "@zoom-liver.glycogen-beta.body",
+          "scene": "glycogen-beta",
+          "camera": {
+            "yaw": 0.27,
+            "pitch": 0.37,
+            "dist": 3.96,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.65,
+            0.136,
+            0.123
+          ],
+          "span_m": 4.2e-08,
+          "parts": [
+            {
+              "material": "material-24",
+              "name": "@zoom-liver.glycogen-beta.material-24.name",
+              "note": "@zoom-liver.glycogen-beta.material-24.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-liver.glycogen-beta.material-21.name",
+              "note": "@zoom-liver.glycogen-beta.material-21.note"
+            },
+            {
+              "material": "material-23",
+              "name": "@zoom-liver.glycogen-beta.material-23.name",
+              "note": "@zoom-liver.glycogen-beta.material-23.note"
+            },
+            {
+              "material": "material-22",
+              "name": "@zoom-liver.glycogen-beta.material-22.name",
+              "note": "@zoom-liver.glycogen-beta.material-22.note"
+            }
+          ]
+        },
+        {
+          "key": "glycogen-branch",
+          "title": "@zoom-liver.glycogen-branch.title",
+          "body": "@zoom-liver.glycogen-branch.body",
+          "scene": "glycogen-branch",
+          "camera": {
+            "yaw": -0.18,
+            "pitch": 0.13,
+            "dist": 3.8,
+            "look": [
+              0,
+              0.06,
+              0
+            ]
+          },
+          "dive": [
+            -0.104,
+            0.192,
+            0.11
+          ],
+          "span_m": 2.2e-09,
+          "parts": [
+            {
+              "material": "material-25",
+              "name": "@zoom-liver.glycogen-branch.material-25.name",
+              "note": "@zoom-liver.glycogen-branch.material-25.note"
+            },
+            {
+              "material": "material-26",
+              "name": "@zoom-liver.glycogen-branch.material-26.name",
+              "note": "@zoom-liver.glycogen-branch.material-26.note"
+            },
+            {
+              "material": "material-27",
+              "name": "@zoom-liver.glycogen-branch.material-27.name",
+              "note": "@zoom-liver.glycogen-branch.material-27.note"
+            },
+            {
+              "material": "material-28",
+              "name": "@zoom-liver.glycogen-branch.material-28.name",
+              "note": "@zoom-liver.glycogen-branch.material-28.note"
+            },
+            {
+              "material": "material-29",
+              "name": "@zoom-liver.glycogen-branch.material-29.name",
+              "note": "@zoom-liver.glycogen-branch.material-29.note"
+            }
+          ]
+        }
+      ],
+      "diagram": {
+        "diagram": "liver",
+        "label": "@zoom-liver.diagram"
+      }
+    }
+  ]
+}

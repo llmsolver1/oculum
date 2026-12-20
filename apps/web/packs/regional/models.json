@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "order": 10,
+  "sources": [
+    {"catalog":"lids.json","credit":"SOURCES.md","models":[{"slot":37,"layer":12,"file":"lids.mesh"}]},
+    {"catalog":"skin.json","credit":"SOURCES.md","models":[{"slot":38,"layer":14,"file":"skin.mesh"}]},
+    {"catalog":"lymph.json","credit":"SOURCES.md","models":[{"slot":39,"layer":11,"file":"lymph.mesh"}]},
+    {"catalog":"fascia.json","credit":"SOURCES.md","models":[{"slot":40,"layer":2,"file":"fascia.mesh"}]},
+    {"catalog":"mammary.json","credit":"SOURCES.md","models":[{"slot":41,"layer":13,"file":"mammary.mesh"}]}
+  ]
+}

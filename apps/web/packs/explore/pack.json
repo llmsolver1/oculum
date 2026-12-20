@@ -1,0 +1,1947 @@
+{
+  "schema": 1,
+  "id": "explore",
+  "version": "1.0.0",
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/heart.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "explore:heart",
+      "scenes": [
+        "section",
+        "wall",
+        "tissue",
+        "cell",
+        "myofibril",
+        "sarcomere",
+        "actin",
+        "myosin"
+      ],
+      "materials": [
+        {
+          "key": "epicardium",
+          "id": 1
+        },
+        {
+          "key": "myocardium",
+          "id": 2
+        },
+        {
+          "key": "endocardium",
+          "id": 3
+        },
+        {
+          "key": "leaflet",
+          "id": 4
+        },
+        {
+          "key": "chord",
+          "id": 5
+        },
+        {
+          "key": "papillary",
+          "id": 6
+        },
+        {
+          "key": "vessel",
+          "id": 7
+        },
+        {
+          "key": "fat",
+          "id": 8
+        },
+        {
+          "key": "membrane",
+          "id": 10
+        },
+        {
+          "key": "myofibril",
+          "id": 11
+        },
+        {
+          "key": "mitochondrion",
+          "id": 12
+        },
+        {
+          "key": "nucleus",
+          "id": 13
+        },
+        {
+          "key": "capillary",
+          "id": 14
+        },
+        {
+          "key": "red-cell",
+          "id": 15
+        },
+        {
+          "key": "z-disc",
+          "id": 16
+        },
+        {
+          "key": "thin-filament",
+          "id": 17
+        },
+        {
+          "key": "thick-filament",
+          "id": 18
+        },
+        {
+          "key": "reticulum",
+          "id": 19
+        },
+        {
+          "key": "actin",
+          "id": 20
+        },
+        {
+          "key": "tropomyosin",
+          "id": 21
+        },
+        {
+          "key": "troponin",
+          "id": 22
+        },
+        {
+          "key": "myosin-head",
+          "id": 23
+        },
+        {
+          "key": "myosin-tail",
+          "id": 24
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "heart",
+      "organ": "@explore.chain.heart.organ",
+      "shader": "explore:heart",
+      "target": {
+        "layer": 5
+      },
+      "diagram": {
+        "diagram": "heart",
+        "label": "@explore.chain.heart.diagram"
+      },
+      "cut_parts": [
+        {
+          "layers": [
+            5
+          ],
+          "rules": [
+            {
+              "not_has": [
+                "cavity"
+              ]
+            }
+          ]
+        },
+        {
+          "layers": [
+            3,
+            4
+          ],
+          "rules": [
+            {
+              "has": [
+                "coronary",
+                "cardiac vein",
+                "coronary sinus"
+              ]
+            },
+            {
+              "is": [
+                "ascending aorta",
+                "arch of aorta",
+                "pulmonary trunk",
+                "superior vena cava"
+              ]
+            }
+          ]
+        }
+      ],
+      "levels": [
+        {
+          "key": "heart-chambers",
+          "title": "@explore.chain.heart.heart-chambers.title",
+          "body": "@explore.chain.heart.heart-chambers.body",
+          "scene": "section",
+          "camera": {
+            "yaw": 0.15,
+            "pitch": 0.1,
+            "dist": 5.4,
+            "look": [
+              0.0,
+              0.1,
+              0.0
+            ]
+          },
+          "dive": [
+            0.3,
+            -0.25,
+            -0.02
+          ],
+          "span_m": 0.15,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.heart-chambers.heart-wall.name",
+              "note": "@explore.chain.heart.heart-chambers.heart-wall.note",
+              "material": "myocardium"
+            },
+            {
+              "name": "@explore.chain.heart.heart-chambers.valve-leaflets.name",
+              "note": "@explore.chain.heart.heart-chambers.valve-leaflets.note",
+              "material": "leaflet"
+            },
+            {
+              "name": "@explore.chain.heart.heart-chambers.tendon-cords.name",
+              "note": "@explore.chain.heart.heart-chambers.tendon-cords.note",
+              "material": "chord"
+            },
+            {
+              "name": "@explore.chain.heart.heart-chambers.papillary-muscles.name",
+              "note": "@explore.chain.heart.heart-chambers.papillary-muscles.note",
+              "material": "papillary"
+            },
+            {
+              "name": "@explore.chain.heart.heart-chambers.inner-lining.name",
+              "note": "@explore.chain.heart.heart-chambers.inner-lining.note",
+              "material": "endocardium"
+            },
+            {
+              "name": "@explore.chain.heart.heart-chambers.outer-surface.name",
+              "note": "@explore.chain.heart.heart-chambers.outer-surface.note",
+              "material": "epicardium"
+            },
+            {
+              "name": "@explore.chain.heart.heart-chambers.coronary-artery.name",
+              "note": "@explore.chain.heart.heart-chambers.coronary-artery.note",
+              "material": "vessel"
+            }
+          ],
+          "cut": {
+            "plane": "z",
+            "at_m": 0.021,
+            "centre": [
+              0.024,
+              1.292,
+              0.021
+            ],
+            "half": 0.074,
+            "yaw": 0.36,
+            "pitch": 0.23
+          }
+        },
+        {
+          "key": "left-ventricle",
+          "title": "@explore.chain.heart.left-ventricle.title",
+          "body": "@explore.chain.heart.left-ventricle.body",
+          "scene": "section",
+          "camera": {
+            "yaw": 0.28,
+            "pitch": 0.05,
+            "dist": 2.4,
+            "look": [
+              0.3,
+              -0.2,
+              0.0
+            ]
+          },
+          "dive": [
+            0.71,
+            0.19,
+            0.0
+          ],
+          "span_m": 0.08,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.left-ventricle.ventricular-wall.name",
+              "note": "@explore.chain.heart.left-ventricle.ventricular-wall.note",
+              "material": "myocardium"
+            },
+            {
+              "name": "@explore.chain.heart.left-ventricle.mitral-valve.name",
+              "note": "@explore.chain.heart.left-ventricle.mitral-valve.note",
+              "material": "leaflet"
+            },
+            {
+              "name": "@explore.chain.heart.left-ventricle.papillary-muscles.name",
+              "note": "@explore.chain.heart.left-ventricle.papillary-muscles.note",
+              "material": "papillary"
+            },
+            {
+              "name": "@explore.chain.heart.left-ventricle.tendon-cords.name",
+              "note": "@explore.chain.heart.left-ventricle.tendon-cords.note",
+              "material": "chord"
+            }
+          ],
+          "cut": {
+            "plane": "z",
+            "at_m": 0.021,
+            "centre": [
+              0.036,
+              1.29,
+              0.021
+            ],
+            "half": 0.04,
+            "yaw": 0.0,
+            "pitch": 0.0
+          }
+        },
+        {
+          "key": "left-ventricle-wall",
+          "title": "@explore.chain.heart.left-ventricle-wall.title",
+          "body": "@explore.chain.heart.left-ventricle-wall.body",
+          "scene": "wall",
+          "camera": {
+            "yaw": 0.7,
+            "pitch": 0.5,
+            "dist": 3.9,
+            "look": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "dive": [
+            0.2,
+            0.0,
+            0.8
+          ],
+          "span_m": 0.012,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.left-ventricle-wall.cut-muscle.name",
+              "note": "@explore.chain.heart.left-ventricle-wall.cut-muscle.note",
+              "material": "myocardium"
+            },
+            {
+              "name": "@explore.chain.heart.left-ventricle-wall.outer-surface.name",
+              "note": "@explore.chain.heart.left-ventricle-wall.outer-surface.note",
+              "material": "epicardium"
+            },
+            {
+              "name": "@explore.chain.heart.left-ventricle-wall.inner-surface.name",
+              "note": "@explore.chain.heart.left-ventricle-wall.inner-surface.note",
+              "material": "endocardium"
+            },
+            {
+              "name": "@explore.chain.heart.left-ventricle-wall.coronary-artery.name",
+              "note": "@explore.chain.heart.left-ventricle-wall.coronary-artery.note",
+              "material": "vessel"
+            },
+            {
+              "name": "@explore.chain.heart.left-ventricle-wall.coronary-vein.name",
+              "note": "@explore.chain.heart.left-ventricle-wall.coronary-vein.note",
+              "material": "capillary"
+            }
+          ]
+        },
+        {
+          "key": "heart-muscle",
+          "title": "@explore.chain.heart.heart-muscle.title",
+          "body": "@explore.chain.heart.heart-muscle.body",
+          "scene": "tissue",
+          "camera": {
+            "yaw": 0.6,
+            "pitch": 0.25,
+            "dist": 3.6,
+            "look": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "dive": [
+            0.1,
+            0.0,
+            0.0
+          ],
+          "span_m": 0.0002,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.heart-muscle.muscle-cells.name",
+              "note": "@explore.chain.heart.heart-muscle.muscle-cells.note",
+              "material": "membrane"
+            },
+            {
+              "name": "@explore.chain.heart.heart-muscle.capillaries.name",
+              "note": "@explore.chain.heart.heart-muscle.capillaries.note",
+              "material": "capillary"
+            },
+            {
+              "name": "@explore.chain.heart.heart-muscle.red-blood-cells.name",
+              "note": "@explore.chain.heart.heart-muscle.red-blood-cells.note",
+              "material": "red-cell"
+            }
+          ]
+        },
+        {
+          "key": "heart-muscle-cell",
+          "title": "@explore.chain.heart.heart-muscle-cell.title",
+          "body": "@explore.chain.heart.heart-muscle-cell.body",
+          "scene": "cell",
+          "camera": {
+            "yaw": 0.45,
+            "pitch": 0.35,
+            "dist": 3.6,
+            "look": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "dive": [
+            0.2,
+            0.1,
+            0.1
+          ],
+          "span_m": 0.00009,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.heart-muscle-cell.myofibrils.name",
+              "note": "@explore.chain.heart.heart-muscle-cell.myofibrils.note",
+              "material": "myofibril"
+            },
+            {
+              "name": "@explore.chain.heart.heart-muscle-cell.mitochondria.name",
+              "note": "@explore.chain.heart.heart-muscle-cell.mitochondria.note",
+              "material": "mitochondrion"
+            },
+            {
+              "name": "@explore.chain.heart.heart-muscle-cell.nucleus.name",
+              "note": "@explore.chain.heart.heart-muscle-cell.nucleus.note",
+              "material": "nucleus"
+            },
+            {
+              "name": "@explore.chain.heart.heart-muscle-cell.cell-membrane.name",
+              "note": "@explore.chain.heart.heart-muscle-cell.cell-membrane.note",
+              "material": "membrane"
+            }
+          ]
+        },
+        {
+          "key": "myofibril",
+          "title": "@explore.chain.heart.myofibril.title",
+          "body": "@explore.chain.heart.myofibril.body",
+          "scene": "myofibril",
+          "camera": {
+            "yaw": 0.6,
+            "pitch": 0.3,
+            "dist": 3.6,
+            "look": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "dive": [
+            0.0,
+            0.42,
+            0.25
+          ],
+          "span_m": 0.0000044,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.myofibril.myofibrils.name",
+              "note": "@explore.chain.heart.myofibril.myofibrils.note",
+              "material": "myofibril"
+            },
+            {
+              "name": "@explore.chain.heart.myofibril.calcium-store.name",
+              "note": "@explore.chain.heart.myofibril.calcium-store.note",
+              "material": "reticulum"
+            },
+            {
+              "name": "@explore.chain.heart.myofibril.mitochondria.name",
+              "note": "@explore.chain.heart.myofibril.mitochondria.note",
+              "material": "mitochondrion"
+            }
+          ]
+        },
+        {
+          "key": "sarcomere",
+          "title": "@explore.chain.heart.sarcomere.title",
+          "body": "@explore.chain.heart.sarcomere.body",
+          "scene": "sarcomere",
+          "camera": {
+            "yaw": 0.8,
+            "pitch": 0.25,
+            "dist": 3.2,
+            "look": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "dive": [
+            0.3,
+            0.1,
+            0.1
+          ],
+          "span_m": 0.0000022,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.sarcomere.z-discs.name",
+              "note": "@explore.chain.heart.sarcomere.z-discs.note",
+              "material": "z-disc"
+            },
+            {
+              "name": "@explore.chain.heart.sarcomere.thin-filaments.name",
+              "note": "@explore.chain.heart.sarcomere.thin-filaments.note",
+              "material": "thin-filament"
+            },
+            {
+              "name": "@explore.chain.heart.sarcomere.thick-filaments.name",
+              "note": "@explore.chain.heart.sarcomere.thick-filaments.note",
+              "material": "thick-filament"
+            }
+          ]
+        },
+        {
+          "key": "actin-filament",
+          "title": "@explore.chain.heart.actin-filament.title",
+          "body": "@explore.chain.heart.actin-filament.body",
+          "scene": "actin",
+          "camera": {
+            "yaw": 0.3,
+            "pitch": 0.2,
+            "dist": 2.8,
+            "look": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "dive": [
+            0.2,
+            -0.3,
+            0.0
+          ],
+          "span_m": 4e-8,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.actin-filament.actin.name",
+              "note": "@explore.chain.heart.actin-filament.actin.note",
+              "material": "actin"
+            },
+            {
+              "name": "@explore.chain.heart.actin-filament.tropomyosin.name",
+              "note": "@explore.chain.heart.actin-filament.tropomyosin.note",
+              "material": "tropomyosin"
+            },
+            {
+              "name": "@explore.chain.heart.actin-filament.troponin.name",
+              "note": "@explore.chain.heart.actin-filament.troponin.note",
+              "material": "troponin"
+            }
+          ]
+        },
+        {
+          "key": "myosin",
+          "title": "@explore.chain.heart.myosin.title",
+          "body": "@explore.chain.heart.myosin.body",
+          "scene": "myosin",
+          "camera": {
+            "yaw": 0.35,
+            "pitch": 0.15,
+            "dist": 3.6,
+            "look": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "dive": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "span_m": 6e-8,
+          "parts": [
+            {
+              "name": "@explore.chain.heart.myosin.myosin-heads.name",
+              "note": "@explore.chain.heart.myosin.myosin-heads.note",
+              "material": "myosin-head"
+            },
+            {
+              "name": "@explore.chain.heart.myosin.myosin-tails.name",
+              "note": "@explore.chain.heart.myosin.myosin-tails.note",
+              "material": "myosin-tail"
+            },
+            {
+              "name": "@explore.chain.heart.myosin.actin.name",
+              "note": "@explore.chain.heart.myosin.actin.note",
+              "material": "actin"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "explore_diagrams": [
+    {
+      "key": "tooth",
+      "title": "@explore.diagram.tooth.title",
+      "pages": [
+        {
+          "key": "enamel-dentine-cementum",
+          "title": "@explore.diagram.tooth.enamel-dentine-cementum.title",
+          "drawing": "tooth.molar",
+          "hotspots": [
+            {
+              "key": "enamel",
+              "name": "@explore.diagram.tooth.enamel-dentine-cementum.enamel.name",
+              "note": "@explore.diagram.tooth.enamel-dentine-cementum.enamel.note"
+            },
+            {
+              "key": "dentine",
+              "name": "@explore.diagram.tooth.enamel-dentine-cementum.dentine.name",
+              "note": "@explore.diagram.tooth.enamel-dentine-cementum.dentine.note"
+            },
+            {
+              "key": "cementum",
+              "name": "@explore.diagram.tooth.enamel-dentine-cementum.cementum.name",
+              "note": "@explore.diagram.tooth.enamel-dentine-cementum.cementum.note"
+            },
+            {
+              "key": "periodontal-ligament",
+              "name": "@explore.diagram.tooth.enamel-dentine-cementum.periodontal-ligament.name",
+              "note": "@explore.diagram.tooth.enamel-dentine-cementum.periodontal-ligament.note"
+            },
+            {
+              "key": "alveolar-bone",
+              "name": "@explore.diagram.tooth.enamel-dentine-cementum.alveolar-bone.name",
+              "note": "@explore.diagram.tooth.enamel-dentine-cementum.alveolar-bone.note"
+            }
+          ]
+        },
+        {
+          "key": "pulp-and-canals",
+          "title": "@explore.diagram.tooth.pulp-and-canals.title",
+          "drawing": "tooth.pulp",
+          "hotspots": [
+            {
+              "key": "pulp-chamber",
+              "name": "@explore.diagram.tooth.pulp-and-canals.pulp-chamber.name",
+              "note": "@explore.diagram.tooth.pulp-and-canals.pulp-chamber.note"
+            },
+            {
+              "key": "pulp-horn",
+              "name": "@explore.diagram.tooth.pulp-and-canals.pulp-horn.name",
+              "note": "@explore.diagram.tooth.pulp-and-canals.pulp-horn.note"
+            },
+            {
+              "key": "root-canal",
+              "name": "@explore.diagram.tooth.pulp-and-canals.root-canal.name",
+              "note": "@explore.diagram.tooth.pulp-and-canals.root-canal.note"
+            },
+            {
+              "key": "neurovascular-bundle",
+              "name": "@explore.diagram.tooth.pulp-and-canals.neurovascular-bundle.name",
+              "note": "@explore.diagram.tooth.pulp-and-canals.neurovascular-bundle.note"
+            },
+            {
+              "key": "apical-foramen",
+              "name": "@explore.diagram.tooth.pulp-and-canals.apical-foramen.name",
+              "note": "@explore.diagram.tooth.pulp-and-canals.apical-foramen.note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "heart",
+      "title": "@explore.diagram.heart.title",
+      "pages": [
+        {
+          "key": "cardiac-conduction",
+          "title": "@explore.diagram.heart.cardiac-conduction.title",
+          "drawing": "heart.conduction",
+          "hotspots": [
+            {
+              "key": "sinoatrial-sa-node",
+              "name": "@explore.diagram.heart.cardiac-conduction.sinoatrial-sa-node.name",
+              "note": "@explore.diagram.heart.cardiac-conduction.sinoatrial-sa-node.note"
+            },
+            {
+              "key": "atrioventricular-av-node",
+              "name": "@explore.diagram.heart.cardiac-conduction.atrioventricular-av-node.name",
+              "note": "@explore.diagram.heart.cardiac-conduction.atrioventricular-av-node.note"
+            },
+            {
+              "key": "bundle-of-his",
+              "name": "@explore.diagram.heart.cardiac-conduction.bundle-of-his.name",
+              "note": "@explore.diagram.heart.cardiac-conduction.bundle-of-his.note"
+            },
+            {
+              "key": "right-bundle-branch",
+              "name": "@explore.diagram.heart.cardiac-conduction.right-bundle-branch.name",
+              "note": "@explore.diagram.heart.cardiac-conduction.right-bundle-branch.note"
+            },
+            {
+              "key": "left-bundle-branch",
+              "name": "@explore.diagram.heart.cardiac-conduction.left-bundle-branch.name",
+              "note": "@explore.diagram.heart.cardiac-conduction.left-bundle-branch.note"
+            },
+            {
+              "key": "purkinje-fibres",
+              "name": "@explore.diagram.heart.cardiac-conduction.purkinje-fibres.name",
+              "note": "@explore.diagram.heart.cardiac-conduction.purkinje-fibres.note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "ear",
+      "title": "@explore.diagram.ear.title",
+      "pages": [
+        {
+          "key": "ossicles",
+          "title": "@explore.diagram.ear.ossicles.title",
+          "drawing": "ear.ossicles",
+          "hotspots": [
+            {
+              "key": "tympanic-membrane",
+              "name": "@explore.diagram.ear.ossicles.tympanic-membrane.name",
+              "note": "@explore.diagram.ear.ossicles.tympanic-membrane.note"
+            },
+            {
+              "key": "malleus",
+              "name": "@explore.diagram.ear.ossicles.malleus.name",
+              "note": "@explore.diagram.ear.ossicles.malleus.note"
+            },
+            {
+              "key": "incus",
+              "name": "@explore.diagram.ear.ossicles.incus.name",
+              "note": "@explore.diagram.ear.ossicles.incus.note"
+            },
+            {
+              "key": "incudostapedial-joint",
+              "name": "@explore.diagram.ear.ossicles.incudostapedial-joint.name",
+              "note": "@explore.diagram.ear.ossicles.incudostapedial-joint.note"
+            },
+            {
+              "key": "stapes",
+              "name": "@explore.diagram.ear.ossicles.stapes.name",
+              "note": "@explore.diagram.ear.ossicles.stapes.note"
+            }
+          ]
+        },
+        {
+          "key": "stapes-and-oval-window",
+          "title": "@explore.diagram.ear.stapes-and-oval-window.title",
+          "drawing": "ear.window",
+          "hotspots": [
+            {
+              "key": "head-of-stapes",
+              "name": "@explore.diagram.ear.stapes-and-oval-window.head-of-stapes.name",
+              "note": "@explore.diagram.ear.stapes-and-oval-window.head-of-stapes.note"
+            },
+            {
+              "key": "crura",
+              "name": "@explore.diagram.ear.stapes-and-oval-window.crura.name",
+              "note": "@explore.diagram.ear.stapes-and-oval-window.crura.note"
+            },
+            {
+              "key": "footplate",
+              "name": "@explore.diagram.ear.stapes-and-oval-window.footplate.name",
+              "note": "@explore.diagram.ear.stapes-and-oval-window.footplate.note"
+            },
+            {
+              "key": "annular-ligament",
+              "name": "@explore.diagram.ear.stapes-and-oval-window.annular-ligament.name",
+              "note": "@explore.diagram.ear.stapes-and-oval-window.annular-ligament.note"
+            },
+            {
+              "key": "vestibular-perilymph",
+              "name": "@explore.diagram.ear.stapes-and-oval-window.vestibular-perilymph.name",
+              "note": "@explore.diagram.ear.stapes-and-oval-window.vestibular-perilymph.note"
+            },
+            {
+              "key": "round-window",
+              "name": "@explore.diagram.ear.stapes-and-oval-window.round-window.name",
+              "note": "@explore.diagram.ear.stapes-and-oval-window.round-window.note"
+            }
+          ]
+        },
+        {
+          "key": "labyrinth",
+          "title": "@explore.diagram.ear.labyrinth.title",
+          "drawing": "ear.labyrinth",
+          "hotspots": [
+            {
+              "key": "semicircular-canals",
+              "name": "@explore.diagram.ear.labyrinth.semicircular-canals.name",
+              "note": "@explore.diagram.ear.labyrinth.semicircular-canals.note"
+            },
+            {
+              "key": "vestibule",
+              "name": "@explore.diagram.ear.labyrinth.vestibule.name",
+              "note": "@explore.diagram.ear.labyrinth.vestibule.note"
+            },
+            {
+              "key": "oval-window",
+              "name": "@explore.diagram.ear.labyrinth.oval-window.name",
+              "note": "@explore.diagram.ear.labyrinth.oval-window.note"
+            },
+            {
+              "key": "cochlea",
+              "name": "@explore.diagram.ear.labyrinth.cochlea.name",
+              "note": "@explore.diagram.ear.labyrinth.cochlea.note"
+            },
+            {
+              "key": "vestibulocochlear-nerve",
+              "name": "@explore.diagram.ear.labyrinth.vestibulocochlear-nerve.name",
+              "note": "@explore.diagram.ear.labyrinth.vestibulocochlear-nerve.note"
+            }
+          ]
+        },
+        {
+          "key": "vestibule-and-canals",
+          "title": "@explore.diagram.ear.vestibule-and-canals.title",
+          "drawing": "ear.canals",
+          "hotspots": [
+            {
+              "key": "anterior-canal",
+              "name": "@explore.diagram.ear.vestibule-and-canals.anterior-canal.name",
+              "note": "@explore.diagram.ear.vestibule-and-canals.anterior-canal.note"
+            },
+            {
+              "key": "posterior-canal",
+              "name": "@explore.diagram.ear.vestibule-and-canals.posterior-canal.name",
+              "note": "@explore.diagram.ear.vestibule-and-canals.posterior-canal.note"
+            },
+            {
+              "key": "lateral-canal",
+              "name": "@explore.diagram.ear.vestibule-and-canals.lateral-canal.name",
+              "note": "@explore.diagram.ear.vestibule-and-canals.lateral-canal.note"
+            },
+            {
+              "key": "common-crus",
+              "name": "@explore.diagram.ear.vestibule-and-canals.common-crus.name",
+              "note": "@explore.diagram.ear.vestibule-and-canals.common-crus.note"
+            },
+            {
+              "key": "ampulla",
+              "name": "@explore.diagram.ear.vestibule-and-canals.ampulla.name",
+              "note": "@explore.diagram.ear.vestibule-and-canals.ampulla.note"
+            },
+            {
+              "key": "utricle",
+              "name": "@explore.diagram.ear.vestibule-and-canals.utricle.name",
+              "note": "@explore.diagram.ear.vestibule-and-canals.utricle.note"
+            }
+          ]
+        },
+        {
+          "key": "utricle-and-saccule",
+          "title": "@explore.diagram.ear.utricle-and-saccule.title",
+          "drawing": "ear.otoliths",
+          "hotspots": [
+            {
+              "key": "utricle",
+              "name": "@explore.diagram.ear.utricle-and-saccule.utricle.name",
+              "note": "@explore.diagram.ear.utricle-and-saccule.utricle.note"
+            },
+            {
+              "key": "saccule",
+              "name": "@explore.diagram.ear.utricle-and-saccule.saccule.name",
+              "note": "@explore.diagram.ear.utricle-and-saccule.saccule.note"
+            },
+            {
+              "key": "otoconia",
+              "name": "@explore.diagram.ear.utricle-and-saccule.otoconia.name",
+              "note": "@explore.diagram.ear.utricle-and-saccule.otoconia.note"
+            },
+            {
+              "key": "otolithic-membrane",
+              "name": "@explore.diagram.ear.utricle-and-saccule.otolithic-membrane.name",
+              "note": "@explore.diagram.ear.utricle-and-saccule.otolithic-membrane.note"
+            },
+            {
+              "key": "macula",
+              "name": "@explore.diagram.ear.utricle-and-saccule.macula.name",
+              "note": "@explore.diagram.ear.utricle-and-saccule.macula.note"
+            }
+          ]
+        },
+        {
+          "key": "cochlear-scalae",
+          "title": "@explore.diagram.ear.cochlear-scalae.title",
+          "drawing": "ear.scalae",
+          "hotspots": [
+            {
+              "key": "scala-vestibuli",
+              "name": "@explore.diagram.ear.cochlear-scalae.scala-vestibuli.name",
+              "note": "@explore.diagram.ear.cochlear-scalae.scala-vestibuli.note"
+            },
+            {
+              "key": "scala-media",
+              "name": "@explore.diagram.ear.cochlear-scalae.scala-media.name",
+              "note": "@explore.diagram.ear.cochlear-scalae.scala-media.note"
+            },
+            {
+              "key": "basilar-membrane",
+              "name": "@explore.diagram.ear.cochlear-scalae.basilar-membrane.name",
+              "note": "@explore.diagram.ear.cochlear-scalae.basilar-membrane.note"
+            },
+            {
+              "key": "helicotrema",
+              "name": "@explore.diagram.ear.cochlear-scalae.helicotrema.name",
+              "note": "@explore.diagram.ear.cochlear-scalae.helicotrema.note"
+            },
+            {
+              "key": "scala-tympani",
+              "name": "@explore.diagram.ear.cochlear-scalae.scala-tympani.name",
+              "note": "@explore.diagram.ear.cochlear-scalae.scala-tympani.note"
+            }
+          ]
+        },
+        {
+          "key": "cochlear-section",
+          "title": "@explore.diagram.ear.cochlear-section.title",
+          "drawing": "ear.section",
+          "hotspots": [
+            {
+              "key": "scala-vestibuli",
+              "name": "@explore.diagram.ear.cochlear-section.scala-vestibuli.name",
+              "note": "@explore.diagram.ear.cochlear-section.scala-vestibuli.note"
+            },
+            {
+              "key": "cochlear-duct",
+              "name": "@explore.diagram.ear.cochlear-section.cochlear-duct.name",
+              "note": "@explore.diagram.ear.cochlear-section.cochlear-duct.note"
+            },
+            {
+              "key": "organ-of-corti",
+              "name": "@explore.diagram.ear.cochlear-section.organ-of-corti.name",
+              "note": "@explore.diagram.ear.cochlear-section.organ-of-corti.note"
+            },
+            {
+              "key": "scala-tympani",
+              "name": "@explore.diagram.ear.cochlear-section.scala-tympani.name",
+              "note": "@explore.diagram.ear.cochlear-section.scala-tympani.note"
+            },
+            {
+              "key": "spiral-ganglion",
+              "name": "@explore.diagram.ear.cochlear-section.spiral-ganglion.name",
+              "note": "@explore.diagram.ear.cochlear-section.spiral-ganglion.note"
+            }
+          ]
+        },
+        {
+          "key": "cochlear-duct",
+          "title": "@explore.diagram.ear.cochlear-duct.title",
+          "drawing": "ear.duct",
+          "hotspots": [
+            {
+              "key": "vestibular-membrane",
+              "name": "@explore.diagram.ear.cochlear-duct.vestibular-membrane.name",
+              "note": "@explore.diagram.ear.cochlear-duct.vestibular-membrane.note"
+            },
+            {
+              "key": "stria-vascularis",
+              "name": "@explore.diagram.ear.cochlear-duct.stria-vascularis.name",
+              "note": "@explore.diagram.ear.cochlear-duct.stria-vascularis.note"
+            },
+            {
+              "key": "endolymph",
+              "name": "@explore.diagram.ear.cochlear-duct.endolymph.name",
+              "note": "@explore.diagram.ear.cochlear-duct.endolymph.note"
+            },
+            {
+              "key": "sensory-epithelium",
+              "name": "@explore.diagram.ear.cochlear-duct.sensory-epithelium.name",
+              "note": "@explore.diagram.ear.cochlear-duct.sensory-epithelium.note"
+            },
+            {
+              "key": "basilar-membrane",
+              "name": "@explore.diagram.ear.cochlear-duct.basilar-membrane.name",
+              "note": "@explore.diagram.ear.cochlear-duct.basilar-membrane.note"
+            }
+          ]
+        },
+        {
+          "key": "organ-of-corti",
+          "title": "@explore.diagram.ear.organ-of-corti.title",
+          "drawing": "ear.corti",
+          "hotspots": [
+            {
+              "key": "tectorial-membrane",
+              "name": "@explore.diagram.ear.organ-of-corti.tectorial-membrane.name",
+              "note": "@explore.diagram.ear.organ-of-corti.tectorial-membrane.note"
+            },
+            {
+              "key": "inner-hair-cell",
+              "name": "@explore.diagram.ear.organ-of-corti.inner-hair-cell.name",
+              "note": "@explore.diagram.ear.organ-of-corti.inner-hair-cell.note"
+            },
+            {
+              "key": "tunnel-of-corti",
+              "name": "@explore.diagram.ear.organ-of-corti.tunnel-of-corti.name",
+              "note": "@explore.diagram.ear.organ-of-corti.tunnel-of-corti.note"
+            },
+            {
+              "key": "outer-hair-cells",
+              "name": "@explore.diagram.ear.organ-of-corti.outer-hair-cells.name",
+              "note": "@explore.diagram.ear.organ-of-corti.outer-hair-cells.note"
+            },
+            {
+              "key": "deiters-cells",
+              "name": "@explore.diagram.ear.organ-of-corti.deiters-cells.name",
+              "note": "@explore.diagram.ear.organ-of-corti.deiters-cells.note"
+            },
+            {
+              "key": "basilar-membrane",
+              "name": "@explore.diagram.ear.organ-of-corti.basilar-membrane.name",
+              "note": "@explore.diagram.ear.organ-of-corti.basilar-membrane.note"
+            }
+          ]
+        },
+        {
+          "key": "hair-cells",
+          "title": "@explore.diagram.ear.hair-cells.title",
+          "drawing": "ear.hair-cells",
+          "hotspots": [
+            {
+              "key": "inner-hair-cell",
+              "name": "@explore.diagram.ear.hair-cells.inner-hair-cell.name",
+              "note": "@explore.diagram.ear.hair-cells.inner-hair-cell.note"
+            },
+            {
+              "key": "ribbon-synapse",
+              "name": "@explore.diagram.ear.hair-cells.ribbon-synapse.name",
+              "note": "@explore.diagram.ear.hair-cells.ribbon-synapse.note"
+            },
+            {
+              "key": "afferent-fibers",
+              "name": "@explore.diagram.ear.hair-cells.afferent-fibers.name",
+              "note": "@explore.diagram.ear.hair-cells.afferent-fibers.note"
+            },
+            {
+              "key": "outer-hair-cell",
+              "name": "@explore.diagram.ear.hair-cells.outer-hair-cell.name",
+              "note": "@explore.diagram.ear.hair-cells.outer-hair-cell.note"
+            },
+            {
+              "key": "prestin",
+              "name": "@explore.diagram.ear.hair-cells.prestin.name",
+              "note": "@explore.diagram.ear.hair-cells.prestin.note"
+            },
+            {
+              "key": "efferent-ending",
+              "name": "@explore.diagram.ear.hair-cells.efferent-ending.name",
+              "note": "@explore.diagram.ear.hair-cells.efferent-ending.note"
+            }
+          ]
+        },
+        {
+          "key": "stereocilia",
+          "title": "@explore.diagram.ear.stereocilia.title",
+          "drawing": "ear.stereocilia",
+          "hotspots": [
+            {
+              "key": "actin-core",
+              "name": "@explore.diagram.ear.stereocilia.actin-core.name",
+              "note": "@explore.diagram.ear.stereocilia.actin-core.note"
+            },
+            {
+              "key": "tip-link",
+              "name": "@explore.diagram.ear.stereocilia.tip-link.name",
+              "note": "@explore.diagram.ear.stereocilia.tip-link.note"
+            },
+            {
+              "key": "transduction-channel",
+              "name": "@explore.diagram.ear.stereocilia.transduction-channel.name",
+              "note": "@explore.diagram.ear.stereocilia.transduction-channel.note"
+            },
+            {
+              "key": "tallest-row",
+              "name": "@explore.diagram.ear.stereocilia.tallest-row.name",
+              "note": "@explore.diagram.ear.stereocilia.tallest-row.note"
+            },
+            {
+              "key": "cuticular-plate",
+              "name": "@explore.diagram.ear.stereocilia.cuticular-plate.name",
+              "note": "@explore.diagram.ear.stereocilia.cuticular-plate.note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "lung",
+      "title": "@explore.diagram.lung.title",
+      "pages": [
+        {
+          "key": "lobules",
+          "title": "@explore.diagram.lung.lobules.title",
+          "drawing": "lung.lobules",
+          "hotspots": [
+            {
+              "key": "secondary-pulmonary-lobule",
+              "name": "@explore.diagram.lung.lobules.secondary-pulmonary-lobule.name",
+              "note": "@explore.diagram.lung.lobules.secondary-pulmonary-lobule.note"
+            },
+            {
+              "key": "lobular-bronchiole",
+              "name": "@explore.diagram.lung.lobules.lobular-bronchiole.name",
+              "note": "@explore.diagram.lung.lobules.lobular-bronchiole.note"
+            },
+            {
+              "key": "acinus",
+              "name": "@explore.diagram.lung.lobules.acinus.name",
+              "note": "@explore.diagram.lung.lobules.acinus.note"
+            },
+            {
+              "key": "interlobular-vein",
+              "name": "@explore.diagram.lung.lobules.interlobular-vein.name",
+              "note": "@explore.diagram.lung.lobules.interlobular-vein.note"
+            },
+            {
+              "key": "interlobular-septum",
+              "name": "@explore.diagram.lung.lobules.interlobular-septum.name",
+              "note": "@explore.diagram.lung.lobules.interlobular-septum.note"
+            }
+          ]
+        },
+        {
+          "key": "centre-of-the-lobule",
+          "title": "@explore.diagram.lung.centre-of-the-lobule.title",
+          "drawing": "lung.centre",
+          "hotspots": [
+            {
+              "key": "bronchiolar-lumen",
+              "name": "@explore.diagram.lung.centre-of-the-lobule.bronchiolar-lumen.name",
+              "note": "@explore.diagram.lung.centre-of-the-lobule.bronchiolar-lumen.note"
+            },
+            {
+              "key": "smooth-muscle",
+              "name": "@explore.diagram.lung.centre-of-the-lobule.smooth-muscle.name",
+              "note": "@explore.diagram.lung.centre-of-the-lobule.smooth-muscle.note"
+            },
+            {
+              "key": "ciliated-epithelium",
+              "name": "@explore.diagram.lung.centre-of-the-lobule.ciliated-epithelium.name",
+              "note": "@explore.diagram.lung.centre-of-the-lobule.ciliated-epithelium.note"
+            },
+            {
+              "key": "pulmonary-artery-branch",
+              "name": "@explore.diagram.lung.centre-of-the-lobule.pulmonary-artery-branch.name",
+              "note": "@explore.diagram.lung.centre-of-the-lobule.pulmonary-artery-branch.note"
+            },
+            {
+              "key": "deep-lymphatic",
+              "name": "@explore.diagram.lung.centre-of-the-lobule.deep-lymphatic.name",
+              "note": "@explore.diagram.lung.centre-of-the-lobule.deep-lymphatic.note"
+            }
+          ]
+        },
+        {
+          "key": "acinus",
+          "title": "@explore.diagram.lung.acinus.title",
+          "drawing": "lung.acinus",
+          "hotspots": [
+            {
+              "key": "terminal-bronchiole",
+              "name": "@explore.diagram.lung.acinus.terminal-bronchiole.name",
+              "note": "@explore.diagram.lung.acinus.terminal-bronchiole.note"
+            },
+            {
+              "key": "respiratory-bronchiole",
+              "name": "@explore.diagram.lung.acinus.respiratory-bronchiole.name",
+              "note": "@explore.diagram.lung.acinus.respiratory-bronchiole.note"
+            },
+            {
+              "key": "alveolar-duct",
+              "name": "@explore.diagram.lung.acinus.alveolar-duct.name",
+              "note": "@explore.diagram.lung.acinus.alveolar-duct.note"
+            },
+            {
+              "key": "alveolar-sac",
+              "name": "@explore.diagram.lung.acinus.alveolar-sac.name",
+              "note": "@explore.diagram.lung.acinus.alveolar-sac.note"
+            },
+            {
+              "key": "alveolus",
+              "name": "@explore.diagram.lung.acinus.alveolus.name",
+              "note": "@explore.diagram.lung.acinus.alveolus.note"
+            }
+          ]
+        },
+        {
+          "key": "septa-and-lymphatic-vessels",
+          "title": "@explore.diagram.lung.septa-and-lymphatic-vessels.title",
+          "drawing": "lung.septa",
+          "hotspots": [
+            {
+              "key": "interlobular-septum",
+              "name": "@explore.diagram.lung.septa-and-lymphatic-vessels.interlobular-septum.name",
+              "note": "@explore.diagram.lung.septa-and-lymphatic-vessels.interlobular-septum.note"
+            },
+            {
+              "key": "pulmonary-venule",
+              "name": "@explore.diagram.lung.septa-and-lymphatic-vessels.pulmonary-venule.name",
+              "note": "@explore.diagram.lung.septa-and-lymphatic-vessels.pulmonary-venule.note"
+            },
+            {
+              "key": "septal-lymphatic",
+              "name": "@explore.diagram.lung.septa-and-lymphatic-vessels.septal-lymphatic.name",
+              "note": "@explore.diagram.lung.septa-and-lymphatic-vessels.septal-lymphatic.note"
+            },
+            {
+              "key": "valve-leaflets",
+              "name": "@explore.diagram.lung.septa-and-lymphatic-vessels.valve-leaflets.name",
+              "note": "@explore.diagram.lung.septa-and-lymphatic-vessels.valve-leaflets.note"
+            },
+            {
+              "key": "alveolar-walls",
+              "name": "@explore.diagram.lung.septa-and-lymphatic-vessels.alveolar-walls.name",
+              "note": "@explore.diagram.lung.septa-and-lymphatic-vessels.alveolar-walls.note"
+            }
+          ]
+        },
+        {
+          "key": "lobular-pedicle",
+          "title": "@explore.diagram.lung.lobular-pedicle.title",
+          "drawing": "lung.pedicle",
+          "hotspots": [
+            {
+              "key": "lobular-bronchiole",
+              "name": "@explore.diagram.lung.lobular-pedicle.lobular-bronchiole.name",
+              "note": "@explore.diagram.lung.lobular-pedicle.lobular-bronchiole.note"
+            },
+            {
+              "key": "pulmonary-arteriole",
+              "name": "@explore.diagram.lung.lobular-pedicle.pulmonary-arteriole.name",
+              "note": "@explore.diagram.lung.lobular-pedicle.pulmonary-arteriole.note"
+            },
+            {
+              "key": "peribronchial-lymphatic",
+              "name": "@explore.diagram.lung.lobular-pedicle.peribronchial-lymphatic.name",
+              "note": "@explore.diagram.lung.lobular-pedicle.peribronchial-lymphatic.note"
+            },
+            {
+              "key": "autonomic-nerve-fibres",
+              "name": "@explore.diagram.lung.lobular-pedicle.autonomic-nerve-fibres.name",
+              "note": "@explore.diagram.lung.lobular-pedicle.autonomic-nerve-fibres.note"
+            },
+            {
+              "key": "conducting-branches",
+              "name": "@explore.diagram.lung.lobular-pedicle.conducting-branches.name",
+              "note": "@explore.diagram.lung.lobular-pedicle.conducting-branches.note"
+            }
+          ]
+        },
+        {
+          "key": "alveolar-sac",
+          "title": "@explore.diagram.lung.alveolar-sac.title",
+          "drawing": "lung.sac",
+          "hotspots": [
+            {
+              "key": "alveolar-duct",
+              "name": "@explore.diagram.lung.alveolar-sac.alveolar-duct.name",
+              "note": "@explore.diagram.lung.alveolar-sac.alveolar-duct.note"
+            },
+            {
+              "key": "common-atrium",
+              "name": "@explore.diagram.lung.alveolar-sac.common-atrium.name",
+              "note": "@explore.diagram.lung.alveolar-sac.common-atrium.note"
+            },
+            {
+              "key": "alveolus",
+              "name": "@explore.diagram.lung.alveolar-sac.alveolus.name",
+              "note": "@explore.diagram.lung.alveolar-sac.alveolus.note"
+            },
+            {
+              "key": "interalveolar-septum",
+              "name": "@explore.diagram.lung.alveolar-sac.interalveolar-septum.name",
+              "note": "@explore.diagram.lung.alveolar-sac.interalveolar-septum.note"
+            },
+            {
+              "key": "capillary-plexus",
+              "name": "@explore.diagram.lung.alveolar-sac.capillary-plexus.name",
+              "note": "@explore.diagram.lung.alveolar-sac.capillary-plexus.note"
+            }
+          ]
+        },
+        {
+          "key": "alveolar-capillary-barrier",
+          "title": "@explore.diagram.lung.alveolar-capillary-barrier.title",
+          "drawing": "lung.barrier",
+          "hotspots": [
+            {
+              "key": "type-ii-pneumocyte",
+              "name": "@explore.diagram.lung.alveolar-capillary-barrier.type-ii-pneumocyte.name",
+              "note": "@explore.diagram.lung.alveolar-capillary-barrier.type-ii-pneumocyte.note"
+            },
+            {
+              "key": "surfactant-film",
+              "name": "@explore.diagram.lung.alveolar-capillary-barrier.surfactant-film.name",
+              "note": "@explore.diagram.lung.alveolar-capillary-barrier.surfactant-film.note"
+            },
+            {
+              "key": "oxygen-diffusion",
+              "name": "@explore.diagram.lung.alveolar-capillary-barrier.oxygen-diffusion.name",
+              "note": "@explore.diagram.lung.alveolar-capillary-barrier.oxygen-diffusion.note"
+            },
+            {
+              "key": "carbon-dioxide-diffusion",
+              "name": "@explore.diagram.lung.alveolar-capillary-barrier.carbon-dioxide-diffusion.name",
+              "note": "@explore.diagram.lung.alveolar-capillary-barrier.carbon-dioxide-diffusion.note"
+            },
+            {
+              "key": "type-i-pneumocyte",
+              "name": "@explore.diagram.lung.alveolar-capillary-barrier.type-i-pneumocyte.name",
+              "note": "@explore.diagram.lung.alveolar-capillary-barrier.type-i-pneumocyte.note"
+            },
+            {
+              "key": "pulmonary-capillary",
+              "name": "@explore.diagram.lung.alveolar-capillary-barrier.pulmonary-capillary.name",
+              "note": "@explore.diagram.lung.alveolar-capillary-barrier.pulmonary-capillary.note"
+            }
+          ]
+        },
+        {
+          "key": "the-three-layers",
+          "title": "@explore.diagram.lung.the-three-layers.title",
+          "drawing": "lung.layers",
+          "hotspots": [
+            {
+              "key": "alveolar-epithelium",
+              "name": "@explore.diagram.lung.the-three-layers.alveolar-epithelium.name",
+              "note": "@explore.diagram.lung.the-three-layers.alveolar-epithelium.note"
+            },
+            {
+              "key": "fused-basal-laminae",
+              "name": "@explore.diagram.lung.the-three-layers.fused-basal-laminae.name",
+              "note": "@explore.diagram.lung.the-three-layers.fused-basal-laminae.note"
+            },
+            {
+              "key": "capillary-endothelium",
+              "name": "@explore.diagram.lung.the-three-layers.capillary-endothelium.name",
+              "note": "@explore.diagram.lung.the-three-layers.capillary-endothelium.note"
+            },
+            {
+              "key": "air-side",
+              "name": "@explore.diagram.lung.the-three-layers.air-side.name",
+              "note": "@explore.diagram.lung.the-three-layers.air-side.note"
+            },
+            {
+              "key": "blood-side",
+              "name": "@explore.diagram.lung.the-three-layers.blood-side.name",
+              "note": "@explore.diagram.lung.the-three-layers.blood-side.note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "gut",
+      "title": "@explore.diagram.gut.title",
+      "pages": [
+        {
+          "key": "layers",
+          "title": "@explore.diagram.gut.layers.title",
+          "drawing": "gut.layers",
+          "hotspots": [
+            {
+              "key": "mucosa",
+              "name": "@explore.diagram.gut.layers.mucosa.name",
+              "note": "@explore.diagram.gut.layers.mucosa.note"
+            },
+            {
+              "key": "submucosa",
+              "name": "@explore.diagram.gut.layers.submucosa.name",
+              "note": "@explore.diagram.gut.layers.submucosa.note"
+            },
+            {
+              "key": "circular-muscle",
+              "name": "@explore.diagram.gut.layers.circular-muscle.name",
+              "note": "@explore.diagram.gut.layers.circular-muscle.note"
+            },
+            {
+              "key": "longitudinal-muscle",
+              "name": "@explore.diagram.gut.layers.longitudinal-muscle.name",
+              "note": "@explore.diagram.gut.layers.longitudinal-muscle.note"
+            },
+            {
+              "key": "serosa",
+              "name": "@explore.diagram.gut.layers.serosa.name",
+              "note": "@explore.diagram.gut.layers.serosa.note"
+            }
+          ]
+        },
+        {
+          "key": "mucosa-and-circular-folds",
+          "title": "@explore.diagram.gut.mucosa-and-circular-folds.title",
+          "drawing": "gut.folds",
+          "hotspots": [
+            {
+              "key": "circular-fold",
+              "name": "@explore.diagram.gut.mucosa-and-circular-folds.circular-fold.name",
+              "note": "@explore.diagram.gut.mucosa-and-circular-folds.circular-fold.note"
+            },
+            {
+              "key": "villi",
+              "name": "@explore.diagram.gut.mucosa-and-circular-folds.villi.name",
+              "note": "@explore.diagram.gut.mucosa-and-circular-folds.villi.note"
+            },
+            {
+              "key": "submucosal-core",
+              "name": "@explore.diagram.gut.mucosa-and-circular-folds.submucosal-core.name",
+              "note": "@explore.diagram.gut.mucosa-and-circular-folds.submucosal-core.note"
+            },
+            {
+              "key": "muscularis-externa",
+              "name": "@explore.diagram.gut.mucosa-and-circular-folds.muscularis-externa.name",
+              "note": "@explore.diagram.gut.mucosa-and-circular-folds.muscularis-externa.note"
+            }
+          ]
+        },
+        {
+          "key": "muscularis-and-plexuses",
+          "title": "@explore.diagram.gut.muscularis-and-plexuses.title",
+          "drawing": "gut.plexuses",
+          "hotspots": [
+            {
+              "key": "submucosal-plexus",
+              "name": "@explore.diagram.gut.muscularis-and-plexuses.submucosal-plexus.name",
+              "note": "@explore.diagram.gut.muscularis-and-plexuses.submucosal-plexus.note"
+            },
+            {
+              "key": "circular-layer",
+              "name": "@explore.diagram.gut.muscularis-and-plexuses.circular-layer.name",
+              "note": "@explore.diagram.gut.muscularis-and-plexuses.circular-layer.note"
+            },
+            {
+              "key": "myenteric-plexus",
+              "name": "@explore.diagram.gut.muscularis-and-plexuses.myenteric-plexus.name",
+              "note": "@explore.diagram.gut.muscularis-and-plexuses.myenteric-plexus.note"
+            },
+            {
+              "key": "longitudinal-layer",
+              "name": "@explore.diagram.gut.muscularis-and-plexuses.longitudinal-layer.name",
+              "note": "@explore.diagram.gut.muscularis-and-plexuses.longitudinal-layer.note"
+            }
+          ]
+        },
+        {
+          "key": "innervation",
+          "title": "@explore.diagram.gut.innervation.title",
+          "drawing": "gut.innervation",
+          "hotspots": [
+            {
+              "key": "stretch-sensing",
+              "name": "@explore.diagram.gut.innervation.stretch-sensing.name",
+              "note": "@explore.diagram.gut.innervation.stretch-sensing.note"
+            },
+            {
+              "key": "ascending-excitation",
+              "name": "@explore.diagram.gut.innervation.ascending-excitation.name",
+              "note": "@explore.diagram.gut.innervation.ascending-excitation.note"
+            },
+            {
+              "key": "descending-inhibition",
+              "name": "@explore.diagram.gut.innervation.descending-inhibition.name",
+              "note": "@explore.diagram.gut.innervation.descending-inhibition.note"
+            },
+            {
+              "key": "local-reflex-circuit",
+              "name": "@explore.diagram.gut.innervation.local-reflex-circuit.name",
+              "note": "@explore.diagram.gut.innervation.local-reflex-circuit.note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "liver",
+      "title": "@explore.diagram.liver.title",
+      "pages": [
+        {
+          "key": "lobules",
+          "title": "@explore.diagram.liver.lobules.title",
+          "drawing": "liver.lobules",
+          "hotspots": [
+            {
+              "key": "central-vein",
+              "name": "@explore.diagram.liver.lobules.central-vein.name",
+              "note": "@explore.diagram.liver.lobules.central-vein.note"
+            },
+            {
+              "key": "shared-portal-tract",
+              "name": "@explore.diagram.liver.lobules.shared-portal-tract.name",
+              "note": "@explore.diagram.liver.lobules.shared-portal-tract.note"
+            },
+            {
+              "key": "classic-lobule",
+              "name": "@explore.diagram.liver.lobules.classic-lobule.name",
+              "note": "@explore.diagram.liver.lobules.classic-lobule.note"
+            },
+            {
+              "key": "lobular-boundary",
+              "name": "@explore.diagram.liver.lobules.lobular-boundary.name",
+              "note": "@explore.diagram.liver.lobules.lobular-boundary.note"
+            }
+          ]
+        },
+        {
+          "key": "plates-and-sinusoids",
+          "title": "@explore.diagram.liver.plates-and-sinusoids.title",
+          "drawing": "liver.plates",
+          "hotspots": [
+            {
+              "key": "hepatic-plate",
+              "name": "@explore.diagram.liver.plates-and-sinusoids.hepatic-plate.name",
+              "note": "@explore.diagram.liver.plates-and-sinusoids.hepatic-plate.note"
+            },
+            {
+              "key": "sinusoid",
+              "name": "@explore.diagram.liver.plates-and-sinusoids.sinusoid.name",
+              "note": "@explore.diagram.liver.plates-and-sinusoids.sinusoid.note"
+            },
+            {
+              "key": "connected-channels",
+              "name": "@explore.diagram.liver.plates-and-sinusoids.connected-channels.name",
+              "note": "@explore.diagram.liver.plates-and-sinusoids.connected-channels.note"
+            },
+            {
+              "key": "bile-canaliculus",
+              "name": "@explore.diagram.liver.plates-and-sinusoids.bile-canaliculus.name",
+              "note": "@explore.diagram.liver.plates-and-sinusoids.bile-canaliculus.note"
+            }
+          ]
+        },
+        {
+          "key": "biliary-tract",
+          "title": "@explore.diagram.liver.biliary-tract.title",
+          "drawing": "liver.bile",
+          "hotspots": [
+            {
+              "key": "bile-canaliculi",
+              "name": "@explore.diagram.liver.biliary-tract.bile-canaliculi.name",
+              "note": "@explore.diagram.liver.biliary-tract.bile-canaliculi.note"
+            },
+            {
+              "key": "canal-of-hering",
+              "name": "@explore.diagram.liver.biliary-tract.canal-of-hering.name",
+              "note": "@explore.diagram.liver.biliary-tract.canal-of-hering.note"
+            },
+            {
+              "key": "interlobular-bile-duct",
+              "name": "@explore.diagram.liver.biliary-tract.interlobular-bile-duct.name",
+              "note": "@explore.diagram.liver.biliary-tract.interlobular-bile-duct.note"
+            },
+            {
+              "key": "opposing-flows",
+              "name": "@explore.diagram.liver.biliary-tract.opposing-flows.name",
+              "note": "@explore.diagram.liver.biliary-tract.opposing-flows.note"
+            }
+          ]
+        },
+        {
+          "key": "classic-lobule",
+          "title": "@explore.diagram.liver.classic-lobule.title",
+          "drawing": "liver.classic",
+          "hotspots": [
+            {
+              "key": "central-vein",
+              "name": "@explore.diagram.liver.classic-lobule.central-vein.name",
+              "note": "@explore.diagram.liver.classic-lobule.central-vein.note"
+            },
+            {
+              "key": "portal-tract",
+              "name": "@explore.diagram.liver.classic-lobule.portal-tract.name",
+              "note": "@explore.diagram.liver.classic-lobule.portal-tract.note"
+            },
+            {
+              "key": "centripetal-flow",
+              "name": "@explore.diagram.liver.classic-lobule.centripetal-flow.name",
+              "note": "@explore.diagram.liver.classic-lobule.centripetal-flow.note"
+            },
+            {
+              "key": "classic-boundary",
+              "name": "@explore.diagram.liver.classic-lobule.classic-boundary.name",
+              "note": "@explore.diagram.liver.classic-lobule.classic-boundary.note"
+            }
+          ]
+        },
+        {
+          "key": "portal-lobule",
+          "title": "@explore.diagram.liver.portal-lobule.title",
+          "drawing": "liver.portal",
+          "hotspots": [
+            {
+              "key": "shared-bile-duct",
+              "name": "@explore.diagram.liver.portal-lobule.shared-bile-duct.name",
+              "note": "@explore.diagram.liver.portal-lobule.shared-bile-duct.note"
+            },
+            {
+              "key": "central-veins",
+              "name": "@explore.diagram.liver.portal-lobule.central-veins.name",
+              "note": "@explore.diagram.liver.portal-lobule.central-veins.note"
+            },
+            {
+              "key": "drainage-boundary",
+              "name": "@explore.diagram.liver.portal-lobule.drainage-boundary.name",
+              "note": "@explore.diagram.liver.portal-lobule.drainage-boundary.note"
+            },
+            {
+              "key": "bile-flow",
+              "name": "@explore.diagram.liver.portal-lobule.bile-flow.name",
+              "note": "@explore.diagram.liver.portal-lobule.bile-flow.note"
+            }
+          ]
+        },
+        {
+          "key": "acinus-and-zones",
+          "title": "@explore.diagram.liver.acinus-and-zones.title",
+          "drawing": "liver.acinus",
+          "hotspots": [
+            {
+              "key": "short-axis",
+              "name": "@explore.diagram.liver.acinus-and-zones.short-axis.name",
+              "note": "@explore.diagram.liver.acinus-and-zones.short-axis.note"
+            },
+            {
+              "key": "zone-1-periportal",
+              "name": "@explore.diagram.liver.acinus-and-zones.zone-1-periportal.name",
+              "note": "@explore.diagram.liver.acinus-and-zones.zone-1-periportal.note"
+            },
+            {
+              "key": "zone-2-intermediate",
+              "name": "@explore.diagram.liver.acinus-and-zones.zone-2-intermediate.name",
+              "note": "@explore.diagram.liver.acinus-and-zones.zone-2-intermediate.note"
+            },
+            {
+              "key": "zone-3-pericentral",
+              "name": "@explore.diagram.liver.acinus-and-zones.zone-3-pericentral.name",
+              "note": "@explore.diagram.liver.acinus-and-zones.zone-3-pericentral.note"
+            },
+            {
+              "key": "long-axis",
+              "name": "@explore.diagram.liver.acinus-and-zones.long-axis.name",
+              "note": "@explore.diagram.liver.acinus-and-zones.long-axis.note"
+            }
+          ]
+        },
+        {
+          "key": "hepatocyte-and-sinusoid",
+          "title": "@explore.diagram.liver.hepatocyte-and-sinusoid.title",
+          "drawing": "liver.sinusoid",
+          "hotspots": [
+            {
+              "key": "kupffer-cell",
+              "name": "@explore.diagram.liver.hepatocyte-and-sinusoid.kupffer-cell.name",
+              "note": "@explore.diagram.liver.hepatocyte-and-sinusoid.kupffer-cell.note"
+            },
+            {
+              "key": "fenestrated-endothelium",
+              "name": "@explore.diagram.liver.hepatocyte-and-sinusoid.fenestrated-endothelium.name",
+              "note": "@explore.diagram.liver.hepatocyte-and-sinusoid.fenestrated-endothelium.note"
+            },
+            {
+              "key": "space-of-disse",
+              "name": "@explore.diagram.liver.hepatocyte-and-sinusoid.space-of-disse.name",
+              "note": "@explore.diagram.liver.hepatocyte-and-sinusoid.space-of-disse.note"
+            },
+            {
+              "key": "stellate-cell",
+              "name": "@explore.diagram.liver.hepatocyte-and-sinusoid.stellate-cell.name",
+              "note": "@explore.diagram.liver.hepatocyte-and-sinusoid.stellate-cell.note"
+            },
+            {
+              "key": "hepatocyte",
+              "name": "@explore.diagram.liver.hepatocyte-and-sinusoid.hepatocyte.name",
+              "note": "@explore.diagram.liver.hepatocyte-and-sinusoid.hepatocyte.note"
+            },
+            {
+              "key": "bile-canaliculus",
+              "name": "@explore.diagram.liver.hepatocyte-and-sinusoid.bile-canaliculus.name",
+              "note": "@explore.diagram.liver.hepatocyte-and-sinusoid.bile-canaliculus.note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "kidney",
+      "title": "@explore.diagram.kidney.title",
+      "pages": [
+        {
+          "key": "cortex-and-medulla",
+          "title": "@explore.diagram.kidney.cortex-and-medulla.title",
+          "drawing": "kidney.section",
+          "hotspots": [
+            {
+              "key": "renal-capsule",
+              "name": "@explore.diagram.kidney.cortex-and-medulla.renal-capsule.name",
+              "note": "@explore.diagram.kidney.cortex-and-medulla.renal-capsule.note"
+            },
+            {
+              "key": "cortex",
+              "name": "@explore.diagram.kidney.cortex-and-medulla.cortex.name",
+              "note": "@explore.diagram.kidney.cortex-and-medulla.cortex.note"
+            },
+            {
+              "key": "medullary-pyramid",
+              "name": "@explore.diagram.kidney.cortex-and-medulla.medullary-pyramid.name",
+              "note": "@explore.diagram.kidney.cortex-and-medulla.medullary-pyramid.note"
+            },
+            {
+              "key": "renal-column",
+              "name": "@explore.diagram.kidney.cortex-and-medulla.renal-column.name",
+              "note": "@explore.diagram.kidney.cortex-and-medulla.renal-column.note"
+            },
+            {
+              "key": "renal-papilla",
+              "name": "@explore.diagram.kidney.cortex-and-medulla.renal-papilla.name",
+              "note": "@explore.diagram.kidney.cortex-and-medulla.renal-papilla.note"
+            },
+            {
+              "key": "minor-calyx",
+              "name": "@explore.diagram.kidney.cortex-and-medulla.minor-calyx.name",
+              "note": "@explore.diagram.kidney.cortex-and-medulla.minor-calyx.note"
+            }
+          ]
+        },
+        {
+          "key": "overview",
+          "title": "@explore.diagram.kidney.overview.title",
+          "drawing": "kidney.overview",
+          "hotspots": [
+            {
+              "key": "renal-corpuscle",
+              "name": "@explore.diagram.kidney.overview.renal-corpuscle.name",
+              "note": "@explore.diagram.kidney.overview.renal-corpuscle.note"
+            },
+            {
+              "key": "proximal-tubule",
+              "name": "@explore.diagram.kidney.overview.proximal-tubule.name",
+              "note": "@explore.diagram.kidney.overview.proximal-tubule.note"
+            },
+            {
+              "key": "loop-of-henle",
+              "name": "@explore.diagram.kidney.overview.loop-of-henle.name",
+              "note": "@explore.diagram.kidney.overview.loop-of-henle.note"
+            },
+            {
+              "key": "distal-tubule",
+              "name": "@explore.diagram.kidney.overview.distal-tubule.name",
+              "note": "@explore.diagram.kidney.overview.distal-tubule.note"
+            },
+            {
+              "key": "collecting-duct",
+              "name": "@explore.diagram.kidney.overview.collecting-duct.name",
+              "note": "@explore.diagram.kidney.overview.collecting-duct.note"
+            },
+            {
+              "key": "afferent-arteriole",
+              "name": "@explore.diagram.kidney.overview.afferent-arteriole.name",
+              "note": "@explore.diagram.kidney.overview.afferent-arteriole.note"
+            }
+          ]
+        },
+        {
+          "key": "cortical-nephron",
+          "title": "@explore.diagram.kidney.cortical-nephron.title",
+          "drawing": "kidney.cortical",
+          "hotspots": [
+            {
+              "key": "renal-corpuscle",
+              "name": "@explore.diagram.kidney.cortical-nephron.renal-corpuscle.name",
+              "note": "@explore.diagram.kidney.cortical-nephron.renal-corpuscle.note"
+            },
+            {
+              "key": "proximal-tubule",
+              "name": "@explore.diagram.kidney.cortical-nephron.proximal-tubule.name",
+              "note": "@explore.diagram.kidney.cortical-nephron.proximal-tubule.note"
+            },
+            {
+              "key": "loop-of-henle",
+              "name": "@explore.diagram.kidney.cortical-nephron.loop-of-henle.name",
+              "note": "@explore.diagram.kidney.cortical-nephron.loop-of-henle.note"
+            },
+            {
+              "key": "distal-tubule",
+              "name": "@explore.diagram.kidney.cortical-nephron.distal-tubule.name",
+              "note": "@explore.diagram.kidney.cortical-nephron.distal-tubule.note"
+            },
+            {
+              "key": "collecting-duct",
+              "name": "@explore.diagram.kidney.cortical-nephron.collecting-duct.name",
+              "note": "@explore.diagram.kidney.cortical-nephron.collecting-duct.note"
+            },
+            {
+              "key": "peritubular-capillaries",
+              "name": "@explore.diagram.kidney.cortical-nephron.peritubular-capillaries.name",
+              "note": "@explore.diagram.kidney.cortical-nephron.peritubular-capillaries.note"
+            }
+          ]
+        },
+        {
+          "key": "juxtamedullary-nephron",
+          "title": "@explore.diagram.kidney.juxtamedullary-nephron.title",
+          "drawing": "kidney.juxtamedullary",
+          "hotspots": [
+            {
+              "key": "renal-corpuscle",
+              "name": "@explore.diagram.kidney.juxtamedullary-nephron.renal-corpuscle.name",
+              "note": "@explore.diagram.kidney.juxtamedullary-nephron.renal-corpuscle.note"
+            },
+            {
+              "key": "proximal-tubule",
+              "name": "@explore.diagram.kidney.juxtamedullary-nephron.proximal-tubule.name",
+              "note": "@explore.diagram.kidney.juxtamedullary-nephron.proximal-tubule.note"
+            },
+            {
+              "key": "loop-of-henle",
+              "name": "@explore.diagram.kidney.juxtamedullary-nephron.loop-of-henle.name",
+              "note": "@explore.diagram.kidney.juxtamedullary-nephron.loop-of-henle.note"
+            },
+            {
+              "key": "distal-tubule",
+              "name": "@explore.diagram.kidney.juxtamedullary-nephron.distal-tubule.name",
+              "note": "@explore.diagram.kidney.juxtamedullary-nephron.distal-tubule.note"
+            },
+            {
+              "key": "collecting-duct",
+              "name": "@explore.diagram.kidney.juxtamedullary-nephron.collecting-duct.name",
+              "note": "@explore.diagram.kidney.juxtamedullary-nephron.collecting-duct.note"
+            },
+            {
+              "key": "vasa-recta",
+              "name": "@explore.diagram.kidney.juxtamedullary-nephron.vasa-recta.name",
+              "note": "@explore.diagram.kidney.juxtamedullary-nephron.vasa-recta.note"
+            }
+          ]
+        },
+        {
+          "key": "renal-corpuscle",
+          "title": "@explore.diagram.kidney.renal-corpuscle.title",
+          "drawing": "kidney.corpuscle",
+          "hotspots": [
+            {
+              "key": "afferent-arteriole",
+              "name": "@explore.diagram.kidney.renal-corpuscle.afferent-arteriole.name",
+              "note": "@explore.diagram.kidney.renal-corpuscle.afferent-arteriole.note"
+            },
+            {
+              "key": "efferent-arteriole",
+              "name": "@explore.diagram.kidney.renal-corpuscle.efferent-arteriole.name",
+              "note": "@explore.diagram.kidney.renal-corpuscle.efferent-arteriole.note"
+            },
+            {
+              "key": "glomerulus",
+              "name": "@explore.diagram.kidney.renal-corpuscle.glomerulus.name",
+              "note": "@explore.diagram.kidney.renal-corpuscle.glomerulus.note"
+            },
+            {
+              "key": "podocyte",
+              "name": "@explore.diagram.kidney.renal-corpuscle.podocyte.name",
+              "note": "@explore.diagram.kidney.renal-corpuscle.podocyte.note"
+            },
+            {
+              "key": "capsular-space",
+              "name": "@explore.diagram.kidney.renal-corpuscle.capsular-space.name",
+              "note": "@explore.diagram.kidney.renal-corpuscle.capsular-space.note"
+            },
+            {
+              "key": "proximal-tubule",
+              "name": "@explore.diagram.kidney.renal-corpuscle.proximal-tubule.name",
+              "note": "@explore.diagram.kidney.renal-corpuscle.proximal-tubule.note"
+            }
+          ]
+        },
+        {
+          "key": "tubule-and-loop",
+          "title": "@explore.diagram.kidney.tubule-and-loop.title",
+          "drawing": "kidney.transport",
+          "hotspots": [
+            {
+              "key": "proximal-tubule",
+              "name": "@explore.diagram.kidney.tubule-and-loop.proximal-tubule.name",
+              "note": "@explore.diagram.kidney.tubule-and-loop.proximal-tubule.note"
+            },
+            {
+              "key": "descending-limb",
+              "name": "@explore.diagram.kidney.tubule-and-loop.descending-limb.name",
+              "note": "@explore.diagram.kidney.tubule-and-loop.descending-limb.note"
+            },
+            {
+              "key": "hairpin-turn",
+              "name": "@explore.diagram.kidney.tubule-and-loop.hairpin-turn.name",
+              "note": "@explore.diagram.kidney.tubule-and-loop.hairpin-turn.note"
+            },
+            {
+              "key": "thick-ascending-limb",
+              "name": "@explore.diagram.kidney.tubule-and-loop.thick-ascending-limb.name",
+              "note": "@explore.diagram.kidney.tubule-and-loop.thick-ascending-limb.note"
+            },
+            {
+              "key": "distal-tubule",
+              "name": "@explore.diagram.kidney.tubule-and-loop.distal-tubule.name",
+              "note": "@explore.diagram.kidney.tubule-and-loop.distal-tubule.note"
+            },
+            {
+              "key": "collecting-duct",
+              "name": "@explore.diagram.kidney.tubule-and-loop.collecting-duct.name",
+              "note": "@explore.diagram.kidney.tubule-and-loop.collecting-duct.note"
+            }
+          ]
+        },
+        {
+          "key": "nephron-vessels",
+          "title": "@explore.diagram.kidney.nephron-vessels.title",
+          "drawing": "kidney.vessels",
+          "hotspots": [
+            {
+              "key": "cortical-radiate-artery",
+              "name": "@explore.diagram.kidney.nephron-vessels.cortical-radiate-artery.name",
+              "note": "@explore.diagram.kidney.nephron-vessels.cortical-radiate-artery.note"
+            },
+            {
+              "key": "afferent-arteriole",
+              "name": "@explore.diagram.kidney.nephron-vessels.afferent-arteriole.name",
+              "note": "@explore.diagram.kidney.nephron-vessels.afferent-arteriole.note"
+            },
+            {
+              "key": "efferent-arteriole",
+              "name": "@explore.diagram.kidney.nephron-vessels.efferent-arteriole.name",
+              "note": "@explore.diagram.kidney.nephron-vessels.efferent-arteriole.note"
+            },
+            {
+              "key": "peritubular-network",
+              "name": "@explore.diagram.kidney.nephron-vessels.peritubular-network.name",
+              "note": "@explore.diagram.kidney.nephron-vessels.peritubular-network.note"
+            },
+            {
+              "key": "vasa-recta",
+              "name": "@explore.diagram.kidney.nephron-vessels.vasa-recta.name",
+              "note": "@explore.diagram.kidney.nephron-vessels.vasa-recta.note"
+            },
+            {
+              "key": "arcuate-vein",
+              "name": "@explore.diagram.kidney.nephron-vessels.arcuate-vein.name",
+              "note": "@explore.diagram.kidney.nephron-vessels.arcuate-vein.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

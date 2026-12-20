@@ -1,0 +1,454 @@
+{
+  "schema": 1,
+  "id": "zoom-stomach",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-stomach:model",
+      "scenes": [
+        "gastric-lumen",
+        "gastric-ruga",
+        "gastric-pit",
+        "gastric-gland",
+        "parietal-cell",
+        "parietal-canaliculus",
+        "canalicular-microvillus",
+        "gastric-pump",
+        "gastric-pump-site",
+        "gastric-potassium"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "stomach",
+      "organ": "@zoom-stomach.organ",
+      "shader": "zoom-stomach:model",
+      "target": {
+        "layer": 8,
+        "stems": [
+          "stomach",
+          "gastr"
+        ]
+      },
+      "levels": [
+        {
+          "key": "gastric-lumen",
+          "title": "@zoom-stomach.gastric-lumen.title",
+          "body": "@zoom-stomach.gastric-lumen.body",
+          "scene": "gastric-lumen",
+          "camera": {
+            "yaw": 0,
+            "pitch": 0.02,
+            "dist": 3.04,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.49,
+            0.18,
+            0.44
+          ],
+          "span_m": 0.105,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.gastric-lumen.material-1.name",
+              "note": "@zoom-stomach.gastric-lumen.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.gastric-lumen.material-2.name",
+              "note": "@zoom-stomach.gastric-lumen.material-2.note"
+            }
+          ]
+        },
+        {
+          "key": "gastric-ruga",
+          "title": "@zoom-stomach.gastric-ruga.title",
+          "body": "@zoom-stomach.gastric-ruga.body",
+          "scene": "gastric-ruga",
+          "camera": {
+            "yaw": 0.29,
+            "pitch": 0.45,
+            "dist": 4.07,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.49,
+            0.21
+          ],
+          "span_m": 0.018,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.gastric-ruga.material-1.name",
+              "note": "@zoom-stomach.gastric-ruga.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.gastric-ruga.material-2.name",
+              "note": "@zoom-stomach.gastric-ruga.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-stomach.gastric-ruga.material-3.name",
+              "note": "@zoom-stomach.gastric-ruga.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "gastric-pit",
+          "title": "@zoom-stomach.gastric-pit.title",
+          "body": "@zoom-stomach.gastric-pit.body",
+          "scene": "gastric-pit",
+          "camera": {
+            "yaw": 0.21,
+            "pitch": 1.05,
+            "dist": 3.99,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.18,
+            0
+          ],
+          "span_m": 0.00145,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.gastric-pit.material-1.name",
+              "note": "@zoom-stomach.gastric-pit.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.gastric-pit.material-2.name",
+              "note": "@zoom-stomach.gastric-pit.material-2.note"
+            }
+          ]
+        },
+        {
+          "key": "gastric-gland",
+          "title": "@zoom-stomach.gastric-gland.title",
+          "body": "@zoom-stomach.gastric-gland.body",
+          "scene": "gastric-gland",
+          "camera": {
+            "yaw": 0.14,
+            "pitch": 0.12,
+            "dist": 3.95,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.35,
+            0,
+            0
+          ],
+          "span_m": 0.00125,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.gastric-gland.material-1.name",
+              "note": "@zoom-stomach.gastric-gland.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.gastric-gland.material-2.name",
+              "note": "@zoom-stomach.gastric-gland.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-stomach.gastric-gland.material-3.name",
+              "note": "@zoom-stomach.gastric-gland.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "parietal-cell",
+          "title": "@zoom-stomach.parietal-cell.title",
+          "body": "@zoom-stomach.parietal-cell.body",
+          "scene": "parietal-cell",
+          "camera": {
+            "yaw": -0.19,
+            "pitch": 0.18,
+            "dist": 3.76,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.13,
+            0.29,
+            0
+          ],
+          "span_m": 3.1e-05,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.parietal-cell.material-1.name",
+              "note": "@zoom-stomach.parietal-cell.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.parietal-cell.material-2.name",
+              "note": "@zoom-stomach.parietal-cell.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-stomach.parietal-cell.material-3.name",
+              "note": "@zoom-stomach.parietal-cell.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-stomach.parietal-cell.material-4.name",
+              "note": "@zoom-stomach.parietal-cell.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "parietal-canaliculus",
+          "title": "@zoom-stomach.parietal-canaliculus.title",
+          "body": "@zoom-stomach.parietal-canaliculus.body",
+          "scene": "parietal-canaliculus",
+          "camera": {
+            "yaw": 0.22,
+            "pitch": 0.21,
+            "dist": 3.82,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.49,
+            0.17,
+            -0.18
+          ],
+          "span_m": 4.2e-06,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.parietal-canaliculus.material-1.name",
+              "note": "@zoom-stomach.parietal-canaliculus.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.parietal-canaliculus.material-2.name",
+              "note": "@zoom-stomach.parietal-canaliculus.material-2.note"
+            }
+          ]
+        },
+        {
+          "key": "canalicular-microvillus",
+          "title": "@zoom-stomach.canalicular-microvillus.title",
+          "body": "@zoom-stomach.canalicular-microvillus.body",
+          "scene": "canalicular-microvillus",
+          "camera": {
+            "yaw": 0.26,
+            "pitch": 0.12,
+            "dist": 4.03,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.24,
+            0.39,
+            0.11
+          ],
+          "span_m": 1.4e-06,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.canalicular-microvillus.material-1.name",
+              "note": "@zoom-stomach.canalicular-microvillus.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.canalicular-microvillus.material-2.name",
+              "note": "@zoom-stomach.canalicular-microvillus.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-stomach.canalicular-microvillus.material-3.name",
+              "note": "@zoom-stomach.canalicular-microvillus.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "gastric-pump",
+          "title": "@zoom-stomach.gastric-pump.title",
+          "body": "@zoom-stomach.gastric-pump.body",
+          "scene": "gastric-pump",
+          "camera": {
+            "yaw": 0.32,
+            "pitch": 0.28,
+            "dist": 4.09,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.06,
+            0.27,
+            0.15
+          ],
+          "span_m": 2.1e-08,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.gastric-pump.material-1.name",
+              "note": "@zoom-stomach.gastric-pump.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.gastric-pump.material-2.name",
+              "note": "@zoom-stomach.gastric-pump.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-stomach.gastric-pump.material-3.name",
+              "note": "@zoom-stomach.gastric-pump.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "gastric-pump-site",
+          "title": "@zoom-stomach.gastric-pump-site.title",
+          "body": "@zoom-stomach.gastric-pump-site.body",
+          "scene": "gastric-pump-site",
+          "camera": {
+            "yaw": 0.31,
+            "pitch": 0.21,
+            "dist": 3.76,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0.17
+          ],
+          "span_m": 2.2e-09,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.gastric-pump-site.material-1.name",
+              "note": "@zoom-stomach.gastric-pump-site.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.gastric-pump-site.material-2.name",
+              "note": "@zoom-stomach.gastric-pump-site.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-stomach.gastric-pump-site.material-3.name",
+              "note": "@zoom-stomach.gastric-pump-site.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "gastric-potassium",
+          "title": "@zoom-stomach.gastric-potassium.title",
+          "body": "@zoom-stomach.gastric-potassium.body",
+          "scene": "gastric-potassium",
+          "camera": {
+            "yaw": 0.17,
+            "pitch": -0.18,
+            "dist": 3.78,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 1.22e-09,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-stomach.gastric-potassium.material-1.name",
+              "note": "@zoom-stomach.gastric-potassium.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-stomach.gastric-potassium.material-2.name",
+              "note": "@zoom-stomach.gastric-potassium.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-stomach.gastric-potassium.material-3.name",
+              "note": "@zoom-stomach.gastric-potassium.material-3.note"
+            }
+          ]
+        }
+      ],
+      "diagram": {
+        "diagram": "gut",
+        "label": "@zoom-stomach.diagram"
+      }
+    }
+  ]
+}

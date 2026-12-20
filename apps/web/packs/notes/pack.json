@@ -1,0 +1,1891 @@
+{
+  "schema": 1,
+  "id": "notes",
+  "version": "1.0.0",
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "notes_sets": [
+    {
+      "key": "fracture",
+      "titles": [
+        "@notes.title.applied-anatomy",
+        "@notes.title.fractures",
+        "@notes.title.pitfalls",
+        "@notes.title.associated-injuries",
+        "@notes.title.imaging",
+        "@notes.title.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone",
+      "titles": [
+        "@notes.title.applied-anatomy",
+        "@notes.title.landmarks-relations",
+        "@notes.title.clinical-pearls"
+      ]
+    },
+    {
+      "key": "muscle",
+      "titles": [
+        "@notes.title.applied-anatomy",
+        "@notes.title.action",
+        "@notes.title.innervation"
+      ],
+      "strip_suffix": [
+        " muscle"
+      ]
+    },
+    {
+      "key": "organ",
+      "titles": [
+        "@notes.title.applied-anatomy",
+        "@notes.title.relations",
+        "@notes.title.clinical-pearls"
+      ]
+    }
+  ],
+  "notes_parts": [
+    {
+      "key": "fracture.atlas",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "atlas",
+        "atlas (c1)"
+      ],
+      "notes": [
+        "@notes.fracture.atlas.applied-anatomy",
+        "@notes.fracture.atlas.fractures",
+        "@notes.fracture.atlas.pitfalls",
+        "@notes.fracture.atlas.associated-injuries",
+        "@notes.fracture.atlas.imaging",
+        "@notes.fracture.atlas.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.axis",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "axis",
+        "axis (c2)"
+      ],
+      "notes": [
+        "@notes.fracture.axis.applied-anatomy",
+        "@notes.fracture.axis.fractures",
+        "@notes.fracture.axis.pitfalls",
+        "@notes.fracture.axis.associated-injuries",
+        "@notes.fracture.axis.imaging",
+        "@notes.fracture.axis.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-c3",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra c3",
+        "third cervical vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-c3.applied-anatomy",
+        "@notes.fracture.cervical.fractures",
+        "@notes.fracture.cervical.pitfalls",
+        "@notes.fracture.cervical.associated-injuries",
+        "@notes.fracture.cervical.imaging",
+        "@notes.fracture.cervical.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-c4",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra c4",
+        "fourth cervical vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-c4.applied-anatomy",
+        "@notes.fracture.cervical.fractures",
+        "@notes.fracture.cervical.pitfalls",
+        "@notes.fracture.cervical.associated-injuries",
+        "@notes.fracture.cervical.imaging",
+        "@notes.fracture.cervical.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-c5",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra c5",
+        "fifth cervical vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-c5.applied-anatomy",
+        "@notes.fracture.cervical.fractures",
+        "@notes.fracture.cervical.pitfalls",
+        "@notes.fracture.cervical.associated-injuries",
+        "@notes.fracture.cervical.imaging",
+        "@notes.fracture.cervical.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-c6",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra c6",
+        "sixth cervical vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-c6.applied-anatomy",
+        "@notes.fracture.cervical.fractures",
+        "@notes.fracture.cervical.pitfalls",
+        "@notes.fracture.cervical.associated-injuries",
+        "@notes.fracture.cervical.imaging",
+        "@notes.fracture.cervical.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-c7",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra c7",
+        "seventh cervical vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-c7.applied-anatomy",
+        "@notes.fracture.cervical.fractures",
+        "@notes.fracture.cervical.pitfalls",
+        "@notes.fracture.cervical.associated-injuries",
+        "@notes.fracture.cervical.imaging",
+        "@notes.fracture.cervical.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t1",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t1",
+        "first thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t1.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t2",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t2",
+        "second thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t2.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t3",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t3",
+        "third thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t3.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t4",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t4",
+        "fourth thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t4.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t5",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t5",
+        "fifth thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t5.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t6",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t6",
+        "sixth thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t6.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t7",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t7",
+        "seventh thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t7.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t8",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t8",
+        "eighth thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t8.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t9",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t9",
+        "ninth thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t9.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t10",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t10",
+        "tenth thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t10.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t11",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t11",
+        "eleventh thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t11.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-t12",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra t12",
+        "twelfth thoracic vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-t12.applied-anatomy",
+        "@notes.fracture.thoracic.fractures",
+        "@notes.fracture.thoracic.pitfalls",
+        "@notes.fracture.thoracic.associated-injuries",
+        "@notes.fracture.thoracic.imaging",
+        "@notes.fracture.thoracic.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-l1",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra l1",
+        "first lumbar vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-l1.applied-anatomy",
+        "@notes.fracture.lumbar.fractures",
+        "@notes.fracture.vertebra-l1.pitfalls",
+        "@notes.fracture.lumbar.associated-injuries",
+        "@notes.fracture.lumbar.imaging",
+        "@notes.fracture.lumbar.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-l2",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra l2",
+        "second lumbar vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-l2.applied-anatomy",
+        "@notes.fracture.lumbar.fractures",
+        "@notes.fracture.vertebra-l2.pitfalls",
+        "@notes.fracture.lumbar.associated-injuries",
+        "@notes.fracture.lumbar.imaging",
+        "@notes.fracture.lumbar.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-l3",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra l3",
+        "third lumbar vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-l3.applied-anatomy",
+        "@notes.fracture.lumbar.fractures",
+        "@notes.fracture.vertebra-l3.pitfalls",
+        "@notes.fracture.lumbar.associated-injuries",
+        "@notes.fracture.lumbar.imaging",
+        "@notes.fracture.vertebra-l3.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-l4",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra l4",
+        "fourth lumbar vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-l4.applied-anatomy",
+        "@notes.fracture.lumbar.fractures",
+        "@notes.fracture.vertebra-l4.pitfalls",
+        "@notes.fracture.lumbar.associated-injuries",
+        "@notes.fracture.lumbar.imaging",
+        "@notes.fracture.lumbar.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.vertebra-l5",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "vertebra l5",
+        "fifth lumbar vertebra"
+      ],
+      "notes": [
+        "@notes.fracture.vertebra-l5.applied-anatomy",
+        "@notes.fracture.lumbar.fractures",
+        "@notes.fracture.vertebra-l5.pitfalls",
+        "@notes.fracture.lumbar.associated-injuries",
+        "@notes.fracture.lumbar.imaging",
+        "@notes.fracture.vertebra-l5.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.sacrum",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "sacrum"
+      ],
+      "notes": [
+        "@notes.fracture.sacrum.applied-anatomy",
+        "@notes.fracture.sacrum.fractures",
+        "@notes.fracture.sacrum.pitfalls",
+        "@notes.fracture.sacrum.associated-injuries",
+        "@notes.fracture.sacrum.imaging",
+        "@notes.fracture.sacrum.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.coccyx",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "coccyx"
+      ],
+      "notes": [
+        "@notes.fracture.coccyx.applied-anatomy",
+        "@notes.fracture.coccyx.fractures",
+        "@notes.fracture.coccyx.pitfalls",
+        "@notes.fracture.coccyx.associated-injuries",
+        "@notes.fracture.coccyx.imaging",
+        "@notes.fracture.coccyx.clinical-pearls"
+      ]
+    },
+    {
+      "key": "fracture.femur",
+      "set": "fracture",
+      "layer": 0,
+      "is": [
+        "femur"
+      ],
+      "notes": [
+        "@notes.fracture.femur.applied-anatomy",
+        "@notes.fracture.femur.fractures",
+        "@notes.fracture.femur.pitfalls",
+        "@notes.fracture.femur.associated-injuries",
+        "@notes.fracture.femur.imaging",
+        "@notes.fracture.femur.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.right-atrium",
+      "set": "organ",
+      "layer": 5,
+      "sided": true,
+      "is": [
+        "right atrium",
+        "cavity of right atrium",
+        "wall of right atrium"
+      ],
+      "notes": [
+        "@notes.organ.right-atrium.applied-anatomy",
+        "@notes.organ.right-atrium.relations",
+        "@notes.organ.right-atrium.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.left-atrium",
+      "set": "organ",
+      "layer": 5,
+      "sided": true,
+      "is": [
+        "left atrium",
+        "cavity of left atrium",
+        "wall of left atrium"
+      ],
+      "notes": [
+        "@notes.organ.left-atrium.applied-anatomy",
+        "@notes.organ.left-atrium.relations",
+        "@notes.organ.left-atrium.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.right-ventricle",
+      "set": "organ",
+      "layer": 5,
+      "sided": true,
+      "is": [
+        "right ventricle",
+        "cavity of right ventricle"
+      ],
+      "notes": [
+        "@notes.organ.right-ventricle.applied-anatomy",
+        "@notes.organ.right-ventricle.relations",
+        "@notes.organ.right-ventricle.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.left-ventricle",
+      "set": "organ",
+      "layer": 5,
+      "sided": true,
+      "is": [
+        "left ventricle",
+        "cavity of left ventricle"
+      ],
+      "notes": [
+        "@notes.organ.left-ventricle.applied-anatomy",
+        "@notes.organ.left-ventricle.relations",
+        "@notes.organ.left-ventricle.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.av-valves",
+      "set": "organ",
+      "layer": 5,
+      "sided": true,
+      "rules": [
+        {
+          "has": [
+            "papillary muscle",
+            "atrioventricular valve",
+            "leaflet of mitral",
+            "leaflet of tricuspid"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.organ.av-valves.applied-anatomy",
+        "@notes.organ.av-valves.relations",
+        "@notes.organ.av-valves.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.semilunar-valves",
+      "set": "organ",
+      "layer": 5,
+      "sided": true,
+      "rules": [
+        {
+          "has": [
+            "leaflet",
+            "cusp"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.organ.semilunar-valves.applied-anatomy",
+        "@notes.organ.semilunar-valves.relations",
+        "@notes.organ.semilunar-valves.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.medulla-oblongata",
+      "set": "organ",
+      "layer": 6,
+      "is": [
+        "medulla oblongata",
+        "pons",
+        "midbrain"
+      ],
+      "notes": [
+        "@notes.organ.medulla-oblongata.applied-anatomy",
+        "@notes.organ.medulla-oblongata.relations",
+        "@notes.organ.medulla-oblongata.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.hippocampus",
+      "set": "organ",
+      "layer": 6,
+      "is": [
+        "hippocampus"
+      ],
+      "notes": [
+        "@notes.organ.hippocampus.applied-anatomy",
+        "@notes.organ.hippocampus.relations",
+        "@notes.organ.hippocampus.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.thalamus",
+      "set": "organ",
+      "layer": 6,
+      "is": [
+        "thalamus"
+      ],
+      "notes": [
+        "@notes.organ.thalamus.applied-anatomy",
+        "@notes.organ.thalamus.relations",
+        "@notes.organ.thalamus.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.hypothalamus",
+      "set": "organ",
+      "layer": 6,
+      "is": [
+        "hypothalamus"
+      ],
+      "notes": [
+        "@notes.organ.hypothalamus.applied-anatomy",
+        "@notes.organ.hypothalamus.relations",
+        "@notes.organ.hypothalamus.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.trachea",
+      "set": "organ",
+      "layer": 7,
+      "is": [
+        "trachea",
+        "main bronchus",
+        "intermediate bronchus"
+      ],
+      "notes": [
+        "@notes.organ.trachea.applied-anatomy",
+        "@notes.organ.trachea.relations",
+        "@notes.organ.trachea.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.pleura",
+      "set": "organ",
+      "layer": 7,
+      "is": [
+        "pleura"
+      ],
+      "notes": [
+        "@notes.organ.pleura.applied-anatomy",
+        "@notes.organ.pleura.relations",
+        "@notes.organ.pleura.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.lung",
+      "set": "organ",
+      "layer": 7,
+      "rules": [
+        {
+          "ends": [
+            "lung"
+          ],
+          "not_has": [
+            "bronchus"
+          ]
+        },
+        {
+          "has": [
+            " segment of ",
+            "segmental bronchus",
+            "lobar bronchus"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.organ.lung.applied-anatomy",
+        "@notes.organ.lung.relations",
+        "@notes.organ.lung.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.oesophagus",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "oesophagus",
+        "esophagus"
+      ],
+      "notes": [
+        "@notes.organ.oesophagus.applied-anatomy",
+        "@notes.organ.oesophagus.relations",
+        "@notes.organ.oesophagus.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.stomach",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "stomach"
+      ],
+      "notes": [
+        "@notes.organ.stomach.applied-anatomy",
+        "@notes.organ.stomach.relations",
+        "@notes.organ.stomach.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.liver",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "liver"
+      ],
+      "rules": [
+        {
+          "has": [
+            "segment of liver"
+          ]
+        },
+        {
+          "starts": [
+            "hepatovenous segment"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.organ.liver.applied-anatomy",
+        "@notes.organ.liver.relations",
+        "@notes.organ.liver.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.gallbladder",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "gallbladder",
+        "cystic duct",
+        "bile duct",
+        "common hepatic duct"
+      ],
+      "notes": [
+        "@notes.organ.gallbladder.applied-anatomy",
+        "@notes.organ.gallbladder.relations",
+        "@notes.organ.gallbladder.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.pancreas",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "pancreas",
+        "pancreatic duct",
+        "parenchyma of pancreas"
+      ],
+      "notes": [
+        "@notes.organ.pancreas.applied-anatomy",
+        "@notes.organ.pancreas.relations",
+        "@notes.organ.pancreas.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.duodenum",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "duodenum"
+      ],
+      "notes": [
+        "@notes.organ.duodenum.applied-anatomy",
+        "@notes.organ.duodenum.relations",
+        "@notes.organ.duodenum.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.jejunum",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "jejunum",
+        "ileum"
+      ],
+      "notes": [
+        "@notes.organ.jejunum.applied-anatomy",
+        "@notes.organ.jejunum.relations",
+        "@notes.organ.jejunum.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.caecum",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "caecum",
+        "vermiform appendix",
+        "appendix"
+      ],
+      "notes": [
+        "@notes.organ.caecum.applied-anatomy",
+        "@notes.organ.caecum.relations",
+        "@notes.organ.caecum.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.ascending-colon",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "ascending colon",
+        "transverse colon",
+        "descending colon",
+        "sigmoid colon"
+      ],
+      "notes": [
+        "@notes.organ.ascending-colon.applied-anatomy",
+        "@notes.organ.ascending-colon.relations",
+        "@notes.organ.ascending-colon.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.rectum",
+      "set": "organ",
+      "layer": 8,
+      "is": [
+        "rectum",
+        "anal canal"
+      ],
+      "notes": [
+        "@notes.organ.rectum.applied-anatomy",
+        "@notes.organ.rectum.relations",
+        "@notes.organ.rectum.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.kidney",
+      "set": "organ",
+      "layer": 9,
+      "is": [
+        "kidney"
+      ],
+      "notes": [
+        "@notes.organ.kidney.applied-anatomy",
+        "@notes.organ.kidney.relations",
+        "@notes.organ.kidney.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.ureter",
+      "set": "organ",
+      "layer": 9,
+      "is": [
+        "ureter"
+      ],
+      "notes": [
+        "@notes.organ.ureter.applied-anatomy",
+        "@notes.organ.ureter.relations",
+        "@notes.organ.ureter.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.urinary-bladder",
+      "set": "organ",
+      "layer": 9,
+      "is": [
+        "urinary bladder",
+        "urethra"
+      ],
+      "notes": [
+        "@notes.organ.urinary-bladder.applied-anatomy",
+        "@notes.organ.urinary-bladder.relations",
+        "@notes.organ.urinary-bladder.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.thyroid-gland",
+      "set": "organ",
+      "layer": 10,
+      "is": [
+        "thyroid gland",
+        "superior parathyroid gland",
+        "inferior parathyroid gland"
+      ],
+      "notes": [
+        "@notes.organ.thyroid-gland.applied-anatomy",
+        "@notes.organ.thyroid-gland.relations",
+        "@notes.organ.thyroid-gland.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.suprarenal-gland",
+      "set": "organ",
+      "layer": 10,
+      "is": [
+        "suprarenal gland"
+      ],
+      "notes": [
+        "@notes.organ.suprarenal-gland.applied-anatomy",
+        "@notes.organ.suprarenal-gland.relations",
+        "@notes.organ.suprarenal-gland.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.adenohypophysis",
+      "set": "organ",
+      "layer": 10,
+      "is": [
+        "adenohypophysis",
+        "neurohypophysis",
+        "pituitary gland"
+      ],
+      "notes": [
+        "@notes.organ.adenohypophysis.applied-anatomy",
+        "@notes.organ.adenohypophysis.relations",
+        "@notes.organ.adenohypophysis.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.spleen",
+      "set": "organ",
+      "layer": 11,
+      "is": [
+        "spleen"
+      ],
+      "notes": [
+        "@notes.organ.spleen.applied-anatomy",
+        "@notes.organ.spleen.relations",
+        "@notes.organ.spleen.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.prostate",
+      "set": "organ",
+      "layer": 13,
+      "is": [
+        "prostate"
+      ],
+      "notes": [
+        "@notes.organ.prostate.applied-anatomy",
+        "@notes.organ.prostate.relations",
+        "@notes.organ.prostate.clinical-pearls"
+      ]
+    },
+    {
+      "key": "organ.testis",
+      "set": "organ",
+      "layer": 13,
+      "is": [
+        "testis",
+        "epididymis",
+        "ductus deferens"
+      ],
+      "notes": [
+        "@notes.organ.testis.applied-anatomy",
+        "@notes.organ.testis.relations",
+        "@notes.organ.testis.clinical-pearls"
+      ]
+    },
+    {
+      "key": "muscle.sternocleidomastoid",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "sternocleidomastoid"
+      ],
+      "notes": [
+        "@notes.muscle.sternocleidomastoid.applied-anatomy",
+        "@notes.muscle.sternocleidomastoid.action",
+        "@notes.muscle.sternocleidomastoid.innervation"
+      ]
+    },
+    {
+      "key": "muscle.deep-part-of-masseter",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "deep part of masseter",
+        "superficial part of masseter",
+        "masseter",
+        "temporalis",
+        "medial pterygoid"
+      ],
+      "notes": [
+        "@notes.muscle.deep-part-of-masseter.applied-anatomy",
+        "@notes.muscle.deep-part-of-masseter.action",
+        "@notes.muscle.deep-part-of-masseter.innervation"
+      ]
+    },
+    {
+      "key": "muscle.orbital-part-of-orbicularis-oculi",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "orbital part of orbicularis oculi",
+        "palpebral part of orbicularis oculi"
+      ],
+      "notes": [
+        "@notes.muscle.orbital-part-of-orbicularis-oculi.applied-anatomy",
+        "@notes.muscle.orbital-part-of-orbicularis-oculi.action",
+        "@notes.muscle.orbital-part-of-orbicularis-oculi.innervation"
+      ]
+    },
+    {
+      "key": "muscle.diaphragm",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "diaphragm"
+      ],
+      "notes": [
+        "@notes.muscle.diaphragm.applied-anatomy",
+        "@notes.muscle.diaphragm.action",
+        "@notes.muscle.diaphragm.innervation"
+      ]
+    },
+    {
+      "key": "muscle.external-intercostal-muscles",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "external intercostal muscles",
+        "internal intercostal muscles",
+        "innermost intercostal muscles"
+      ],
+      "notes": [
+        "@notes.muscle.external-intercostal-muscles.applied-anatomy",
+        "@notes.muscle.external-intercostal-muscles.action",
+        "@notes.muscle.external-intercostal-muscles.innervation"
+      ]
+    },
+    {
+      "key": "muscle.rectus-abdominis",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "rectus abdominis",
+        "external abdominal oblique",
+        "internal abdominal oblique",
+        "transversus abdominis"
+      ],
+      "notes": [
+        "@notes.muscle.rectus-abdominis.applied-anatomy",
+        "@notes.muscle.rectus-abdominis.action",
+        "@notes.muscle.rectus-abdominis.innervation"
+      ]
+    },
+    {
+      "key": "muscle.erector-spinae",
+      "set": "muscle",
+      "layer": 1,
+      "rules": [
+        {
+          "starts": [
+            "iliocostalis ",
+            "longissimus ",
+            "spinalis "
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.muscle.erector-spinae.applied-anatomy",
+        "@notes.muscle.erector-spinae.action",
+        "@notes.muscle.erector-spinae.innervation"
+      ]
+    },
+    {
+      "key": "muscle.transversospinales",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "rotatores"
+      ],
+      "rules": [
+        {
+          "starts": [
+            "multifidus ",
+            "semispinalis "
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.muscle.transversospinales.applied-anatomy",
+        "@notes.muscle.transversospinales.action",
+        "@notes.muscle.transversospinales.innervation"
+      ]
+    },
+    {
+      "key": "muscle.iliococcygeus",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "iliococcygeus",
+        "pubococcygeus",
+        "pubo-analis"
+      ],
+      "notes": [
+        "@notes.muscle.iliococcygeus.applied-anatomy",
+        "@notes.muscle.iliococcygeus.action",
+        "@notes.muscle.iliococcygeus.innervation"
+      ]
+    },
+    {
+      "key": "muscle.trapezius",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "trapezius",
+        "descending part of trapezius",
+        "ascending part of trapezius",
+        "transverse part of trapezius"
+      ],
+      "notes": [
+        "@notes.muscle.trapezius.applied-anatomy",
+        "@notes.muscle.trapezius.action",
+        "@notes.muscle.trapezius.innervation"
+      ]
+    },
+    {
+      "key": "muscle.serratus-anterior",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "serratus anterior"
+      ],
+      "notes": [
+        "@notes.muscle.serratus-anterior.applied-anatomy",
+        "@notes.muscle.serratus-anterior.action",
+        "@notes.muscle.serratus-anterior.innervation"
+      ]
+    },
+    {
+      "key": "muscle.latissimus-dorsi",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "latissimus dorsi"
+      ],
+      "notes": [
+        "@notes.muscle.latissimus-dorsi.applied-anatomy",
+        "@notes.muscle.latissimus-dorsi.action",
+        "@notes.muscle.latissimus-dorsi.innervation"
+      ]
+    },
+    {
+      "key": "muscle.pectoralis-major",
+      "set": "muscle",
+      "layer": 1,
+      "rules": [
+        {
+          "ends": [
+            "pectoralis major"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.muscle.pectoralis-major.applied-anatomy",
+        "@notes.muscle.pectoralis-major.action",
+        "@notes.muscle.pectoralis-major.innervation"
+      ]
+    },
+    {
+      "key": "muscle.deltoid",
+      "set": "muscle",
+      "layer": 1,
+      "rules": [
+        {
+          "ends": [
+            "deltoid"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.muscle.deltoid.applied-anatomy",
+        "@notes.muscle.deltoid.action",
+        "@notes.muscle.deltoid.innervation"
+      ]
+    },
+    {
+      "key": "muscle.supraspinatus",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "supraspinatus"
+      ],
+      "notes": [
+        "@notes.muscle.rotator-cuff.applied-anatomy",
+        "@notes.muscle.supraspinatus.action",
+        "@notes.muscle.rotator-cuff.innervation"
+      ]
+    },
+    {
+      "key": "muscle.infraspinatus",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "infraspinatus"
+      ],
+      "notes": [
+        "@notes.muscle.rotator-cuff.applied-anatomy",
+        "@notes.muscle.rotator-cuff.action",
+        "@notes.muscle.rotator-cuff.innervation"
+      ]
+    },
+    {
+      "key": "muscle.teres-minor",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "teres minor"
+      ],
+      "notes": [
+        "@notes.muscle.rotator-cuff.applied-anatomy",
+        "@notes.muscle.rotator-cuff.action",
+        "@notes.muscle.teres-minor.innervation"
+      ]
+    },
+    {
+      "key": "muscle.subscapularis",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "subscapularis"
+      ],
+      "notes": [
+        "@notes.muscle.rotator-cuff.applied-anatomy",
+        "@notes.muscle.subscapularis.action",
+        "@notes.muscle.subscapularis.innervation"
+      ]
+    },
+    {
+      "key": "muscle.biceps-brachii",
+      "set": "muscle",
+      "layer": 1,
+      "rules": [
+        {
+          "ends": [
+            "biceps brachii"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.muscle.biceps-brachii.applied-anatomy",
+        "@notes.muscle.biceps-brachii.action",
+        "@notes.muscle.biceps-brachii.innervation"
+      ]
+    },
+    {
+      "key": "muscle.triceps-brachii",
+      "set": "muscle",
+      "layer": 1,
+      "rules": [
+        {
+          "ends": [
+            "triceps brachii"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.muscle.triceps-brachii.applied-anatomy",
+        "@notes.muscle.triceps-brachii.action",
+        "@notes.muscle.triceps-brachii.innervation"
+      ]
+    },
+    {
+      "key": "muscle.flexor-digitorum-profundus",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "flexor digitorum profundus",
+        "flexor pollicis longus",
+        "humero-ulnar head of flexor digitorum superficialis",
+        "radial head of flexor digitorum superficialis"
+      ],
+      "notes": [
+        "@notes.muscle.flexor-digitorum-profundus.applied-anatomy",
+        "@notes.muscle.flexor-digitorum-profundus.action",
+        "@notes.muscle.flexor-digitorum-profundus.innervation"
+      ]
+    },
+    {
+      "key": "muscle.dorsal-interossei-muscles-of-hand",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "dorsal interossei muscles of hand",
+        "palmar interossei muscles"
+      ],
+      "notes": [
+        "@notes.muscle.dorsal-interossei-muscles-of-hand.applied-anatomy",
+        "@notes.muscle.dorsal-interossei-muscles-of-hand.action",
+        "@notes.muscle.dorsal-interossei-muscles-of-hand.innervation"
+      ]
+    },
+    {
+      "key": "muscle.iliacus",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "iliacus",
+        "psoas major"
+      ],
+      "notes": [
+        "@notes.muscle.iliacus.applied-anatomy",
+        "@notes.muscle.iliacus.action",
+        "@notes.muscle.iliacus.innervation"
+      ]
+    },
+    {
+      "key": "muscle.gluteus-maximus",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "gluteus maximus"
+      ],
+      "notes": [
+        "@notes.muscle.gluteus-maximus.applied-anatomy",
+        "@notes.muscle.gluteus-maximus.action",
+        "@notes.muscle.gluteus-maximus.innervation"
+      ]
+    },
+    {
+      "key": "muscle.gluteus-medius",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "gluteus medius",
+        "gluteus minimus",
+        "tensor fasciae latae"
+      ],
+      "notes": [
+        "@notes.muscle.gluteus-medius.applied-anatomy",
+        "@notes.muscle.gluteus-medius.action",
+        "@notes.muscle.gluteus-medius.innervation"
+      ]
+    },
+    {
+      "key": "muscle.adductor-brevis",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "adductor brevis",
+        "adductor longus",
+        "adductor magnus",
+        "gracilis"
+      ],
+      "notes": [
+        "@notes.muscle.adductor-brevis.applied-anatomy",
+        "@notes.muscle.adductor-brevis.action",
+        "@notes.muscle.adductor-brevis.innervation"
+      ]
+    },
+    {
+      "key": "muscle.rectus-femoris",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "rectus femoris",
+        "vastus lateralis",
+        "vastus medialis",
+        "vastus intermedius"
+      ],
+      "notes": [
+        "@notes.muscle.rectus-femoris.applied-anatomy",
+        "@notes.muscle.rectus-femoris.action",
+        "@notes.muscle.rectus-femoris.innervation"
+      ]
+    },
+    {
+      "key": "muscle.long-head-of-biceps-femoris",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "long head of biceps femoris",
+        "short head of biceps femoris",
+        "semitendinosus",
+        "semimembranosus"
+      ],
+      "notes": [
+        "@notes.muscle.long-head-of-biceps-femoris.applied-anatomy",
+        "@notes.muscle.long-head-of-biceps-femoris.action",
+        "@notes.muscle.long-head-of-biceps-femoris.innervation"
+      ]
+    },
+    {
+      "key": "muscle.tibialis-anterior",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "tibialis anterior",
+        "extensor hallucis longus",
+        "extensor digitorum longus",
+        "fibularis tertius"
+      ],
+      "notes": [
+        "@notes.muscle.tibialis-anterior.applied-anatomy",
+        "@notes.muscle.tibialis-anterior.action",
+        "@notes.muscle.tibialis-anterior.innervation"
+      ]
+    },
+    {
+      "key": "muscle.fibularis-longus",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "fibularis longus",
+        "fibularis brevis"
+      ],
+      "notes": [
+        "@notes.muscle.fibularis-longus.applied-anatomy",
+        "@notes.muscle.fibularis-longus.action",
+        "@notes.muscle.fibularis-longus.innervation"
+      ]
+    },
+    {
+      "key": "muscle.medial-head-of-gastrocnemius",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "medial head of gastrocnemius",
+        "lateral head of gastrocnemius",
+        "soleus",
+        "gastrocnemius"
+      ],
+      "notes": [
+        "@notes.muscle.medial-head-of-gastrocnemius.applied-anatomy",
+        "@notes.muscle.medial-head-of-gastrocnemius.action",
+        "@notes.muscle.medial-head-of-gastrocnemius.innervation"
+      ]
+    },
+    {
+      "key": "muscle.tibialis-posterior",
+      "set": "muscle",
+      "layer": 1,
+      "is": [
+        "tibialis posterior",
+        "flexor digitorum longus",
+        "flexor hallucis longus"
+      ],
+      "notes": [
+        "@notes.muscle.tibialis-posterior.applied-anatomy",
+        "@notes.muscle.tibialis-posterior.action",
+        "@notes.muscle.tibialis-posterior.innervation"
+      ]
+    },
+    {
+      "key": "bone.frontal-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "frontal bone"
+      ],
+      "notes": [
+        "@notes.bone.frontal-bone.applied-anatomy",
+        "@notes.bone.frontal-bone.landmarks-relations",
+        "@notes.bone.frontal-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.parietal-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "parietal bone"
+      ],
+      "notes": [
+        "@notes.bone.parietal-bone.applied-anatomy",
+        "@notes.bone.parietal-bone.landmarks-relations",
+        "@notes.bone.parietal-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.temporal-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "temporal bone"
+      ],
+      "notes": [
+        "@notes.bone.temporal-bone.applied-anatomy",
+        "@notes.bone.temporal-bone.landmarks-relations",
+        "@notes.bone.temporal-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.occipital-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "occipital bone"
+      ],
+      "notes": [
+        "@notes.bone.occipital-bone.applied-anatomy",
+        "@notes.bone.occipital-bone.landmarks-relations",
+        "@notes.bone.occipital-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.sphenoid-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "sphenoid bone"
+      ],
+      "notes": [
+        "@notes.bone.sphenoid-bone.applied-anatomy",
+        "@notes.bone.sphenoid-bone.landmarks-relations",
+        "@notes.bone.sphenoid-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.ethmoid",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "ethmoid",
+        "ethmoid bone"
+      ],
+      "notes": [
+        "@notes.bone.ethmoid.applied-anatomy",
+        "@notes.bone.ethmoid.landmarks-relations",
+        "@notes.bone.ethmoid.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.maxilla",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "maxilla"
+      ],
+      "notes": [
+        "@notes.bone.maxilla.applied-anatomy",
+        "@notes.bone.maxilla.landmarks-relations",
+        "@notes.bone.maxilla.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.zygomatic-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "zygomatic bone"
+      ],
+      "notes": [
+        "@notes.bone.zygomatic-bone.applied-anatomy",
+        "@notes.bone.zygomatic-bone.landmarks-relations",
+        "@notes.bone.zygomatic-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.mandible",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "mandible"
+      ],
+      "notes": [
+        "@notes.bone.mandible.applied-anatomy",
+        "@notes.bone.mandible.landmarks-relations",
+        "@notes.bone.mandible.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.lacrimal-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "lacrimal bone"
+      ],
+      "notes": [
+        "@notes.bone.lacrimal-bone.applied-anatomy",
+        "@notes.bone.lacrimal-bone.landmarks-relations",
+        "@notes.bone.lacrimal-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.nasal-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "nasal bone"
+      ],
+      "notes": [
+        "@notes.bone.nasal-bone.applied-anatomy",
+        "@notes.bone.nasal-bone.landmarks-relations",
+        "@notes.bone.nasal-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.palatine-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "palatine bone"
+      ],
+      "notes": [
+        "@notes.bone.palatine-bone.applied-anatomy",
+        "@notes.bone.palatine-bone.landmarks-relations",
+        "@notes.bone.palatine-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.vomer",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "vomer"
+      ],
+      "notes": [
+        "@notes.bone.vomer.applied-anatomy",
+        "@notes.bone.vomer.landmarks-relations",
+        "@notes.bone.vomer.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.inferior-nasal-concha-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "inferior nasal concha bone",
+        "inferior nasal concha"
+      ],
+      "notes": [
+        "@notes.bone.inferior-nasal-concha-bone.applied-anatomy",
+        "@notes.bone.inferior-nasal-concha-bone.landmarks-relations",
+        "@notes.bone.inferior-nasal-concha-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.hyoid-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "hyoid bone"
+      ],
+      "notes": [
+        "@notes.bone.hyoid-bone.applied-anatomy",
+        "@notes.bone.hyoid-bone.landmarks-relations",
+        "@notes.bone.hyoid-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.clavicle",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "clavicle"
+      ],
+      "notes": [
+        "@notes.bone.clavicle.applied-anatomy",
+        "@notes.bone.clavicle.landmarks-relations",
+        "@notes.bone.clavicle.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.scapula",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "scapula"
+      ],
+      "notes": [
+        "@notes.bone.scapula.applied-anatomy",
+        "@notes.bone.scapula.landmarks-relations",
+        "@notes.bone.scapula.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.humerus",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "humerus"
+      ],
+      "notes": [
+        "@notes.bone.humerus.applied-anatomy",
+        "@notes.bone.humerus.landmarks-relations",
+        "@notes.bone.humerus.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.radius",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "radius"
+      ],
+      "notes": [
+        "@notes.bone.radius.applied-anatomy",
+        "@notes.bone.radius.landmarks-relations",
+        "@notes.bone.radius.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.ulna",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "ulna"
+      ],
+      "notes": [
+        "@notes.bone.ulna.applied-anatomy",
+        "@notes.bone.ulna.landmarks-relations",
+        "@notes.bone.ulna.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.hip-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "hip bone"
+      ],
+      "notes": [
+        "@notes.bone.hip-bone.applied-anatomy",
+        "@notes.bone.hip-bone.landmarks-relations",
+        "@notes.bone.hip-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.tibia",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "tibia"
+      ],
+      "notes": [
+        "@notes.bone.tibia.applied-anatomy",
+        "@notes.bone.tibia.landmarks-relations",
+        "@notes.bone.tibia.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.fibula",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "fibula"
+      ],
+      "notes": [
+        "@notes.bone.fibula.applied-anatomy",
+        "@notes.bone.fibula.landmarks-relations",
+        "@notes.bone.fibula.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.patella",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "patella"
+      ],
+      "notes": [
+        "@notes.bone.patella.applied-anatomy",
+        "@notes.bone.patella.landmarks-relations",
+        "@notes.bone.patella.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.manubrium",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "manubrium",
+        "manubrium of sternum",
+        "body of sternum",
+        "xiphoid process"
+      ],
+      "notes": [
+        "@notes.bone.manubrium.applied-anatomy",
+        "@notes.bone.manubrium.landmarks-relations",
+        "@notes.bone.manubrium.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.first-rib",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "first rib"
+      ],
+      "notes": [
+        "@notes.bone.first-rib.applied-anatomy",
+        "@notes.bone.first-rib.landmarks-relations",
+        "@notes.bone.first-rib.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.rib",
+      "set": "bone",
+      "layer": 0,
+      "rules": [
+        {
+          "ends": [
+            " rib"
+          ],
+          "not_starts": [
+            "costal cartilage"
+          ]
+        }
+      ],
+      "notes": [
+        "@notes.bone.rib.applied-anatomy",
+        "@notes.bone.rib.landmarks-relations",
+        "@notes.bone.rib.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.scaphoid-bone",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "scaphoid bone"
+      ],
+      "notes": [
+        "@notes.bone.scaphoid-bone.applied-anatomy",
+        "@notes.bone.scaphoid-bone.landmarks-relations",
+        "@notes.bone.scaphoid-bone.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.talus",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "talus"
+      ],
+      "notes": [
+        "@notes.bone.talus.applied-anatomy",
+        "@notes.bone.talus.landmarks-relations",
+        "@notes.bone.talus.clinical-pearls"
+      ]
+    },
+    {
+      "key": "bone.calcaneus",
+      "set": "bone",
+      "layer": 0,
+      "is": [
+        "calcaneus"
+      ],
+      "notes": [
+        "@notes.bone.calcaneus.applied-anatomy",
+        "@notes.bone.calcaneus.landmarks-relations",
+        "@notes.bone.calcaneus.clinical-pearls"
+      ]
+    }
+  ]
+}

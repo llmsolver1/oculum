@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id": "zoom-visual-clinic",
+  "version": "1.0.0",
+  "requires": ["explore"],
+  "licences": [
+    {"files":["pack.json","text/en.json","scenes/model.wgsl","SOURCES.md"],"spdx":"MIT","attribution":"OCULUM authors"},
+    {"files":["plates/fundus-right.jpg"],"spdx":"CC0-1.0","attribution":"Mikael Häggström, 2012","source":"https://commons.wikimedia.org/wiki/File:Fundus_photograph_of_normal_right_eye.jpg"},
+    {"files":["plates/fundus-left.jpg"],"spdx":"CC0-1.0","attribution":"Mikael Häggström, 2012","source":"https://commons.wikimedia.org/wiki/File:Fundus_photograph_of_normal_left_eye.jpg"}
+  ],
+  "mesh_entries": [
+    {"key":"visual-clinic","systems":["sensory"],"at":2,"title":"@clinic.name","parts":["ZA-12-30","ZA-12-31","ZA-15-161","ZA-15-162"],"jump":["visual-clinic","focus"]},
+    {"key":"field-clinic","systems":["sensory"],"at":3,"title":"@clinic.field.link","parts":["ZA-12-30","ZA-12-31"],"jump":["visual-clinic","scotoma"]}
+  ],
+  "explore_shaders": [{
+    "key":"zoom-visual-clinic:model",
+    "scenes":["focus","fundus","field","supply","flow","bands","traction","aura","nerve","outer","assay","case"],
+    "materials":[
+      {"key":"coat","id":1},{"key":"lens","id":2},{"key":"light","id":3},
+      {"key":"retina","id":4},{"key":"artery","id":5},{"key":"vein","id":6},
+      {"key":"disc","id":7},{"key":"macula","id":8},{"key":"grid","id":9},
+      {"key":"defect","id":10},{"key":"fixation","id":11},{"key":"capillary","id":12},
+      {"key":"choroid","id":13},{"key":"rod","id":14},{"key":"blood","id":15},
+      {"key":"middle","id":16},{"key":"outer","id":17},{"key":"vitreous","id":18},
+      {"key":"traction","id":19},{"key":"aura","id":20},{"key":"bundle","id":21},
+      {"key":"antibody","id":22},{"key":"control","id":23}
+    ]
+  }],
+  "explore_chains": [{
+    "key":"visual-clinic","organ":"@clinic.name","shader":"zoom-visual-clinic:model","guide":true,
+    "target":{"layer":12,"stems":["visual symptoms","vision clinic","scotoma"],"priority":6},
+    "levels":[
+      {"key":"focus","title":"@clinic.focus","body":"@clinic.focus.body","detail":"@clinic.focus.detail","scene":"focus","camera":{"yaw":-0.09,"pitch":0.07,"dist":4.05,"look":[0,0,0]},"dive":[0.86,0,0],"span_m":0.034,
+       "parts":[{"material":"light","name":"@clinic.light","note":"@clinic.light.note"},{"material":"lens","name":"@clinic.lens","note":"@clinic.lens.note"},{"material":"retina","name":"@clinic.retina","note":"@clinic.retina.note"}]},
+      {"key":"fundus","title":"@clinic.fundus","body":"@clinic.fundus.body","detail":"@clinic.fundus.detail","scene":"fundus","camera":{"yaw":0,"pitch":0,"dist":4.04,"look":[0,0,0]},"dive":[0.25,0,0],"span_m":0.019,
+       "parts":[{"material":"disc","name":"@clinic.disc","note":"@clinic.disc.note"},{"material":"macula","name":"@clinic.macula","note":"@clinic.macula.note"},{"material":"artery","name":"@clinic.artery","note":"@clinic.artery.note"},{"material":"vein","name":"@clinic.vein","note":"@clinic.vein.note"}]},
+      {"key":"right-fundus","title":"@clinic.photo.right","body":"@clinic.photo.right.body","detail":"@clinic.photo.right.detail","scene":"fundus","photograph":"fundus-right","camera":{"yaw":0,"pitch":0,"dist":4,"look":[0,0,0]},"dive":[0,0,0],"span_m":0.019,
+       "parts":[
+        {"material":"disc","name":"@clinic.photo.disc","note":"@clinic.photo.right.disc","landmark":[0.824,0.492,0.071]},
+        {"material":"macula","name":"@clinic.photo.macula","note":"@clinic.photo.right.macula","landmark":[0.496,0.5,0.079]},
+        {"material":"artery","name":"@clinic.photo.upper","note":"@clinic.photo.right.upper","landmark":[0.596,0.247,0.05]},
+        {"material":"vein","name":"@clinic.photo.lower","note":"@clinic.photo.right.lower","landmark":[0.576,0.824,0.06]}]},
+      {"key":"left-fundus","title":"@clinic.photo.left","body":"@clinic.photo.left.body","detail":"@clinic.photo.left.detail","scene":"fundus","photograph":"fundus-left","camera":{"yaw":0,"pitch":0,"dist":4,"look":[0,0,0]},"dive":[0,0,0],"span_m":0.019,
+       "parts":[
+        {"material":"disc","name":"@clinic.photo.disc","note":"@clinic.photo.left.disc","landmark":[0.15,0.467,0.077]},
+        {"material":"macula","name":"@clinic.photo.macula","note":"@clinic.photo.left.macula","landmark":[0.505,0.496,0.079]},
+        {"material":"artery","name":"@clinic.photo.upper","note":"@clinic.photo.left.upper","landmark":[0.527,0.29,0.057]},
+        {"material":"vein","name":"@clinic.photo.lower","note":"@clinic.photo.left.lower","landmark":[0.454,0.785,0.06]}]},
+      {"key":"scotoma","title":"@clinic.field","body":"@clinic.field.body","detail":"@clinic.field.detail","scene":"field","camera":{"yaw":0,"pitch":0,"dist":4.1,"look":[0,0,0]},"dive":[0.31,0.27,0],"span_m":0.01,
+       "parts":[{"material":"fixation","name":"@clinic.fixation","note":"@clinic.fixation.note"},{"material":"defect","name":"@clinic.defect","note":"@clinic.defect.note"},{"material":"grid","name":"@clinic.grid","note":"@clinic.grid.note"}]},
+      {"key":"dual-supply","title":"@clinic.supply","body":"@clinic.supply.body","detail":"@clinic.supply.detail","scene":"supply","camera":{"yaw":0.26,"pitch":0.16,"dist":4.2,"look":[0,0,0]},"dive":[0.15,0.36,0],"span_m":0.00055,
+       "parts":[{"material":"capillary","name":"@clinic.capillary","note":"@clinic.capillary.note"},{"material":"rod","name":"@clinic.rods","note":"@clinic.rods.note"},{"material":"choroid","name":"@clinic.choroid","note":"@clinic.choroid.note"}]},
+      {"key":"vasospasm","title":"@clinic.flow","body":"@clinic.flow.body","detail":"@clinic.flow.detail","scene":"flow","camera":{"yaw":0.08,"pitch":0.21,"dist":4.16,"look":[0,0,0]},"dive":[0,0,0],"span_m":0.00025,
+       "parts":[{"material":"artery","name":"@clinic.narrow","note":"@clinic.narrow.note"},{"material":"blood","name":"@clinic.cells","note":"@clinic.cells.note"},{"material":"capillary","name":"@clinic.plexus","note":"@clinic.plexus.note"}]},
+      {"key":"middle-retina","title":"@clinic.bands","body":"@clinic.bands.body","detail":"@clinic.bands.detail","scene":"bands","camera":{"yaw":0,"pitch":0,"dist":4.18,"look":[0,0,0]},"dive":[0,-0.23,0],"span_m":0.001,
+       "parts":[{"material":"middle","name":"@clinic.pamm","note":"@clinic.pamm.note"},{"material":"outer","name":"@clinic.amn","note":"@clinic.amn.note"},{"material":"retina","name":"@clinic.layers","note":"@clinic.layers.note"}]},
+      {"key":"photopsia","title":"@clinic.traction","body":"@clinic.traction.body","detail":"@clinic.traction.detail","scene":"traction","camera":{"yaw":0.26,"pitch":0.13,"dist":4.34,"look":[0,0,0]},"dive":[0.18,-0.15,0],"span_m":0.01,
+       "parts":[{"material":"vitreous","name":"@clinic.vitreous","note":"@clinic.vitreous.note"},{"material":"traction","name":"@clinic.pull","note":"@clinic.pull.note"},{"material":"retina","name":"@clinic.periphery","note":"@clinic.periphery.note"}]},
+      {"key":"aura","title":"@clinic.aura","body":"@clinic.aura.body","detail":"@clinic.aura.detail","scene":"aura","camera":{"yaw":0,"pitch":0,"dist":4.1,"look":[0,0,0]},"dive":[0.22,0.1,0],"span_m":0.01,
+       "parts":[{"material":"aura","name":"@clinic.arc","note":"@clinic.arc.note"},{"material":"grid","name":"@clinic.both","note":"@clinic.both.note"},{"material":"fixation","name":"@clinic.timeline","note":"@clinic.timeline.note"}]},
+      {"key":"optic-neuropathy","title":"@clinic.nerve","body":"@clinic.nerve.body","detail":"@clinic.nerve.detail","scene":"nerve","camera":{"yaw":0,"pitch":0,"dist":4.04,"look":[0,0,0]},"dive":[-0.39,0.04,0],"span_m":0.019,
+       "parts":[{"material":"bundle","name":"@clinic.bundle","note":"@clinic.bundle.note"},{"material":"disc","name":"@clinic.rapd","note":"@clinic.rapd.note"},{"material":"macula","name":"@clinic.gcipl","note":"@clinic.gcipl.note"}]},
+      {"key":"autoimmune-retinopathy","title":"@clinic.air","body":"@clinic.air.body","detail":"@clinic.air.detail","scene":"outer","camera":{"yaw":0.2,"pitch":0.18,"dist":4.26,"look":[0,0,0]},"dive":[0.35,-0.45,0],"span_m":0.0005,
+       "parts":[{"material":"rod","name":"@clinic.outer","note":"@clinic.outer.note"},{"material":"choroid","name":"@clinic.faf","note":"@clinic.faf.note"},{"material":"retina","name":"@clinic.erg","note":"@clinic.erg.note"}]},
+      {"key":"antiretinal-antibodies","title":"@clinic.assay","body":"@clinic.assay.body","detail":"@clinic.assay.detail","scene":"assay","camera":{"yaw":0.16,"pitch":0.08,"dist":4.1,"look":[0,0,0]},"dive":[0.2,0.1,0],"span_m":0.000000045,
+       "parts":[{"material":"antibody","name":"@clinic.ig","note":"@clinic.ig.note"},{"material":"control","name":"@clinic.controls","note":"@clinic.controls.note"},{"material":"outer","name":"@clinic.context","note":"@clinic.context.note"}]},
+      {"key":"case-review","title":"@clinic.case","body":"@clinic.case.body","detail":"@clinic.case.detail","scene":"case","camera":{"yaw":0,"pitch":0,"dist":4.1,"look":[0,0,0]},"dive":[0,0,0],"span_m":0.01,
+       "parts":[{"material":"defect","name":"@clinic.case.map","note":"@clinic.case.map.note"},{"material":"middle","name":"@clinic.case.scan","note":"@clinic.case.scan.note"},{"material":"grid","name":"@clinic.case.test","note":"@clinic.case.test.note"}]}
+    ]
+  }]
+}

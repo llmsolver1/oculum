@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-visual" />
+  <meta name="color-scheme" content="dark" />
+  <title>OCULUM — Anatomy atlas</title>
+  <meta name="description" content="OCULUM · interactive anatomy of the body and the eye. An educational visualization, not a medical device." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%2305070a'/%3E%3Cg fill='none' stroke='%23fff9f0' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2.4 12.6C5.5 7.3 9 5.5 12 5.5s6.5 1.8 9.6 7.1'/%3E%3Cpath d='M4.2 13.9c2.6 3.1 5.2 4.6 7.8 4.6s5.2-1.5 7.8-4.6'/%3E%3Ccircle cx='12' cy='12.1' r='3.9'/%3E%3C/g%3E%3Ccircle cx='12' cy='12.1' r='1.7' fill='%23edb694'/%3E%3C/svg%3E" />
+  <style>
+    :root { --stage:#05070a; --ink:#fff9f0; --soft:#ded5cb; --muted:#bdb2a8; --peach:#edb694; --ivory:#f2c2a4; --dim:rgba(255,239,216,.16); }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--stage); color: var(--ink); font-family: Geist, "Geist", system-ui, -apple-system, "Segoe UI", sans-serif; }
+    #boot {
+      position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+      background:
+        radial-gradient(ellipse 85% 65% at 50% 42%, #131a24 0%, #0a0d12 46%, #05070a 78%),
+        radial-gradient(ellipse 40% 40% at 78% 18%, rgba(237,182,148,.08), transparent 70%);
+      pointer-events: none; user-select: none; opacity: 1; transition: opacity .55s cubic-bezier(.24,.78,.23,1);
+    }
+    #boot.gone { opacity: 0; }
+    .boot-card { width: min(640px, 92vw); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px; }
+    .boot-strip { display: none; }
+    .boot-eye { width: 58px; height: 58px; display: grid; place-items: center; margin-bottom: 2px; }
+    .boot-name {
+      font-family: Newsreader, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      font-size: clamp(28px, 5.4vw, 46px); font-weight: 400; letter-spacing: -0.035em; color: var(--ink); line-height: 1.05;
+    }
+    .boot-sub { font-size: 10.5px; font-weight: 550; letter-spacing: .22em; color: var(--muted); text-transform: uppercase; margin-top: 2px; }
+    .boot-rule { width: 42px; height: 1px; background: linear-gradient(90deg, transparent, var(--ivory), transparent); margin: 14px 0 6px; }
+    .boot-status { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 13.5px; letter-spacing: -.01em; min-height: 20px; }
+    .dot-pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--peach); animation: pulse 1.4s ease-in-out infinite; flex: none; box-shadow: 0 0 18px rgba(237,182,148,.55); }
+    @keyframes pulse { 0%, 100% { opacity: .35; transform: scale(.82); } 50% { opacity: 1; transform: scale(1.12); } }
+    .boot-progress { width: min(300px, 76vw); height: 2px; background: rgba(255,239,216,.14); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+    #boot-fill { height: 100%; width: 6%; background: linear-gradient(90deg, #c99570, var(--ivory)); border-radius: 2px; transition: width .4s cubic-bezier(.24,.78,.23,1); }
+    .boot-meta { display: flex; justify-content: space-between; width: min(300px, 76vw); font-size: 9.2px; letter-spacing: .14em; color: var(--muted); font-variant-numeric: tabular-nums; text-transform: uppercase; }
+    .boot-note { margin-top: auto; font-size: 10.2px; color: rgba(189,178,168,.72); line-height: 1.55; max-width: 420px; }
+    .boot-note b { color: var(--ivory); font-weight: 550; }
+    #first-body { position: absolute; inset: 0; touch-action: none; }
+    #boot.preview { background: radial-gradient(ellipse 75% 82% at 50% 45%, #272a2e, #0d0f12 78%, #07090c); }
+    #boot.preview:not(.gone) #first-body { cursor: grab; pointer-events: auto; }
+    #first-body:active { cursor: grabbing; }
+    #boot.preview .boot-card { position: absolute; left: 2.5vw; top: 21px; padding: 0; width: auto; flex-direction: row; }
+    #boot.preview .boot-eye { width: 30px; height: 30px; margin: 0; }
+    #boot.preview .boot-eye svg { width: 100%; height: 100%; }
+    #boot.preview .boot-name { font-size: 23px; }
+    #boot.preview .boot-rule, #boot.preview .boot-note, #boot.preview .boot-meta, #boot.preview .boot-sub { display: none; }
+    #boot.preview .boot-status { position: fixed; bottom: 31px; right: 3vw; font-size: 13px; color: var(--ink); }
+    #boot.preview .boot-progress { position: fixed; bottom: 20px; right: 3vw; width: 200px; }
+    #first-hint { display: none; }
+    #boot.preview #first-hint { display: block; position: absolute; left: 3vw; bottom: 24px; color: var(--ink); font-size: 14px; }
+    @media (max-width: 760px), (max-height: 490px) {
+      #boot.preview .boot-status { top: 20px; bottom: auto; max-width: 54vw; justify-content: flex-end; text-align: right; font-size: 12px; }
+      #boot.preview .boot-progress { top: 50px; bottom: auto; width: 42vw; }
+      #boot.preview .boot-card { top: 16px; }
+      #boot.preview .boot-name { font-size: 18px; }
+      #boot.preview #first-hint { bottom: 13px; left: 50%; transform: translateX(-50%); }
+    }
+    #boot-error { display: none; margin-top: 8px; padding: 10px 12px; border: 1px solid rgba(255,123,114,.4); background: rgba(28,25,25,.92); color: #ff9b93; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; max-width: 460px; text-align: left; width: 100%; border-radius: 12px; }
+    @media (max-width: 610px) {
+      .boot-card { padding: 18px 16px env(safe-area-inset-bottom); gap: 8px; }
+      .boot-name { font-size: 30px; }
+      .boot-sub { font-size: 9.4px; }
+      .boot-note { font-size: 9.4px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .dot-pulse { animation: none; opacity: .85; } #boot, #boot-fill { transition: none; } }
+  </style>
+  <script>window.__oculumStart = performance.now();</script>
+</head>
+<body>
+  <div id="boot" aria-live="polite">
+    <div id="first-body" aria-hidden="true"></div>
+    <div id="first-hint">Drag to rotate</div>
+    <div class="boot-card">
+      <div class="boot-strip"><span class="dot"></span>OCULUM · STARTUP<span class="right">RUST + RUNE + WEBGPU</span></div>
+      <div class="boot-eye" aria-hidden="true">
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="none">
+          <g stroke="#fff9f0" stroke-width="1" stroke-linecap="round">
+            <path d="M2.4 12.6C5.5 7.3 9 5.5 12 5.5s6.5 1.8 9.6 7.1"/>
+            <path d="M4.2 13.9c2.6 3.1 5.2 4.6 7.8 4.6s5.2-1.5 7.8-4.6" opacity=".7"/>
+            <circle cx="12" cy="12.1" r="3.9"/>
+          </g>
+          <circle cx="12" cy="12.1" r="1.7" fill="#edb694"/>
+        </svg>
+      </div>
+      <div class="boot-name">OCULUM</div>
+      <div class="boot-sub">Anatomy atlas</div>
+      <div class="boot-rule"></div>
+      <div class="boot-status"><span class="dot-pulse" id="boot-dot"></span><span id="boot-status">Preparing the anatomy</span></div>
+      <div class="boot-progress"><div id="boot-fill"></div></div>
+      <div class="boot-meta"><span id="boot-step">PREPARING</span><span id="boot-pct">6%</span></div>
+      <div class="boot-note"><b>Educational visualization only</b> · not a medical device · not a diagnosis<br/>BodyParts3D © The Database Center for Life Science · CC BY 4.0</div>
+      <div id="boot-error" role="alert"></div>
+    </div>
+  </div>
+  <script type="module">
+    const cacheRegistration = 'serviceWorker' in navigator && window.isSecureContext
+      ? navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .catch(() => null)
+      : Promise.resolve(null);
+    const boot = document.getElementById('boot');
+    const err = document.getElementById('boot-error');
+    const fill = document.getElementById('boot-fill');
+    const pct = document.getElementById('boot-pct');
+    const step = document.getElementById('boot-step');
+    const statusText = document.getElementById('boot-status');
+    let stopSurvey = () => {};
+    function previewSurvey(response) {
+      if (!window.Worker || !window.DecompressionStream) return;
+      const host = document.getElementById('first-body');
+      // Isolate this temporary surface from Rune's main canvas discovery.
+      const canvas = document.createElement('canvas');
+      canvas.style.cssText = 'width:100%;height:100%;display:block';
+      const context = canvas.getContext('2d');
+      if (!context) return;
+      host.attachShadow({mode:'closed'}).append(canvas);
+      const worker = new Worker('./first.js');
+      const state = window.__oculumFirst = {frames:0, yaw:0, pitch:0};
+      let active = true, busy = true, dirty = false, drag = null;
+      function send(bytes) {
+        if (!active) return;
+        if (busy && !bytes) { dirty = true; return; }
+        dirty = false;
+        busy = true;
+        const w = innerWidth, h = innerHeight;
+        const scale = Math.min(drag ? 1 : 2, 2048 / Math.max(1,w,h),
+          Math.sqrt((drag ? 680000 : 2050000) / Math.max(1,w*h)));
+        worker.postMessage({bytes,width:Math.max(1,Math.floor(w*scale)),height:Math.max(1,Math.floor(h*scale)),
+          yaw:state.yaw,pitch:state.pitch,compact:w<760},bytes ? [bytes] : []);
+      }
+      const resize = () => send();
+      stopSurvey = () => {
+        active = false;
+        worker.terminate();
+        window.removeEventListener('resize',resize);
+        host.onpointerdown = host.onpointermove = host.onpointerup = host.onpointercancel = null;
+      };
+      const fallback = () => { stopSurvey(); boot.classList.remove('preview'); };
+      worker.onerror = e => { e.preventDefault(); fallback(); };
+      worker.onmessage = ({data}) => {
+        if (!active) return;
+        if (data.failed) { fallback(); return; }
+        const {pixels,w,h,yaw,pitch} = data;
+        if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
+        context.putImageData(new ImageData(pixels,w,h),0,0);
+        if (!state.frames) {
+          boot.classList.add('preview');
+          state.firstMs = Math.round(performance.now()-window.__oculumStart);
+        }
+        state.frames++;
+        state.drawnYaw = yaw;
+        state.drawnPitch = pitch;
+        busy = false;
+        if (dirty) send();
+      };
+      host.onpointerdown = e => {
+        if (!e.isPrimary || e.button!==0 || !active) return;
+        host.setPointerCapture(e.pointerId);
+        drag = {x:e.clientX,y:e.clientY,id:e.pointerId,yaw:state.yaw,pitch:state.pitch};
+      };
+      host.onpointermove = e => {
+        if (!drag || drag.id!==e.pointerId) return;
+        const k = Math.max(.0054, Math.PI/Math.max(1,innerWidth*.86));
+        state.yaw = drag.yaw - (e.clientX-drag.x)*k;
+        state.pitch = Math.max(-1.52,Math.min(1.52,drag.pitch+(e.clientY-drag.y)*k));
+        state.moved = true;
+        send();
+      };
+      host.onpointerup = host.onpointercancel = e => {
+        if (drag?.id===e.pointerId) { drag=null; send(); }
+      };
+      window.addEventListener('resize',resize);
+      response.then(r=> {
+        if (!r?.ok) throw Error('No survey');
+        return r.clone().arrayBuffer();
+      }).then(send).catch(fallback);
+    }
+    const setProgress = (p, label, stepName) => {
+      fill.style.width = p + '%';
+      pct.textContent = p + '%';
+      if (label) statusText.textContent = label;
+      if (stepName) step.textContent = stepName;
+    };
+    const fail = (e) => {
+      stopSurvey();
+      boot.classList.remove('preview');
+      console.error(e);
+      document.getElementById('boot-dot').style.background = '#b42318';
+      err.style.display = 'block';
+      err.textContent = 'OCULUM could not start:\n' + (e && e.message ? e.message : String(e));
+    };
+    window.addEventListener('error', (e) => { if (window.__oculum?.frames) return; boot.classList.remove('gone'); fail(e.error || e.message); });
+    window.addEventListener('unhandledrejection', (e) => { if (window.__oculum?.frames) return; boot.classList.remove('gone'); fail(e.reason); });
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Pinch and two-finger pan belong to the atlas views. Safari would otherwise zoom the whole
+    // page, or open its tab overview, when a pinch starts over a panel without its own zoom.
+    for (const type of ['gesturestart', 'gesturechange']) {
+      document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+    }
+    document.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    // Rune's web text-field blur on Escape can re-enter the event loop while a field is focused
+    // (RefCell borrow panic). Intercept that one case and hand the app a function key (F2),
+    // which text fields ignore and the app's key handler closes the sheet with.
+    window.addEventListener('keydown', (e) => {
+      const active = document.activeElement;
+      const inField = (active && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT'))
+        || (window.__oculum && window.__oculum.typing);
+      if (e.key === 'Escape' && inField) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setTimeout(() => {
+          // Release the hidden field's DOM focus before the sheet (and field) is removed; Rune's
+          // web blur wake must not run re-entrantly while the key event/commit borrow is active.
+          try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}
+          setTimeout(() => {
+            const canvas = document.querySelector('canvas');
+            (canvas || window).dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', code: 'F2', bubbles: true, cancelable: true }));
+          }, 0);
+        }, 0);
+      }
+    }, true);
+    // Right / middle mouse drag on the canvas = pan. Rune drags use the primary button, and the
+    // app pans on Shift+drag, so remap those gestures to Shift+primary and suppress the menu.
+    {
+      let remap = null;
+      const clone = (e, type, buttons) => new PointerEvent(type, {
+        bubbles: true, cancelable: true, composed: true, pointerId: e.pointerId, pointerType: e.pointerType,
+        clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+        button: type === 'pointermove' ? -1 : 0, buttons, shiftKey: true, isPrimary: true, pressure: buttons ? 0.5 : 0,
+      });
+      window.addEventListener('contextmenu', (e) => { if (e.target && e.target.tagName === 'CANVAS') e.preventDefault(); }, true);
+      window.addEventListener('pointerdown', (e) => {
+        if (!e.isTrusted || !e.target || e.target.tagName !== 'CANVAS' || (e.button !== 2 && e.button !== 1)) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        remap = e.target;
+        remap.dispatchEvent(clone(e, 'pointerdown', 1));
+      }, true);
+      window.addEventListener('pointermove', (e) => {
+        if (!e.isTrusted || !remap) return;
+        e.stopImmediatePropagation();
+        // Button released outside the window: finish the gesture instead of panning on hover.
+        if ((e.buttons & 6) === 0) {
+          const t = remap; remap = null;
+          t.dispatchEvent(clone(e, 'pointerup', 0));
+          return;
+        }
+        remap.dispatchEvent(clone(e, 'pointermove', 1));
+      }, true);
+      // Middle click on the canvas must not start the browser's autoscroll.
+      window.addEventListener('mousedown', (e) => {
+        if (e.button === 1 && e.target && e.target.tagName === 'CANVAS') e.preventDefault();
+      }, true);
+      window.addEventListener('blur', () => {
+        if (remap) { const t = remap; remap = null; t.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, buttons: 0, shiftKey: true })); }
+      });
+      const end = (e) => {
+        if (!e.isTrusted || !remap || (e.button !== 2 && e.button !== 1 && e.type === 'pointerup')) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        const t = remap; remap = null;
+        t.dispatchEvent(clone(e, 'pointerup', 0));
+      };
+      window.addEventListener('pointerup', end, true);
+      window.addEventListener('pointercancel', end, true);
+      window.addEventListener('auxclick', (e) => { if (e.target && e.target.tagName === 'CANVAS') e.preventDefault(); }, true);
+    }
+    try {
+      setProgress(12, 'Preparing the interface…', 'MODULE');
+      // Let the worker retain the very first Wasm download, too. Never
+      // block startup indefinitely when browser storage is disabled.
+      if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+        await Promise.race([sleep(1000), cacheRegistration.then(reg => {
+          if (!reg || navigator.serviceWorker.controller) return;
+          return new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
+        })]);
+      }
+      // Start the compact geometry beside Wasm compilation. Rust consumes this response
+      // directly, including when service workers or persistent storage are unavailable.
+      window.__oculumSurvey = fetch('./anatomy/survey-home.mesh', {priority:'high'}).catch(() => null);
+      try { previewSurvey(window.__oculumSurvey); } catch { stopSurvey(); }
+      // Download the app in parallel with its JS import graph.
+      const initialWasm = fetch('./app_bg.wasm').catch(() => null);
+      // Retry the module fetch a couple of times: navigation from another heavy WebGPU page can
+      // abort the first fetch in some browsers; a fresh fetch succeeds without bugging the user.
+      let mod = null;
+      for (let attempt = 0; attempt < 3 && !mod; attempt++) {
+        try {
+          // A failed module fetch may be cached per URL, so retries use a fresh query string.
+          mod = await import(attempt === 0 ? './app.js' : './app.js?r=' + attempt);
+        } catch (e) {
+          if (attempt === 2) throw e;
+          await sleep(250 * (attempt + 1));
+        }
+      }
+      setProgress(32, 'Opening the reference atlas…', 'WASM');
+      let inited = false;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3 && !inited; attempt++) {
+        try {
+          const resp = attempt ? await fetch('./app_bg.wasm', {cache:'no-store'}) : await initialWasm;
+          if (!resp?.ok) throw new Error('wasm HTTP ' + (resp?.status ?? 'unavailable'));
+          if (attempt === 0 && resp.body && typeof TransformStream !== 'undefined') {
+            // Count decoded bytes without buffering a second copy or delaying
+            // streaming compilation. Content-Length may be compressed.
+            const total = Number('__WASM_BYTES__') || Number(resp.headers.get('content-length'));
+            let received = 0, last = -Infinity;
+            const stream = resp.body.pipeThrough(new TransformStream({
+              transform(chunk, controller) {
+                received += chunk.byteLength;
+                const now = performance.now();
+                if (now - last >= 100) {
+                  last = now;
+                  const fraction = total > 0 ? Math.min(received / total, 1) : 0;
+                  setProgress(32 + Math.round(24 * fraction),
+                    `Preparing the anatomy · ${(received / 1048576).toFixed(1)} MiB decoded`, 'WASM');
+                }
+                controller.enqueue(chunk);
+              },
+              flush() { setProgress(57, 'Preparing the anatomy', 'WASM'); }
+            }));
+            await mod.default({ module_or_path: new Response(stream, {headers:{'Content-Type':'application/wasm'}}) });
+          } else {
+            await mod.default({ module_or_path: await resp.arrayBuffer() });
+          }
+          inited = true;
+        } catch (e) {
+          // A trap inside the running app (Rust panic) is not a transient fetch problem.
+          if (e instanceof WebAssembly.RuntimeError) throw e;
+          lastErr = e;
+          setProgress(40, 'Retrying WebAssembly start…', 'WASM');
+          await sleep(350 * (attempt + 1));
+        }
+      }
+      if (!inited) throw lastErr || new Error('wasm init failed');
+      // Updates: poll the content-hash build id. A new build shows a small banner; the page
+      // reloads itself only after 30 s without any input (never mid-task), or immediately when the
+      // user presses "Reload now".
+      (async () => {
+        const read = async () => {
+          try {
+            const r = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
+            if (!r.ok) return null;
+            return (await r.json()).build || null;
+          } catch (_) { return null; }
+        };
+        const first = '__BUILD_ID__';
+        let lastInput = performance.now();
+        let pressed = false;
+        const touch = () => { lastInput = performance.now(); };
+        for (const ev of ['pointermove', 'wheel', 'keydown']) window.addEventListener(ev, touch, true);
+        window.addEventListener('pointerdown', () => { pressed = true; touch(); }, true);
+        for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(ev, () => { pressed = false; }, true);
+        let banner = null;
+        const showBanner = () => {
+          if (banner) return;
+          banner = document.createElement('div');
+          banner.setAttribute('role', 'status');
+          banner.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(28,25,25,.94);color:#f2c2a4;border:1px solid rgba(255,239,216,.2);font:500 12px Geist,system-ui,sans-serif;padding:7px 12px;border-radius:18px;box-shadow:0 8px 24px rgba(0,0,0,.4);backdrop-filter:blur(18px);display:flex;gap:10px;align-items:center';
+          banner.innerHTML = '<span>New version available</span>';
+          const btn = document.createElement('button');
+          btn.textContent = 'Reload now';
+          btn.style.cssText = 'font:500 12px Geist,system-ui,sans-serif;border:0;border-radius:14px;padding:4px 10px;background:#edb694;color:#1c1919;cursor:pointer';
+          btn.onclick = () => location.reload();
+          banner.appendChild(btn);
+          document.body.appendChild(banner);
+        };
+        let pending = false;
+        setInterval(async () => {
+          if (!pending) {
+            if (document.hidden) return;
+            const now = await read();
+            if (now && now !== first) {
+              const reg = await cacheRegistration;
+              if (reg) await reg.update().catch(() => {});
+              pending = true;
+              showBanner();
+            }
+            return;
+          }
+          if (!pressed && performance.now() - lastInput > 30000) location.reload();
+        }, 10000);
+      })();
+      setProgress(60, 'Preparing the anatomy', 'UI');
+      // The Eye workspace has its own non-blocking loading indicator. Count only active visible
+      // time, with a per-tick clamp: browser tabs pause requestAnimationFrame while hidden, and a
+      // long main-thread compile resumes with a large timestamp gap. Wall-clock timing falsely
+      // reported "No frame was drawn" the moment a backgrounded or stalled tab became visible.
+      let active = 0;
+      let lastTick = performance.now();
+      let bootFailed = false;
+      const done = (label) => {
+        if (bootFailed) return;
+        stopSurvey();
+        setProgress(100, label, 'READY');
+        // The app's brand intro starts from this moment, so it plays where it can be seen.
+        window.__oculumRevealed = true;
+        boot.classList.add('gone');
+        setTimeout(() => boot.remove(), 500);
+      };
+      const tick = () => {
+        const now = performance.now();
+        if (!document.hidden && !bootFailed) active += Math.min(Math.max(now - lastTick, 0), 1000);
+        lastTick = now;
+        const st = window.__oculum || {};
+        const frames = st.frames || 0;
+        if (frames > 0 && (st.shaderReady || st.shaderFailed)) {
+          done(st.shaderFailed ? '3D shader unavailable' : 'Ready');
+          return;
+        }
+        if (frames === 0) {
+          if (active > 20000) {
+            bootFailed = true;
+            fail(new Error('No frame was drawn after 20 s of active display time. WebGPU may be unavailable or blocked in this browser.'));
+            return;
+          }
+          setProgress(Math.min(70, 60 + Math.round(active / 1000 * 2)), 'Preparing the anatomy', 'UI');
+        } else {
+          if (active > 45000) {
+            done('Still compiling — continuing');
+            return;
+          }
+          // Shader compilation has no progress callback; ease toward 97% over ~15 s.
+          const p = 72 + Math.round(25 * (1 - Math.exp(-active / 6000)));
+          setProgress(Math.min(97, p), 'Preparing the anatomy', 'SKELETON');
+        }
+        requestAnimationFrame(tick);
+      };
+      document.addEventListener('visibilitychange', () => { lastTick = performance.now(); });
+      requestAnimationFrame(tick);
+    } catch (e) {
+      fail(e);
+    }
+  </script>
+</body>
+</html>

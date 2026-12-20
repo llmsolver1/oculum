@@ -1,0 +1,5722 @@
+{
+  "schema": 1,
+  "id": "atlas",
+  "version": "1.0.0",
+  "licences": [
+    {
+      "files": ["pack.json", "text/en.json"],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "atlas_layers": [
+    {
+      "key": "skeletal",
+      "layer": 0,
+      "title": "@atlas.layer.skeletal.title",
+      "color": "#f4deb5",
+      "description": "@atlas.layer.skeletal.description",
+      "system": "@atlas.layer.skeletal.system"
+    },
+    {
+      "key": "muscular",
+      "layer": 1,
+      "title": "@atlas.layer.muscular.title",
+      "color": "#d56855",
+      "description": "@atlas.layer.muscular.description",
+      "system": "@atlas.layer.muscular.system"
+    },
+    {
+      "key": "connective",
+      "layer": 2,
+      "title": "@atlas.layer.connective.title",
+      "short": "@atlas.layer.connective.short",
+      "color": "#e6d6c3",
+      "description": "@atlas.layer.connective.description",
+      "system": "@atlas.layer.connective.system"
+    },
+    {
+      "key": "arterial",
+      "layer": 3,
+      "title": "@atlas.layer.arterial.title",
+      "color": "#e54940",
+      "description": "@atlas.layer.arterial.description",
+      "system": "@atlas.layer.arterial.system"
+    },
+    {
+      "key": "venous",
+      "layer": 4,
+      "title": "@atlas.layer.venous.title",
+      "color": "#659ee0",
+      "description": "@atlas.layer.venous.description",
+      "system": "@atlas.layer.venous.system"
+    },
+    {
+      "key": "cardiac",
+      "layer": 5,
+      "title": "@atlas.layer.cardiac.title",
+      "color": "#c26559",
+      "description": "@atlas.layer.cardiac.description",
+      "system": "@atlas.layer.cardiac.system"
+    },
+    {
+      "key": "nervous",
+      "layer": 6,
+      "title": "@atlas.layer.nervous.title",
+      "color": "#f2c85b",
+      "description": "@atlas.layer.nervous.description",
+      "system": "@atlas.layer.nervous.system"
+    },
+    {
+      "key": "respiratory",
+      "layer": 7,
+      "title": "@atlas.layer.respiratory.title",
+      "color": "#e8a49a",
+      "description": "@atlas.layer.respiratory.description",
+      "system": "@atlas.layer.respiratory.system"
+    },
+    {
+      "key": "digestive",
+      "layer": 8,
+      "title": "@atlas.layer.digestive.title",
+      "color": "#e8996e",
+      "description": "@atlas.layer.digestive.description",
+      "system": "@atlas.layer.digestive.system"
+    },
+    {
+      "key": "urinary",
+      "layer": 9,
+      "title": "@atlas.layer.urinary.title",
+      "color": "#bc6853",
+      "description": "@atlas.layer.urinary.description",
+      "system": "@atlas.layer.urinary.system"
+    },
+    {
+      "key": "endocrine",
+      "layer": 10,
+      "title": "@atlas.layer.endocrine.title",
+      "color": "#f1ad64",
+      "description": "@atlas.layer.endocrine.description",
+      "system": "@atlas.layer.endocrine.system"
+    },
+    {
+      "key": "lymphatic",
+      "layer": 11,
+      "title": "@atlas.layer.lymphatic.title",
+      "color": "#74c697",
+      "description": "@atlas.layer.lymphatic.description",
+      "system": "@atlas.layer.lymphatic.system"
+    },
+    {
+      "key": "sensory",
+      "layer": 12,
+      "title": "@atlas.layer.sensory.title",
+      "color": "#91cfcd",
+      "description": "@atlas.layer.sensory.description",
+      "system": "@atlas.layer.sensory.system"
+    },
+    {
+      "key": "reproductive",
+      "layer": 13,
+      "title": "@atlas.layer.reproductive.title",
+      "color": "#e69d91",
+      "description": "@atlas.layer.reproductive.description",
+      "system": "@atlas.layer.reproductive.system"
+    },
+    {
+      "key": "integumentary",
+      "layer": 14,
+      "title": "@atlas.layer.integumentary.title",
+      "color": "#c6a893",
+      "description": "@atlas.layer.integumentary.description",
+      "system": "@atlas.layer.integumentary.system"
+    },
+    {
+      "key": "peripheral",
+      "layer": 15,
+      "title": "@atlas.layer.peripheral.title",
+      "short": "@atlas.layer.peripheral.short",
+      "color": "#f5cd67",
+      "description": "@atlas.layer.peripheral.description",
+      "system": "@atlas.layer.peripheral.system"
+    },
+    {
+      "key": "dermatomes",
+      "layer": 16,
+      "title": "@atlas.layer.dermatomes.title",
+      "color": "#d399c7",
+      "description": "@atlas.layer.dermatomes.description"
+    },
+    {
+      "key": "territories",
+      "layer": 17,
+      "title": "@atlas.layer.territories.title",
+      "color": "#82c4d2",
+      "description": "@atlas.layer.territories.description"
+    },
+    {
+      "key": "female",
+      "layer": 18,
+      "title": "@atlas.layer.female.title",
+      "color": "#dc8d9f",
+      "description": "@atlas.layer.female.description",
+      "system": "@atlas.layer.female.system"
+    },
+    {
+      "key": "mr-eye",
+      "title": "@atlas.layer.mr-eye.title",
+      "color": "#f4deb5",
+      "description": "@atlas.layer.mr-eye.description"
+    },
+    {
+      "key": "attachments",
+      "title": "@atlas.layer.attachments.title",
+      "color": "#f4deb5",
+      "description": "@atlas.layer.attachments.description"
+    }
+  ],
+  "atlas_regions": [
+    {
+      "key": "whole-body",
+      "title": "@atlas.region.whole-body.title",
+      "y": 0.9,
+      "half": 1.15
+    },
+    {
+      "key": "head",
+      "title": "@atlas.region.head.title",
+      "y": 1.607,
+      "half": 0.19
+    },
+    {
+      "key": "neck",
+      "title": "@atlas.region.neck.title",
+      "y": 1.465,
+      "half": 0.145
+    },
+    {
+      "key": "thorax",
+      "title": "@atlas.region.thorax.title",
+      "y": 1.26,
+      "half": 0.315
+    },
+    {
+      "key": "abdomen",
+      "title": "@atlas.region.abdomen.title",
+      "y": 1.045,
+      "half": 0.245
+    },
+    {
+      "key": "pelvis",
+      "title": "@atlas.region.pelvis.title",
+      "y": 0.875,
+      "half": 0.23
+    },
+    {
+      "key": "upper-limbs",
+      "title": "@atlas.region.upper-limbs.title",
+      "y": 1.028,
+      "half": 0.53
+    },
+    {
+      "key": "lower-limbs",
+      "title": "@atlas.region.lower-limbs.title",
+      "y": 0.452,
+      "half": 0.6
+    }
+  ],
+  "atlas_systems": [
+    {
+      "key": "cardiovascular",
+      "title": "@atlas.system.cardiovascular.title",
+      "layers": ["arterial", "venous", "cardiac"],
+      "description": "@atlas.system.cardiovascular.description",
+      "color": "#d9756b",
+      "icon": "heart",
+      "entries": [
+        {
+          "title": "@atlas.system.cardiovascular.entry.heart",
+          "layers": ["cardiac"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.aorta",
+          "layers": ["arterial"],
+          "any": ["abdominal aorta", "ascending aorta"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.inferior-vena-cava",
+          "layers": ["venous"],
+          "any": ["inferior vena cava"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.left-femoral-artery",
+          "layers": ["arterial"],
+          "any": ["left femoral artery"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.superior-vena-cava",
+          "layers": ["venous"],
+          "any": ["superior vena cava"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.right-pulmonary-artery",
+          "layers": ["arterial"],
+          "any": ["right pulmonary artery"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.left-pulmonary-artery",
+          "layers": ["arterial"],
+          "any": ["left pulmonary artery"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.left-upper-pulmonary-vein",
+          "layers": ["venous"],
+          "any": ["left superior pulmonary vein"]
+        },
+        {
+          "title": "@atlas.system.cardiovascular.entry.portal-vein",
+          "layers": ["venous"],
+          "any": ["hepatic portal vein", "portal vein"]
+        }
+      ]
+    },
+    {
+      "key": "respiratory",
+      "title": "@atlas.system.respiratory.title",
+      "layers": ["respiratory"],
+      "description": "@atlas.system.respiratory.description",
+      "color": "#e5a59b",
+      "icon": "lung",
+      "entries": [
+        {
+          "title": "@atlas.system.respiratory.entry.lungs",
+          "layers": ["respiratory"],
+          "exclude": [
+            "nasal",
+            "nose",
+            "epiglott",
+            "laryn",
+            "pharyn",
+            "vocal",
+            "thyroid",
+            "cricoid",
+            "arytenoid",
+            "concha",
+            "sinus"
+          ],
+          "y": [0.0, 1.48]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.trachea",
+          "layers": ["respiratory"],
+          "any": ["trachea"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.superior-lobe-of-left-lung",
+          "layers": ["respiratory"],
+          "any": ["superior lobe of left lung"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.inferior-lobe-of-left-lung",
+          "layers": ["respiratory"],
+          "any": ["inferior lobe of left lung"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.superior-lobe-of-right-lung",
+          "layers": ["respiratory"],
+          "any": ["superior lobe of right lung"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.middle-lobe-of-right-lung",
+          "layers": ["respiratory"],
+          "any": ["middle lobe of right lung"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.inferior-lobe-of-right-lung",
+          "layers": ["respiratory"],
+          "any": ["inferior lobe of right lung"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.left-main-bronchus",
+          "layers": ["respiratory"],
+          "any": ["left main bronchus"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.right-main-bronchus",
+          "layers": ["respiratory"],
+          "any": ["right main bronchus"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.pleura",
+          "layers": ["respiratory"],
+          "any": ["pleura"]
+        },
+        {
+          "title": "@atlas.system.respiratory.entry.epiglottis",
+          "layers": ["respiratory"],
+          "any": ["epiglottis"]
+        }
+      ]
+    },
+    {
+      "key": "nervous",
+      "title": "@atlas.system.nervous.title",
+      "layers": ["nervous", "peripheral"],
+      "description": "@atlas.system.nervous.description",
+      "color": "#d6b39a",
+      "icon": "brain",
+      "entries": [
+        {
+          "title": "@atlas.system.nervous.entry.brain",
+          "layers": ["nervous"],
+          "y": [1.48, 3.0]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.spinal-cord",
+          "layers": ["nervous"],
+          "y": [0.0, 1.48]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.cranial-nerves",
+          "layers": ["peripheral"],
+          "any": [
+            "cranial",
+            "olfactory",
+            "optic nerve",
+            "oculomotor",
+            "trigeminal",
+            "facial nerve",
+            "vagus",
+            "glossopharyngeal",
+            "hypoglossal",
+            "accessory nerve",
+            "abducens",
+            "trochlear"
+          ]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.brachial-plexus",
+          "layers": ["peripheral"],
+          "any": ["brachial"]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.median-nerve",
+          "layers": ["peripheral"],
+          "any": ["median nerve"]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.ulnar-nerve",
+          "layers": ["peripheral"],
+          "any": ["ulnar nerve"]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.radial-nerve",
+          "layers": ["peripheral"],
+          "any": ["radial nerve"]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.femoral-nerve",
+          "layers": ["peripheral"],
+          "any": ["femoral nerve"]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.sciatic-nerve",
+          "layers": ["peripheral"],
+          "any": ["sciatic"]
+        },
+        {
+          "title": "@atlas.system.nervous.entry.tibial-nerve",
+          "layers": ["peripheral"],
+          "any": ["tibial nerve"]
+        }
+      ]
+    },
+    {
+      "key": "muscular",
+      "title": "@atlas.system.muscular.title",
+      "layers": ["muscular"],
+      "description": "@atlas.system.muscular.description",
+      "color": "#c96f62",
+      "icon": "muscle",
+      "entries": [
+        {
+          "title": "@atlas.system.muscular.entry.trapezius",
+          "layers": ["muscular"],
+          "any": ["trapezius"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.deltoid",
+          "layers": ["muscular"],
+          "any": ["deltoid"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.pectoralis-major",
+          "layers": ["muscular"],
+          "any": ["pectoralis major"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.biceps-brachii",
+          "layers": ["muscular"],
+          "any": ["biceps brachii"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.triceps-brachii",
+          "layers": ["muscular"],
+          "any": ["triceps brachii"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.rectus-abdominis",
+          "layers": ["muscular"],
+          "any": ["rectus abdominis"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.external-oblique",
+          "layers": ["muscular"],
+          "any": ["external abdominal oblique"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.gluteus-maximus",
+          "layers": ["muscular"],
+          "any": ["gluteus maximus"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.rectus-femoris",
+          "layers": ["muscular"],
+          "any": ["rectus femoris"]
+        },
+        {
+          "title": "@atlas.system.muscular.entry.gastrocnemius",
+          "layers": ["muscular"],
+          "any": ["gastrocnemius"]
+        }
+      ]
+    },
+    {
+      "key": "skeletal",
+      "title": "@atlas.system.skeletal.title",
+      "layers": ["skeletal"],
+      "description": "@atlas.system.skeletal.description",
+      "color": "#e7dcc2",
+      "icon": "skull",
+      "entries": [
+        {
+          "title": "@atlas.system.skeletal.entry.skull",
+          "layers": ["skeletal"],
+          "any": [
+            "skull",
+            "frontal bone",
+            "parietal bone",
+            "temporal bone",
+            "occipital bone",
+            "sphenoid",
+            "ethmoid",
+            "maxilla",
+            "zygomatic"
+          ]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.mandible",
+          "layers": ["skeletal"],
+          "any": ["mandible"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.vertebral-column",
+          "layers": ["skeletal"],
+          "any": ["vertebra", "atlas", "axis", "sacrum", "coccyx"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.rib-cage",
+          "layers": ["skeletal"],
+          "any": ["rib", "sternum", "costal cartilage"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.pelvis",
+          "layers": ["skeletal"],
+          "any": ["hip bone", "sacrum", "coccyx"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.left-femur",
+          "layers": ["skeletal"],
+          "any": ["left femur"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.right-femur",
+          "layers": ["skeletal"],
+          "any": ["right femur"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.left-humerus",
+          "layers": ["skeletal"],
+          "any": ["left humerus"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.right-humerus",
+          "layers": ["skeletal"],
+          "any": ["right humerus"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.left-tibia",
+          "layers": ["skeletal"],
+          "any": ["left tibia"]
+        },
+        {
+          "title": "@atlas.system.skeletal.entry.right-tibia",
+          "layers": ["skeletal"],
+          "any": ["right tibia"]
+        }
+      ]
+    },
+    {
+      "key": "digestive",
+      "title": "@atlas.system.digestive.title",
+      "layers": ["digestive"],
+      "description": "@atlas.system.digestive.description",
+      "color": "#de9a82",
+      "icon": "stomach",
+      "entries": [
+        {
+          "title": "@atlas.system.digestive.entry.liver",
+          "layers": ["digestive"],
+          "any": ["liver"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.stomach",
+          "layers": ["digestive"],
+          "any": ["stomach"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.pancreas",
+          "layers": ["digestive"],
+          "any": ["pancreas"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.gallbladder",
+          "layers": ["digestive"],
+          "any": ["gallbladder"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.duodenum",
+          "layers": ["digestive"],
+          "any": ["duodenum"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.jejunum",
+          "layers": ["digestive"],
+          "any": ["jejunum"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.ileum",
+          "layers": ["digestive"],
+          "any": ["ileum"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.ascending-colon",
+          "layers": ["digestive"],
+          "any": ["ascending colon"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.transverse-colon",
+          "layers": ["digestive"],
+          "any": ["transverse colon"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.descending-colon",
+          "layers": ["digestive"],
+          "any": ["descending colon"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.rectum",
+          "layers": ["digestive"],
+          "any": ["rectum"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.oesophagus",
+          "layers": ["digestive"],
+          "any": ["oesophagus"]
+        },
+        {
+          "title": "@atlas.system.digestive.entry.tongue",
+          "layers": ["digestive"],
+          "any": ["tongue"]
+        }
+      ]
+    },
+    {
+      "key": "urinary",
+      "title": "@atlas.system.urinary.title",
+      "layers": ["urinary"],
+      "description": "@atlas.system.urinary.description",
+      "color": "#c98673",
+      "icon": "kidney",
+      "entries": [
+        {
+          "title": "@atlas.system.urinary.entry.left-kidney",
+          "layers": ["urinary"],
+          "require": ["left kidney"]
+        },
+        {
+          "title": "@atlas.system.urinary.entry.right-kidney",
+          "layers": ["urinary"],
+          "require": ["right kidney"]
+        },
+        {
+          "title": "@atlas.system.urinary.entry.left-ureter",
+          "layers": ["urinary"],
+          "require": ["left ureter"]
+        },
+        {
+          "title": "@atlas.system.urinary.entry.right-ureter",
+          "layers": ["urinary"],
+          "require": ["right ureter"]
+        },
+        {
+          "title": "@atlas.system.urinary.entry.urinary-bladder",
+          "layers": ["urinary"],
+          "require": ["urinary bladder"]
+        },
+        {
+          "title": "@atlas.system.urinary.entry.urethra",
+          "layers": ["urinary"],
+          "require": ["urethra"]
+        }
+      ]
+    },
+    {
+      "key": "sensory",
+      "title": "@atlas.system.sensory.title",
+      "layers": ["sensory"],
+      "description": "@atlas.system.sensory.description",
+      "color": "#b7b2aa",
+      "icon": "eye",
+      "entries": [
+        {
+          "title": "@atlas.system.sensory.entry.right-eye",
+          "layers": ["sensory"],
+          "require": ["right"],
+          "any": [
+            "eyeball",
+            "retina",
+            "cornea",
+            "iris",
+            "sclera",
+            "lacrimal",
+            "lens",
+            "vitreous",
+            "chamber",
+            "segment of eyeball",
+            "zonular"
+          ]
+        },
+        {
+          "title": "@atlas.system.sensory.entry.left-eye",
+          "layers": ["sensory"],
+          "require": ["left"],
+          "any": [
+            "eyeball",
+            "retina",
+            "cornea",
+            "iris",
+            "sclera",
+            "lacrimal",
+            "lens",
+            "vitreous",
+            "chamber",
+            "segment of eyeball",
+            "zonular"
+          ]
+        },
+        {
+          "title": "@atlas.system.sensory.entry.right-ear",
+          "layers": ["sensory"],
+          "require": ["right"],
+          "any": ["ear", "cochlear", "tympanic", "auditory", "vestibulo"]
+        },
+        {
+          "title": "@atlas.system.sensory.entry.left-ear",
+          "layers": ["sensory"],
+          "require": ["left"],
+          "any": ["ear", "cochlear", "tympanic", "auditory", "vestibulo"]
+        },
+        {
+          "title": "@atlas.system.sensory.entry.lacrimal-glands",
+          "layers": ["sensory"],
+          "any": ["lacrimal gland", "lacrimal sac", "nasolacrimal"]
+        },
+        {
+          "title": "@atlas.system.sensory.entry.extraocular-muscles",
+          "layers": ["muscular"],
+          "any": ["superior rectus muscle", "inferior rectus muscle", "lateral rectus muscle", "medial rectus muscle", "superior oblique muscle", "inferior oblique muscle"],
+          "exclude": ["trochlea"],
+          "y": [1.50, 1.73]
+        }
+      ]
+    },
+    {
+      "key": "endocrine",
+      "title": "@atlas.system.endocrine.title",
+      "layers": ["endocrine"],
+      "description": "@atlas.system.endocrine.description",
+      "color": "#daa581",
+      "icon": "gland",
+      "entries": [
+        {
+          "title": "@atlas.system.endocrine.entry.thyroid-gland",
+          "layers": ["endocrine"],
+          "exclude": ["parathyroid"],
+          "any": ["thyroid"]
+        },
+        {
+          "title": "@atlas.system.endocrine.entry.pituitary-gland",
+          "layers": ["endocrine"],
+          "any": ["pituitary", "adenohypophysis", "neurohypophysis", "hypophysis"]
+        },
+        {
+          "title": "@atlas.system.endocrine.entry.pineal-gland",
+          "layers": ["endocrine"],
+          "any": ["pineal"]
+        },
+        {
+          "title": "@atlas.system.endocrine.entry.left-suprarenal-gland",
+          "layers": ["endocrine"],
+          "any": ["left suprarenal", "left adrenal"]
+        },
+        {
+          "title": "@atlas.system.endocrine.entry.right-suprarenal-gland",
+          "layers": ["endocrine"],
+          "any": ["right suprarenal", "right adrenal"]
+        },
+        {
+          "title": "@atlas.system.endocrine.entry.parathyroid-glands",
+          "layers": ["endocrine"],
+          "any": ["parathyroid"]
+        }
+      ]
+    },
+    {
+      "key": "lymphatic",
+      "title": "@atlas.system.lymphatic.title",
+      "layers": ["lymphatic"],
+      "description": "@atlas.system.lymphatic.description",
+      "color": "#b3c9a1",
+      "icon": "lymph",
+      "entries": [
+        {
+          "title": "@atlas.system.lymphatic.entry.spleen",
+          "layers": ["lymphatic"],
+          "any": ["spleen"]
+        },
+        {
+          "title": "@atlas.system.lymphatic.entry.thymus",
+          "layers": ["lymphatic"],
+          "any": ["thymus"]
+        },
+        {
+          "title": "@atlas.system.lymphatic.entry.palatine-tonsils",
+          "layers": ["lymphatic"],
+          "any": ["palatine tonsil"]
+        },
+        {
+          "title": "@atlas.system.lymphatic.entry.lymph-nodes",
+          "layers": ["lymphatic"],
+          "any": ["node", "nodes"]
+        }
+      ]
+    },
+    {
+      "key": "immune",
+      "title": "@atlas.system.immune.title",
+      "layers": ["lymphatic"],
+      "description": "@atlas.system.immune.description",
+      "color": "#c596a8",
+      "icon": "spleen",
+      "entries": [
+        {
+          "title": "@atlas.system.immune.entry.spleen",
+          "layers": ["lymphatic"],
+          "any": ["spleen"]
+        },
+        {
+          "title": "@atlas.system.immune.entry.thymus",
+          "layers": ["lymphatic"],
+          "any": ["thymus"]
+        },
+        {
+          "title": "@atlas.system.immune.entry.tonsils",
+          "layers": ["lymphatic"],
+          "any": ["tonsil"]
+        },
+        {
+          "title": "@atlas.system.immune.entry.immune-lymph-nodes",
+          "layers": ["lymphatic"],
+          "any": ["node", "nodes"]
+        }
+      ]
+    },
+    {
+      "key": "reproductive",
+      "title": "@atlas.system.reproductive.title",
+      "layers": ["reproductive"],
+      "description": "@atlas.system.reproductive.description",
+      "color": "#cf96a0",
+      "icon": "repro",
+      "entries": [
+        {
+          "title": "@atlas.system.reproductive.entry.left-testis",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["left testis"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.right-testis",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["right testis"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.epididymis",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["epididym"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.ductus-deferens",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["ductus deferens", "deferent duct"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.prostate",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["prostate"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.seminal-glands",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["seminal gland", "seminal vesicle"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.ejaculatory-ducts",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["ejaculatory duct"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.glans-penis",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["glans penis"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.corpus-cavernosum",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["corpus cavernosum"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.corpus-spongiosum",
+          "variant": "male",
+          "layers": ["reproductive"],
+          "any": ["corpus spongiosum"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.uterus",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["body of uterus", "fundus of uterus", "cervix of uterus", "isthmus of uterus"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.ovaries",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["ovar"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.uterine-tubes",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["uterine tube"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.cervix",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["cervix"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.vagina",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["vagina"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.clitoris",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["clitoris"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.vestibular-bulbs",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["bulb of vestibule", "vestibule"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.pelvic-floor",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["levator ani", "coccygeus", "sphincter"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.hip-bones",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["hip bone"]
+        },
+        {
+          "title": "@atlas.system.reproductive.entry.pelvic-vessels",
+          "variant": "female",
+          "layers": ["female"],
+          "any": ["iliac", "rectal", "mesenteric"]
+        }
+      ]
+    },
+    {
+      "key": "connective",
+      "title": "@atlas.system.connective.title",
+      "layers": ["connective"],
+      "description": "@atlas.system.connective.description",
+      "color": "#d9cbb9",
+      "icon": "connective",
+      "curated_only": true,
+      "entries": [
+        {
+          "title": "@atlas.system.connective.entry.ligaments",
+          "layers": ["connective"],
+          "any": ["ligament"]
+        },
+        {
+          "title": "@atlas.system.connective.entry.tendons",
+          "layers": ["muscular"],
+          "exclude": ["tendon sheath"],
+          "any": ["tendon"]
+        },
+        {
+          "title": "@atlas.system.connective.entry.fascia",
+          "layers": ["muscular"],
+          "exclude": ["tensor fasciae latae"],
+          "any": ["fascia", "retinaculum", "aponeurosis"]
+        },
+        {
+          "title": "@atlas.system.connective.entry.joint-capsules-discs",
+          "layers": ["connective"],
+          "any": ["capsule", "disc", "disk", "meniscus", "labrum"]
+        },
+        {
+          "title": "@atlas.system.connective.entry.attachments",
+          "layers": ["integumentary"],
+          "source": "detail",
+          "any": ["origin", "insertion"]
+        }
+      ]
+    },
+    {
+      "key": "integumentary",
+      "title": "@atlas.system.integumentary.title",
+      "layers": ["integumentary"],
+      "description": "@atlas.system.integumentary.description",
+      "color": "#9db0bd",
+      "icon": "skin",
+      "entries": [
+        {
+          "title": "@atlas.system.integumentary.entry.skin",
+          "layers": ["integumentary"],
+          "exclude": ["origin", "insertion"]
+        },
+        {
+          "title": "@atlas.system.integumentary.entry.hair",
+          "layers": ["integumentary"],
+          "any": ["hair"]
+        },
+        {
+          "title": "@atlas.system.integumentary.entry.eyebrow",
+          "layers": ["integumentary"],
+          "any": ["eyebrow"]
+        },
+        {
+          "title": "@atlas.system.integumentary.entry.lips",
+          "layers": ["integumentary"],
+          "any": ["lip"]
+        }
+      ]
+    }
+  ],
+  "atlas_labels": [
+    {
+      "key": "brain",
+      "title": "@atlas.label.brain.title",
+      "left": true,
+      "layers": ["nervous"],
+      "y": [1.48, 3.0]
+    },
+    {
+      "key": "right-eye",
+      "title": "@atlas.label.right-eye.title",
+      "left": true,
+      "layers": ["sensory"],
+      "require": ["right"],
+      "any": ["eyeball", "retina", "cornea", "iris", "sclera", "lacrimal", "vue", "chamber", "segment of eyeball"],
+      "y": [1.4, 1.85]
+    },
+    {
+      "key": "lungs",
+      "title": "@atlas.label.lungs.title",
+      "left": true,
+      "layers": ["respiratory"],
+      "any": ["lobe of left lung", "lobe of right lung", "lobe of right lung"],
+      "y": [0.8, 1.7]
+    },
+    {
+      "key": "heart",
+      "title": "@atlas.label.heart.title",
+      "layers": ["cardiac"],
+      "y": [0.8, 1.7]
+    },
+    {
+      "key": "liver",
+      "title": "@atlas.label.liver.title",
+      "left": true,
+      "layers": ["digestive"],
+      "any": ["liver", "hepat", "gall"],
+      "y": [0.8, 1.6]
+    },
+    {
+      "key": "stomach",
+      "title": "@atlas.label.stomach.title",
+      "layers": ["digestive"],
+      "require": ["stomach"],
+      "y": [0.8, 1.6]
+    },
+    {
+      "key": "left-kidney",
+      "title": "@atlas.label.left-kidney.title",
+      "layers": ["urinary"],
+      "require": ["left kidney"],
+      "y": [0.7, 1.5]
+    },
+    {
+      "key": "small-intestine",
+      "title": "@atlas.label.small-intestine.title",
+      "left": true,
+      "layers": ["digestive"],
+      "any": ["jejun", "ileum", "duodenum"],
+      "y": [0.6, 1.5]
+    },
+    {
+      "key": "large-intestine",
+      "title": "@atlas.label.large-intestine.title",
+      "layers": ["digestive"],
+      "any": ["colon", "caecum", "cecum", "rectum", "appendix"],
+      "y": [0.5, 1.5]
+    },
+    {
+      "key": "urinary-bladder",
+      "title": "@atlas.label.urinary-bladder.title",
+      "layers": ["urinary"],
+      "require": ["urinary bladder"],
+      "y": [0.4, 1.3]
+    }
+  ],
+  "atlas_notes": [
+    {
+      "key": "femur",
+      "names": ["femur"],
+      "text": "@atlas.note.femur.text",
+      "clinical": [
+        {
+          "title": "@atlas.note.femur.fractures.title",
+          "text": "@atlas.note.femur.fractures.text"
+        },
+        {
+          "title": "@atlas.note.femur.pitfalls.title",
+          "text": "@atlas.note.femur.pitfalls.text"
+        },
+        {
+          "title": "@atlas.note.femur.associated-injuries.title",
+          "text": "@atlas.note.femur.associated-injuries.text"
+        },
+        {
+          "title": "@atlas.note.femur.imaging.title",
+          "text": "@atlas.note.femur.imaging.text"
+        },
+        {
+          "title": "@atlas.note.femur.clinical-pearls.title",
+          "text": "@atlas.note.femur.clinical-pearls.text"
+        }
+      ],
+      "landmarks": [
+        {
+          "name": "@atlas.note.femur.landmark.head",
+          "at_mm": [85.0, 889.0, -22.0],
+          "medial": true
+        },
+        {
+          "name": "@atlas.note.femur.landmark.neck",
+          "at_mm": [104.0, 872.0, -26.0],
+          "medial": true
+        },
+        {
+          "name": "@atlas.note.femur.landmark.greater-trochanter",
+          "at_mm": [136.0, 865.0, -32.0]
+        },
+        {
+          "name": "@atlas.note.femur.landmark.lesser-trochanter",
+          "at_mm": [99.0, 831.0, -40.0],
+          "medial": true
+        },
+        {
+          "name": "@atlas.note.femur.landmark.shaft",
+          "at_mm": [98.0, 665.0, -6.0]
+        },
+        {
+          "name": "@atlas.note.femur.landmark.medial-condyle",
+          "at_mm": [50.0, 468.0, -25.0],
+          "medial": true
+        },
+        {
+          "name": "@atlas.note.femur.landmark.lateral-condyle",
+          "at_mm": [94.0, 467.0, -22.0]
+        }
+      ]
+    },
+    {
+      "key": "tibia",
+      "names": ["tibia"],
+      "text": "@atlas.note.tibia.text"
+    },
+    {
+      "key": "fibula",
+      "names": ["fibula"],
+      "text": "@atlas.note.fibula.text"
+    },
+    {
+      "key": "patella",
+      "names": ["patella"],
+      "text": "@atlas.note.patella.text"
+    },
+    {
+      "key": "sacrum",
+      "names": ["sacrum"],
+      "text": "@atlas.note.sacrum.text"
+    },
+    {
+      "key": "hip-bone",
+      "names": ["hip bone"],
+      "text": "@atlas.note.hip-bone.text"
+    },
+    {
+      "key": "clavicle",
+      "names": ["clavicle"],
+      "text": "@atlas.note.clavicle.text"
+    },
+    {
+      "key": "scapula",
+      "names": ["scapula"],
+      "text": "@atlas.note.scapula.text"
+    },
+    {
+      "key": "humerus",
+      "names": ["humerus"],
+      "text": "@atlas.note.humerus.text"
+    },
+    {
+      "key": "radius",
+      "names": ["radius"],
+      "text": "@atlas.note.radius.text"
+    },
+    {
+      "key": "ulna",
+      "names": ["ulna"],
+      "text": "@atlas.note.ulna.text"
+    },
+    {
+      "key": "mandible",
+      "names": ["mandible"],
+      "text": "@atlas.note.mandible.text"
+    },
+    {
+      "key": "frontal-bone",
+      "names": ["frontal bone"],
+      "text": "@atlas.note.frontal-bone.text"
+    },
+    {
+      "key": "parietal-bone",
+      "names": ["parietal bone"],
+      "text": "@atlas.note.parietal-bone.text"
+    },
+    {
+      "key": "temporal-bone",
+      "names": ["temporal bone"],
+      "text": "@atlas.note.temporal-bone.text"
+    },
+    {
+      "key": "occipital-bone",
+      "names": ["occipital bone"],
+      "text": "@atlas.note.occipital-bone.text"
+    },
+    {
+      "key": "atlas",
+      "names": ["atlas"],
+      "text": "@atlas.note.atlas.text"
+    },
+    {
+      "key": "axis",
+      "names": ["axis"],
+      "text": "@atlas.note.axis.text"
+    },
+    {
+      "key": "kidney",
+      "names": ["kidney"],
+      "text": "@atlas.note.kidney.text"
+    },
+    {
+      "key": "ureter",
+      "names": ["ureter"],
+      "text": "@atlas.note.ureter.text"
+    },
+    {
+      "key": "spleen",
+      "names": ["spleen"],
+      "text": "@atlas.note.spleen.text"
+    },
+    {
+      "key": "stomach",
+      "names": ["stomach"],
+      "text": "@atlas.note.stomach.text"
+    },
+    {
+      "key": "diaphragm",
+      "names": ["diaphragm"],
+      "text": "@atlas.note.diaphragm.text"
+    },
+    {
+      "key": "optic-chiasm",
+      "names": ["optic chiasm"],
+      "text": "@atlas.note.optic-chiasm.text"
+    },
+    {
+      "key": "optic-nerve",
+      "names": ["optic nerve", "optic nerve (ii)"],
+      "text": "@atlas.note.optic-nerve.text"
+    },
+    {
+      "key": "lateral-rectus-muscle",
+      "names": ["lateral rectus muscle"],
+      "text": "@atlas.note.lateral-rectus-muscle.text"
+    },
+    {
+      "key": "medial-rectus-muscle",
+      "names": ["medial rectus muscle"],
+      "text": "@atlas.note.medial-rectus-muscle.text"
+    },
+    {
+      "key": "superior-rectus-muscle",
+      "names": ["superior rectus muscle"],
+      "text": "@atlas.note.superior-rectus-muscle.text"
+    },
+    {
+      "key": "inferior-rectus-muscle",
+      "names": ["inferior rectus muscle"],
+      "text": "@atlas.note.inferior-rectus-muscle.text"
+    },
+    {
+      "key": "superior-oblique-muscle",
+      "names": ["superior oblique muscle"],
+      "text": "@atlas.note.superior-oblique-muscle.text"
+    },
+    {
+      "key": "inferior-oblique-muscle",
+      "names": ["inferior oblique muscle"],
+      "text": "@atlas.note.inferior-oblique-muscle.text"
+    },
+    {
+      "key": "levator-palpebrae-superioris",
+      "names": ["levator palpebrae superioris"],
+      "text": "@atlas.note.levator-palpebrae-superioris.text"
+    },
+    {
+      "key": "ophthalmic-artery",
+      "names": ["ophthalmic artery"],
+      "text": "@atlas.note.ophthalmic-artery.text"
+    },
+    {
+      "key": "central-retinal-artery",
+      "names": ["central retinal artery"],
+      "text": "@atlas.note.central-retinal-artery.text"
+    },
+    {
+      "key": "pituitary-gland",
+      "names": ["pituitary gland"],
+      "text": "@atlas.note.pituitary-gland.text"
+    },
+    {
+      "key": "cerebellum",
+      "names": ["cerebellum"],
+      "text": "@atlas.note.cerebellum.text"
+    },
+    {
+      "key": "arch-of-aorta",
+      "names": ["arch of aorta"],
+      "text": "@atlas.note.arch-of-aorta.text"
+    },
+    {
+      "key": "inferior-vena-cava",
+      "names": ["inferior vena cava"],
+      "text": "@atlas.note.inferior-vena-cava.text"
+    }
+  ],
+  "atlas_summaries": [
+    {"key":"renal-pelvis","contains":["renal pelvis"],"text":"@atlas.summary.renal-pelvis"},
+    {"key":"ureter","contains":["ureter"],"text":"@atlas.summary.ureter"},
+    {"key":"urethra","contains":["urethra"],"text":"@atlas.summary.urethra"},
+    {"key":"cornea","contains":["cornea"],"text":"@atlas.summary.cornea"},
+    {"key":"iris","contains":["iris"],"text":"@atlas.summary.iris"},
+    {"key":"retina","contains":["retina"],"text":"@atlas.summary.retina"},
+    {"key":"eardrum","contains":["tympanic membrane"],"text":"@atlas.summary.eardrum"},
+    {"key":"auditory-tube","contains":["auditory tube"],"text":"@atlas.summary.auditory-tube"},
+    {"key":"fat-pad","contains":["infrapatellar fat pad"],"text":"@atlas.summary.fat-pad"},
+    {"key":"menisci","contains":["menisci and cruciate"],"text":"@atlas.summary.menisci"},
+    {"key":"plantar","contains":["plantar aponeurosis"],"text":"@atlas.summary.plantar"},
+    {"key":"disc","contains":["intervertebral disc"],"text":"@atlas.summary.disc"},
+    {"key":"iliotibial","contains":["iliotibial tract"],"text":"@atlas.summary.iliotibial"},
+    {
+      "key": "heart",
+      "equals": ["heart"],
+      "text": "@atlas.summary.heart"
+    },
+    {
+      "key": "heart-valves",
+      "equals": ["heart valves"],
+      "text": "@atlas.summary.heart-valves"
+    },
+    {
+      "key": "coronary-vessels",
+      "equals": ["coronary vessels"],
+      "text": "@atlas.summary.coronary-vessels"
+    },
+    {
+      "key": "lungs",
+      "equals": ["respiratory"],
+      "contains": ["lung"],
+      "text": "@atlas.summary.lungs"
+    },
+    {
+      "key": "brain",
+      "equals": ["brain"],
+      "text": "@atlas.summary.brain"
+    },
+    {
+      "key": "spinal-cord",
+      "contains": ["spinal"],
+      "text": "@atlas.summary.spinal-cord"
+    },
+    {
+      "key": "liver",
+      "contains": ["liver"],
+      "text": "@atlas.summary.liver"
+    },
+    {
+      "key": "stomach",
+      "contains": ["stomach"],
+      "text": "@atlas.summary.stomach"
+    },
+    {
+      "key": "pancreas",
+      "contains": ["pancrea"],
+      "text": "@atlas.summary.pancreas"
+    },
+    {
+      "key": "small-intestine",
+      "contains": ["small intest"],
+      "text": "@atlas.summary.small-intestine"
+    },
+    {
+      "key": "colon",
+      "equals": ["colon"],
+      "contains": ["large intest"],
+      "text": "@atlas.summary.colon"
+    },
+    {
+      "key": "gallbladder",
+      "contains": ["gallbladder", "gall bladder"],
+      "text": "@atlas.summary.gallbladder"
+    },
+    {
+      "key": "adrenal",
+      "contains": ["suprarenal", "adrenal"],
+      "text": "@atlas.summary.adrenal"
+    },
+    {
+      "key": "parathyroid",
+      "contains": ["parathyroid"],
+      "text": "@atlas.summary.parathyroid"
+    },
+    {
+      "key": "kidneys",
+      "contains": ["kidney", "renal"],
+      "text": "@atlas.summary.kidneys"
+    },
+    {
+      "key": "bladder",
+      "contains": ["bladder"],
+      "text": "@atlas.summary.bladder"
+    },
+    {
+      "key": "spleen",
+      "contains": ["spleen"],
+      "text": "@atlas.summary.spleen"
+    },
+    {
+      "key": "thymus",
+      "contains": ["thymus"],
+      "text": "@atlas.summary.thymus"
+    },
+    {
+      "key": "thyroid",
+      "contains": ["thyroid"],
+      "text": "@atlas.summary.thyroid"
+    },
+    {
+      "key": "pituitary",
+      "contains": ["pituitary", "hypophys"],
+      "text": "@atlas.summary.pituitary"
+    },
+    {
+      "key": "reproductive",
+      "contains": ["uter", "ovar", "reproduct"],
+      "system": "reproductive"
+    },
+    {
+      "key": "eye",
+      "contains": ["eye", "retina", "cornea"],
+      "text": "@atlas.summary.eye"
+    },
+    {
+      "key": "ear",
+      "contains": ["ear", "cochlea"],
+      "text": "@atlas.summary.ear"
+    },
+    {
+      "key": "skin",
+      "contains": ["skin", "hair"],
+      "system": "integumentary"
+    },
+    {
+      "key": "skeleton",
+      "contains": ["bone", "skeleton", "femur", "skull", "vertebra", "rib", "humerus"],
+      "system": "skeletal"
+    },
+    {
+      "key": "muscles",
+      "equals": ["muscular"],
+      "contains": ["muscle"],
+      "text": "@atlas.summary.muscles"
+    },
+    {
+      "key": "nerves",
+      "equals": ["nervous"],
+      "contains": ["nerve"],
+      "text": "@atlas.summary.nerves"
+    },
+    {
+      "key": "vessels",
+      "contains": ["artery", "vein", "aorta", "vena cava"],
+      "text": "@atlas.summary.vessels"
+    },
+    {
+      "key": "connective",
+      "contains": ["ligament", "tendon", "fascia", "connective"],
+      "system": "connective"
+    },
+    {
+      "key": "lymphatic",
+      "contains": ["lymph", "immune", "tonsil"],
+      "system": "immune"
+    },
+    {
+      "key": "glands",
+      "equals": ["endocrine"],
+      "contains": ["gland"],
+      "system": "endocrine"
+    }
+  ],
+  "atlas_titles": [
+    {
+      "key": "heart",
+      "layers": ["cardiac"],
+      "title": "@atlas.title.heart"
+    },
+    {
+      "key": "lungs",
+      "layers": ["respiratory"],
+      "title": "@atlas.title.lungs"
+    },
+    {
+      "key": "liver",
+      "layers": ["digestive"],
+      "contains": ["liver", "hepat", "bile", "gall"],
+      "title": "@atlas.title.liver"
+    },
+    {
+      "key": "stomach",
+      "layers": ["digestive"],
+      "contains": ["stomach", "gastr"],
+      "title": "@atlas.title.stomach"
+    },
+    {
+      "key": "pancreas",
+      "layers": ["digestive"],
+      "contains": ["pancrea"],
+      "title": "@atlas.title.pancreas"
+    },
+    {
+      "key": "large-intestine",
+      "layers": ["digestive"],
+      "contains": ["colon", "caec", "cec", "rect", "appendix"],
+      "title": "@atlas.title.large-intestine"
+    },
+    {
+      "key": "small-intestine",
+      "layers": ["digestive"],
+      "contains": ["intest", "duoden", "jejun", "ileum"],
+      "title": "@atlas.title.small-intestine"
+    },
+    {
+      "key": "digestive-system",
+      "layers": ["digestive"],
+      "title": "@atlas.title.digestive-system"
+    },
+    {
+      "key": "kidneys",
+      "layers": ["urinary"],
+      "contains": ["kidney"],
+      "title": "@atlas.title.kidneys"
+    },
+    {
+      "key": "ureters",
+      "layers": ["urinary"],
+      "contains": ["ureter"],
+      "title": "@atlas.title.ureters"
+    },
+    {
+      "key": "urinary-bladder",
+      "layers": ["urinary"],
+      "contains": ["bladder"],
+      "title": "@atlas.title.urinary-bladder"
+    },
+    {
+      "key": "urinary-system",
+      "layers": ["urinary"],
+      "title": "@atlas.title.urinary-system"
+    },
+    {
+      "key": "thyroid-gland",
+      "layers": ["endocrine"],
+      "contains": ["thyroid"],
+      "title": "@atlas.title.thyroid-gland"
+    },
+    {
+      "key": "adrenal-glands",
+      "layers": ["endocrine"],
+      "contains": ["adrenal", "suprarenal"],
+      "title": "@atlas.title.adrenal-glands"
+    },
+    {
+      "key": "pituitary-gland",
+      "layers": ["endocrine"],
+      "contains": ["pituit", "hypophys"],
+      "title": "@atlas.title.pituitary-gland"
+    },
+    {
+      "key": "pineal-gland",
+      "layers": ["endocrine"],
+      "contains": ["pineal"],
+      "title": "@atlas.title.pineal-gland"
+    },
+    {
+      "key": "endocrine-glands",
+      "layers": ["endocrine"],
+      "title": "@atlas.title.endocrine-glands"
+    },
+    {
+      "key": "spleen",
+      "layers": ["lymphatic"],
+      "contains": ["spleen"],
+      "title": "@atlas.title.spleen"
+    },
+    {
+      "key": "thymus",
+      "layers": ["lymphatic"],
+      "contains": ["thymus"],
+      "title": "@atlas.title.thymus"
+    },
+    {
+      "key": "tonsils",
+      "layers": ["lymphatic"],
+      "contains": ["tonsil"],
+      "title": "@atlas.title.tonsils"
+    },
+    {
+      "key": "lymphatic-vessels",
+      "layers": ["lymphatic"],
+      "title": "@atlas.title.lymphatic-vessels"
+    },
+    {
+      "key": "ear",
+      "layers": ["sensory"],
+      "contains": ["ear", "cochlea", "tympan", "auditory", "vestibul"],
+      "title": "@atlas.title.ear"
+    },
+    {
+      "key": "eye",
+      "layers": ["sensory"],
+      "title": "@atlas.title.eye"
+    },
+    {
+      "key": "reproductive-organs",
+      "layers": ["reproductive", "female"],
+      "title": "@atlas.title.reproductive-organs"
+    },
+    {
+      "key": "spinal-cord",
+      "layers": ["nervous"],
+      "contains": ["spinal"],
+      "title": "@atlas.title.spinal-cord"
+    },
+    {
+      "key": "brain",
+      "layers": ["nervous"],
+      "title": "@atlas.title.brain"
+    },
+    {
+      "key": "peripheral-nerves",
+      "layers": ["peripheral"],
+      "title": "@atlas.title.peripheral-nerves"
+    },
+    {
+      "key": "skeleton",
+      "layers": ["skeletal"],
+      "title": "@atlas.title.skeleton"
+    },
+    {
+      "key": "muscles",
+      "layers": ["muscular"],
+      "title": "@atlas.title.muscles"
+    },
+    {
+      "key": "connective-tissue",
+      "layers": ["connective"],
+      "title": "@atlas.title.connective-tissue"
+    },
+    {
+      "key": "skin-and-hair",
+      "layers": ["integumentary"],
+      "title": "@atlas.title.skin-and-hair"
+    }
+  ],
+  "atlas_explore": [
+    {
+      "key": "tooth",
+      "stems": ["tooth", "teeth", "molar", "incisor", "premolar"],
+      "to": {
+        "diagram": 0
+      },
+      "label": "@atlas.explore.tooth"
+    },
+    {
+      "key": "heart",
+      "layers": ["cardiac"],
+      "to": {
+        "ladder": 0
+      }
+    },
+    {
+      "key": "lung",
+      "layers": ["respiratory"],
+      "stems": ["lung", "bronch", "alveol"],
+      "to": {
+        "diagram": 3
+      },
+      "label": "@atlas.explore.lung"
+    },
+    {
+      "key": "liver",
+      "layers": ["digestive"],
+      "stems": ["liver", "hepat"],
+      "to": {
+        "diagram": 5
+      },
+      "label": "@atlas.explore.liver"
+    },
+    {
+      "key": "gut",
+      "layers": ["digestive"],
+      "stems": [
+        "stomach",
+        "gastr",
+        "intestin",
+        "duoden",
+        "jejun",
+        "ileum",
+        "colon",
+        "caec",
+        "cecum",
+        "rectum",
+        "oesophag",
+        "esophag"
+      ],
+      "to": {
+        "diagram": 4
+      },
+      "label": "@atlas.explore.gut"
+    },
+    {
+      "key": "kidney",
+      "layers": ["urinary"],
+      "stems": ["kidney", "renal", "nephr"],
+      "to": {
+        "diagram": 6
+      },
+      "label": "@atlas.explore.kidney"
+    },
+    {
+      "key": "ear",
+      "layers": ["sensory"],
+      "words": ["ear", "ears"],
+      "stems": ["cochlea", "tympan", "auditory", "ossicle", "malleus", "incus", "stapes", "vestibul", "labyrinth"],
+      "to": {
+        "diagram": 2
+      },
+      "label": "@atlas.explore.ear"
+    },
+    {
+      "key": "eye",
+      "layers": ["sensory"],
+      "stems": ["eye", "retina", "cornea", "iris", "sclera", "vitreous", "lens", "choroid"],
+      "to": "eye",
+      "label": "@atlas.explore.eye"
+    },
+    {
+      "key": "next",
+      "min_members": 2,
+      "to": "next",
+      "label": "@atlas.explore.next"
+    }
+  ],
+  "atlas_organ_rails": [
+    {
+      "key": "heart",
+      "layer": "cardiac",
+      "title": "@atlas.rail.heart.title",
+      "items": [
+        {
+          "key": "chambers",
+          "label": "@atlas.rail.heart.chambers.label",
+          "terms": ["ventricle", "atrium"],
+          "to": {
+            "ladder": [0, 0]
+          }
+        },
+        {
+          "key": "valves",
+          "label": "@atlas.rail.heart.valves.label",
+          "title": "@atlas.rail.heart.valves.title",
+          "terms": ["leaflet", "cusp", "valve"],
+          "to": "select"
+        },
+        {
+          "key": "coronary",
+          "label": "@atlas.rail.heart.coronary.label",
+          "terms": ["coronary", "cardiac vein", "coronary sinus"],
+          "to": "select"
+        },
+        {
+          "key": "conduction",
+          "label": "@atlas.rail.heart.conduction.label",
+          "to": {
+            "diagram": [1, 0]
+          }
+        },
+        {
+          "key": "lv-wall",
+          "label": "@atlas.rail.heart.lv-wall.label",
+          "terms": ["left ventricle"],
+          "to": {
+            "ladder": [0, 2]
+          }
+        }
+      ]
+    }
+  ],
+  "atlas_cut_rails": [
+    {
+      "key": "heart",
+      "chain": 0,
+      "sections": [
+        {
+          "title": "@atlas.cut.heart.other-views",
+          "items": [
+            {
+              "key": "valves",
+              "label": "@atlas.cut.heart.valves.label",
+              "terms": ["leaflet", "cusp", "valve", "chorda", "tendinea"],
+              "to": "light"
+            },
+            {
+              "key": "coronary",
+              "label": "@atlas.cut.heart.coronary.label",
+              "terms": ["coronary", "cardiac vein"],
+              "to": "light"
+            },
+            {
+              "key": "conduction",
+              "label": "@atlas.cut.heart.conduction.label",
+              "to": {
+                "diagram": [1, 0]
+              }
+            }
+          ]
+        },
+        {
+          "title": "@atlas.cut.heart.chambers",
+          "items": [
+            {
+              "key": "left-ventricle",
+              "label": "@atlas.cut.heart.left-ventricle.label",
+              "terms": ["left ventricle"],
+              "to": "level"
+            },
+            {
+              "key": "right-ventricle",
+              "label": "@atlas.cut.heart.right-ventricle.label",
+              "terms": ["right ventricle"],
+              "to": "light"
+            },
+            {
+              "key": "left-atrium",
+              "label": "@atlas.cut.heart.left-atrium.label",
+              "terms": ["left atrium"],
+              "to": "light"
+            },
+            {
+              "key": "right-atrium",
+              "label": "@atlas.cut.heart.right-atrium.label",
+              "terms": ["right atrium"],
+              "to": "light"
+            },
+            {
+              "key": "papillary",
+              "label": "@atlas.cut.heart.papillary.label",
+              "terms": ["papillary"],
+              "to": "light"
+            },
+            {"key":"septum","label":"@atlas.cut.heart.septum.label","terms":["ventricle"],"to":"light"},
+            {"key":"mitral","label":"@atlas.cut.heart.mitral.label","terms":["left atrioventricular valve"],"to":"light"},
+            {"key":"aortic","label":"@atlas.cut.heart.aortic.label","terms":["coronary leaflet"],"to":"light"}
+          ]
+        }
+      ]
+    }
+  ],
+  "atlas_rail_text": [
+    {
+      "key": "atlas",
+      "systems_heading": "@atlas.rail.systems-heading",
+      "systems": "@atlas.rail.systems",
+      "all_systems": "@atlas.rail.all-systems",
+      "closer_views": "@atlas.rail.closer-views",
+      "anatomy_of": "@atlas.rail.anatomy-of",
+      "in_this_view": "@atlas.rail.in-this-view",
+      "organ_to_molecule": "@atlas.rail.organ-to-molecule",
+      "unknown_system": "@atlas.rail.unknown-system"
+    }
+  ],
+  "atlas_groups": [
+    {
+      "key": "digestive-liver",
+      "layer": "digestive",
+      "when": ["liver", "hepat", "bile", "gall"],
+      "include": ["liver", "hepat", "bile", "gall"]
+    },
+    {
+      "key": "digestive-stomach",
+      "layer": "digestive",
+      "when": ["stomach", "gastr"],
+      "include": ["stomach", "gastr", "pylor"]
+    },
+    {
+      "key": "digestive-pancreas",
+      "layer": "digestive",
+      "when": ["pancrea"],
+      "include": ["pancrea"]
+    },
+    {
+      "key": "digestive-small-intestine",
+      "layer": "digestive",
+      "when": ["duoden", "jejun", "ileum", "small intest"],
+      "include": ["duoden", "jejun", "ileum", "small intest"]
+    },
+    {
+      "key": "digestive-large-intestine",
+      "layer": "digestive",
+      "when": ["colon", "caec", "cec", "rect", "appendix", "intest"],
+      "include": ["colon", "caec", "cec", "rect", "appendix", "intest"]
+    },
+    {
+      "key": "digestive-spleen",
+      "layer": "digestive",
+      "when": ["spleen"],
+      "include": ["spleen"]
+    },
+    {
+      "key": "urinary-kidney",
+      "layer": "urinary",
+      "when": ["kidney"],
+      "include": ["kidney"]
+    },
+    {
+      "key": "urinary-ureter",
+      "layer": "urinary",
+      "when": ["ureter"],
+      "include": ["ureter", "kidney"]
+    },
+    {
+      "key": "urinary-bladder",
+      "layer": "urinary",
+      "include": ["bladder", "ureth", "ureter"]
+    },
+    {
+      "key": "lymphatic-spleen",
+      "layer": "lymphatic",
+      "when": ["spleen"],
+      "include": ["spleen", "thymus", "tonsil"]
+    },
+    {
+      "key": "lymphatic-nodes",
+      "layer": "lymphatic",
+      "include": ["node", "thymus", "spleen", "tonsil"]
+    },
+    {
+      "key": "sensory-ear",
+      "layer": "sensory",
+      "when": ["ear", "cochlea", "tympan", "auditory", "vestibulo"],
+      "include": ["ear", "cochlea", "tympan", "auditory", "vestibulo"]
+    },
+    {
+      "key": "sensory-eye",
+      "layer": "sensory",
+      "include": [
+        "eyeball",
+        "retina",
+        "cornea",
+        "iris",
+        "lacrimal",
+        "sclera",
+        "vitreous",
+        "zonular",
+        "chamber",
+        "segment of eyeball"
+      ]
+    }
+  ],
+  "atlas_captions": [
+    {
+      "key": "classic.system",
+      "text": "@atlas.classic.system"
+    },
+    {
+      "key": "orbit.mri",
+      "text": "@atlas.orbit.mri"
+    },
+    {
+      "key": "orbit.whole",
+      "text": "@atlas.orbit.whole"
+    },
+    {
+      "key": "orbit.connections",
+      "text": "@atlas.orbit.connections"
+    },
+    {
+      "key": "orbit.female",
+      "text": "@atlas.orbit.female"
+    },
+    {
+      "key": "orbit.male",
+      "text": "@atlas.orbit.male"
+    },
+    {
+      "key": "orbit.mri-note",
+      "text": "@atlas.orbit.mri-note"
+    },
+    {
+      "key": "orbit.slices",
+      "text": "@atlas.orbit.slices"
+    },
+    {
+      "key": "orbit.note",
+      "text": "@atlas.orbit.note"
+    },
+    {
+      "key": "orbit.search",
+      "text": "@atlas.orbit.search"
+    },
+    {
+      "key": "classic.regions",
+      "text": "@atlas.classic.regions"
+    },
+    {
+      "key": "classic.scenes",
+      "text": "@atlas.classic.scenes"
+    },
+    {
+      "key": "classic.region",
+      "text": "@atlas.classic.region"
+    },
+    {
+      "key": "classic.systems",
+      "text": "@atlas.classic.systems"
+    },
+    {
+      "key": "hint.dissect",
+      "text": "@atlas.hint.dissect"
+    },
+    {
+      "key": "orbit.title",
+      "text": "@atlas.orbit.title"
+    },
+    {
+      "key": "classic.bones",
+      "text": "@atlas.classic.bones"
+    },
+    {
+      "key": "classic.scene",
+      "text": "@atlas.classic.scene"
+    },
+    {
+      "key": "location.limb",
+      "text": "@atlas.location.limb"
+    },
+    {
+      "key": "location.lumbar",
+      "text": "@atlas.location.lumbar"
+    },
+    {
+      "key": "location.thoracic",
+      "text": "@atlas.location.thoracic"
+    },
+    {
+      "key": "location.cervical",
+      "text": "@atlas.location.cervical"
+    },
+    {
+      "key": "location.ear",
+      "text": "@atlas.location.ear"
+    },
+    {
+      "key": "details.applied",
+      "text": "@atlas.details.applied"
+    },
+    {
+      "key": "details.system",
+      "text": "@atlas.details.system"
+    },
+    {
+      "key": "details.mesh",
+      "text": "@atlas.details.mesh"
+    },
+    {
+      "key": "details.related",
+      "text": "@atlas.details.related"
+    },
+    {
+      "key": "view.front",
+      "text": "@atlas.view.front"
+    },
+    {
+      "key": "view.side",
+      "text": "@atlas.view.side"
+    },
+    {
+      "key": "view.back",
+      "text": "@atlas.view.back"
+    },
+    {
+      "key": "style.realistic",
+      "text": "@atlas.style.realistic"
+    },
+    {
+      "key": "style.textbook",
+      "text": "@atlas.style.textbook"
+    },
+    {
+      "key": "style.ivory",
+      "text": "@atlas.style.ivory"
+    },
+    {
+      "key": "hint.slice",
+      "text": "@atlas.hint.slice"
+    },
+    {
+      "key": "hint.next",
+      "text": "@atlas.hint.next"
+    },
+    {
+      "key": "hint.compare",
+      "text": "@atlas.hint.compare"
+    },
+    {
+      "key": "classic.isolated",
+      "text": "@atlas.classic.isolated"
+    },
+    {
+      "key": "hint.system",
+      "text": "@atlas.hint.system"
+    },
+    {
+      "key": "hint.lesson",
+      "text": "@atlas.hint.lesson"
+    },
+    {
+      "key": "hint.drag",
+      "text": "@atlas.hint.drag"
+    },
+    {
+      "key": "moment.classic",
+      "text": "@atlas.moment.classic"
+    },
+    {
+      "key": "moment.female",
+      "text": "@atlas.moment.female"
+    },
+    {
+      "key": "moment.male",
+      "text": "@atlas.moment.male"
+    },
+    {
+      "key": "moment.structure",
+      "text": "@atlas.moment.structure"
+    },
+    {
+      "key": "rail.home",
+      "text": "@atlas.rail.home"
+    },
+    {
+      "key": "variant.male",
+      "text": "@atlas.variant.male"
+    },
+    {
+      "key": "variant.female",
+      "text": "@atlas.variant.female"
+    },
+    {
+      "key": "rail.hide",
+      "text": "@atlas.rail.hide"
+    },
+    {
+      "key": "rail.back",
+      "text": "@atlas.rail.back"
+    },
+    {
+      "key": "hint.tap-label",
+      "text": "@atlas.hint.tap-label"
+    },
+    {
+      "key": "hint.tap",
+      "text": "@atlas.hint.tap"
+    },
+    {
+      "key": "hint.rotate",
+      "text": "@atlas.hint.rotate"
+    },
+    {
+      "key": "hint.click",
+      "text": "@atlas.hint.click"
+    },
+    {
+      "key": "rail.close",
+      "text": "@atlas.rail.close"
+    },
+    {
+      "key": "rail.explore",
+      "text": "@atlas.rail.explore"
+    },
+    {
+      "key": "classic.overview",
+      "text": "@atlas.classic.overview"
+    },
+    {
+      "key": "classic.choose",
+      "text": "@atlas.classic.choose"
+    },
+    {
+      "key": "credits.title",
+      "text": "@atlas.credits.title"
+    },
+    {
+      "key": "credits.source",
+      "text": "@atlas.credits.source"
+    },
+    {
+      "key": "details.dimensions",
+      "text": "@atlas.details.dimensions"
+    },
+    {
+      "key": "details.vertebra",
+      "text": "@atlas.details.vertebra"
+    },
+    {
+      "key": "rail.show",
+      "text": "@atlas.rail.show"
+    }
+  ],
+  "atlas_credits": [
+    {
+      "key": "detail",
+      "text": "@atlas.credit.detail"
+    },
+    {
+      "key": "counts",
+      "text": "@atlas.credit.counts"
+    },
+    {
+      "key": "body",
+      "text": "@atlas.credit.body"
+    },
+    {
+      "key": "mr-eye",
+      "text": "@atlas.credit.mr-eye"
+    },
+    {
+      "key": "ct",
+      "text": "@atlas.credit.ct"
+    },
+    {
+      "key": "mri",
+      "text": "@atlas.credit.mri"
+    },
+    {
+      "key": "knee",
+      "text": "@atlas.credit.knee",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/exams/README.md"
+    },
+    {
+      "key": "visible-human",
+      "text": "@atlas.credit.visible-human",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/sections/README.md"
+    },
+    {
+      "key": "volumes",
+      "text": "@atlas.credit.volumes",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/volumes/README.md"
+    },
+    {
+      "key": "radiographs",
+      "text": "@atlas.credit.radiographs",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/radiograph/README.md"
+    },
+    {
+      "key": "scans",
+      "text": "@atlas.credit.scans",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/scans/README.md"
+    },
+    {
+      "key": "archive",
+      "text": "@atlas.credit.archive",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/archive/README.md"
+    },
+    {
+      "key": "voxels",
+      "text": "@atlas.credit.voxels",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/voxels/README.md"
+    },
+    {
+      "key": "extras",
+      "text": "@atlas.credit.extras",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/extras/README.md"
+    },
+    {
+      "key": "changes",
+      "text": "@atlas.credit.changes",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/detail/DETAIL.md"
+    },
+    {
+      "key": "by-sa",
+      "text": "@atlas.credit.by-sa",
+      "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+    },
+    {
+      "key": "source",
+      "text": "@atlas.credit.source",
+      "url": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/ATTRIBUTION.md"
+    },
+    {
+      "key": "by",
+      "text": "@atlas.credit.by",
+      "url": "https://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "key": "imaging",
+      "text": "@atlas.credit.imaging",
+      "url": "https://easyanat.com/scenes-radio"
+    },
+    {
+      "key": "dissection",
+      "text": "@atlas.credit.dissection",
+      "url": "https://easyanat.com/dissection"
+    },
+    {
+      "key": "credits",
+      "text": "@atlas.credit.credits",
+      "url": "https://easyanat.com/credits"
+    }
+  ],
+  "atlas_orbit": [
+    {
+      "key": "eye-muscles",
+      "title": "@atlas.orbit.eye-muscles.title",
+      "angles": [-0.8, 0.54],
+      "pivot": [-0.025, 1.594, 0.048],
+      "half": 0.055
+    },
+    {
+      "key": "orbital-blood-supply",
+      "title": "@atlas.orbit.orbital-blood-supply.title",
+      "angles": [-0.8, 0.54],
+      "pivot": [-0.025, 1.594, 0.048],
+      "half": 0.055
+    },
+    {
+      "key": "motor-sensory-nerves",
+      "title": "@atlas.orbit.motor-sensory-nerves.title",
+      "angles": [-0.8, 0.54],
+      "pivot": [-0.025, 1.594, 0.048],
+      "half": 0.073
+    },
+    {
+      "key": "both-eyes-chiasm",
+      "title": "@atlas.orbit.both-eyes-chiasm.title",
+      "angles": [-0.14, 1.34]
+    }
+  ],
+  "atlas_classic_systems": [
+    {
+      "key": "skeleton",
+      "title": "@atlas.classic.skeleton.title",
+      "layers": ["skeletal"],
+      "concepts": [
+        "skull",
+        "tooth",
+        "vertebral column",
+        "rib cage",
+        "pelvis",
+        "hip bone",
+        "carpal bone",
+        "tarsal bone",
+        "intervertebral disk"
+      ]
+    },
+    {
+      "key": "muscles",
+      "title": "@atlas.classic.muscles.title",
+      "layers": ["skeletal", "muscular"],
+      "concepts": [
+        "muscle of head",
+        "extra-ocular muscle",
+        "muscle of neck",
+        "muscle of shoulder",
+        "muscle of forearm",
+        "muscle of hand",
+        "muscle of thigh",
+        "muscle of leg",
+        "muscle of foot",
+        "gluteal muscle"
+      ]
+    },
+    {
+      "key": "heart-and-vessels",
+      "title": "@atlas.classic.heart-and-vessels.title",
+      "layers": ["arterial", "venous", "cardiac"],
+      "concepts": [
+        "heart",
+        "right side of heart",
+        "left side of heart",
+        "coronary artery",
+        "cardiac vein",
+        "arterial trunk",
+        "venous trunk",
+        "basilar artery",
+        "hepatic portal vein",
+        "celiac artery",
+        "spleen",
+        "thymus"
+      ],
+      "menu": [
+        {
+          "group": "@atlas.menu.heart",
+          "items": [
+            {
+              "scene": "@atlas.menu.structure-of-the-heart",
+              "rules": [
+                {
+                  "pack": "heart",
+                  "terms": [
+                    {
+                      "all": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.heart-valves",
+              "rules": [
+                {
+                  "pack": "heart",
+                  "terms": ["leaflet", "papillary"]
+                }
+              ],
+              "angles": [0.0, 1.5]
+            },
+            {
+              "illustration": [1, 0]
+            },
+            {
+              "scene": "@atlas.menu.coronary-arteries",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "terms": ["coronary", "interventricular", "circumflex artery of heart", "ascending aorta"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.veins-of-the-heart",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["coronary sinus", "cardiac vein", "vein of left ventricle"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.great-vessels",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "set": "great-arteries"
+                },
+                {
+                  "pack": "vein",
+                  "set": "venous-return"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.arteries",
+          "items": [
+            {
+              "scene": "@atlas.menu.arteries-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "terms": [
+                    {
+                      "all": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.aortic-arch",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "terms": [
+                    "ascending aorta",
+                    "aortic arch",
+                    "thoracic aorta",
+                    "brachiocephalic trunk",
+                    "common carotid",
+                    "subclavian artery"
+                  ]
+                }
+              ]
+            },
+            {
+              "group": "@atlas.menu.head-and-neck",
+              "items": [
+                {
+                  "scene": "@atlas.menu.carotids",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": ["carotid"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.external-carotid",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": [
+                        "external carotid",
+                        "facial artery",
+                        "maxillary artery",
+                        "superficial temporal",
+                        "left occipital artery",
+                        "right occipital artery",
+                        "ascending pharyngeal",
+                        "middle meningeal"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.ophthalmic-artery",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "set": "orbital-arteries"
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.subclavian-and-vertebral",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": [
+                        "subclavian",
+                        "vertebral",
+                        "basilar artery",
+                        "thyrocervical",
+                        "costocervical",
+                        "internal thoracic"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.cerebral-arterial-circle",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "set": "arterial-circle"
+                    }
+                  ],
+                  "angles": [0.0, -1.5]
+                },
+                {
+                  "scene": "@atlas.menu.cerebral-arteries",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "set": "cerebral-arteries"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.aorta",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "terms": ["aorta", "aortic arch"]
+                }
+              ]
+            },
+            {
+              "group": "@atlas.menu.abdomen-and-pelvis",
+              "items": [
+                {
+                  "scene": "@atlas.menu.coeliac-trunk",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": ["coeliac", "hepatic", "splenic", " gastric artery", "gastroduodenal"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.mesenteric-arteries",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "set": "mesenteric-arteries"
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.iliacs-and-pelvis",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": [
+                        "iliac artery",
+                        "iliolumbar",
+                        "obturator",
+                        "internal pudendal",
+                        "gluteal",
+                        "median sacral"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "group": "@atlas.menu.upper-limb",
+              "items": [
+                {
+                  "scene": "@atlas.menu.upper-limb-arteries",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": [
+                        " axillary",
+                        "brachial",
+                        "humeral",
+                        "radial artery",
+                        "ulnar",
+                        "interosseous",
+                        "carpal",
+                        "palmar",
+                        "digital arteries of hand",
+                        "radial collateral"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.palmar-arches",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "set": "palm-arteries"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "group": "@atlas.menu.lower-limb",
+              "items": [
+                {
+                  "scene": "@atlas.menu.lower-limb-arteries",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": ["femoral", "popliteal", "genicular", "tibial", "fibular"]
+                    },
+                    {
+                      "pack": "artery",
+                      "set": "foot-arteries"
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.arteries-of-the-foot",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "set": "foot-arteries"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.veins",
+          "items": [
+            {
+              "scene": "@atlas.menu.veins-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": [
+                    {
+                      "all": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.dural-sinuses",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": [
+                    "sagittal sinus",
+                    "straight sinus",
+                    "transverse sinus",
+                    "sigmoid sinus",
+                    "petrosal sinus",
+                    "cavernous sinus",
+                    "occipital sinus",
+                    "basilar venous plexus"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.veins-of-the-neck",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["jugular", "vertebral", "brachiocephalic", "subclavian", "thyroid"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.venae-cavae-and-azygos",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["vena cava", "azygos"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.portal-system",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "set": "portal-veins"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.superficial-upper-limb",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": [
+                    " cephalic vein",
+                    "basilic",
+                    "median cubital",
+                    "median antebrachial",
+                    "dorsal venous network of hand",
+                    "superficial venous palmar"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.deep-upper-limb",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": [" axillary", "brachial veins", "radial veins", "ulnar veins", "deep venous palmar"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.saphenous-veins",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["saphenous", "dorsal venous arch of foot"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.deep-lower-limb",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["femoral", "popliteal", "genicular", "tibial", "fibular", "plantar"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.lymphatic",
+          "items": [
+            {
+              "scene": "@atlas.menu.lymphatic-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "lymph",
+                  "terms": [
+                    {
+                      "all": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.lymphoid-organs",
+              "rules": [
+                {
+                  "pack": "lymph",
+                  "terms": ["thymus", "spleen", "tonsil"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.head-and-neck-lymph-nodes",
+              "rules": [
+                {
+                  "pack": "lymph",
+                  "terms": [
+                    "cervical",
+                    "jugul",
+                    "auricular",
+                    "parotid",
+                    "mandibular",
+                    "occipital",
+                    "mastoid",
+                    "submental",
+                    "nasolabial",
+                    "retropharyngeal",
+                    "thyroid",
+                    "pretracheal",
+                    "supraclavicular",
+                    "bucinator"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.axillary-lymph-nodes",
+              "rules": [
+                {
+                  "pack": "lymph",
+                  "terms": ["axillary", "interpectoral"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.thoracic-lymph-nodes",
+              "rules": [
+                {
+                  "pack": "lymph",
+                  "terms": [
+                    "thoracic",
+                    "bronchial",
+                    "intrapulmonary",
+                    "pericardial",
+                    "azygos",
+                    "intercostal",
+                    "parasternal",
+                    "subaortic",
+                    "brachiocephalic",
+                    "ligamentum arteriosum",
+                    "superior diaphragmatic"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.abdominopelvic-lymph-nodes",
+              "rules": [
+                {
+                  "pack": "lymph",
+                  "terms": [
+                    "iliac",
+                    "lumbar",
+                    "mesenteric",
+                    "pancreatic",
+                    "colic",
+                    "vesical",
+                    "caecal",
+                    "pararectal",
+                    "sigmoid",
+                    " gastric",
+                    "epigastric",
+                    "gastro-omental",
+                    "pyloric",
+                    "coeliac",
+                    "splenic",
+                    "obturator",
+                    "sacral",
+                    "-aortic nodes",
+                    "lateral aortic nodes",
+                    "caval",
+                    "cystic",
+                    "appendicular"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.inguinal-lymph-nodes",
+              "rules": [
+                {
+                  "pack": "lymph",
+                  "terms": ["inguinal"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.mediastinum",
+          "rules": [
+            {
+              "pack": "heart",
+              "terms": [
+                {
+                  "all": true
+                }
+              ]
+            },
+            {
+              "pack": "artery",
+              "set": "great-arteries"
+            },
+            {
+              "pack": "vein",
+              "set": "venous-return"
+            },
+            {
+              "pack": "air",
+              "terms": ["trachea", "main bronchus"]
+            },
+            {
+              "pack": "lymph",
+              "terms": ["thymus"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "cns",
+      "title": "@atlas.classic.cns.title",
+      "layers": ["nervous"],
+      "concepts": [
+        "brain",
+        "brainstem",
+        "cerebellum",
+        "hypothalamus",
+        "segment of cerebral hemisphere",
+        "optic chiasm"
+      ],
+      "camera": {
+        "y": 1.39,
+        "half": 0.46,
+        "yaw": 1.25
+      },
+      "menu": [
+        {
+          "group": "@atlas.menu.brain",
+          "items": [
+            {
+              "scene": "@atlas.menu.lobes",
+              "rules": [
+                {
+                  "pack": "cns",
+                  "terms": [
+                    "frontal gyrus",
+                    "temporal gyrus",
+                    "occipital gyrus",
+                    "parietal lobule",
+                    "precentral gyrus",
+                    "postcentral gyrus",
+                    "supramarginal gyrus",
+                    "angular gyrus",
+                    "occipital pole",
+                    "temporal pole",
+                    "insula"
+                  ]
+                }
+              ],
+              "angles": [1.35, 0.0]
+            },
+            {
+              "scene": "@atlas.menu.gyri-and-sulci",
+              "rules": [
+                {
+                  "pack": "cns",
+                  "terms": ["gyrus", "gyri", "sulcus", "sulci"]
+                }
+              ],
+              "angles": [1.35, 0.0]
+            },
+            {
+              "scene": "@atlas.menu.grey-nuclei",
+              "rules": [
+                {
+                  "pack": "cns",
+                  "terms": [
+                    "caudate",
+                    "pallidus",
+                    "putamen",
+                    "lentiform",
+                    "thalamus",
+                    "amygdaloid",
+                    "red nucleus",
+                    "septal nuclei"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.ventricles",
+              "rules": [
+                {
+                  "pack": "cns",
+                  "terms": ["ventricle", "choroid plexus", "aqueduct", "interventricular"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.cerebellum",
+              "rules": [
+                {
+                  "pack": "cns",
+                  "terms": [
+                    "cerebellum",
+                    "vermis",
+                    "quadrangular lobule",
+                    "semilunar lobule",
+                    "central lobule",
+                    "gracile lobule",
+                    "biventral lobule",
+                    "culmen",
+                    "declive",
+                    "flocculus",
+                    "cerebellar peduncle"
+                  ]
+                }
+              ],
+              "angles": [1.35, 0.0]
+            },
+            {
+              "scene": "@atlas.menu.blood-supply",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "set": "cerebral-arteries"
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["vertebral artery", "cerebellar artery", "internal carotid artery"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.brainstem-and-cranial-nerves",
+          "items": [
+            {
+              "scene": "@atlas.menu.overview-brainstem-and-cranial-nerves",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "cns",
+                  "set": "brainstem"
+                },
+                {
+                  "pack": "nerve",
+                  "set": "cranial-nerves"
+                },
+                {
+                  "pack": "hearing",
+                  "set": "viii"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.i-olfactory",
+              "short": "@atlas.menu.i",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["olfactory"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.ii-optic",
+              "short": "@atlas.menu.ii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["optic"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.iii-oculomotor",
+              "short": "@atlas.menu.iii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["oculomotor"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.iv-trochlear",
+              "short": "@atlas.menu.iv",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["trochlear"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.v-trigeminal",
+              "short": "@atlas.menu.v",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": [
+                    "trigeminal",
+                    "mandibular",
+                    "maxillary",
+                    "ophthalmic",
+                    "alveolar",
+                    "buccal",
+                    "lingual nerve",
+                    "mental nerve",
+                    "mylohyoid"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.vi-abducens",
+              "short": "@atlas.menu.vi",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["abducens"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.vii-facial",
+              "short": "@atlas.menu.vii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["facial nerve", "chorda tympani"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.viii-vestibulocochlear",
+              "short": "@atlas.menu.viii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["vestibular nerve"]
+                },
+                {
+                  "pack": "hearing",
+                  "set": "viii"
+                }
+              ],
+              "angles": [0.0, 1.15]
+            },
+            {
+              "scene": "@atlas.menu.ix-glossopharyngeal",
+              "short": "@atlas.menu.ix",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["glossopharyngeal"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.x-vagus",
+              "short": "@atlas.menu.x",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["vagus"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.xi-accessory",
+              "short": "@atlas.menu.xi",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["accessory nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.xii-hypoglossal",
+              "short": "@atlas.menu.xii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["hypoglossal"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.cranial-nerve-nuclei",
+          "rules": [
+            {
+              "pack": "cns",
+              "set": "cranial-nuclei"
+            },
+            {
+              "pack": "hearing",
+              "terms": ["cochlear nucleus"]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.spinal-cord",
+          "rules": [
+            {
+              "pack": "cns",
+              "terms": [
+                "spinal",
+                "spinothalamic",
+                "spinocerebellar",
+                "spinotectal",
+                "fasciculus",
+                "central canal",
+                "intermediolateral",
+                "intermediomedial",
+                "posterolateral tract",
+                "nucleus proprius"
+              ]
+            }
+          ],
+          "angles": [1.35, 0.0]
+        },
+        {
+          "group": "@atlas.menu.cavernous-sinus",
+          "items": [
+            {
+              "scene": "@atlas.menu.cavernous-sinus-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus"]
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["internal carotid"]
+                },
+                {
+                  "pack": "nerve",
+                  "terms": ["oculomotor", "trochlear", "ophthalmic", "maxillary", "abducens"]
+                }
+              ],
+              "anchor": "Anterior intercavernous sinus"
+            },
+            {
+              "scene": "@atlas.menu.lateral-wall",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus"]
+                },
+                {
+                  "pack": "nerve",
+                  "set": "sinus-wall-nerves"
+                }
+              ],
+              "anchor": "Anterior intercavernous sinus"
+            },
+            {
+              "scene": "@atlas.menu.inside-the-sinus",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus"]
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["internal carotid"]
+                },
+                {
+                  "pack": "nerve",
+                  "terms": ["abducens"]
+                }
+              ],
+              "anchor": "Anterior intercavernous sinus"
+            },
+            {
+              "scene": "@atlas.menu.carotid-siphon",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "terms": ["internal carotid"]
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus"]
+                }
+              ],
+              "anchor": "Anterior intercavernous sinus"
+            },
+            {
+              "scene": "@atlas.menu.coronal-section",
+              "rules": [
+                {
+                  "pack": "bone",
+                  "terms": ["sphenoid bone"]
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus"]
+                },
+                {
+                  "pack": "gland",
+                  "terms": ["hypophysis"]
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["internal carotid"]
+                },
+                {
+                  "pack": "nerve",
+                  "set": "fissure-nerves"
+                }
+              ],
+              "anchor": "Anterior intercavernous sinus",
+              "slice": 3
+            },
+            {
+              "scene": "@atlas.menu.roof-and-oculomotor-triangle",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus"]
+                },
+                {
+                  "pack": "nerve",
+                  "terms": ["oculomotor"]
+                },
+                {
+                  "pack": "cns",
+                  "terms": ["midbrain"]
+                }
+              ],
+              "anchor": "Anterior intercavernous sinus"
+            },
+            {
+              "scene": "@atlas.menu.superior-orbital-fissure",
+              "rules": [
+                {
+                  "pack": "bone",
+                  "terms": ["sphenoid bone"]
+                },
+                {
+                  "pack": "nerve",
+                  "set": "fissure-nerves"
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["superior ophthalmic"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.tributaries-and-drainage",
+              "rules": [
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus", "petrosal sinus", "ophthalmic", "basilar venous"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.inside-the-skull",
+              "rules": [
+                {
+                  "pack": "bone",
+                  "set": "skull-base"
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["cavernous sinus"]
+                }
+              ],
+              "angles": [0.0, 1.5]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.orbit-and-eye-movements",
+          "items": [
+            {
+              "eye": "@atlas.menu.gaze",
+              "camera": "orbit"
+            },
+            {
+              "scene": "@atlas.menu.muscles",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["rectus muscle", "inferior oblique muscle", "superior oblique muscle", "levator palpebrae"]
+                },
+                {
+                  "pack": "sense",
+                  "terms": ["sclera"]
+                }
+              ]
+            },
+            {
+              "eye": "@atlas.menu.eye-in-section",
+              "camera": "section"
+            },
+            {
+              "eye": "@atlas.menu.anterior-segment",
+              "camera": "anterior"
+            },
+            {
+              "eye": "@atlas.menu.fundus",
+              "camera": "fundus"
+            },
+            {
+              "scene": "@atlas.menu.innervation",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["optic nerve", "oculomotor", "abducens", "trochlear", "ophthalmic"]
+                },
+                {
+                  "pack": "sense",
+                  "terms": ["sclera"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.vessels",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "set": "orbital-arteries"
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["ophthalmic"]
+                },
+                {
+                  "pack": "sense",
+                  "terms": ["retina"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.orbital-walls",
+              "rules": [
+                {
+                  "pack": "bone",
+                  "terms": [
+                    "sphenoid bone",
+                    "frontal bone",
+                    "lacrimal bone",
+                    "maxilla",
+                    "zygomatic bone",
+                    "palatine bone"
+                  ]
+                },
+                {
+                  "pack": "base-bone",
+                  "terms": ["ethmoid"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.lacrimal-apparatus",
+              "rules": [
+                {
+                  "pack": "sense",
+                  "terms": ["lacrimal"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.ear-and-hearing",
+          "items": [
+            {
+              "scene": "@atlas.menu.from-ear-canal-to-cochlea",
+              "rules": [
+                {
+                  "pack": "ear",
+                  "terms": ["external ear"]
+                },
+                {
+                  "pack": "hearing",
+                  "terms": [
+                    {
+                      "all": true
+                    }
+                  ]
+                },
+                {
+                  "pack": "nerve",
+                  "terms": ["vestibular nerve"]
+                }
+              ],
+              "angles": [0.0, 1.15]
+            },
+            {
+              "scene": "@atlas.menu.ear-canal-and-eardrum",
+              "rules": [
+                {
+                  "pack": "ear",
+                  "terms": ["external ear"]
+                },
+                {
+                  "pack": "hearing",
+                  "terms": ["right tympanic membrane"]
+                }
+              ],
+              "angles": [-1.25, -0.3]
+            },
+            {
+              "illustration": [2, 0]
+            },
+            {
+              "illustration": [2, 1]
+            },
+            {
+              "scene": "@atlas.menu.vii-and-viii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "set": "vii-viii"
+                },
+                {
+                  "pack": "hearing",
+                  "set": "viii"
+                },
+                {
+                  "pack": "hearing",
+                  "terms": ["cochlear nucleus"]
+                },
+                {
+                  "pack": "cns",
+                  "terms": ["vestibular nuclei", "motor nucleus of facial"]
+                }
+              ],
+              "angles": [0.0, 1.15],
+              "anchor": "Right vestibulocochlear nerve (VIII)",
+              "anchor_half": 0.038
+            },
+            {
+              "illustration": [2, 2]
+            },
+            {
+              "illustration": [2, 3]
+            },
+            {
+              "illustration": [2, 4]
+            },
+            {
+              "group": "@atlas.menu.cochlea",
+              "items": [
+                {
+                  "illustration": [2, 5]
+                },
+                {
+                  "illustration": [2, 6]
+                },
+                {
+                  "illustration": [2, 7]
+                },
+                {
+                  "illustration": [2, 8]
+                },
+                {
+                  "illustration": [2, 9]
+                },
+                {
+                  "scene": "@atlas.menu.cochlear-innervation",
+                  "rules": [
+                    {
+                      "pack": "hearing",
+                      "set": "viii"
+                    },
+                    {
+                      "pack": "hearing",
+                      "terms": ["cochlear nucleus"]
+                    }
+                  ],
+                  "angles": [0.0, 1.15]
+                },
+                {
+                  "illustration": [2, 10]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "pns",
+      "title": "@atlas.classic.pns.title",
+      "layers": ["peripheral"],
+      "concepts": [
+        "branch of cranial nerve",
+        "branch of trigeminal nerve",
+        "branch of ophthalmic nerve",
+        "ciliary ganglion"
+      ],
+      "menu": [
+        {
+          "group": "@atlas.menu.cranial-nerves",
+          "items": [
+            {
+              "scene": "@atlas.menu.cranial-nerves-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "set": "cranial-nerves"
+                },
+                {
+                  "pack": "hearing",
+                  "set": "viii"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.i-olfactory",
+              "short": "@atlas.menu.i",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["olfactory"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.ii-optic",
+              "short": "@atlas.menu.ii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["optic"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.iii-oculomotor",
+              "short": "@atlas.menu.iii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["oculomotor"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.iv-trochlear",
+              "short": "@atlas.menu.iv",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["trochlear"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.v-trigeminal",
+              "short": "@atlas.menu.v",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": [
+                    "trigeminal",
+                    "mandibular",
+                    "maxillary",
+                    "ophthalmic",
+                    "alveolar",
+                    "buccal",
+                    "lingual nerve",
+                    "mental nerve",
+                    "mylohyoid"
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.vi-abducens",
+              "short": "@atlas.menu.vi",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["abducens"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.vii-facial",
+              "short": "@atlas.menu.vii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["facial nerve", "chorda tympani"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.viii-vestibulocochlear",
+              "short": "@atlas.menu.viii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["vestibular nerve"]
+                },
+                {
+                  "pack": "hearing",
+                  "set": "viii"
+                }
+              ],
+              "angles": [0.0, 1.15]
+            },
+            {
+              "scene": "@atlas.menu.ix-glossopharyngeal",
+              "short": "@atlas.menu.ix",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["glossopharyngeal"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.x-vagus",
+              "short": "@atlas.menu.x",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["vagus"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.xi-accessory",
+              "short": "@atlas.menu.xi",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["accessory nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.xii-hypoglossal",
+              "short": "@atlas.menu.xii",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["hypoglossal"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.interactive-brachial-plexus",
+          "items": [
+            {
+              "scene": "@atlas.menu.in-situ",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["brachial plexus"]
+                },
+                {
+                  "pack": "bone",
+                  "terms": ["clavicle", "scapula"]
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["subclavian", " axillary"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.terminal-branches",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["brachial plexus"]
+                },
+                {
+                  "pack": "nerve",
+                  "set": "terminal-branches"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.collateral-branches",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["brachial plexus"]
+                },
+                {
+                  "pack": "nerve",
+                  "set": "collateral-branches"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.skull-base-foramina",
+          "items": [
+            {
+              "scene": "@atlas.menu.internal-skull-base",
+              "rules": [
+                {
+                  "pack": "bone",
+                  "set": "skull-base"
+                },
+                {
+                  "pack": "base-bone",
+                  "terms": ["ethmoid"]
+                }
+              ],
+              "angles": [0.0, 1.5]
+            },
+            {
+              "scene": "@atlas.menu.external-skull-base",
+              "rules": [
+                {
+                  "pack": "bone",
+                  "set": "skull-base"
+                },
+                {
+                  "pack": "base-bone",
+                  "terms": ["ethmoid"]
+                },
+                {
+                  "pack": "bone",
+                  "terms": ["maxilla", "palatine bone", "vomer"]
+                }
+              ],
+              "angles": [0.0, -1.5]
+            },
+            {
+              "group": "@atlas.menu.openings",
+              "items": [
+                {
+                  "scene": "@atlas.menu.cribriform-plate",
+                  "rules": [
+                    {
+                      "pack": "base-bone",
+                      "terms": ["ethmoid"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["olfactory"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.optic-canal",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["sphenoid bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["optic nerve"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["ophthalmic artery"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.superior-orbital-fissure",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["sphenoid bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "set": "fissure-nerves"
+                    },
+                    {
+                      "pack": "vein",
+                      "terms": ["superior ophthalmic"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.foramen-rotundum",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["sphenoid bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["maxillary nerve"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.foramen-ovale",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["sphenoid bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["mandibular nerve"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.foramen-spinosum",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["sphenoid bone"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["middle meningeal"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.carotid-canal",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["temporal bone"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["internal carotid"]
+                    }
+                  ],
+                  "anchor": "Right temporal bone"
+                },
+                {
+                  "scene": "@atlas.menu.foramen-lacerum",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["temporal bone", "sphenoid bone", "occipital bone"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["internal carotid"]
+                    }
+                  ],
+                  "anchor": "Occipital bone"
+                },
+                {
+                  "scene": "@atlas.menu.internal-acoustic-meatus",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["temporal bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "set": "vii-viii"
+                    },
+                    {
+                      "pack": "hearing",
+                      "set": "viii"
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.stylomastoid-foramen",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["temporal bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["facial nerve"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.jugular-foramen",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["occipital bone", "temporal bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["glossopharyngeal", "vagus", "accessory nerve"]
+                    },
+                    {
+                      "pack": "vein",
+                      "terms": ["internal jugular"]
+                    }
+                  ],
+                  "anchor": "Occipital bone"
+                },
+                {
+                  "scene": "@atlas.menu.hypoglossal-canal",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["occipital bone"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["hypoglossal"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.foramen-magnum",
+                  "rules": [
+                    {
+                      "pack": "bone",
+                      "terms": ["occipital bone"]
+                    },
+                    {
+                      "pack": "cns",
+                      "terms": ["medulla oblongata"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["vertebral artery"]
+                    }
+                  ],
+                  "anchor": "Occipital bone"
+                },
+                {
+                  "note": "@atlas.menu.note.openings-are-shown"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.upper-limb",
+          "items": [
+            {
+              "scene": "@atlas.menu.upper-limb-nerves",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["brachial plexus"]
+                },
+                {
+                  "pack": "nerve",
+                  "set": "terminal-branches"
+                },
+                {
+                  "pack": "nerve",
+                  "set": "collateral-branches"
+                },
+                {
+                  "pack": "nerve",
+                  "terms": ["brachial cutaneous", "interosseous nerve of forearm"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.brachial-plexus",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["brachial plexus"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.shoulder",
+              "rules": [
+                {
+                  "pack": "bone",
+                  "terms": ["scapula", "humerus"]
+                },
+                {
+                  "pack": "nerve",
+                  "terms": [" axillary nerve", "scapular nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.axillary",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": [" axillary nerve", "superior lateral brachial cutaneous"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.musculocutaneous",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["musculocutaneous", "lateral antebrachial cutaneous"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.median",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["median nerve", "anterior interosseous nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.ulnar",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["ulnar nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.radial",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["radial nerve", "posterior interosseous nerve", "posterior antebrachial cutaneous"]
+                }
+              ]
+            },
+            {
+              "group": "@atlas.menu.anatomical-relations",
+              "items": [
+                {
+                  "scene": "@atlas.menu.axilla",
+                  "rules": [
+                    {
+                      "pack": "nerve",
+                      "terms": ["brachial plexus"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": [" axillary"]
+                    },
+                    {
+                      "pack": "vein",
+                      "terms": [" axillary"]
+                    },
+                    {
+                      "pack": "muscle",
+                      "terms": ["pectoralis minor"]
+                    }
+                  ],
+                  "anchor": "Right axillary artery"
+                },
+                {
+                  "scene": "@atlas.menu.cubital-fossa",
+                  "rules": [
+                    {
+                      "pack": "artery",
+                      "terms": ["brachial artery", "radial artery", "ulnar artery"]
+                    },
+                    {
+                      "pack": "vein",
+                      "terms": ["median cubital"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["median nerve", "radial nerve"]
+                    },
+                    {
+                      "pack": "muscle",
+                      "terms": ["biceps brachii", "pronator teres", "brachioradialis"]
+                    }
+                  ],
+                  "anchor": "Right median cubital vein"
+                },
+                {
+                  "scene": "@atlas.menu.carpal-tunnel",
+                  "rules": [
+                    {
+                      "pack": "muscle",
+                      "terms": ["flexor retinaculum of wrist"]
+                    },
+                    {
+                      "pack": "nerve",
+                      "terms": ["median nerve"]
+                    },
+                    {
+                      "pack": "muscle",
+                      "terms": [
+                        "flexor digitorum profundus",
+                        "flexor digitorum superficialis",
+                        "flexor pollicis longus"
+                      ]
+                    }
+                  ],
+                  "anchor": "Right flexor retinaculum of wrist"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.trunk",
+          "rules": [
+            {
+              "pack": "nerve",
+              "terms": ["intercostal", "sympathetic", "spinal nerve", "spinal ganglion", "cauda equina"]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.lower-limb",
+          "items": [
+            {
+              "scene": "@atlas.menu.lower-limb-nerves",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "set": "lumbar-plexus"
+                },
+                {
+                  "pack": "nerve",
+                  "set": "lower-limb-nerves"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.lumbar-plexus",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "set": "lumbar-plexus"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.femoral",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": [" femoral nerve", "saphenous nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.obturator",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["obturator nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.gluteal",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["gluteal nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.sciatic",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["sciatic", "tibial nerve", "common fibular nerve"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.tibial",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "set": "distal-tibial-nerves"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.common-fibular",
+              "rules": [
+                {
+                  "pack": "nerve",
+                  "terms": ["fibular nerve"]
+                }
+              ]
+            },
+            {
+              "group": "@atlas.menu.anatomical-relations",
+              "items": [
+                {
+                  "scene": "@atlas.menu.femoral-triangle",
+                  "rules": [
+                    {
+                      "pack": "nerve",
+                      "terms": [" femoral nerve"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["femoral artery"]
+                    },
+                    {
+                      "pack": "vein",
+                      "terms": ["femoral vein"]
+                    },
+                    {
+                      "pack": "muscle",
+                      "terms": ["sartorius", "adductor longus"]
+                    }
+                  ]
+                },
+                {
+                  "scene": "@atlas.menu.popliteal-fossa",
+                  "rules": [
+                    {
+                      "pack": "nerve",
+                      "terms": ["tibial nerve", "common fibular"]
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["popliteal"]
+                    },
+                    {
+                      "pack": "vein",
+                      "terms": ["popliteal"]
+                    },
+                    {
+                      "pack": "muscle",
+                      "terms": ["gastrocnemius", "biceps femoris", "semitendinosus"]
+                    }
+                  ],
+                  "angles": [3.1415927, 0.0],
+                  "anchor": "Right popliteal artery"
+                },
+                {
+                  "scene": "@atlas.menu.tarsal-tunnel",
+                  "rules": [
+                    {
+                      "pack": "nerve",
+                      "set": "distal-tibial-nerves"
+                    },
+                    {
+                      "pack": "artery",
+                      "terms": ["posterior tibial"]
+                    },
+                    {
+                      "pack": "vein",
+                      "terms": ["posterior tibial"]
+                    },
+                    {
+                      "pack": "muscle",
+                      "terms": ["flexor retinaculum of ankle"]
+                    }
+                  ],
+                  "anchor": "Right flexor retinaculum of ankle"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.dermatomes",
+          "rules": [
+            {
+              "pack": "dermatomes",
+              "terms": [
+                {
+                  "all": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.myotomes",
+          "items": [
+            {
+              "scene": "@atlas.menu.c5",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["deltoid muscle", "biceps brachii"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.c6",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["biceps brachii", "extensor carpi radialis"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.c7",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["triceps brachii", "flexor carpi radialis"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.c8",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["flexor digitorum profundus", "flexor pollicis longus"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.t1",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["palmar interossei", "dorsal interossei muscles of hand"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.l2",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["iliacus muscle", "psoas major"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.l3",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["rectus femoris", "vastus"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.l4",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["tibialis anterior muscle"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.l5",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": [
+                    {
+                      "exact": "left extensor hallucis longus"
+                    },
+                    {
+                      "exact": "right extensor hallucis longus"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.s1",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["gastrocnemius", "soleus muscle"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.s2",
+              "rules": [
+                {
+                  "pack": "muscle",
+                  "terms": ["semitendinosus", "semimembranosus", "biceps femoris"]
+                }
+              ]
+            },
+            {
+              "note": "@atlas.menu.note.representative-muscles-for"
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.sensory-territories",
+          "rules": [
+            {
+              "pack": "territories",
+              "terms": [
+                {
+                  "all": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.cutaneous-nerves",
+          "rules": [
+            {
+              "pack": "nerve",
+              "terms": ["cutaneous", "sural nerve", "saphenous nerve"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "respiratory",
+      "title": "@atlas.classic.respiratory.title",
+      "layers": ["respiratory"],
+      "concepts": ["trachea", "left lung", "right lung", "segment of bronchial tree"],
+      "camera": {
+        "y": 1.39,
+        "half": 0.46
+      },
+      "menu": [
+        {
+          "scene": "@atlas.menu.nasal-mucosa",
+          "rules": [
+            {
+              "pack": "air",
+              "terms": ["mucosa"]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.nasal-cartilages",
+          "rules": [
+            {
+              "pack": "air",
+              "terms": ["nasal septal cartilage", "alar cartilage"]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.larynx-and-trachea",
+          "items": [
+            {
+              "scene": "@atlas.menu.larynx-and-trachea-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "air",
+                  "terms": ["trachea", "vocal fold", "epiglottis"]
+                },
+                {
+                  "pack": "muscle",
+                  "terms": ["arytenoid", "cricothyroid"]
+                },
+                {
+                  "pack": "base-bone",
+                  "terms": ["cricoid cartilage", "thyroid cartilage", "arytenoid cartilage"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.vocal-folds",
+              "rules": [
+                {
+                  "pack": "air",
+                  "terms": ["vocal fold"]
+                },
+                {
+                  "pack": "muscle",
+                  "terms": ["thyro-arytenoid"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.bronchial-tree",
+          "rules": [
+            {
+              "pack": "air",
+              "set": "bronchi"
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.lungs",
+          "items": [
+            {
+              "scene": "@atlas.menu.lungs-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "air",
+                  "set": "lung-lobes"
+                },
+                {
+                  "pack": "air",
+                  "terms": ["main bronchus", "trachea"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.pleura",
+              "rules": [
+                {
+                  "pack": "air",
+                  "terms": ["pleura"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.lung-segments",
+              "rules": [
+                {
+                  "pack": "air",
+                  "terms": ["segment of left lung", "segment of right lung"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.lobule-and-alveolus",
+          "items": [
+            {
+              "illustration": [3, 0]
+            },
+            {
+              "illustration": [3, 1]
+            },
+            {
+              "illustration": [3, 2]
+            },
+            {
+              "scene": "@atlas.menu.air-and-blood",
+              "rules": [
+                {
+                  "pack": "air",
+                  "set": "bronchi"
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["lung", "pulmonary"]
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["lung", "pulmonary"]
+                }
+              ]
+            },
+            {
+              "illustration": [3, 3]
+            },
+            {
+              "illustration": [3, 4]
+            },
+            {
+              "group": "@atlas.menu.pulmonary-alveoli",
+              "items": [
+                {
+                  "illustration": [3, 5]
+                },
+                {
+                  "illustration": [3, 6]
+                },
+                {
+                  "illustration": [3, 7]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.in-the-lung",
+              "rules": [
+                {
+                  "pack": "air",
+                  "terms": ["segmental bronchus"]
+                },
+                {
+                  "pack": "lymph",
+                  "terms": ["intrapulmonary"]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "digestive",
+      "title": "@atlas.classic.digestive.title",
+      "layers": ["digestive"],
+      "concepts": ["stomach", "liver", "pancreas", "zone of small intestine"],
+      "camera": {
+        "y": 1.22,
+        "half": 0.59
+      },
+      "menu": [
+        {
+          "group": "@atlas.menu.digestive-tract",
+          "items": [
+            {
+              "scene": "@atlas.menu.digestive-tract-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["tongue", "pharynx", "oesophagus", "stomach"]
+                },
+                {
+                  "pack": "gut",
+                  "set": "small-intestine"
+                },
+                {
+                  "pack": "gut",
+                  "set": "large-intestine"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.mouth-and-tongue",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["gingiva", "tongue", "palate"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.pharynx",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["pharynx", "palate"]
+                },
+                {
+                  "pack": "air",
+                  "terms": ["laryngopharynx", "epiglottis"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.oesophagus-and-stomach",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["oesophagus", "stomach"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.small-intestine",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "set": "small-intestine"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.colon-and-appendix",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "set": "large-intestine"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.intestinal-wall",
+          "items": [
+            {
+              "illustration": [4, 0]
+            },
+            {
+              "scene": "@atlas.menu.whole-loop",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["jejunum"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.cross-section",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["jejunum"]
+                }
+              ],
+              "slice": 2
+            },
+            {
+              "illustration": [4, 1]
+            },
+            {
+              "illustration": [4, 2]
+            },
+            {
+              "scene": "@atlas.menu.mesentery-and-vessels",
+              "rules": [
+                {
+                  "pack": "base-gut",
+                  "terms": ["mesentery of small intestine"]
+                },
+                {
+                  "pack": "artery",
+                  "set": "mesenteric-arteries"
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["mesenteric"]
+                }
+              ]
+            },
+            {
+              "illustration": [4, 3]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.liver-and-pancreas",
+          "items": [
+            {
+              "scene": "@atlas.menu.liver-and-pancreas-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": [
+                    {
+                      "exact": "liver"
+                    },
+                    "pancreas",
+                    "pancreatic duct"
+                  ]
+                },
+                {
+                  "pack": "gut",
+                  "set": "biliary"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.liver-segments",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["segment of liver"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.biliary-tract",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "set": "biliary"
+                },
+                {
+                  "pack": "base-gut",
+                  "terms": ["hepatic duct", "cystic duct", "hepatic biliary tree"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.liver-stomach-pancreas-and-vessels",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": [
+                    {
+                      "exact": "liver"
+                    },
+                    "stomach",
+                    "pancreas"
+                  ]
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["coeliac", "hepatic", " gastric artery", "splenic"]
+                },
+                {
+                  "pack": "vein",
+                  "set": "portal-veins"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.hepatic-lobule",
+          "items": [
+            {
+              "illustration": [5, 0]
+            },
+            {
+              "illustration": [5, 1]
+            },
+            {
+              "scene": "@atlas.menu.portal-tract",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "terms": ["hepatic artery"]
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["portal vein"]
+                },
+                {
+                  "pack": "gut",
+                  "set": "biliary"
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.blood-flow",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "terms": ["hepatic artery"]
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["portal vein", "hepatic veins"]
+                }
+              ]
+            },
+            {
+              "illustration": [5, 2]
+            },
+            {
+              "illustration": [5, 3]
+            },
+            {
+              "illustration": [5, 4]
+            },
+            {
+              "illustration": [5, 5]
+            },
+            {
+              "illustration": [5, 6]
+            },
+            {
+              "scene": "@atlas.menu.in-the-liver",
+              "rules": [
+                {
+                  "pack": "gut",
+                  "terms": ["segment of liver"]
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["portal vein", "hepatic veins"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.salivary-glands",
+          "rules": [
+            {
+              "pack": "gut",
+              "terms": ["parotid", "submandibular", "sublingual"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "urogenital",
+      "title": "@atlas.classic.urogenital.title",
+      "layers": ["urinary", "reproductive"],
+      "concepts": ["kidney", "ureter", "urinary bladder", "prostate", "testis"],
+      "camera": {
+        "y": 0.94,
+        "half": 0.38
+      },
+      "menu": [
+        {
+          "group": "@atlas.menu.kidneys-and-urinary-tract",
+          "items": [
+            {
+              "scene": "@atlas.menu.urinary-tract-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "urinary",
+                  "terms": [
+                    {
+                      "all": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.kidney",
+              "rules": [
+                {
+                  "pack": "urinary",
+                  "terms": ["kidney"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.bladder-and-urethra",
+              "rules": [
+                {
+                  "pack": "urinary",
+                  "terms": ["bladder", "urethra"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.kidneys-and-vessels",
+              "rules": [
+                {
+                  "pack": "urinary",
+                  "terms": ["kidney"]
+                },
+                {
+                  "pack": "artery",
+                  "set": "renal-arteries"
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["renal vein"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.genital",
+          "rules": [
+            {
+              "pack": "genital",
+              "terms": [
+                {
+                  "all": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.female-genital",
+          "items": [
+            {
+              "scene": "@atlas.menu.female-genital-overview",
+              "short": "@atlas.menu.overview",
+              "rules": [
+                {
+                  "pack": "female",
+                  "set": "uterus"
+                },
+                {
+                  "pack": "female",
+                  "set": "adnexa"
+                },
+                {
+                  "pack": "female",
+                  "terms": [
+                    {
+                      "exact": "vagina"
+                    },
+                    "vaginal orifice",
+                    "vestibule of vagina",
+                    "labium",
+                    "clitoris",
+                    "bulb of vestibule",
+                    "mons pubis"
+                  ]
+                }
+              ],
+              "angles": [-0.45, 0.45]
+            },
+            {
+              "scene": "@atlas.menu.uterus-and-adnexa",
+              "rules": [
+                {
+                  "pack": "female",
+                  "set": "uterus"
+                },
+                {
+                  "pack": "female",
+                  "set": "adnexa"
+                }
+              ],
+              "angles": [-0.28, 0.35]
+            },
+            {
+              "scene": "@atlas.menu.bladder-vagina-rectum",
+              "rules": [
+                {
+                  "pack": "female",
+                  "set": "pelvic-organs"
+                },
+                {
+                  "pack": "female",
+                  "set": "uterus"
+                }
+              ],
+              "angles": [1.5707964, 0.0]
+            },
+            {
+              "scene": "@atlas.menu.vessels-and-ureters",
+              "rules": [
+                {
+                  "pack": "female",
+                  "terms": ["artery", "arteries", "vein", "ureter", "urinary bladder"]
+                },
+                {
+                  "pack": "female",
+                  "set": "uterus"
+                }
+              ],
+              "angles": [-0.28, 0.35]
+            },
+            {
+              "scene": "@atlas.menu.peritoneum-and-pouch-of-douglas",
+              "rules": [
+                {
+                  "pack": "female",
+                  "terms": [
+                    "pelvic peritoneum",
+                    "recto-uterine pouch",
+                    "vesico-uterine pouch",
+                    "urinary bladder",
+                    {
+                      "exact": "rectum"
+                    },
+                    {
+                      "exact": "vagina"
+                    }
+                  ]
+                },
+                {
+                  "pack": "female",
+                  "set": "uterus"
+                }
+              ],
+              "angles": [1.25, 0.65]
+            },
+            {
+              "scene": "@atlas.menu.vulva-and-perineum",
+              "rules": [
+                {
+                  "pack": "female",
+                  "terms": [
+                    "clitoris",
+                    "labium",
+                    "bulb of vestibule",
+                    "vestibule of vagina",
+                    "vaginal orifice",
+                    "external urethral orifice",
+                    "mons pubis",
+                    "anal canal"
+                  ]
+                },
+                {
+                  "pack": "female",
+                  "set": "perineal-muscles"
+                }
+              ],
+              "angles": [0.0, -1.5]
+            },
+            {
+              "scene": "@atlas.menu.perineal-muscles",
+              "rules": [
+                {
+                  "pack": "female",
+                  "set": "perineal-muscles"
+                }
+              ],
+              "angles": [0.0, -1.5]
+            },
+            {
+              "scene": "@atlas.menu.all",
+              "rules": [
+                {
+                  "pack": "female",
+                  "terms": [
+                    {
+                      "all": true
+                    }
+                  ]
+                }
+              ],
+              "angles": [-0.45, 0.45]
+            }
+          ]
+        },
+        {
+          "group": "@atlas.menu.kidney-structure",
+          "items": [
+            {
+              "scene": "@atlas.menu.section-view",
+              "rules": [
+                {
+                  "pack": "urinary",
+                  "terms": ["right kidney"]
+                },
+                {
+                  "pack": "renal-pelvis",
+                  "terms": ["right renal pelvis"]
+                },
+                {
+                  "pack": "artery",
+                  "terms": ["intrarenal arteries of right kidney"]
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["intrarenal veins of right kidney"]
+                }
+              ],
+              "slice": 3
+            },
+            {
+              "scene": "@atlas.menu.whole-kidney",
+              "rules": [
+                {
+                  "pack": "urinary",
+                  "terms": ["right kidney"]
+                }
+              ]
+            },
+            {
+              "illustration": [6, 0]
+            },
+            {
+              "scene": "@atlas.menu.upper-urinary-tract",
+              "rules": [
+                {
+                  "pack": "urinary",
+                  "terms": ["kidney", "ureter"]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.blood-supply",
+              "rules": [
+                {
+                  "pack": "artery",
+                  "set": "renal-arteries"
+                },
+                {
+                  "pack": "vein",
+                  "terms": ["renal vein"]
+                }
+              ]
+            },
+            {
+              "group": "@atlas.menu.nephron",
+              "items": [
+                {
+                  "illustration": [6, 1]
+                },
+                {
+                  "illustration": [6, 2]
+                },
+                {
+                  "illustration": [6, 3]
+                },
+                {
+                  "illustration": [6, 4]
+                },
+                {
+                  "illustration": [6, 5]
+                },
+                {
+                  "illustration": [6, 6]
+                }
+              ]
+            },
+            {
+              "scene": "@atlas.menu.renal-pelvis",
+              "rules": [
+                {
+                  "pack": "renal-pelvis",
+                  "terms": ["renal pelvis"]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "endocrine",
+      "title": "@atlas.classic.endocrine.title",
+      "layers": ["endocrine"],
+      "concepts": ["pituitary gland", "pineal body", "adrenal gland"],
+      "camera": {
+        "y": 1.37,
+        "half": 0.48
+      },
+      "menu": [
+        {
+          "scene": "@atlas.menu.thyroid-and-parathyroids",
+          "rules": [
+            {
+              "pack": "gland",
+              "terms": ["thyroid"]
+            }
+          ],
+          "angles": [3.1415927, 0.0]
+        },
+        {
+          "scene": "@atlas.menu.pituitary-and-pineal-glands",
+          "rules": [
+            {
+              "pack": "gland",
+              "terms": ["hypophysis", "pineal"]
+            }
+          ]
+        },
+        {
+          "scene": "@atlas.menu.suprarenal-glands",
+          "rules": [
+            {
+              "pack": "gland",
+              "terms": ["suprarenal"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "atlas_term_sets": [
+    {
+      "key": "great-arteries",
+      "terms": ["ascending aorta", "aortic arch", "pulmonary trunk", "pulmonary artery"]
+    },
+    {
+      "key": "venous-return",
+      "terms": ["superior vena cava", "vena cava (thoracic", "pulmonary vein"]
+    },
+    {
+      "key": "arterial-circle",
+      "terms": [
+        "communicating artery",
+        "left anterior cerebral artery",
+        "right anterior cerebral artery",
+        "posterior cerebral artery",
+        "internal carotid artery",
+        {
+          "exact": "basilar artery"
+        }
+      ]
+    },
+    {
+      "key": "cerebral-arteries",
+      "terms": [
+        "cerebral artery",
+        "communicating artery",
+        "callosomarginal",
+        "pericallosal",
+        "striate branches",
+        "parieto-occipital",
+        "sulcus",
+        "angular gyrus",
+        "frontobasal",
+        "basilar artery"
+      ]
+    },
+    {
+      "key": "orbital-arteries",
+      "terms": [
+        "ophthalmic artery",
+        "central retinal",
+        "posterior ciliary",
+        "lacrimal artery",
+        "supra-orbital",
+        "supratrochlear"
+      ]
+    },
+    {
+      "key": "mesenteric-arteries",
+      "terms": ["mesenteric", "ileocolic", "colic artery", "sigmoid arteries", "appendicular"]
+    },
+    {
+      "key": "portal-veins",
+      "terms": ["portal vein", "mesenteric vein", "splenic vein", "colic vein", "sigmoid veins", "gastro-omental"]
+    },
+    {
+      "key": "palm-arteries",
+      "terms": ["palmar", "radial artery", "ulnar artery"]
+    },
+    {
+      "key": "foot-arteries",
+      "terms": [
+        "plantar",
+        "dorsalis pedis",
+        "metatarsal",
+        "digital arteries of foot",
+        "tarsal artery",
+        "arcuate artery",
+        "calcaneal"
+      ]
+    },
+    {
+      "key": "cranial-nerves",
+      "terms": [
+        "nerve (",
+        "vestibular nerve",
+        "trigeminal",
+        "ophthalmic nerve",
+        "maxillary nerve",
+        "mandibular nerve",
+        "optic chiasm",
+        "optic tract"
+      ]
+    },
+    {
+      "key": "brainstem",
+      "terms": ["midbrain", "pons", "medulla oblongata", "colliculus", "olive"]
+    },
+    {
+      "key": "cranial-nuclei",
+      "terms": ["nucleus of", "nucleus ambiguus", "salivatory nucleus", "vestibular nuclei"]
+    },
+    {
+      "key": "sinus-wall-nerves",
+      "terms": ["oculomotor", "trochlear", "ophthalmic", "maxillary"]
+    },
+    {
+      "key": "fissure-nerves",
+      "terms": ["oculomotor", "trochlear", "ophthalmic", "abducens"]
+    },
+    {
+      "key": "skull-base",
+      "terms": ["temporal bone", "sphenoid bone", "occipital bone", "frontal bone"]
+    },
+    {
+      "key": "viii",
+      "terms": ["vestibulocochlear nerve", " cochlear nerve"]
+    },
+    {
+      "key": "vii-viii",
+      "terms": ["facial nerve", "vestibular nerve"]
+    },
+    {
+      "key": "terminal-branches",
+      "terms": [" axillary nerve", "musculocutaneous", "median nerve", "ulnar nerve", "radial nerve"]
+    },
+    {
+      "key": "collateral-branches",
+      "terms": ["scapular nerve", "thoracodorsal", "long thoracic", "pectoral nerve", "subclavian nerve"]
+    },
+    {
+      "key": "lumbar-plexus",
+      "terms": [
+        "ilio-inguinal",
+        "iliohypogastric",
+        "genitofemoral",
+        "lateral femoral cutaneous",
+        " femoral nerve",
+        "obturator nerve"
+      ]
+    },
+    {
+      "key": "lower-limb-nerves",
+      "terms": [
+        "gluteal nerve",
+        "sciatic",
+        "tibial nerve",
+        "fibular nerve",
+        "sural",
+        "plantar nerve",
+        "saphenous nerve",
+        "posterior femoral cutaneous"
+      ]
+    },
+    {
+      "key": "distal-tibial-nerves",
+      "terms": ["tibial nerve", "plantar nerve", "medial sural"]
+    },
+    {
+      "key": "bronchi",
+      "terms": ["bronchus", "trachea"]
+    },
+    {
+      "key": "lung-lobes",
+      "terms": ["lobe of left lung", "lobe of right lung"]
+    },
+    {
+      "key": "small-intestine",
+      "terms": ["duodenum", "ileum", "jejunum"]
+    },
+    {
+      "key": "large-intestine",
+      "terms": [" colon", "caecum", "appendix", "rectum", "anal canal", "taenia"]
+    },
+    {
+      "key": "biliary",
+      "terms": ["bile duct", "gallbladder"]
+    },
+    {
+      "key": "renal-arteries",
+      "terms": [" renal artery", "branch of renal artery", "intrarenal arteries"]
+    },
+    {
+      "key": "uterus",
+      "terms": [
+        {
+          "exact": "body of uterus"
+        },
+        "cervix of uterus",
+        "fundus of uterus",
+        "isthmus of uterus"
+      ]
+    },
+    {
+      "key": "adnexa",
+      "terms": ["uterine tube", "ovary", "broad ligament of uterus", "round ligament of uterus", "uterosacral ligament"]
+    },
+    {
+      "key": "pelvic-organs",
+      "terms": [
+        "urinary bladder",
+        "female urethra",
+        {
+          "exact": "vagina"
+        },
+        {
+          "exact": "rectum"
+        },
+        "anal canal"
+      ]
+    },
+    {
+      "key": "perineal-muscles",
+      "terms": [
+        "bulbospongiosus",
+        "ischiocavernosus",
+        "levator ani",
+        "transverse perineal muscle",
+        "external anal sphincter",
+        "perineal body"
+      ]
+    }
+  ],
+  "atlas_classic_scenes": [
+    {
+      "key": "skeleton",
+      "heading": "@atlas.scenes.skeleton",
+      "concepts": [
+        "skull",
+        "tooth",
+        "vertebral column",
+        "rib cage",
+        "pelvis",
+        "hip bone",
+        "carpal bone",
+        "tarsal bone",
+        "intervertebral disk"
+      ]
+    },
+    {
+      "key": "muscles",
+      "heading": "@atlas.scenes.muscles",
+      "concepts": [
+        "extra-ocular muscle",
+        "muscle of neck",
+        "muscle of shoulder",
+        "muscle of forearm",
+        "muscle of hand",
+        "muscle of thigh",
+        "muscle of leg",
+        "muscle of foot",
+        "gluteal muscle",
+        "muscle of vertebral column"
+      ]
+    },
+    {
+      "key": "heart-vessels",
+      "heading": "@atlas.scenes.heart-vessels",
+      "concepts": [
+        "heart",
+        "right side of heart",
+        "left side of heart",
+        "coronary artery",
+        "cardiac vein",
+        "arterial trunk",
+        "venous trunk",
+        "basilar artery",
+        "hepatic portal vein",
+        "celiac artery",
+        "superior mesenteric artery"
+      ]
+    },
+    {
+      "key": "nervous-system",
+      "heading": "@atlas.scenes.nervous-system",
+      "concepts": [
+        "brain",
+        "segment of cerebral hemisphere",
+        "branch of cranial nerve",
+        "branch of trigeminal nerve",
+        "branch of ophthalmic nerve"
+      ]
+    },
+    {
+      "key": "viscera",
+      "heading": "@atlas.scenes.viscera",
+      "concepts": [
+        "respiratory system",
+        "left lung",
+        "right lung",
+        "segment of bronchial tree",
+        "liver",
+        "zone of small intestine",
+        "kidney",
+        "adrenal gland"
+      ]
+    }
+  ]
+}

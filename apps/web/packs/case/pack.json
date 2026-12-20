@@ -1,0 +1,1202 @@
+{
+  "schema": 1,
+  "id": "case",
+  "version": "1.0.0",
+  "title": "@case.title",
+  "requires": ["eye", "vision"],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "case_evidence_tiers": [
+    {
+      "key": "case",
+      "label": "@case.tier.case.label",
+      "color": "#f6b45b"
+    },
+    {
+      "key": "plausible",
+      "label": "@case.tier.plausible.label",
+      "color": "#67e8f9"
+    },
+    {
+      "key": "speculative",
+      "label": "@case.tier.speculative.label",
+      "color": "#c4a1ff"
+    },
+    {
+      "key": "comparator",
+      "label": "@case.tier.comparator.label",
+      "color": "#94a3b8"
+    }
+  ],
+  "case_evidence_kinds": [
+    {
+      "key": "documented",
+      "label": "@case.evidence.documented.label"
+    },
+    {
+      "key": "reported",
+      "label": "@case.evidence.reported.label"
+    },
+    {
+      "key": "inference",
+      "label": "@case.evidence.inference.label"
+    },
+    {
+      "key": "model",
+      "label": "@case.evidence.model.label"
+    },
+    {
+      "key": "unknown",
+      "label": "@case.evidence.unknown.label"
+    }
+  ],
+  "case_investigation_statuses": [
+    {
+      "key": "reported-normal",
+      "label": "@case.status.reported-normal.label"
+    },
+    {
+      "key": "unknown",
+      "label": "@case.status.unknown.label"
+    },
+    {
+      "key": "not-done",
+      "label": "@case.status.not-done.label"
+    },
+    {
+      "key": "reported-positive",
+      "label": "@case.status.reported-positive.label"
+    }
+  ],
+  "case_dossiers": [
+    {
+      "key": "patient",
+      "patient": {
+        "identifier": "@case.patient.patient.identifier",
+        "age_years": 30,
+        "sex": "@case.patient.patient.sex",
+        "ethnicity": "@case.patient.patient.ethnicity",
+        "context": "@case.patient.patient.context",
+        "demographics_note": "@case.patient.patient.demographics_note"
+      },
+      "summary": "@case.patient.summary",
+      "disclaimer": "@case.patient.disclaimer",
+      "snapshot_chips": [
+        {
+          "label": "@case.patient.chip.0.label",
+          "value": "@case.patient.chip.0.value"
+        },
+        {
+          "label": "@case.patient.chip.1.label",
+          "value": "@case.patient.chip.1.value"
+        },
+        {
+          "label": "@case.patient.chip.2.label",
+          "value": "@case.patient.chip.2.value"
+        },
+        {
+          "label": "@case.patient.chip.3.label",
+          "value": "@case.patient.chip.3.value"
+        },
+        {
+          "label": "@case.patient.chip.4.label",
+          "value": "@case.patient.chip.4.value"
+        },
+        {
+          "label": "@case.patient.chip.5.label",
+          "value": "@case.patient.chip.5.value"
+        },
+        {
+          "label": "@case.patient.chip.6.label",
+          "value": "@case.patient.chip.6.value"
+        },
+        {
+          "label": "@case.patient.chip.7.label",
+          "value": "@case.patient.chip.7.value"
+        },
+        {
+          "label": "@case.patient.chip.8.label",
+          "value": "@case.patient.chip.8.value"
+        }
+      ],
+      "timeline": [
+        {
+          "id": "pre-2014",
+          "sort_key": "2014-01",
+          "date_label": "@case.patient.timeline.pre-2014.date_label",
+          "title": "@case.patient.timeline.pre-2014.title",
+          "detail": "@case.patient.timeline.pre-2014.detail",
+          "evidence": "reported",
+          "category": "context"
+        },
+        {
+          "id": "weed",
+          "sort_key": "2014-02",
+          "date_label": "@case.patient.timeline.weed.date_label",
+          "title": "@case.patient.timeline.weed.title",
+          "detail": "@case.patient.timeline.weed.detail",
+          "evidence": "reported",
+          "category": "exposure",
+          "highlight": true
+        },
+        {
+          "id": "transient",
+          "sort_key": "2014-03",
+          "date_label": "@case.patient.timeline.transient.date_label",
+          "title": "@case.patient.timeline.transient.title",
+          "detail": "@case.patient.timeline.transient.detail",
+          "evidence": "reported",
+          "category": "eye",
+          "highlight": true
+        },
+        {
+          "id": "spots",
+          "sort_key": "2016-01",
+          "date_label": "@case.patient.timeline.spots.date_label",
+          "title": "@case.patient.timeline.spots.title",
+          "detail": "@case.patient.timeline.spots.detail",
+          "evidence": "reported",
+          "category": "eye"
+        },
+        {
+          "id": "covid",
+          "sort_key": "2020-06",
+          "date_label": "@case.patient.timeline.covid.date_label",
+          "title": "@case.patient.timeline.covid.title",
+          "detail": "@case.patient.timeline.covid.detail",
+          "evidence": "reported",
+          "category": "post-covid"
+        },
+        {
+          "id": "surgery",
+          "sort_key": "2025-05-01",
+          "date_label": "@case.patient.timeline.surgery.date_label",
+          "title": "@case.patient.timeline.surgery.title",
+          "detail": "@case.patient.timeline.surgery.detail",
+          "evidence": "reported",
+          "category": "surgery"
+        },
+        {
+          "id": "meningitis",
+          "sort_key": "2025-05-15",
+          "date_label": "@case.patient.timeline.meningitis.date_label",
+          "title": "@case.patient.timeline.meningitis.title",
+          "detail": "@case.patient.timeline.meningitis.detail",
+          "evidence": "reported",
+          "category": "infection",
+          "highlight": true
+        },
+        {
+          "id": "new-spot-2025",
+          "sort_key": "2025-07",
+          "date_label": "@case.patient.timeline.new-spot-2025.date_label",
+          "title": "@case.patient.timeline.new-spot-2025.title",
+          "detail": "@case.patient.timeline.new-spot-2025.detail",
+          "evidence": "reported",
+          "category": "eye",
+          "highlight": true
+        },
+        {
+          "id": "new-spot-2026",
+          "sort_key": "2026-03",
+          "date_label": "@case.patient.timeline.new-spot-2026.date_label",
+          "title": "@case.patient.timeline.new-spot-2026.title",
+          "detail": "@case.patient.timeline.new-spot-2026.detail",
+          "evidence": "reported",
+          "category": "eye"
+        },
+        {
+          "id": "oct-2026",
+          "sort_key": "2026-10",
+          "date_label": "@case.patient.timeline.oct-2026.date_label",
+          "title": "@case.patient.timeline.oct-2026.title",
+          "detail": "@case.patient.timeline.oct-2026.detail",
+          "evidence": "reported",
+          "category": "acute",
+          "highlight": true
+        }
+      ],
+      "hypotheses": [
+        {
+          "id": "H1",
+          "title": "@case.patient.hypothesis.H1.title",
+          "short_title": "@case.patient.hypothesis.H1.short_title",
+          "tier": "plausible",
+          "summary": "@case.patient.hypothesis.H1.summary",
+          "fit": [
+            "@case.patient.hypothesis.H1.fit.0",
+            "@case.patient.hypothesis.H1.fit.1",
+            "@case.patient.hypothesis.H1.fit.2",
+            "@case.patient.hypothesis.H1.fit.3"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H1.gaps.0",
+            "@case.patient.hypothesis.H1.gaps.1",
+            "@case.patient.hypothesis.H1.gaps.2",
+            "@case.patient.hypothesis.H1.gaps.3",
+            "@case.patient.hypothesis.H1.gaps.4"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H1.tests.0",
+            "@case.patient.hypothesis.H1.tests.1",
+            "@case.patient.hypothesis.H1.tests.2"
+          ],
+          "scenario_id": "vasospasm",
+          "tags": [
+            "@case.patient.hypothesis.H1.tags.0",
+            "@case.patient.hypothesis.H1.tags.1",
+            "@case.patient.hypothesis.H1.tags.2"
+          ]
+        },
+        {
+          "id": "H2",
+          "title": "@case.patient.hypothesis.H2.title",
+          "short_title": "@case.patient.hypothesis.H2.short_title",
+          "tier": "plausible",
+          "summary": "@case.patient.hypothesis.H2.summary",
+          "fit": [
+            "@case.patient.hypothesis.H2.fit.0",
+            "@case.patient.hypothesis.H2.fit.1",
+            "@case.patient.hypothesis.H2.fit.2"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H2.gaps.0",
+            "@case.patient.hypothesis.H2.gaps.1",
+            "@case.patient.hypothesis.H2.gaps.2",
+            "@case.patient.hypothesis.H2.gaps.3"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H2.tests.0",
+            "@case.patient.hypothesis.H2.tests.1",
+            "@case.patient.hypothesis.H2.tests.2"
+          ],
+          "scenario_id": "migraine-aura",
+          "tags": [
+            "@case.patient.hypothesis.H2.tags.0",
+            "@case.patient.hypothesis.H2.tags.1",
+            "@case.patient.hypothesis.H2.tags.2"
+          ]
+        },
+        {
+          "id": "H3",
+          "title": "@case.patient.hypothesis.H3.title",
+          "short_title": "@case.patient.hypothesis.H3.short_title",
+          "tier": "plausible",
+          "summary": "@case.patient.hypothesis.H3.summary",
+          "fit": [
+            "@case.patient.hypothesis.H3.fit.0",
+            "@case.patient.hypothesis.H3.fit.1",
+            "@case.patient.hypothesis.H3.fit.2"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H3.gaps.0",
+            "@case.patient.hypothesis.H3.gaps.1",
+            "@case.patient.hypothesis.H3.gaps.2",
+            "@case.patient.hypothesis.H3.gaps.3"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H3.tests.0",
+            "@case.patient.hypothesis.H3.tests.1",
+            "@case.patient.hypothesis.H3.tests.2",
+            "@case.patient.hypothesis.H3.tests.3"
+          ],
+          "scenario_id": "susac",
+          "tags": [
+            "@case.patient.hypothesis.H3.tags.0",
+            "@case.patient.hypothesis.H3.tags.1",
+            "@case.patient.hypothesis.H3.tags.2"
+          ]
+        },
+        {
+          "id": "H4",
+          "title": "@case.patient.hypothesis.H4.title",
+          "short_title": "@case.patient.hypothesis.H4.short_title",
+          "tier": "comparator",
+          "summary": "@case.patient.hypothesis.H4.summary",
+          "fit": [
+            "@case.patient.hypothesis.H4.fit.0",
+            "@case.patient.hypothesis.H4.fit.1",
+            "@case.patient.hypothesis.H4.fit.2"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H4.gaps.0",
+            "@case.patient.hypothesis.H4.gaps.1",
+            "@case.patient.hypothesis.H4.gaps.2",
+            "@case.patient.hypothesis.H4.gaps.3"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H4.tests.0",
+            "@case.patient.hypothesis.H4.tests.1",
+            "@case.patient.hypothesis.H4.tests.2"
+          ],
+          "scenario_id": "vzv",
+          "tags": [
+            "@case.patient.hypothesis.H4.tags.0",
+            "@case.patient.hypothesis.H4.tags.1",
+            "@case.patient.hypothesis.H4.tags.2"
+          ]
+        },
+        {
+          "id": "H5",
+          "title": "@case.patient.hypothesis.H5.title",
+          "short_title": "@case.patient.hypothesis.H5.short_title",
+          "tier": "speculative",
+          "summary": "@case.patient.hypothesis.H5.summary",
+          "fit": [
+            "@case.patient.hypothesis.H5.fit.0",
+            "@case.patient.hypothesis.H5.fit.1",
+            "@case.patient.hypothesis.H5.fit.2"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H5.gaps.0",
+            "@case.patient.hypothesis.H5.gaps.1",
+            "@case.patient.hypothesis.H5.gaps.2"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H5.tests.0",
+            "@case.patient.hypothesis.H5.tests.1",
+            "@case.patient.hypothesis.H5.tests.2",
+            "@case.patient.hypothesis.H5.tests.3"
+          ],
+          "scenario_id": "immune",
+          "tags": [
+            "@case.patient.hypothesis.H5.tags.0",
+            "@case.patient.hypothesis.H5.tags.1",
+            "@case.patient.hypothesis.H5.tags.2"
+          ]
+        },
+        {
+          "id": "H6",
+          "title": "@case.patient.hypothesis.H6.title",
+          "short_title": "@case.patient.hypothesis.H6.short_title",
+          "tier": "speculative",
+          "summary": "@case.patient.hypothesis.H6.summary",
+          "fit": [
+            "@case.patient.hypothesis.H6.fit.0",
+            "@case.patient.hypothesis.H6.fit.1"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H6.gaps.0",
+            "@case.patient.hypothesis.H6.gaps.1",
+            "@case.patient.hypothesis.H6.gaps.2"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H6.tests.0",
+            "@case.patient.hypothesis.H6.tests.1",
+            "@case.patient.hypothesis.H6.tests.2"
+          ],
+          "scenario_id": "mitochondrial",
+          "tags": [
+            "@case.patient.hypothesis.H6.tags.0",
+            "@case.patient.hypothesis.H6.tags.1",
+            "@case.patient.hypothesis.H6.tags.2"
+          ]
+        },
+        {
+          "id": "H7",
+          "title": "@case.patient.hypothesis.H7.title",
+          "short_title": "@case.patient.hypothesis.H7.short_title",
+          "tier": "plausible",
+          "summary": "@case.patient.hypothesis.H7.summary",
+          "fit": [
+            "@case.patient.hypothesis.H7.fit.0",
+            "@case.patient.hypothesis.H7.fit.1",
+            "@case.patient.hypothesis.H7.fit.2"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H7.gaps.0",
+            "@case.patient.hypothesis.H7.gaps.1",
+            "@case.patient.hypothesis.H7.gaps.2"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H7.tests.0",
+            "@case.patient.hypothesis.H7.tests.1",
+            "@case.patient.hypothesis.H7.tests.2",
+            "@case.patient.hypothesis.H7.tests.3"
+          ],
+          "scenario_id": "migraine-aura",
+          "tags": [
+            "@case.patient.hypothesis.H7.tags.0",
+            "@case.patient.hypothesis.H7.tags.1",
+            "@case.patient.hypothesis.H7.tags.2"
+          ]
+        },
+        {
+          "id": "H8",
+          "title": "@case.patient.hypothesis.H8.title",
+          "short_title": "@case.patient.hypothesis.H8.short_title",
+          "tier": "speculative",
+          "summary": "@case.patient.hypothesis.H8.summary",
+          "fit": [
+            "@case.patient.hypothesis.H8.fit.0",
+            "@case.patient.hypothesis.H8.fit.1"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H8.gaps.0",
+            "@case.patient.hypothesis.H8.gaps.1",
+            "@case.patient.hypothesis.H8.gaps.2"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H8.tests.0",
+            "@case.patient.hypothesis.H8.tests.1",
+            "@case.patient.hypothesis.H8.tests.2"
+          ],
+          "tags": [
+            "@case.patient.hypothesis.H8.tags.0",
+            "@case.patient.hypothesis.H8.tags.1"
+          ]
+        },
+        {
+          "id": "H9",
+          "title": "@case.patient.hypothesis.H9.title",
+          "short_title": "@case.patient.hypothesis.H9.short_title",
+          "tier": "speculative",
+          "summary": "@case.patient.hypothesis.H9.summary",
+          "fit": [
+            "@case.patient.hypothesis.H9.fit.0",
+            "@case.patient.hypothesis.H9.fit.1"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H9.gaps.0",
+            "@case.patient.hypothesis.H9.gaps.1"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H9.tests.0",
+            "@case.patient.hypothesis.H9.tests.1"
+          ],
+          "tags": [
+            "@case.patient.hypothesis.H9.tags.0",
+            "@case.patient.hypothesis.H9.tags.1"
+          ]
+        },
+        {
+          "id": "H10",
+          "title": "@case.patient.hypothesis.H10.title",
+          "short_title": "@case.patient.hypothesis.H10.short_title",
+          "tier": "case",
+          "summary": "@case.patient.hypothesis.H10.summary",
+          "fit": [
+            "@case.patient.hypothesis.H10.fit.0",
+            "@case.patient.hypothesis.H10.fit.1"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H10.gaps.0",
+            "@case.patient.hypothesis.H10.gaps.1"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H10.tests.0",
+            "@case.patient.hypothesis.H10.tests.1",
+            "@case.patient.hypothesis.H10.tests.2"
+          ],
+          "tags": [
+            "@case.patient.hypothesis.H10.tags.0",
+            "@case.patient.hypothesis.H10.tags.1"
+          ]
+        },
+        {
+          "id": "H11",
+          "title": "@case.patient.hypothesis.H11.title",
+          "short_title": "@case.patient.hypothesis.H11.short_title",
+          "tier": "comparator",
+          "summary": "@case.patient.hypothesis.H11.summary",
+          "fit": [
+            "@case.patient.hypothesis.H11.fit.0"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H11.gaps.0"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H11.tests.0",
+            "@case.patient.hypothesis.H11.tests.1",
+            "@case.patient.hypothesis.H11.tests.2"
+          ],
+          "scenario_id": "infectious",
+          "tags": [
+            "@case.patient.hypothesis.H11.tags.0",
+            "@case.patient.hypothesis.H11.tags.1",
+            "@case.patient.hypothesis.H11.tags.2"
+          ]
+        },
+        {
+          "id": "H12",
+          "title": "@case.patient.hypothesis.H12.title",
+          "short_title": "@case.patient.hypothesis.H12.short_title",
+          "tier": "comparator",
+          "summary": "@case.patient.hypothesis.H12.summary",
+          "fit": [
+            "@case.patient.hypothesis.H12.fit.0",
+            "@case.patient.hypothesis.H12.fit.1"
+          ],
+          "gaps": [
+            "@case.patient.hypothesis.H12.gaps.0",
+            "@case.patient.hypothesis.H12.gaps.1",
+            "@case.patient.hypothesis.H12.gaps.2"
+          ],
+          "tests": [
+            "@case.patient.hypothesis.H12.tests.0",
+            "@case.patient.hypothesis.H12.tests.1",
+            "@case.patient.hypothesis.H12.tests.2"
+          ],
+          "tags": [
+            "@case.patient.hypothesis.H12.tags.0",
+            "@case.patient.hypothesis.H12.tags.1"
+          ]
+        }
+      ],
+      "investigations": [
+        {
+          "name": "@case.patient.investigation.0.name",
+          "status": "reported-normal",
+          "note": "@case.patient.investigation.0.note"
+        },
+        {
+          "name": "@case.patient.investigation.1.name",
+          "status": "reported-normal",
+          "note": "@case.patient.investigation.1.note"
+        },
+        {
+          "name": "@case.patient.investigation.2.name",
+          "status": "reported-normal",
+          "note": "@case.patient.investigation.2.note"
+        },
+        {
+          "name": "@case.patient.investigation.3.name",
+          "status": "reported-normal",
+          "note": "@case.patient.investigation.3.note"
+        },
+        {
+          "name": "@case.patient.investigation.4.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.4.note"
+        },
+        {
+          "name": "@case.patient.investigation.5.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.5.note"
+        },
+        {
+          "name": "@case.patient.investigation.6.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.6.note"
+        },
+        {
+          "name": "@case.patient.investigation.7.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.7.note"
+        },
+        {
+          "name": "@case.patient.investigation.8.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.8.note"
+        },
+        {
+          "name": "@case.patient.investigation.9.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.9.note"
+        },
+        {
+          "name": "@case.patient.investigation.10.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.10.note"
+        },
+        {
+          "name": "@case.patient.investigation.11.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.11.note"
+        },
+        {
+          "name": "@case.patient.investigation.12.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.12.note"
+        },
+        {
+          "name": "@case.patient.investigation.13.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.13.note"
+        },
+        {
+          "name": "@case.patient.investigation.14.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.14.note"
+        },
+        {
+          "name": "@case.patient.investigation.15.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.15.note"
+        },
+        {
+          "name": "@case.patient.investigation.16.name",
+          "status": "unknown",
+          "note": "@case.patient.investigation.16.note"
+        }
+      ],
+      "red_flags": [
+        {
+          "sign": "@case.patient.red_flag.0.sign",
+          "action": "@case.patient.red_flag.0.action"
+        },
+        {
+          "sign": "@case.patient.red_flag.1.sign",
+          "action": "@case.patient.red_flag.1.action"
+        },
+        {
+          "sign": "@case.patient.red_flag.2.sign",
+          "action": "@case.patient.red_flag.2.action"
+        },
+        {
+          "sign": "@case.patient.red_flag.3.sign",
+          "action": "@case.patient.red_flag.3.action"
+        },
+        {
+          "sign": "@case.patient.red_flag.4.sign",
+          "action": "@case.patient.red_flag.4.action"
+        },
+        {
+          "sign": "@case.patient.red_flag.5.sign",
+          "action": "@case.patient.red_flag.5.action"
+        }
+      ],
+      "open_questions": [
+        {
+          "id": "Q1",
+          "category": "@case.patient.open_question.Q1.category",
+          "question": "@case.patient.open_question.Q1.question",
+          "why": "@case.patient.open_question.Q1.why"
+        },
+        {
+          "id": "Q2",
+          "category": "@case.patient.open_question.Q2.category",
+          "question": "@case.patient.open_question.Q2.question",
+          "why": "@case.patient.open_question.Q2.why"
+        },
+        {
+          "id": "Q3",
+          "category": "@case.patient.open_question.Q3.category",
+          "question": "@case.patient.open_question.Q3.question",
+          "why": "@case.patient.open_question.Q3.why"
+        },
+        {
+          "id": "Q4",
+          "category": "@case.patient.open_question.Q4.category",
+          "question": "@case.patient.open_question.Q4.question",
+          "why": "@case.patient.open_question.Q4.why"
+        },
+        {
+          "id": "Q5",
+          "category": "@case.patient.open_question.Q5.category",
+          "question": "@case.patient.open_question.Q5.question",
+          "why": "@case.patient.open_question.Q5.why"
+        },
+        {
+          "id": "Q6",
+          "category": "@case.patient.open_question.Q6.category",
+          "question": "@case.patient.open_question.Q6.question",
+          "why": "@case.patient.open_question.Q6.why"
+        },
+        {
+          "id": "Q7",
+          "category": "@case.patient.open_question.Q7.category",
+          "question": "@case.patient.open_question.Q7.question",
+          "why": "@case.patient.open_question.Q7.why"
+        },
+        {
+          "id": "Q8",
+          "category": "@case.patient.open_question.Q8.category",
+          "question": "@case.patient.open_question.Q8.question",
+          "why": "@case.patient.open_question.Q8.why"
+        },
+        {
+          "id": "Q9",
+          "category": "@case.patient.open_question.Q9.category",
+          "question": "@case.patient.open_question.Q9.question",
+          "why": "@case.patient.open_question.Q9.why"
+        }
+      ],
+      "symptom_clusters": [
+        {
+          "title": "@case.patient.cluster.0.title",
+          "items": [
+            "@case.patient.cluster.0.items.0",
+            "@case.patient.cluster.0.items.1",
+            "@case.patient.cluster.0.items.2",
+            "@case.patient.cluster.0.items.3"
+          ],
+          "interpretation": "@case.patient.cluster.0.interpretation"
+        },
+        {
+          "title": "@case.patient.cluster.1.title",
+          "items": [
+            "@case.patient.cluster.1.items.0",
+            "@case.patient.cluster.1.items.1",
+            "@case.patient.cluster.1.items.2",
+            "@case.patient.cluster.1.items.3",
+            "@case.patient.cluster.1.items.4",
+            "@case.patient.cluster.1.items.5"
+          ],
+          "interpretation": "@case.patient.cluster.1.interpretation"
+        },
+        {
+          "title": "@case.patient.cluster.2.title",
+          "items": [
+            "@case.patient.cluster.2.items.0",
+            "@case.patient.cluster.2.items.1",
+            "@case.patient.cluster.2.items.2",
+            "@case.patient.cluster.2.items.3"
+          ],
+          "interpretation": "@case.patient.cluster.2.interpretation"
+        },
+        {
+          "title": "@case.patient.cluster.3.title",
+          "items": [
+            "@case.patient.cluster.3.items.0",
+            "@case.patient.cluster.3.items.1",
+            "@case.patient.cluster.3.items.2",
+            "@case.patient.cluster.3.items.3"
+          ],
+          "interpretation": "@case.patient.cluster.3.interpretation"
+        }
+      ],
+      "exposure_analysis": {
+        "intro": "@case.patient.exposure.intro",
+        "scenarios": [
+          {
+            "label": "@case.patient.exposure.scenarios.0.label",
+            "detail": "@case.patient.exposure.scenarios.0.detail"
+          },
+          {
+            "label": "@case.patient.exposure.scenarios.1.label",
+            "detail": "@case.patient.exposure.scenarios.1.detail"
+          },
+          {
+            "label": "@case.patient.exposure.scenarios.2.label",
+            "detail": "@case.patient.exposure.scenarios.2.detail"
+          },
+          {
+            "label": "@case.patient.exposure.scenarios.3.label",
+            "detail": "@case.patient.exposure.scenarios.3.detail"
+          }
+        ],
+        "unknowns": [
+          "@case.patient.exposure.unknowns.0",
+          "@case.patient.exposure.unknowns.1",
+          "@case.patient.exposure.unknowns.2"
+        ]
+      },
+      "vzv_analysis": {
+        "intro": "@case.patient.vzv.intro",
+        "possibilities": [
+          {
+            "label": "@case.patient.vzv.possibilities.0.label",
+            "detail": "@case.patient.vzv.possibilities.0.detail"
+          },
+          {
+            "label": "@case.patient.vzv.possibilities.1.label",
+            "detail": "@case.patient.vzv.possibilities.1.detail"
+          },
+          {
+            "label": "@case.patient.vzv.possibilities.2.label",
+            "detail": "@case.patient.vzv.possibilities.2.detail"
+          },
+          {
+            "label": "@case.patient.vzv.possibilities.3.label",
+            "detail": "@case.patient.vzv.possibilities.3.detail"
+          }
+        ],
+        "unknowns": [
+          "@case.patient.vzv.unknowns.0",
+          "@case.patient.vzv.unknowns.1",
+          "@case.patient.vzv.unknowns.2"
+        ],
+        "bottom_line": "@case.patient.vzv.bottom_line"
+      },
+      "oct_2026": {
+        "summary": "@case.patient.oct_2026.summary",
+        "considerations": [
+          "@case.patient.oct_2026.considerations.0",
+          "@case.patient.oct_2026.considerations.1",
+          "@case.patient.oct_2026.considerations.2",
+          "@case.patient.oct_2026.considerations.3",
+          "@case.patient.oct_2026.considerations.4"
+        ]
+      }
+    }
+  ],
+  "case_ddx_domains": [
+    {
+      "key": "autoimmune",
+      "label": "@case.ddx.domain.autoimmune.label",
+      "short": "@case.ddx.domain.autoimmune.short",
+      "color": "#6d44b5"
+    },
+    {
+      "key": "blood",
+      "label": "@case.ddx.domain.blood.label",
+      "short": "@case.ddx.domain.blood.short",
+      "color": "#b42318"
+    },
+    {
+      "key": "virus",
+      "label": "@case.ddx.domain.virus.label",
+      "short": "@case.ddx.domain.virus.short",
+      "color": "#2574b3"
+    },
+    {
+      "key": "cancer",
+      "label": "@case.ddx.domain.cancer.label",
+      "short": "@case.ddx.domain.cancer.short",
+      "color": "#a56410"
+    },
+    {
+      "key": "bacteria",
+      "label": "@case.ddx.domain.bacteria.label",
+      "short": "@case.ddx.domain.bacteria.short",
+      "color": "#157a3c"
+    },
+    {
+      "key": "genetics",
+      "label": "@case.ddx.domain.genetics.label",
+      "short": "@case.ddx.domain.genetics.short",
+      "color": "#0f7f8f"
+    },
+    {
+      "key": "cortical",
+      "label": "@case.ddx.domain.cortical.label",
+      "short": "@case.ddx.domain.cortical.short",
+      "color": "#64748b"
+    }
+  ],
+  "case_ddx_lanes": [
+    {
+      "key": "episodic-monocular",
+      "step": "@case.ddx.lane.episodic-monocular.step",
+      "title": "@case.ddx.lane.episodic-monocular.title",
+      "question": "@case.ddx.lane.episodic-monocular.question",
+      "pattern": "@case.ddx.lane.episodic-monocular.pattern",
+      "summary": "@case.ddx.lane.episodic-monocular.summary",
+      "categories": [
+        "blood",
+        "cortical",
+        "autoimmune"
+      ],
+      "color": "#b42318"
+    },
+    {
+      "key": "stepwise-scotomas",
+      "step": "@case.ddx.lane.stepwise-scotomas.step",
+      "title": "@case.ddx.lane.stepwise-scotomas.title",
+      "question": "@case.ddx.lane.stepwise-scotomas.question",
+      "pattern": "@case.ddx.lane.stepwise-scotomas.pattern",
+      "summary": "@case.ddx.lane.stepwise-scotomas.summary",
+      "categories": [
+        "autoimmune",
+        "genetics",
+        "cancer",
+        "virus",
+        "bacteria",
+        "blood"
+      ],
+      "color": "#2574b3"
+    },
+    {
+      "key": "homonymous-sudden",
+      "step": "@case.ddx.lane.homonymous-sudden.step",
+      "title": "@case.ddx.lane.homonymous-sudden.title",
+      "question": "@case.ddx.lane.homonymous-sudden.question",
+      "pattern": "@case.ddx.lane.homonymous-sudden.pattern",
+      "summary": "@case.ddx.lane.homonymous-sudden.summary",
+      "categories": [
+        "blood",
+        "cortical",
+        "cancer",
+        "genetics",
+        "autoimmune",
+        "virus",
+        "bacteria"
+      ],
+      "color": "#a56410"
+    }
+  ],
+  "case_ddx_categories": [
+    {
+      "domain": "autoimmune",
+      "title": "@case.ddx.category.autoimmune.title",
+      "tagline": "@case.ddx.category.autoimmune.tagline",
+      "mechanism": "@case.ddx.category.autoimmune.mechanism",
+      "diseases": [
+        "@case.ddx.category.autoimmune.diseases.0",
+        "@case.ddx.category.autoimmune.diseases.1",
+        "@case.ddx.category.autoimmune.diseases.2"
+      ],
+      "ask": [
+        "@case.ddx.category.autoimmune.ask.0",
+        "@case.ddx.category.autoimmune.ask.1",
+        "@case.ddx.category.autoimmune.ask.2"
+      ],
+      "tests": [
+        "@case.ddx.category.autoimmune.tests.0",
+        "@case.ddx.category.autoimmune.tests.1",
+        "@case.ddx.category.autoimmune.tests.2"
+      ],
+      "patient_fit": "@case.ddx.category.autoimmune.patient_fit",
+      "caveat": "@case.ddx.category.autoimmune.caveat",
+      "scenario": "susac",
+      "atlas_structure": "retina"
+    },
+    {
+      "domain": "blood",
+      "title": "@case.ddx.category.blood.title",
+      "tagline": "@case.ddx.category.blood.tagline",
+      "mechanism": "@case.ddx.category.blood.mechanism",
+      "diseases": [
+        "@case.ddx.category.blood.diseases.0",
+        "@case.ddx.category.blood.diseases.1",
+        "@case.ddx.category.blood.diseases.2",
+        "@case.ddx.category.blood.diseases.3"
+      ],
+      "ask": [
+        "@case.ddx.category.blood.ask.0",
+        "@case.ddx.category.blood.ask.1",
+        "@case.ddx.category.blood.ask.2"
+      ],
+      "tests": [
+        "@case.ddx.category.blood.tests.0",
+        "@case.ddx.category.blood.tests.1",
+        "@case.ddx.category.blood.tests.2"
+      ],
+      "patient_fit": "@case.ddx.category.blood.patient_fit",
+      "caveat": "@case.ddx.category.blood.caveat",
+      "scenario": "vasospasm",
+      "atlas_structure": "retinal-arteries"
+    },
+    {
+      "domain": "virus",
+      "title": "@case.ddx.category.virus.title",
+      "tagline": "@case.ddx.category.virus.tagline",
+      "mechanism": "@case.ddx.category.virus.mechanism",
+      "diseases": [
+        "@case.ddx.category.virus.diseases.0",
+        "@case.ddx.category.virus.diseases.1",
+        "@case.ddx.category.virus.diseases.2",
+        "@case.ddx.category.virus.diseases.3"
+      ],
+      "ask": [
+        "@case.ddx.category.virus.ask.0",
+        "@case.ddx.category.virus.ask.1",
+        "@case.ddx.category.virus.ask.2"
+      ],
+      "tests": [
+        "@case.ddx.category.virus.tests.0",
+        "@case.ddx.category.virus.tests.1",
+        "@case.ddx.category.virus.tests.2",
+        "@case.ddx.category.virus.tests.3"
+      ],
+      "patient_fit": "@case.ddx.category.virus.patient_fit",
+      "caveat": "@case.ddx.category.virus.caveat",
+      "scenario": "vzv",
+      "atlas_structure": "retina"
+    },
+    {
+      "domain": "cancer",
+      "title": "@case.ddx.category.cancer.title",
+      "tagline": "@case.ddx.category.cancer.tagline",
+      "mechanism": "@case.ddx.category.cancer.mechanism",
+      "diseases": [
+        "@case.ddx.category.cancer.diseases.0",
+        "@case.ddx.category.cancer.diseases.1",
+        "@case.ddx.category.cancer.diseases.2"
+      ],
+      "ask": [
+        "@case.ddx.category.cancer.ask.0",
+        "@case.ddx.category.cancer.ask.1",
+        "@case.ddx.category.cancer.ask.2"
+      ],
+      "tests": [
+        "@case.ddx.category.cancer.tests.0",
+        "@case.ddx.category.cancer.tests.1",
+        "@case.ddx.category.cancer.tests.2"
+      ],
+      "patient_fit": "@case.ddx.category.cancer.patient_fit",
+      "caveat": "@case.ddx.category.cancer.caveat",
+      "scenario": "immune",
+      "atlas_structure": "retina"
+    },
+    {
+      "domain": "bacteria",
+      "title": "@case.ddx.category.bacteria.title",
+      "tagline": "@case.ddx.category.bacteria.tagline",
+      "mechanism": "@case.ddx.category.bacteria.mechanism",
+      "diseases": [
+        "@case.ddx.category.bacteria.diseases.0",
+        "@case.ddx.category.bacteria.diseases.1",
+        "@case.ddx.category.bacteria.diseases.2"
+      ],
+      "ask": [
+        "@case.ddx.category.bacteria.ask.0",
+        "@case.ddx.category.bacteria.ask.1",
+        "@case.ddx.category.bacteria.ask.2"
+      ],
+      "tests": [
+        "@case.ddx.category.bacteria.tests.0",
+        "@case.ddx.category.bacteria.tests.1",
+        "@case.ddx.category.bacteria.tests.2"
+      ],
+      "patient_fit": "@case.ddx.category.bacteria.patient_fit",
+      "caveat": "@case.ddx.category.bacteria.caveat",
+      "scenario": "infectious",
+      "atlas_structure": "choroid"
+    },
+    {
+      "domain": "genetics",
+      "title": "@case.ddx.category.genetics.title",
+      "tagline": "@case.ddx.category.genetics.tagline",
+      "mechanism": "@case.ddx.category.genetics.mechanism",
+      "diseases": [
+        "@case.ddx.category.genetics.diseases.0",
+        "@case.ddx.category.genetics.diseases.1",
+        "@case.ddx.category.genetics.diseases.2"
+      ],
+      "ask": [
+        "@case.ddx.category.genetics.ask.0",
+        "@case.ddx.category.genetics.ask.1",
+        "@case.ddx.category.genetics.ask.2"
+      ],
+      "tests": [
+        "@case.ddx.category.genetics.tests.0",
+        "@case.ddx.category.genetics.tests.1",
+        "@case.ddx.category.genetics.tests.2"
+      ],
+      "patient_fit": "@case.ddx.category.genetics.patient_fit",
+      "caveat": "@case.ddx.category.genetics.caveat",
+      "scenario": "mitochondrial",
+      "atlas_structure": "retina"
+    },
+    {
+      "domain": "cortical",
+      "title": "@case.ddx.category.cortical.title",
+      "tagline": "@case.ddx.category.cortical.tagline",
+      "mechanism": "@case.ddx.category.cortical.mechanism",
+      "diseases": [
+        "@case.ddx.category.cortical.diseases.0",
+        "@case.ddx.category.cortical.diseases.1",
+        "@case.ddx.category.cortical.diseases.2"
+      ],
+      "ask": [
+        "@case.ddx.category.cortical.ask.0",
+        "@case.ddx.category.cortical.ask.1",
+        "@case.ddx.category.cortical.ask.2"
+      ],
+      "tests": [
+        "@case.ddx.category.cortical.tests.0",
+        "@case.ddx.category.cortical.tests.1",
+        "@case.ddx.category.cortical.tests.2"
+      ],
+      "patient_fit": "@case.ddx.category.cortical.patient_fit",
+      "caveat": "@case.ddx.category.cortical.caveat",
+      "scenario": "migraine-aura",
+      "atlas_structure": "v1"
+    }
+  ],
+  "case_flash_mechanisms": [
+    {
+      "key": "vasospasm",
+      "title": "@case.flash.vasospasm.title",
+      "short": "@case.flash.vasospasm.short",
+      "domain": "blood",
+      "trigger": "@case.flash.vasospasm.trigger",
+      "retina_step": "@case.flash.vasospasm.retina_step",
+      "pathway_step": "@case.flash.vasospasm.pathway_step",
+      "cortex_step": "@case.flash.vasospasm.cortex_step",
+      "perception_step": "@case.flash.vasospasm.perception_step",
+      "pathway": [
+        "@case.flash.vasospasm.pathway.0",
+        "@case.flash.vasospasm.pathway.1",
+        "@case.flash.vasospasm.pathway.2",
+        "@case.flash.vasospasm.pathway.3",
+        "@case.flash.vasospasm.pathway.4",
+        "@case.flash.vasospasm.pathway.5"
+      ],
+      "why": "@case.flash.vasospasm.why",
+      "clue": "@case.flash.vasospasm.clue",
+      "caveat": "@case.flash.vasospasm.caveat",
+      "scenario": "vasospasm",
+      "atlas_structure": "retinal-arteries",
+      "color": "#b42318"
+    },
+    {
+      "key": "cortical-csd",
+      "title": "@case.flash.cortical-csd.title",
+      "short": "@case.flash.cortical-csd.short",
+      "domain": "cortical",
+      "trigger": "@case.flash.cortical-csd.trigger",
+      "retina_step": "@case.flash.cortical-csd.retina_step",
+      "pathway_step": "@case.flash.cortical-csd.pathway_step",
+      "cortex_step": "@case.flash.cortical-csd.cortex_step",
+      "perception_step": "@case.flash.cortical-csd.perception_step",
+      "pathway": [
+        "@case.flash.cortical-csd.pathway.0",
+        "@case.flash.cortical-csd.pathway.1",
+        "@case.flash.cortical-csd.pathway.2"
+      ],
+      "why": "@case.flash.cortical-csd.why",
+      "clue": "@case.flash.cortical-csd.clue",
+      "caveat": "@case.flash.cortical-csd.caveat",
+      "scenario": "migraine-aura",
+      "atlas_structure": "v1",
+      "color": "#6d44b5"
+    },
+    {
+      "key": "vitreoretinal",
+      "title": "@case.flash.vitreoretinal.title",
+      "short": "@case.flash.vitreoretinal.short",
+      "domain": "cortical",
+      "trigger": "@case.flash.vitreoretinal.trigger",
+      "retina_step": "@case.flash.vitreoretinal.retina_step",
+      "pathway_step": "@case.flash.vitreoretinal.pathway_step",
+      "cortex_step": "@case.flash.vitreoretinal.cortex_step",
+      "perception_step": "@case.flash.vitreoretinal.perception_step",
+      "pathway": [
+        "@case.flash.vitreoretinal.pathway.0",
+        "@case.flash.vitreoretinal.pathway.1",
+        "@case.flash.vitreoretinal.pathway.2",
+        "@case.flash.vitreoretinal.pathway.3"
+      ],
+      "why": "@case.flash.vitreoretinal.why",
+      "clue": "@case.flash.vitreoretinal.clue",
+      "caveat": "@case.flash.vitreoretinal.caveat",
+      "scenario": "healthy",
+      "atlas_structure": "vitreous",
+      "color": "#64748b"
+    },
+    {
+      "key": "occipital-tia",
+      "title": "@case.flash.occipital-tia.title",
+      "short": "@case.flash.occipital-tia.short",
+      "domain": "blood",
+      "trigger": "@case.flash.occipital-tia.trigger",
+      "retina_step": "@case.flash.occipital-tia.retina_step",
+      "pathway_step": "@case.flash.occipital-tia.pathway_step",
+      "cortex_step": "@case.flash.occipital-tia.cortex_step",
+      "perception_step": "@case.flash.occipital-tia.perception_step",
+      "pathway": [
+        "@case.flash.occipital-tia.pathway.0",
+        "@case.flash.occipital-tia.pathway.1",
+        "@case.flash.occipital-tia.pathway.2"
+      ],
+      "why": "@case.flash.occipital-tia.why",
+      "clue": "@case.flash.occipital-tia.clue",
+      "caveat": "@case.flash.occipital-tia.caveat",
+      "scenario": "migraine-aura",
+      "tia": true,
+      "atlas_structure": "v1",
+      "color": "#a56410"
+    }
+  ]
+}

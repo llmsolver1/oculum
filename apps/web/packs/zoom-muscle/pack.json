@@ -1,0 +1,285 @@
+{
+  "schema": 1,
+  "id": "zoom-muscle",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-muscle:model",
+      "scenes": [
+        "skeletal-muscle",
+        "muscle-fascicle",
+        "muscle-fibre",
+        "myofibrils",
+        "sarcomere"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "muscle",
+      "organ": "@zoom-muscle.organ",
+      "shader": "zoom-muscle:model",
+      "target": {
+        "layer": 1
+      },
+      "levels": [
+        {
+          "key": "skeletal-muscle",
+          "title": "@zoom-muscle.skeletal-muscle.title",
+          "body": "@zoom-muscle.skeletal-muscle.body",
+          "scene": "skeletal-muscle",
+          "camera": {
+            "yaw": 0.19,
+            "pitch": 0.3,
+            "dist": 4.27,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.14,
+            0.056,
+            0.091
+          ],
+          "span_m": 0.24,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-muscle.skeletal-muscle.material-1.name",
+              "note": "@zoom-muscle.skeletal-muscle.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-muscle.skeletal-muscle.material-2.name",
+              "note": "@zoom-muscle.skeletal-muscle.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-muscle.skeletal-muscle.material-3.name",
+              "note": "@zoom-muscle.skeletal-muscle.material-3.note"
+            }
+          ]
+        },
+        {
+          "key": "muscle-fascicle",
+          "title": "@zoom-muscle.muscle-fascicle.title",
+          "body": "@zoom-muscle.muscle-fascicle.body",
+          "scene": "muscle-fascicle",
+          "camera": {
+            "yaw": 0.61,
+            "pitch": 0.26,
+            "dist": 4.44,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.61,
+            0.22,
+            0.446
+          ],
+          "span_m": 0.00135,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-muscle.muscle-fascicle.material-1.name",
+              "note": "@zoom-muscle.muscle-fascicle.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-muscle.muscle-fascicle.material-2.name",
+              "note": "@zoom-muscle.muscle-fascicle.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-muscle.muscle-fascicle.material-3.name",
+              "note": "@zoom-muscle.muscle-fascicle.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-muscle.muscle-fascicle.material-4.name",
+              "note": "@zoom-muscle.muscle-fascicle.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "muscle-fibre",
+          "title": "@zoom-muscle.muscle-fibre.title",
+          "body": "@zoom-muscle.muscle-fibre.body",
+          "scene": "muscle-fibre",
+          "camera": {
+            "yaw": 0.29,
+            "pitch": 0.26,
+            "dist": 4.13,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.36,
+            0.06,
+            0.076
+          ],
+          "span_m": 9.4e-05,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-muscle.muscle-fibre.material-1.name",
+              "note": "@zoom-muscle.muscle-fibre.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-muscle.muscle-fibre.material-2.name",
+              "note": "@zoom-muscle.muscle-fibre.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-muscle.muscle-fibre.material-3.name",
+              "note": "@zoom-muscle.muscle-fibre.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-muscle.muscle-fibre.material-4.name",
+              "note": "@zoom-muscle.muscle-fibre.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "myofibrils",
+          "title": "@zoom-muscle.myofibrils.title",
+          "body": "@zoom-muscle.myofibrils.body",
+          "scene": "myofibrils",
+          "camera": {
+            "yaw": 0.16,
+            "pitch": 0.29,
+            "dist": 4.06,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.23,
+            0,
+            0.14
+          ],
+          "span_m": 1.16e-05,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-muscle.myofibrils.material-1.name",
+              "note": "@zoom-muscle.myofibrils.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-muscle.myofibrils.material-2.name",
+              "note": "@zoom-muscle.myofibrils.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-muscle.myofibrils.material-3.name",
+              "note": "@zoom-muscle.myofibrils.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-muscle.myofibrils.material-4.name",
+              "note": "@zoom-muscle.myofibrils.material-4.note"
+            }
+          ]
+        },
+        {
+          "key": "sarcomere",
+          "title": "@zoom-muscle.sarcomere.title",
+          "body": "@zoom-muscle.sarcomere.body",
+          "scene": "sarcomere",
+          "camera": {
+            "yaw": 0.21,
+            "pitch": 0.23,
+            "dist": 4.09,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.38,
+            0.1,
+            0.2
+          ],
+          "span_m": 3.15e-06,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-muscle.sarcomere.material-1.name",
+              "note": "@zoom-muscle.sarcomere.material-1.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-muscle.sarcomere.material-2.name",
+              "note": "@zoom-muscle.sarcomere.material-2.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-muscle.sarcomere.material-3.name",
+              "note": "@zoom-muscle.sarcomere.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-muscle.sarcomere.material-4.name",
+              "note": "@zoom-muscle.sarcomere.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-muscle.sarcomere.material-5.name",
+              "note": "@zoom-muscle.sarcomere.material-5.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

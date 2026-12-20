@@ -1,0 +1,469 @@
+{
+  "schema": 1,
+  "id": "zoom-lymph",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-lymph:model",
+      "scenes": [
+        "node-section",
+        "subcapsular-sinus",
+        "secondary-follicle",
+        "germinal-centre",
+        "light-zone-selection",
+        "b-lymphocyte"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        },
+        {
+          "key": "material-21",
+          "id": 21
+        },
+        {
+          "key": "material-22",
+          "id": 22
+        },
+        {
+          "key": "material-23",
+          "id": 23
+        },
+        {
+          "key": "material-24",
+          "id": 24
+        },
+        {
+          "key": "material-25",
+          "id": 25
+        },
+        {
+          "key": "material-26",
+          "id": 26
+        },
+        {
+          "key": "material-27",
+          "id": 27
+        },
+        {
+          "key": "material-28",
+          "id": 28
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "lymph",
+      "organ": "@zoom-lymph.organ",
+      "shader": "zoom-lymph:model",
+      "target": {
+        "layer": 11,
+        "stems": [
+          "lymph",
+          "node"
+        ]
+      },
+      "levels": [
+        {
+          "key": "node-section",
+          "title": "@zoom-lymph.node-section.title",
+          "body": "@zoom-lymph.node-section.body",
+          "scene": "node-section",
+          "camera": {
+            "yaw": 0.24,
+            "pitch": 0.17,
+            "dist": 4.53,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.648,
+            0.551,
+            0.084
+          ],
+          "span_m": 0.014,
+          "parts": [
+            {
+              "material": "material-1",
+              "name": "@zoom-lymph.node-section.material-1.name",
+              "note": "@zoom-lymph.node-section.material-1.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-lymph.node-section.material-8.name",
+              "note": "@zoom-lymph.node-section.material-8.note"
+            },
+            {
+              "material": "material-2",
+              "name": "@zoom-lymph.node-section.material-2.name",
+              "note": "@zoom-lymph.node-section.material-2.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-lymph.node-section.material-6.name",
+              "note": "@zoom-lymph.node-section.material-6.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-lymph.node-section.material-3.name",
+              "note": "@zoom-lymph.node-section.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-lymph.node-section.material-4.name",
+              "note": "@zoom-lymph.node-section.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-lymph.node-section.material-5.name",
+              "note": "@zoom-lymph.node-section.material-5.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-lymph.node-section.material-9.name",
+              "note": "@zoom-lymph.node-section.material-9.note"
+            }
+          ]
+        },
+        {
+          "key": "subcapsular-sinus",
+          "title": "@zoom-lymph.subcapsular-sinus.title",
+          "body": "@zoom-lymph.subcapsular-sinus.body",
+          "scene": "subcapsular-sinus",
+          "camera": {
+            "yaw": -0.184,
+            "pitch": 0.135,
+            "dist": 4.19,
+            "look": [
+              0,
+              0.04,
+              0
+            ]
+          },
+          "dive": [
+            0.066,
+            -0.39,
+            0.339
+          ],
+          "span_m": 0.00118,
+          "parts": [
+            {
+              "material": "material-8",
+              "name": "@zoom-lymph.subcapsular-sinus.material-8.name",
+              "note": "@zoom-lymph.subcapsular-sinus.material-8.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-lymph.subcapsular-sinus.material-1.name",
+              "note": "@zoom-lymph.subcapsular-sinus.material-1.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-lymph.subcapsular-sinus.material-15.name",
+              "note": "@zoom-lymph.subcapsular-sinus.material-15.note"
+            },
+            {
+              "material": "material-13",
+              "name": "@zoom-lymph.subcapsular-sinus.material-13.name",
+              "note": "@zoom-lymph.subcapsular-sinus.material-13.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-lymph.subcapsular-sinus.material-14.name",
+              "note": "@zoom-lymph.subcapsular-sinus.material-14.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-lymph.subcapsular-sinus.material-12.name",
+              "note": "@zoom-lymph.subcapsular-sinus.material-12.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-lymph.subcapsular-sinus.material-6.name",
+              "note": "@zoom-lymph.subcapsular-sinus.material-6.note"
+            }
+          ]
+        },
+        {
+          "key": "secondary-follicle",
+          "title": "@zoom-lymph.secondary-follicle.title",
+          "body": "@zoom-lymph.secondary-follicle.body",
+          "scene": "secondary-follicle",
+          "camera": {
+            "yaw": 0.215,
+            "pitch": 0.141,
+            "dist": 4.12,
+            "look": [
+              0,
+              0,
+              0.04
+            ]
+          },
+          "dive": [
+            -0.058,
+            -0.078,
+            0.15
+          ],
+          "span_m": 0.00074,
+          "parts": [
+            {
+              "material": "material-6",
+              "name": "@zoom-lymph.secondary-follicle.material-6.name",
+              "note": "@zoom-lymph.secondary-follicle.material-6.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-lymph.secondary-follicle.material-16.name",
+              "note": "@zoom-lymph.secondary-follicle.material-16.note"
+            },
+            {
+              "material": "material-17",
+              "name": "@zoom-lymph.secondary-follicle.material-17.name",
+              "note": "@zoom-lymph.secondary-follicle.material-17.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-lymph.secondary-follicle.material-18.name",
+              "note": "@zoom-lymph.secondary-follicle.material-18.note"
+            }
+          ]
+        },
+        {
+          "key": "germinal-centre",
+          "title": "@zoom-lymph.germinal-centre.title",
+          "body": "@zoom-lymph.germinal-centre.body",
+          "scene": "germinal-centre",
+          "camera": {
+            "yaw": -0.211,
+            "pitch": 0.22,
+            "dist": 4.26,
+            "look": [
+              0,
+              0,
+              -0.035
+            ]
+          },
+          "dive": [
+            -0.12,
+            0.573,
+            0.208
+          ],
+          "span_m": 0.000126,
+          "parts": [
+            {
+              "material": "material-16",
+              "name": "@zoom-lymph.germinal-centre.material-16.name",
+              "note": "@zoom-lymph.germinal-centre.material-16.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-lymph.germinal-centre.material-19.name",
+              "note": "@zoom-lymph.germinal-centre.material-19.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-lymph.germinal-centre.material-18.name",
+              "note": "@zoom-lymph.germinal-centre.material-18.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-lymph.germinal-centre.material-20.name",
+              "note": "@zoom-lymph.germinal-centre.material-20.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-lymph.germinal-centre.material-21.name",
+              "note": "@zoom-lymph.germinal-centre.material-21.note"
+            }
+          ]
+        },
+        {
+          "key": "light-zone-selection",
+          "title": "@zoom-lymph.light-zone-selection.title",
+          "body": "@zoom-lymph.light-zone-selection.body",
+          "scene": "light-zone-selection",
+          "camera": {
+            "yaw": 0.153,
+            "pitch": 0.18,
+            "dist": 4.02,
+            "look": [
+              0,
+              -0.063,
+              0
+            ]
+          },
+          "dive": [
+            -0.055,
+            0.117,
+            0.52
+          ],
+          "span_m": 3.1e-05,
+          "parts": [
+            {
+              "material": "material-18",
+              "name": "@zoom-lymph.light-zone-selection.material-18.name",
+              "note": "@zoom-lymph.light-zone-selection.material-18.note"
+            },
+            {
+              "material": "material-22",
+              "name": "@zoom-lymph.light-zone-selection.material-22.name",
+              "note": "@zoom-lymph.light-zone-selection.material-22.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-lymph.light-zone-selection.material-20.name",
+              "note": "@zoom-lymph.light-zone-selection.material-20.note"
+            },
+            {
+              "material": "material-21",
+              "name": "@zoom-lymph.light-zone-selection.material-21.name",
+              "note": "@zoom-lymph.light-zone-selection.material-21.note"
+            },
+            {
+              "material": "material-23",
+              "name": "@zoom-lymph.light-zone-selection.material-23.name",
+              "note": "@zoom-lymph.light-zone-selection.material-23.note"
+            }
+          ]
+        },
+        {
+          "key": "b-lymphocyte",
+          "title": "@zoom-lymph.b-lymphocyte.title",
+          "body": "@zoom-lymph.b-lymphocyte.body",
+          "scene": "b-lymphocyte",
+          "camera": {
+            "yaw": 0.274,
+            "pitch": 0.15,
+            "dist": 4.12,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.078,
+            0.123,
+            0.184
+          ],
+          "span_m": 1.5e-05,
+          "parts": [
+            {
+              "material": "material-20",
+              "name": "@zoom-lymph.b-lymphocyte.material-20.name",
+              "note": "@zoom-lymph.b-lymphocyte.material-20.note"
+            },
+            {
+              "material": "material-27",
+              "name": "@zoom-lymph.b-lymphocyte.material-27.name",
+              "note": "@zoom-lymph.b-lymphocyte.material-27.note"
+            },
+            {
+              "material": "material-24",
+              "name": "@zoom-lymph.b-lymphocyte.material-24.name",
+              "note": "@zoom-lymph.b-lymphocyte.material-24.note"
+            },
+            {
+              "material": "material-25",
+              "name": "@zoom-lymph.b-lymphocyte.material-25.name",
+              "note": "@zoom-lymph.b-lymphocyte.material-25.note"
+            },
+            {
+              "material": "material-26",
+              "name": "@zoom-lymph.b-lymphocyte.material-26.name",
+              "note": "@zoom-lymph.b-lymphocyte.material-26.note"
+            },
+            {
+              "material": "material-28",
+              "name": "@zoom-lymph.b-lymphocyte.material-28.name",
+              "note": "@zoom-lymph.b-lymphocyte.material-28.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

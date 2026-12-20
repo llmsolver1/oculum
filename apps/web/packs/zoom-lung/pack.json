@@ -1,0 +1,853 @@
+{
+  "schema": 1,
+  "id": "zoom-lung",
+  "version": "1.0.0",
+  "requires": [
+    "explore",
+    "geometry"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "mesh_groups": [
+    {"key":"lung:right","parts":["ZA-7-10","ZA-7-23","ZA-7-34"]},
+    {"key":"lung:left","parts":["ZA-7-9","ZA-7-33"]},
+    {"key":"lung:segmental","parts":["ZA-7-0","ZA-7-1","ZA-7-2","ZA-7-3","ZA-7-4","ZA-7-5","ZA-7-6","ZA-7-8","ZA-7-13","ZA-7-14","ZA-7-15","ZA-7-19","ZA-7-20","ZA-7-21","ZA-7-26","ZA-7-27","ZA-7-28","ZA-7-32","ZA-7-35","ZA-7-36"]},
+    {"key":"lung:main-bronchi","parts":["ZA-7-37","ZA-7-17","ZA-7-30","ZA-7-11","ZA-7-16","ZA-7-18","ZA-7-22","ZA-7-29","ZA-7-31"]}
+  ],
+  "mesh_stations": [
+    {"key":"lung-right","title":"@zoom-lung.right","text":"@zoom-lung.right.body","groups":["lung:right"],"angles":[-0.58,0.07],"half":0.167},
+    {"key":"lung-left","title":"@zoom-lung.left","text":"@zoom-lung.left.body","groups":["lung:left"],"angles":[0.58,0.07],"half":0.167},
+    {"key":"lung-hila","title":"@zoom-lung.hila","text":"@zoom-lung.hila.body","groups":["lung:context","lung:main-bronchi","lung:segmental"],"layers":[3,4,7],"centre":[0.003,1.303,-0.009],"angles":[0.12,0.04],"half":0.157},
+    {"key":"lung-fissures","title":"@zoom-lung.fissures","text":"@zoom-lung.fissures.body","groups":["lung:right"],"angles":[-1.29,-0.05],"half":0.169},
+    {"key":"lung-bronchi","title":"@zoom-lung.bronchi","text":"@zoom-lung.bronchi.body","groups":["lung:main-bronchi","lung:segmental"],"angles":[0.11,0.1],"half":0.174},
+    {"key":"lung-diaphragm","title":"@zoom-lung.diaphragm","text":"@zoom-lung.diaphragm.body","groups":["lung:diaphragm"],"angles":[0.22,0.48],"half":0.17}
+  ],
+  "atlas_organ_rails": [
+    {"key":"lung","layer":"respiratory","requires_group":"lung:lobes","title":"@zoom-lung.regions","items":[
+      {"key":"lung-right","label":"@zoom-lung.right","to":"station"},
+      {"key":"lung-left","label":"@zoom-lung.left","to":"station"},
+      {"key":"lung-bronchi","label":"@zoom-lung.bronchi","to":"station"},
+      {"key":"lung-hila","label":"@zoom-lung.hila","to":"station"},
+      {"key":"lung-fissures","label":"@zoom-lung.fissures","to":"station"},
+      {"key":"lung-diaphragm","label":"@zoom-lung.diaphragm","to":"station"}
+    ]}
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-lung:model",
+      "scenes": [
+        "bronchial-tree",
+        "carina-lumen",
+        "bronchial-wall",
+        "bronchial-mucosa",
+        "bronchial-ciliated-cell",
+        "bronchial-motile-cilia",
+        "bronchial-carina",
+        "right-main-lumen",
+        "right-main-bronchus",
+        "right-upper-bronchus",
+        "segmental-bronchus",
+        "bronchial-gland",
+        "serous-acinus",
+        "bronchial-duct",
+        "bronchial-surface"
+      ],
+      "materials": [
+        {
+          "key": "material-30",
+          "id": 30
+        },
+        {
+          "key": "material-31",
+          "id": 31
+        },
+        {
+          "key": "material-32",
+          "id": 32
+        },
+        {
+          "key": "material-33",
+          "id": 33
+        },
+        {
+          "key": "material-34",
+          "id": 34
+        },
+        {
+          "key": "material-35",
+          "id": 35
+        },
+        {
+          "key": "material-37",
+          "id": 37
+        },
+        {
+          "key": "material-38",
+          "id": 38
+        },
+        {
+          "key": "material-39",
+          "id": 39
+        },
+        {
+          "key": "material-40",
+          "id": 40
+        },
+        {
+          "key": "material-41",
+          "id": 41
+        },
+        {
+          "key": "material-42",
+          "id": 42
+        },
+        {
+          "key": "material-43",
+          "id": 43
+        },
+        {
+          "key": "material-44",
+          "id": 44
+        },
+        {
+          "key": "material-45",
+          "id": 45
+        },
+        {
+          "key": "material-46",
+          "id": 46
+        },
+        {
+          "key": "material-47",
+          "id": 47
+        },
+        {
+          "key": "material-48",
+          "id": 48
+        },
+        {
+          "key": "material-49",
+          "id": 49
+        },
+        {
+          "key": "material-50",
+          "id": 50
+        },
+        {
+          "key": "material-51",
+          "id": 51
+        },
+        {
+          "key": "material-52",
+          "id": 52
+        },
+        {
+          "key": "material-53",
+          "id": 53
+        },
+        {
+          "key": "material-54",
+          "id": 54
+        },
+        {
+          "key": "material-55",
+          "id": 55
+        },
+        {
+          "key": "material-56",
+          "id": 56
+        },
+        {
+          "key": "material-57",
+          "id": 57
+        },
+        {
+          "key": "material-58",
+          "id": 58
+        },
+        {
+          "key": "material-59",
+          "id": 59
+        },
+        {
+          "key": "material-60",
+          "id": 60
+        },
+        {
+          "key": "material-61",
+          "id": 61
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "lung",
+      "organ": "@zoom-lung.organ",
+      "shader": "zoom-lung:model",
+      "target": {
+        "layer": 7,
+        "stems": [
+          "lung",
+          "bronch",
+          "trachea"
+        ]
+      },
+      "levels": [
+        {
+          "key": "bronchial-tree",
+          "title": "@zoom-lung.bronchial-tree.title",
+          "body": "@zoom-lung.bronchial-tree.body",
+          "scene": "bronchial-tree",
+          "camera": {
+            "yaw": 0.11,
+            "pitch": 0.05,
+            "dist": 4.3,
+            "look": [
+              0,
+              0.06,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.24,
+            0
+          ],
+          "span_m": 0.31,
+          "parts": [
+            {
+              "material": "material-33",
+              "name": "@zoom-lung.bronchial-tree.material-33.name",
+              "note": "@zoom-lung.bronchial-tree.material-33.note"
+            },
+            {
+              "material": "material-49",
+              "name": "@zoom-lung.bronchial-tree.material-49.name",
+              "note": "@zoom-lung.bronchial-tree.material-49.note"
+            },
+            {
+              "material": "material-50",
+              "name": "@zoom-lung.bronchial-tree.material-50.name",
+              "note": "@zoom-lung.bronchial-tree.material-50.note"
+            },
+            {
+              "material": "material-31",
+              "name": "@zoom-lung.bronchial-tree.material-31.name",
+              "note": "@zoom-lung.bronchial-tree.material-31.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-carina",
+          "title": "@zoom-lung.bronchial-carina.title",
+          "body": "@zoom-lung.bronchial-carina.body",
+          "scene": "bronchial-carina",
+          "camera": {
+            "yaw": 0.13,
+            "pitch": 0.19,
+            "dist": 4.18,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.23,
+            0.04
+          ],
+          "span_m": 0.069,
+          "parts": [
+            {
+              "material": "material-51",
+              "name": "@zoom-lung.bronchial-carina.material-51.name",
+              "note": "@zoom-lung.bronchial-carina.material-51.note"
+            },
+            {
+              "material": "material-49",
+              "name": "@zoom-lung.bronchial-carina.material-49.name",
+              "note": "@zoom-lung.bronchial-carina.material-49.note"
+            },
+            {
+              "material": "material-50",
+              "name": "@zoom-lung.bronchial-carina.material-50.name",
+              "note": "@zoom-lung.bronchial-carina.material-50.note"
+            },
+            {
+              "material": "material-33",
+              "name": "@zoom-lung.bronchial-carina.material-33.name",
+              "note": "@zoom-lung.bronchial-carina.material-33.note"
+            }
+          ]
+        },
+        {
+          "key": "carina-lumen",
+          "title": "@zoom-lung.carina-lumen.title",
+          "body": "@zoom-lung.carina-lumen.body",
+          "scene": "carina-lumen",
+          "camera": {
+            "yaw": 0,
+            "pitch": 0,
+            "dist": 2.46,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.31,
+            -0.04,
+            -0.36
+          ],
+          "span_m": 0.035,
+          "parts": [
+            {
+              "material": "material-51",
+              "name": "@zoom-lung.carina-lumen.material-51.name",
+              "note": "@zoom-lung.carina-lumen.material-51.note"
+            },
+            {
+              "material": "material-49",
+              "name": "@zoom-lung.carina-lumen.material-49.name",
+              "note": "@zoom-lung.carina-lumen.material-49.note"
+            },
+            {
+              "material": "material-50",
+              "name": "@zoom-lung.carina-lumen.material-50.name",
+              "note": "@zoom-lung.carina-lumen.material-50.note"
+            },
+            {
+              "material": "material-32",
+              "name": "@zoom-lung.carina-lumen.material-32.name",
+              "note": "@zoom-lung.carina-lumen.material-32.note"
+            }
+          ]
+        },
+        {
+          "key": "right-main-lumen",
+          "title": "@zoom-lung.right-main-lumen.title",
+          "body": "@zoom-lung.right-main-lumen.body",
+          "scene": "right-main-lumen",
+          "camera": {
+            "yaw": 0.035,
+            "pitch": -0.025,
+            "dist": 2.51,
+            "look": [
+              -0.08,
+              0.06,
+              0
+            ]
+          },
+          "dive": [
+            -0.42,
+            0.29,
+            0.03
+          ],
+          "span_m": 0.032,
+          "parts": [
+            {
+              "material": "material-52",
+              "name": "@zoom-lung.right-main-lumen.material-52.name",
+              "note": "@zoom-lung.right-main-lumen.material-52.note"
+            },
+            {
+              "material": "material-53",
+              "name": "@zoom-lung.right-main-lumen.material-53.name",
+              "note": "@zoom-lung.right-main-lumen.material-53.note"
+            },
+            {
+              "material": "material-51",
+              "name": "@zoom-lung.right-main-lumen.material-51.name",
+              "note": "@zoom-lung.right-main-lumen.material-51.note"
+            }
+          ]
+        },
+        {
+          "key": "right-main-bronchus",
+          "title": "@zoom-lung.right-main-bronchus.title",
+          "body": "@zoom-lung.right-main-bronchus.body",
+          "scene": "right-main-bronchus",
+          "camera": {
+            "yaw": -0.24,
+            "pitch": 0.16,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.58,
+            0.32,
+            0.16
+          ],
+          "span_m": 0.031,
+          "parts": [
+            {
+              "material": "material-30",
+              "name": "@zoom-lung.right-main-bronchus.material-30.name",
+              "note": "@zoom-lung.right-main-bronchus.material-30.note"
+            },
+            {
+              "material": "material-52",
+              "name": "@zoom-lung.right-main-bronchus.material-52.name",
+              "note": "@zoom-lung.right-main-bronchus.material-52.note"
+            },
+            {
+              "material": "material-53",
+              "name": "@zoom-lung.right-main-bronchus.material-53.name",
+              "note": "@zoom-lung.right-main-bronchus.material-53.note"
+            }
+          ]
+        },
+        {
+          "key": "right-upper-bronchus",
+          "title": "@zoom-lung.right-upper-bronchus.title",
+          "body": "@zoom-lung.right-upper-bronchus.body",
+          "scene": "right-upper-bronchus",
+          "camera": {
+            "yaw": -0.42,
+            "pitch": 0.17,
+            "dist": 4.62,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.09,
+            0.68,
+            0.04
+          ],
+          "span_m": 0.027,
+          "parts": [
+            {
+              "material": "material-54",
+              "name": "@zoom-lung.right-upper-bronchus.material-54.name",
+              "note": "@zoom-lung.right-upper-bronchus.material-54.note"
+            },
+            {
+              "material": "material-55",
+              "name": "@zoom-lung.right-upper-bronchus.material-55.name",
+              "note": "@zoom-lung.right-upper-bronchus.material-55.note"
+            },
+            {
+              "material": "material-56",
+              "name": "@zoom-lung.right-upper-bronchus.material-56.name",
+              "note": "@zoom-lung.right-upper-bronchus.material-56.note"
+            }
+          ]
+        },
+        {
+          "key": "segmental-bronchus",
+          "title": "@zoom-lung.segmental-bronchus.title",
+          "body": "@zoom-lung.segmental-bronchus.body",
+          "scene": "segmental-bronchus",
+          "camera": {
+            "yaw": 0.38,
+            "pitch": 0.21,
+            "dist": 4.13,
+            "look": [
+              -0.07,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            -0.68,
+            0.32
+          ],
+          "span_m": 0.009,
+          "parts": [
+            {
+              "material": "material-32",
+              "name": "@zoom-lung.segmental-bronchus.material-32.name",
+              "note": "@zoom-lung.segmental-bronchus.material-32.note"
+            },
+            {
+              "material": "material-34",
+              "name": "@zoom-lung.segmental-bronchus.material-34.name",
+              "note": "@zoom-lung.segmental-bronchus.material-34.note"
+            },
+            {
+              "material": "material-33",
+              "name": "@zoom-lung.segmental-bronchus.material-33.name",
+              "note": "@zoom-lung.segmental-bronchus.material-33.note"
+            },
+            {
+              "material": "material-48",
+              "name": "@zoom-lung.segmental-bronchus.material-48.name",
+              "note": "@zoom-lung.segmental-bronchus.material-48.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-wall",
+          "title": "@zoom-lung.bronchial-wall.title",
+          "body": "@zoom-lung.bronchial-wall.body",
+          "scene": "bronchial-wall",
+          "camera": {
+            "yaw": 0.21,
+            "pitch": 0.24,
+            "dist": 4.24,
+            "look": [
+              0,
+              0.04,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.09,
+            0.53
+          ],
+          "span_m": 0.0024,
+          "parts": [
+            {
+              "material": "material-37",
+              "name": "@zoom-lung.bronchial-wall.material-37.name",
+              "note": "@zoom-lung.bronchial-wall.material-37.note"
+            },
+            {
+              "material": "material-34",
+              "name": "@zoom-lung.bronchial-wall.material-34.name",
+              "note": "@zoom-lung.bronchial-wall.material-34.note"
+            },
+            {
+              "material": "material-35",
+              "name": "@zoom-lung.bronchial-wall.material-35.name",
+              "note": "@zoom-lung.bronchial-wall.material-35.note"
+            },
+            {
+              "material": "material-33",
+              "name": "@zoom-lung.bronchial-wall.material-33.name",
+              "note": "@zoom-lung.bronchial-wall.material-33.note"
+            },
+            {
+              "material": "material-48",
+              "name": "@zoom-lung.bronchial-wall.material-48.name",
+              "note": "@zoom-lung.bronchial-wall.material-48.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-gland",
+          "title": "@zoom-lung.bronchial-gland.title",
+          "body": "@zoom-lung.bronchial-gland.body",
+          "scene": "bronchial-gland",
+          "camera": {
+            "yaw": 0.33,
+            "pitch": 0.21,
+            "dist": 4.23,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.61,
+            0.27,
+            0.08
+          ],
+          "span_m": 0.00094,
+          "parts": [
+            {
+              "material": "material-57",
+              "name": "@zoom-lung.bronchial-gland.material-57.name",
+              "note": "@zoom-lung.bronchial-gland.material-57.note"
+            },
+            {
+              "material": "material-35",
+              "name": "@zoom-lung.bronchial-gland.material-35.name",
+              "note": "@zoom-lung.bronchial-gland.material-35.note"
+            },
+            {
+              "material": "material-58",
+              "name": "@zoom-lung.bronchial-gland.material-58.name",
+              "note": "@zoom-lung.bronchial-gland.material-58.note"
+            }
+          ]
+        },
+        {
+          "key": "serous-acinus",
+          "title": "@zoom-lung.serous-acinus.title",
+          "body": "@zoom-lung.serous-acinus.body",
+          "scene": "serous-acinus",
+          "camera": {
+            "yaw": 0.2,
+            "pitch": 0.18,
+            "dist": 3.99,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.03,
+            0,
+            0
+          ],
+          "span_m": 8.8e-05,
+          "parts": [
+            {
+              "material": "material-58",
+              "name": "@zoom-lung.serous-acinus.material-58.name",
+              "note": "@zoom-lung.serous-acinus.material-58.note"
+            },
+            {
+              "material": "material-42",
+              "name": "@zoom-lung.serous-acinus.material-42.name",
+              "note": "@zoom-lung.serous-acinus.material-42.note"
+            },
+            {
+              "material": "material-59",
+              "name": "@zoom-lung.serous-acinus.material-59.name",
+              "note": "@zoom-lung.serous-acinus.material-59.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-duct",
+          "title": "@zoom-lung.bronchial-duct.title",
+          "body": "@zoom-lung.bronchial-duct.body",
+          "scene": "bronchial-duct",
+          "camera": {
+            "yaw": 0.39,
+            "pitch": 0.22,
+            "dist": 4.15,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0.48
+          ],
+          "span_m": 8e-05,
+          "parts": [
+            {
+              "material": "material-57",
+              "name": "@zoom-lung.bronchial-duct.material-57.name",
+              "note": "@zoom-lung.bronchial-duct.material-57.note"
+            },
+            {
+              "material": "material-42",
+              "name": "@zoom-lung.bronchial-duct.material-42.name",
+              "note": "@zoom-lung.bronchial-duct.material-42.note"
+            },
+            {
+              "material": "material-39",
+              "name": "@zoom-lung.bronchial-duct.material-39.name",
+              "note": "@zoom-lung.bronchial-duct.material-39.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-mucosa",
+          "title": "@zoom-lung.bronchial-mucosa.title",
+          "body": "@zoom-lung.bronchial-mucosa.body",
+          "scene": "bronchial-mucosa",
+          "camera": {
+            "yaw": 0.12,
+            "pitch": 0.08,
+            "dist": 3.85,
+            "look": [
+              0,
+              0.08,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.69,
+            0.42
+          ],
+          "span_m": 7.6e-05,
+          "parts": [
+            {
+              "material": "material-40",
+              "name": "@zoom-lung.bronchial-mucosa.material-40.name",
+              "note": "@zoom-lung.bronchial-mucosa.material-40.note"
+            },
+            {
+              "material": "material-38",
+              "name": "@zoom-lung.bronchial-mucosa.material-38.name",
+              "note": "@zoom-lung.bronchial-mucosa.material-38.note"
+            },
+            {
+              "material": "material-41",
+              "name": "@zoom-lung.bronchial-mucosa.material-41.name",
+              "note": "@zoom-lung.bronchial-mucosa.material-41.note"
+            },
+            {
+              "material": "material-42",
+              "name": "@zoom-lung.bronchial-mucosa.material-42.name",
+              "note": "@zoom-lung.bronchial-mucosa.material-42.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-surface",
+          "title": "@zoom-lung.bronchial-surface.title",
+          "body": "@zoom-lung.bronchial-surface.body",
+          "scene": "bronchial-surface",
+          "camera": {
+            "yaw": 0.13,
+            "pitch": 0.56,
+            "dist": 3.89,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.51,
+            -0.2,
+            0.12
+          ],
+          "span_m": 2.6e-05,
+          "parts": [
+            {
+              "material": "material-38",
+              "name": "@zoom-lung.bronchial-surface.material-38.name",
+              "note": "@zoom-lung.bronchial-surface.material-38.note"
+            },
+            {
+              "material": "material-39",
+              "name": "@zoom-lung.bronchial-surface.material-39.name",
+              "note": "@zoom-lung.bronchial-surface.material-39.note"
+            },
+            {
+              "material": "material-61",
+              "name": "@zoom-lung.bronchial-surface.material-61.name",
+              "note": "@zoom-lung.bronchial-surface.material-61.note"
+            },
+            {
+              "material": "material-40",
+              "name": "@zoom-lung.bronchial-surface.material-40.name",
+              "note": "@zoom-lung.bronchial-surface.material-40.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-ciliated-cell",
+          "title": "@zoom-lung.bronchial-ciliated-cell.title",
+          "body": "@zoom-lung.bronchial-ciliated-cell.body",
+          "scene": "bronchial-ciliated-cell",
+          "camera": {
+            "yaw": 0.32,
+            "pitch": 0.14,
+            "dist": 4.19,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.09,
+            0.82,
+            0.23
+          ],
+          "span_m": 2.5e-05,
+          "parts": [
+            {
+              "material": "material-44",
+              "name": "@zoom-lung.bronchial-ciliated-cell.material-44.name",
+              "note": "@zoom-lung.bronchial-ciliated-cell.material-44.note"
+            },
+            {
+              "material": "material-42",
+              "name": "@zoom-lung.bronchial-ciliated-cell.material-42.name",
+              "note": "@zoom-lung.bronchial-ciliated-cell.material-42.note"
+            },
+            {
+              "material": "material-43",
+              "name": "@zoom-lung.bronchial-ciliated-cell.material-43.name",
+              "note": "@zoom-lung.bronchial-ciliated-cell.material-43.note"
+            },
+            {
+              "material": "material-38",
+              "name": "@zoom-lung.bronchial-ciliated-cell.material-38.name",
+              "note": "@zoom-lung.bronchial-ciliated-cell.material-38.note"
+            }
+          ]
+        },
+        {
+          "key": "bronchial-motile-cilia",
+          "title": "@zoom-lung.bronchial-motile-cilia.title",
+          "body": "@zoom-lung.bronchial-motile-cilia.body",
+          "scene": "bronchial-motile-cilia",
+          "camera": {
+            "yaw": 1.19,
+            "pitch": 0.16,
+            "dist": 4.34,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.72,
+            0.4,
+            0
+          ],
+          "span_m": 3.2e-07,
+          "parts": [
+            {
+              "material": "material-45",
+              "name": "@zoom-lung.bronchial-motile-cilia.material-45.name",
+              "note": "@zoom-lung.bronchial-motile-cilia.material-45.note"
+            },
+            {
+              "material": "material-60",
+              "name": "@zoom-lung.bronchial-motile-cilia.material-60.name",
+              "note": "@zoom-lung.bronchial-motile-cilia.material-60.note"
+            },
+            {
+              "material": "material-46",
+              "name": "@zoom-lung.bronchial-motile-cilia.material-46.name",
+              "note": "@zoom-lung.bronchial-motile-cilia.material-46.note"
+            },
+            {
+              "material": "material-47",
+              "name": "@zoom-lung.bronchial-motile-cilia.material-47.name",
+              "note": "@zoom-lung.bronchial-motile-cilia.material-47.note"
+            },
+            {
+              "material": "material-44",
+              "name": "@zoom-lung.bronchial-motile-cilia.material-44.name",
+              "note": "@zoom-lung.bronchial-motile-cilia.material-44.note"
+            }
+          ]
+        }
+      ],
+      "diagram": {
+        "diagram": "lung",
+        "label": "@zoom-lung.diagram"
+      }
+    }
+  ]
+}

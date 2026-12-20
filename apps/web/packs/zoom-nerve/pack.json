@@ -1,0 +1,380 @@
+{
+  "schema": 1,
+  "id": "zoom-nerve",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-nerve:model",
+      "scenes": [
+        "peripheral-nerve",
+        "nerve-fascicle",
+        "myelinated-axon",
+        "node-of-ranvier",
+        "axonal-membrane"
+      ],
+      "materials": [
+        {
+          "key": "material-1",
+          "id": 1
+        },
+        {
+          "key": "material-2",
+          "id": 2
+        },
+        {
+          "key": "material-3",
+          "id": 3
+        },
+        {
+          "key": "material-4",
+          "id": 4
+        },
+        {
+          "key": "material-5",
+          "id": 5
+        },
+        {
+          "key": "material-6",
+          "id": 6
+        },
+        {
+          "key": "material-7",
+          "id": 7
+        },
+        {
+          "key": "material-8",
+          "id": 8
+        },
+        {
+          "key": "material-9",
+          "id": 9
+        },
+        {
+          "key": "material-10",
+          "id": 10
+        },
+        {
+          "key": "material-11",
+          "id": 11
+        },
+        {
+          "key": "material-12",
+          "id": 12
+        },
+        {
+          "key": "material-13",
+          "id": 13
+        },
+        {
+          "key": "material-14",
+          "id": 14
+        },
+        {
+          "key": "material-15",
+          "id": 15
+        },
+        {
+          "key": "material-16",
+          "id": 16
+        },
+        {
+          "key": "material-17",
+          "id": 17
+        },
+        {
+          "key": "material-18",
+          "id": 18
+        },
+        {
+          "key": "material-19",
+          "id": 19
+        },
+        {
+          "key": "material-20",
+          "id": 20
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "nerve",
+      "organ": "@zoom-nerve.organ",
+      "shader": "zoom-nerve:model",
+      "target": {
+        "layer": 15
+      },
+      "levels": [
+        {
+          "key": "peripheral-nerve",
+          "title": "@zoom-nerve.peripheral-nerve.title",
+          "body": "@zoom-nerve.peripheral-nerve.body",
+          "scene": "peripheral-nerve",
+          "camera": {
+            "yaw": 0.32,
+            "pitch": 0.25,
+            "dist": 4.22,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            -0.03,
+            0,
+            0.65
+          ],
+          "span_m": 0.005,
+          "parts": [
+            {
+              "material": "material-2",
+              "name": "@zoom-nerve.peripheral-nerve.material-2.name",
+              "note": "@zoom-nerve.peripheral-nerve.material-2.note"
+            },
+            {
+              "material": "material-1",
+              "name": "@zoom-nerve.peripheral-nerve.material-1.name",
+              "note": "@zoom-nerve.peripheral-nerve.material-1.note"
+            },
+            {
+              "material": "material-3",
+              "name": "@zoom-nerve.peripheral-nerve.material-3.name",
+              "note": "@zoom-nerve.peripheral-nerve.material-3.note"
+            },
+            {
+              "material": "material-4",
+              "name": "@zoom-nerve.peripheral-nerve.material-4.name",
+              "note": "@zoom-nerve.peripheral-nerve.material-4.note"
+            },
+            {
+              "material": "material-5",
+              "name": "@zoom-nerve.peripheral-nerve.material-5.name",
+              "note": "@zoom-nerve.peripheral-nerve.material-5.note"
+            }
+          ]
+        },
+        {
+          "key": "nerve-fascicle",
+          "title": "@zoom-nerve.nerve-fascicle.title",
+          "body": "@zoom-nerve.nerve-fascicle.body",
+          "scene": "nerve-fascicle",
+          "camera": {
+            "yaw": -0.26,
+            "pitch": 0.25,
+            "dist": 4.08,
+            "look": [
+              0,
+              0,
+              0.06
+            ]
+          },
+          "dive": [
+            0.03,
+            0,
+            0.775
+          ],
+          "span_m": 0.00029,
+          "parts": [
+            {
+              "material": "material-3",
+              "name": "@zoom-nerve.nerve-fascicle.material-3.name",
+              "note": "@zoom-nerve.nerve-fascicle.material-3.note"
+            },
+            {
+              "material": "material-6",
+              "name": "@zoom-nerve.nerve-fascicle.material-6.name",
+              "note": "@zoom-nerve.nerve-fascicle.material-6.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-nerve.nerve-fascicle.material-7.name",
+              "note": "@zoom-nerve.nerve-fascicle.material-7.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-nerve.nerve-fascicle.material-8.name",
+              "note": "@zoom-nerve.nerve-fascicle.material-8.note"
+            },
+            {
+              "material": "material-9",
+              "name": "@zoom-nerve.nerve-fascicle.material-9.name",
+              "note": "@zoom-nerve.nerve-fascicle.material-9.note"
+            }
+          ]
+        },
+        {
+          "key": "myelinated-axon",
+          "title": "@zoom-nerve.myelinated-axon.title",
+          "body": "@zoom-nerve.myelinated-axon.body",
+          "scene": "myelinated-axon",
+          "camera": {
+            "yaw": 0.35,
+            "pitch": 0.24,
+            "dist": 4.06,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.59,
+            0.24,
+            0.27
+          ],
+          "span_m": 2.3e-05,
+          "parts": [
+            {
+              "material": "material-13",
+              "name": "@zoom-nerve.myelinated-axon.material-13.name",
+              "note": "@zoom-nerve.myelinated-axon.material-13.note"
+            },
+            {
+              "material": "material-14",
+              "name": "@zoom-nerve.myelinated-axon.material-14.name",
+              "note": "@zoom-nerve.myelinated-axon.material-14.note"
+            },
+            {
+              "material": "material-7",
+              "name": "@zoom-nerve.myelinated-axon.material-7.name",
+              "note": "@zoom-nerve.myelinated-axon.material-7.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-nerve.myelinated-axon.material-10.name",
+              "note": "@zoom-nerve.myelinated-axon.material-10.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-nerve.myelinated-axon.material-8.name",
+              "note": "@zoom-nerve.myelinated-axon.material-8.note"
+            },
+            {
+              "material": "material-11",
+              "name": "@zoom-nerve.myelinated-axon.material-11.name",
+              "note": "@zoom-nerve.myelinated-axon.material-11.note"
+            },
+            {
+              "material": "material-12",
+              "name": "@zoom-nerve.myelinated-axon.material-12.name",
+              "note": "@zoom-nerve.myelinated-axon.material-12.note"
+            }
+          ]
+        },
+        {
+          "key": "node-of-ranvier",
+          "title": "@zoom-nerve.node-of-ranvier.title",
+          "body": "@zoom-nerve.node-of-ranvier.body",
+          "scene": "node-of-ranvier",
+          "camera": {
+            "yaw": 0.21,
+            "pitch": 0.33,
+            "dist": 4.09,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0.43
+          ],
+          "span_m": 1.6e-05,
+          "parts": [
+            {
+              "material": "material-7",
+              "name": "@zoom-nerve.node-of-ranvier.material-7.name",
+              "note": "@zoom-nerve.node-of-ranvier.material-7.note"
+            },
+            {
+              "material": "material-15",
+              "name": "@zoom-nerve.node-of-ranvier.material-15.name",
+              "note": "@zoom-nerve.node-of-ranvier.material-15.note"
+            },
+            {
+              "material": "material-10",
+              "name": "@zoom-nerve.node-of-ranvier.material-10.name",
+              "note": "@zoom-nerve.node-of-ranvier.material-10.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-nerve.node-of-ranvier.material-16.name",
+              "note": "@zoom-nerve.node-of-ranvier.material-16.note"
+            },
+            {
+              "material": "material-8",
+              "name": "@zoom-nerve.node-of-ranvier.material-8.name",
+              "note": "@zoom-nerve.node-of-ranvier.material-8.note"
+            }
+          ]
+        },
+        {
+          "key": "axonal-membrane",
+          "title": "@zoom-nerve.axonal-membrane.title",
+          "body": "@zoom-nerve.axonal-membrane.body",
+          "scene": "axonal-membrane",
+          "camera": {
+            "yaw": 0.13,
+            "pitch": 0.19,
+            "dist": 3.86,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 2.1e-08,
+          "parts": [
+            {
+              "material": "material-17",
+              "name": "@zoom-nerve.axonal-membrane.material-17.name",
+              "note": "@zoom-nerve.axonal-membrane.material-17.note"
+            },
+            {
+              "material": "material-18",
+              "name": "@zoom-nerve.axonal-membrane.material-18.name",
+              "note": "@zoom-nerve.axonal-membrane.material-18.note"
+            },
+            {
+              "material": "material-16",
+              "name": "@zoom-nerve.axonal-membrane.material-16.name",
+              "note": "@zoom-nerve.axonal-membrane.material-16.note"
+            },
+            {
+              "material": "material-19",
+              "name": "@zoom-nerve.axonal-membrane.material-19.name",
+              "note": "@zoom-nerve.axonal-membrane.material-19.note"
+            },
+            {
+              "material": "material-20",
+              "name": "@zoom-nerve.axonal-membrane.material-20.name",
+              "note": "@zoom-nerve.axonal-membrane.material-20.note"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

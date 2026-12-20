@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "order": 0,
+  "sources": [
+    {
+      "catalog": "catalog.json",
+      "credit": "ATTRIBUTION.md",
+      "models": [
+        {"slot":0, "layer":0, "file":"skeletal.mesh"},
+        {"slot":1, "layer":1, "file":"muscular.mesh"},
+        {"slot":2, "layer":2, "file":"connective.mesh"},
+        {"slot":3, "layer":3, "file":"arterial.mesh"},
+        {"slot":4, "layer":4, "file":"venous.mesh"},
+        {"slot":5, "layer":5, "file":"cardiac.mesh"},
+        {"slot":6, "layer":6, "file":"nervous.mesh"},
+        {"slot":7, "layer":7, "file":"respiratory.mesh"},
+        {"slot":8, "layer":8, "file":"digestive.mesh"},
+        {"slot":9, "layer":9, "file":"urinary.mesh", "primary":true},
+        {"slot":10, "layer":10, "file":"endocrine.mesh"},
+        {"slot":11, "layer":11, "file":"lymphatic.mesh"},
+        {"slot":12, "layer":12, "file":"sensory.mesh"},
+        {"slot":13, "layer":13, "file":"reproductive.mesh"},
+        {"slot":14, "layer":14, "file":"integumentary.mesh", "primary":true}
+      ]
+    },
+    {
+      "catalog": "detail/catalog.json",
+      "credit": "detail/DETAIL.md",
+      "detail": true,
+      "models": [
+        {"slot":16, "layer":0, "file":"detail/skeletal.mesh", "primary":true},
+        {"slot":17, "layer":1, "file":"detail/muscular.mesh", "primary":true},
+        {"slot":18, "layer":2, "file":"detail/connective.mesh", "primary":true},
+        {"slot":19, "layer":3, "file":"detail/arterial.mesh", "surface":"detail/arterial.surface", "primary":true},
+        {"slot":20, "layer":4, "file":"detail/venous.mesh", "surface":"detail/venous.surface", "primary":true},
+        {"slot":21, "layer":5, "file":"detail/cardiac.mesh", "surface":"detail/cardiac.surface", "primary":true},
+        {"slot":22, "layer":6, "file":"detail/nervous.mesh", "primary":true},
+        {"slot":23, "layer":7, "file":"detail/respiratory.mesh", "primary":true},
+        {"slot":24, "layer":8, "file":"detail/digestive.mesh", "primary":true},
+        {"slot":26, "layer":10, "file":"detail/endocrine.mesh", "primary":true},
+        {"slot":27, "layer":11, "file":"detail/lymphatic.mesh", "primary":true},
+        {"slot":28, "layer":12, "file":"detail/sensory.mesh", "primary":true},
+        {"slot":29, "layer":13, "file":"detail/reproductive.mesh", "primary":true},
+        {"slot":30, "layer":14, "file":"detail/attachments.mesh"},
+        {"slot":31, "layer":15, "file":"detail/peripheral.mesh", "primary":true}
+      ]
+    },
+    {
+      "catalog": "mr-eye.json",
+      "credit": "ATTRIBUTION.md",
+      "models": [{"slot":25, "layer":9, "file":"mr-eye.mesh"}]
+    },
+    {
+      "catalog": "extras/catalog.json",
+      "credit": "extras/README.md",
+      "detail": true,
+      "models": [
+        {"slot":32, "layer":16, "file":"extras/dermatomes.mesh", "primary":true},
+        {"slot":33, "layer":17, "file":"extras/territories.mesh", "primary":true},
+        {"slot":34, "layer":18, "file":"extras/female.mesh", "primary":true},
+        {"slot":35, "layer":19, "visible_as":12, "file":"extras/ear.mesh", "primary":true},
+        {"slot":36, "layer":20, "visible_as":9, "file":"extras/pelvis.mesh", "primary":true}
+      ]
+    }
+  ]
+}
