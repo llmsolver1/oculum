@@ -7,6 +7,9 @@ use crate::perf;
 use rune::{El, ElementShader, Pixels, ShaderSpec, Tx, el};
 use std::cell::{Cell, RefCell};
 use wasm_bindgen_futures::spawn_local;
+use wasm_bindgen::{JsCast, JsValue, prelude::*};
+use js_sys::{Array, Float32Array, Uint8Array};
+use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Worker, WorkerOptions, WorkerType};
 use wgpu::*;
 
 const CAPACITY: u32 = 256 * 1024;
@@ -22,6 +25,7 @@ impl Shot {
     fn same_camera(mut self, other: Self) -> bool {
         // Time, highlighting and the annotation alpha flag can change without moving.
         self.params[0][1] = other.params[0][1];
+        self.params[1][1] = other.params[1][1];
         self.params[1][2] = other.params[1][2];
         self.params[9][2] = other.params[9][2];
         self == other
@@ -65,10 +69,35 @@ thread_local! {
     static ANCHOR_EPOCH: Cell<u64> = const { Cell::new(0) };
     static ANCHOR_ACTIVE: Cell<bool> = const { Cell::new(false) };
     static SLOW: Cell<bool> = const { Cell::new(false) };
+    static CLIENT: RefCell<Option<SceneClient>> = const { RefCell::new(None) };
+    static CLIENT_STATE: Cell<u8> = const { Cell::new(0) };
+    static CLIENT_AT: Cell<f64> = const { Cell::new(0.) };
+    static NEXT_JOB: Cell<u32> = const { Cell::new(1) };
+    static FRAME_META: RefCell<Option<FrameMeta>> = const { RefCell::new(None) };
+    static FRAME_QUEUED: RefCell<Option<FrameJob>> = const { RefCell::new(None) };
+    static PROBE_META: RefCell<Option<ProbeMeta>> = const { RefCell::new(None) };
+    static PROBE_QUEUED: RefCell<Option<ProbeJob>> = const { RefCell::new(None) };
+    static WORK_LEVEL: Cell<u8> = const { Cell::new(0) };
+    static WORK_SLOW: Cell<bool> = const { Cell::new(false) };
+    static WORK_FAST: Cell<u8> = const { Cell::new(0) };
+    static WORK_PROBE_AT: Cell<f64> = const { Cell::new(0.) };
 }
 fn slow_adapter() -> bool { gpu::software() || SLOW.get() }
+fn software_adapter() -> bool { gpu::software() }
 /// True when the active adapter is a software fallback or measured slow.
 pub(in crate::body) fn slow_mode() -> bool { slow_adapter() }
+/// Dynamic animation gate for the background scene renderer. When frames miss
+/// the budget, freeze automatic animation; periodically allow one probe frame
+/// so performance can recover automatically.
+pub(in crate::body) fn animation_ok() -> bool {
+    if gpu::software() { return false; }
+    if !WORK_SLOW.get() { return true; }
+    let now = perf::now();
+    if now >= WORK_PROBE_AT.get() {
+        WORK_PROBE_AT.set(now + 4000.);
+        true
+    } else { false }
+}
 /// Last complete tiled image, used to hold the stage during a transition on a
 /// software adapter instead of flooding the queue with live fragment previews.
 pub(in crate::body) fn still(w: f32, h: f32) -> Option<El> {
@@ -101,7 +130,7 @@ pub(in crate::body) fn clear() {
 /// Cadence for waking the UI while tiles/anchors are in flight. On a software
 /// adapter full UI redraws share the graphics queue with every strip, so poll
 /// progress less often; pointer input still redraws immediately.
-pub(in crate::body) fn wake_ms() -> u64 { if slow_adapter() { 2500 } else { 24 } }
+pub(in crate::body) fn wake_ms() -> u64 { if gpu::software() { 800 } else { 24 } }
 /// Short render bar fraction while a scene frame or anchor pass is preparing.
 pub(in crate::body) fn progress() -> Option<f32> {
     DISPLAY.with_borrow(|d| {
@@ -110,6 +139,9 @@ pub(in crate::body) fn progress() -> Option<f32> {
 }
 
 pub(super) fn poll(tx: &mut Tx) -> bool {
+    if CLIENT_STATE.get() == 1 && perf::now() - CLIENT_AT.get() > 12_000. {
+        scene_worker_fallback("startup timeout");
+    }
     DISPLAY.with_borrow_mut(|d| {
         if (d.busy && d.requested.is_some()) || d.anchor_busy {
             tx.wake_after(std::time::Duration::from_millis(wake_ms()));
@@ -222,12 +254,22 @@ pub(in crate::body) fn surface(
     scene: u8,
 ) -> Option<El> {
     let mut scale = dpr.min((8_294_400. / (w * h).max(1.)).sqrt());
-    // A software adapter cannot afford four rotated samples per pixel at full
-    // resolution for an interactive frame. Render a smaller draft image that
-    // scales to the stage; labels use the same normalized camera coordinates.
-    if slow_adapter() {
-        // A software adapter renders a static draft frame at a modest pixel
-        // budget with the fragment probe pipeline instead of compute strips.
+    // Background worker path: the worker owns a GPU device and renders the
+    // scene frame into a transferable buffer. Real GPUs render at full stage
+    // resolution; only a genuine software adapter uses the compact draft.
+    let use_worker = scene_worker_mode();
+    if use_worker {
+        if software_adapter() {
+            let mut s = (6_000. / (w * h).max(1.)).sqrt();
+            if w * s > FRAME_MAX as f32 { s = FRAME_MAX as f32 / w; }
+            if h * s > FRAME_MAX as f32 { s = FRAME_MAX as f32 / h; }
+            scale = scale.min(s);
+        } else {
+            // Cap transfer size (~1.8M pixels) while preserving full sharpness.
+            scale = scale.min((1_800_000. / (w * h).max(1.)).sqrt()).max(0.05);
+        }
+    } else if software_adapter() {
+        // Component fallback for a genuine software adapter.
         let mut s = (6_000. / (w * h).max(1.)).sqrt();
         if w * s > FRAME_MAX as f32 { s = FRAME_MAX as f32 / w; }
         if h * s > FRAME_MAX as f32 { s = FRAME_MAX as f32 / h; }
@@ -235,7 +277,11 @@ pub(in crate::body) fn surface(
     }
     let mut params = shader.uniform_data().resolve().0;
     params[9][2] = 0.;
-    if slow_adapter() { params[1][1] = -2.0; }
+    if use_worker {
+        params[1][1] = if software_adapter() { -2.0 } else {
+            match WORK_LEVEL.get() { 0 => 0.75, 1 => 0.30, _ => 0.10 }
+        };
+    } else if software_adapter() { params[1][1] = -2.0; }
     params[15] = [
         (w * scale).ceil().max(1.),
         (h * scale).ceil().max(1.),
@@ -253,6 +299,10 @@ pub(in crate::body) fn surface(
     let mut anchor_start: Option<(Device, Queue)> = None;
     let mut anchor_failed = false;
     let mut frame_start: Option<(Device, Queue, Shot, u64)> = None;
+    let mut worker_frame: Option<(Shot, u64, String)> = None;
+    let mut worker_probe: Option<(Params, u32, u32)> = None;
+    let probe_gw = if software_adapter() { 64 } else { ANCHOR_W };
+    let probe_gh = ((probe_gw as f32) * h.max(1.) / w.max(1.)).round().clamp(1., ANCHOR_MAX_H as f32) as u32;
     let result: Option<El> = DISPLAY.with_borrow_mut(|d| {
         let moved = d.points_chain != Some(chain) || d.points_scene != Some(scene);
         if moved {
@@ -277,16 +327,35 @@ pub(in crate::body) fn surface(
         }
         d.requested = Some(shot);
         if labels && d.anchor_tried != Some((chain, scene)) && d.failed != Some(shot.shader) && !ANCHOR_ACTIVE.get() {
-            match gpu::scene_device() {
-                Some((dev, q)) => {
-                    d.anchor_busy = true;
-                    d.progress = Some(0.08);
-                    anchor_start = Some((dev, q));
+            if use_worker {
+                d.anchor_busy = true;
+                d.progress = Some(0.08);
+                worker_probe = Some((params, probe_gw, probe_gh));
+            } else {
+                match gpu::scene_device() {
+                    Some((dev, q)) => {
+                        d.anchor_busy = true;
+                        d.progress = Some(0.08);
+                        anchor_start = Some((dev, q));
+                    }
+                    None => anchor_failed = true,
                 }
-                None => anchor_failed = true,
             }
         }
-        if slow_adapter() {
+        if use_worker {
+            d.direct = None;
+            let same_camera = d.shown.is_some_and(|old| old.same_camera(shot));
+            if !d.busy && (!same_camera || d.shown != Some(shot)) && d.failed != Some(shot.shader) {
+                d.busy = true;
+                d.progress = Some(0.10);
+                worker_frame = Some((shot, GENERATION.get(), shader.spec().source().to_owned()));
+            }
+            if d.shown.is_some() {
+                return Some(el().absolute(0., 0.).size(w, h).pixels(&d.image));
+            }
+            return Some(el().size(w, h));
+        }
+        if software_adapter() {
             // Software fallback: render one static draft frame on the fragment
             // probe pipeline (compute strips and live element previews are far
             // too slow on SwiftShader) and keep the last complete image while
@@ -380,6 +449,12 @@ pub(in crate::body) fn surface(
         start_anchor(dev, q, shader.spec().clone(), params, chain, scene);
     } else if anchor_failed {
         finish_anchor_failed(chain, scene);
+    }
+    if let Some((shot, generation, source)) = worker_frame {
+        start_worker_frame(shot, generation, source);
+    }
+    if let Some((base, gw, gh)) = worker_probe {
+        start_worker_probe(chain, scene, base, gw, gh, shader.spec().source().to_owned());
     }
     if let Some((dev, q, shot, generation)) = frame_start {
         spawn_slow_frame(dev, q, shader.spec().clone(), shot, generation);
@@ -554,14 +629,17 @@ impl Renderer {
             uniform,
             output,
             read,
-            pixels: if slow_adapter() { 4096. } else { 8192. },
+            pixels: if software_adapter() { 4096. } else { 8192. },
         })
     }
     fn next(mut self, shot: Shot, generation: u64, mut rgba: Vec<u8>, start: f64) {
         let mut params = shot.params;
         // If a strip revealed that this adapter is actually slow, finish the
         // remaining strips at one sample rather than stalling for minutes.
-        if slow_adapter() { params[1][1] = params[1][1].min(-2.0); }
+        // Genuine software uses the draft path; slow hardware keeps full
+        // resolution and full ray steps, dropping only supersampling to 1.
+        if software_adapter() { params[1][1] = params[1][1].min(-2.0); }
+        else if SLOW.get() { params[1][1] = params[1][1].min(0.25); }
         let [w, h, _, _] = params[15].map(|v| v as u32);
         let y = rgba.len() as u32 / (4 * w);
         if generation != GENERATION.get() || y == h {
@@ -629,10 +707,15 @@ impl Renderer {
                 self.read.unmap();
                 let ms = (perf::now() - t).max(1.);
                 perf::mark("scene-strip", ms);
-                if ms > 600.0 && !SLOW.get() { SLOW.set(true); self.pixels = 4096.; }
+                if ms > 600.0 && !software_adapter() {
+                    SLOW.set(true);
+                    // Larger strips keep slow hardware overhead low without
+                    // touching resolution; animation is paused by quality pace.
+                    self.pixels = self.pixels.max(32_768.);
+                }
                 let fraction = (y + rows) as f32 / h.max(1) as f32;
                 DISPLAY.with_borrow_mut(|d| { if d.busy && generation == GENERATION.get() { d.progress = Some(0.04 + 0.86 * fraction.clamp(0.0, 1.0)); } });
-                let floor = if slow_adapter() { 4096. } else { 1024. };
+                let floor = if software_adapter() { 4096. } else if SLOW.get() { 32_768. } else { 1024. };
                 self.pixels =
                     (self.pixels * (12. / ms as f32).clamp(0.35, 2.)).clamp(floor, CAPACITY as f32);
                 self.next(shot, generation, rgba, start);
@@ -843,7 +926,7 @@ fn start_anchor(dev: Device, q: Queue, spec: ShaderSpec, params: Params, chain: 
             return;
         }
         let [fw, fh, _, _] = params[15];
-        let gw = if slow_adapter() { 64 } else { ANCHOR_W };
+        let gw = if software_adapter() { 64 } else { ANCHOR_W };
         let gh = ((gw as f32) * fh.max(1.) / fw.max(1.)).round().clamp(1., ANCHOR_MAX_H as f32) as u32;
         let mut grid = params;
         grid[1][1] = -2.; // draft + economical: IDs/positions only
@@ -957,4 +1040,618 @@ fn start_anchor(dev: Device, q: Queue, spec: ShaderSpec, params: Params, chain: 
             }
         });
     });
+}
+
+
+// ============================================================================
+// Background scene worker: frame rendering and prerender off the UI thread.
+// ============================================================================
+const WORKER_MAX_PIXELS: u32 = 3_000_000;
+
+#[derive(Clone)]
+struct WorkerPipe {
+    source: String,
+    dev: Device,
+    q: Queue,
+    frame_pipe: RenderPipeline,
+    frame_bind: BindGroup,
+    frame_uniform: Buffer,
+    probe_pipe: RenderPipeline,
+    probe_bind: BindGroup,
+    probe_uniform: Buffer,
+}
+#[derive(Clone)]
+struct WorkerTarget {
+    w: u32,
+    h: u32,
+    row: u32,
+    _tex: Texture,
+    view: TextureView,
+    read: Buffer,
+}
+#[derive(Clone)]
+struct WorkerProbeTarget {
+    _tex: Texture,
+    view: TextureView,
+    read: Buffer,
+}
+thread_local! {
+    static WORKER_PIPE: RefCell<Option<WorkerPipe>> = const { RefCell::new(None) };
+    static WORKER_TARGET: RefCell<Option<WorkerTarget>> = const { RefCell::new(None) };
+    static WORKER_PROBE: RefCell<Option<WorkerProbeTarget>> = const { RefCell::new(None) };
+    static WORKER_CANCEL: Cell<u32> = const { Cell::new(0) };
+}
+
+async fn worker_pipe(source: String) -> Option<WorkerPipe> {
+    if let Some(p) = WORKER_PIPE.with_borrow(|p| p.as_ref().filter(|p| p.source == source).cloned()) {
+        return Some(p);
+    }
+    let mut desc = InstanceDescriptor::new_without_display_handle();
+    desc.backends = Backends::BROWSER_WEBGPU;
+    let adapter = Instance::new(desc).request_adapter(&Default::default()).await.ok()?;
+    let (dev, q) = adapter.request_device(&DeviceDescriptor::default()).await.ok()?;
+    let code = format!("{}\n{}", include_str!("probe.wgsl"), source);
+    let module = dev.create_shader_module(ShaderModuleDescriptor {
+        label: Some("Scene worker module"),
+        source: ShaderSource::Wgsl(code.into()),
+    });
+    let make_pipe = |entry: &'static str, format: TextureFormat| dev.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("Scene worker pipeline"),
+        layout: None,
+        cache: None,
+        multiview_mask: None,
+        vertex: VertexState {
+            module: &module,
+            entry_point: Some("probe_vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        multisample: Default::default(),
+        depth_stencil: None,
+        fragment: Some(FragmentState {
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &[Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL })],
+        }),
+    });
+    let frame_pipe = make_pipe("frame_fs", TextureFormat::Rgba8Unorm);
+    let probe_pipe = make_pipe("probe_fs", TextureFormat::Rgba16Float);
+    let make_uniform = || dev.create_buffer(&BufferDescriptor {
+        label: Some("Scene worker uniform"),
+        size: 256,
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let frame_uniform = make_uniform();
+    let probe_uniform = make_uniform();
+    let make_bind = |pipe: &RenderPipeline, uniform: &Buffer| dev.create_bind_group(&BindGroupDescriptor {
+        label: Some("Scene worker bind"),
+        layout: &pipe.get_bind_group_layout(0),
+        entries: &[BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+    });
+    let frame_bind = make_bind(&frame_pipe, &frame_uniform);
+    let probe_bind = make_bind(&probe_pipe, &probe_uniform);
+    let state = WorkerPipe {
+        source, dev, q, frame_pipe, frame_bind, frame_uniform, probe_pipe, probe_bind, probe_uniform,
+    };
+    WORKER_PIPE.with_borrow_mut(|p| *p = Some(state.clone()));
+    Some(state)
+}
+
+fn worker_post_error(kind: u32, id: u32) {
+    let port = js_sys::global().unchecked_into::<DedicatedWorkerGlobalScope>();
+    let msg = Array::new();
+    msg.push(&JsValue::from(kind));
+    msg.push(&JsValue::from(id));
+    msg.push(&JsValue::from("frame failed"));
+    let _ = port.post_message(&msg);
+}
+
+/// Worker entry point: op 1 renders a colour frame; op 2 renders the compact
+/// annotation probe and returns anchors/world points.
+/// Called from render.js with (op, id, source, params64, width, height).
+#[wasm_bindgen]
+pub fn scene_job(op: u32, id: u32, source: String, params: Vec<f32>, w: u32, h: u32) {
+    if (op != 1 && op != 2) || w == 0 || h == 0 || w > 4096 || h > 4096
+        || w.saturating_mul(h) > WORKER_MAX_PIXELS || (op == 2 && (w > ANCHOR_W || h > ANCHOR_MAX_H))
+    {
+        worker_post_error(if op == 2 { 2 } else { 1 }, id);
+        return;
+    }
+    spawn_local(async move {
+        let started = perf::now();
+        let Some(pipe) = worker_pipe(source).await else {
+            worker_post_error(if op == 2 { 2 } else { 1 }, id);
+            return;
+        };
+        if WORKER_CANCEL.get() == id { return; }
+        let mut p = [0f32; 64];
+        for (i, v) in params.iter().take(64).enumerate() { p[i] = *v; }
+        p[60] = w as f32; p[61] = h as f32; p[62] = w as f32; p[63] = h as f32;
+        let bytes: Vec<u8> = p.iter().flat_map(|v| v.to_le_bytes()).collect();
+        if op == 1 {
+            let row = (w * 4).div_ceil(256) * 256;
+            let target = WORKER_TARGET.with_borrow_mut(|slot| {
+                let reuse = slot.as_ref().is_some_and(|t| t.w == w && t.h == h);
+                if !reuse {
+                    let tex = pipe.dev.create_texture(&TextureDescriptor {
+                        label: Some("Scene worker target"),
+                        size: Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: TextureDimension::D2,
+                        format: TextureFormat::Rgba8Unorm,
+                        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+                        view_formats: &[],
+                    });
+                    let view = tex.create_view(&TextureViewDescriptor::default());
+                    let read = pipe.dev.create_buffer(&BufferDescriptor {
+                        label: Some("Scene worker readback"),
+                        size: u64::from(row) * u64::from(h),
+                        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+                        mapped_at_creation: false,
+                    });
+                    *slot = Some(WorkerTarget { w, h, row, _tex: tex, view, read });
+                }
+                slot.clone().unwrap()
+            });
+            pipe.q.write_buffer(&pipe.frame_uniform, 0, &bytes);
+            let read_bytes = u64::from(row) * u64::from(h);
+            let mut enc = pipe.dev.create_command_encoder(&Default::default());
+            {
+                let targets = [Some(RenderPassColorAttachment {
+                    view: &target.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
+                })];
+                let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
+                    label: Some("Scene worker frame"),
+                    color_attachments: &targets,
+                    ..Default::default()
+                });
+                pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
+                pass.set_pipeline(&pipe.frame_pipe);
+                pass.set_bind_group(0, &pipe.frame_bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            enc.copy_texture_to_buffer(
+                target._tex.as_image_copy(),
+                TexelCopyBufferInfo {
+                    buffer: &target.read,
+                    layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },
+                },
+                Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            pipe.q.submit([enc.finish()]);
+            let read = target.read.clone();
+            read.clone().map_async(MapMode::Read, ..read_bytes, move |res| {
+                if res.is_err() { worker_post_error(1, id); return; }
+                let mut rgba = vec![0u8; (w * h * 4) as usize];
+                {
+                    let Ok(data) = read.get_mapped_range(..read_bytes) else {
+                        read.unmap(); worker_post_error(1, id); return;
+                    };
+                    let row_bytes = (w * 4) as usize;
+                    for y in 0..h as usize {
+                        let src = y * row as usize;
+                        rgba[y * row_bytes..(y + 1) * row_bytes]
+                            .copy_from_slice(&data[src..src + row_bytes]);
+                    }
+                }
+                read.unmap();
+                let ms = (perf::now() - started) as f32;
+                let port = js_sys::global().unchecked_into::<DedicatedWorkerGlobalScope>();
+                let msg = Array::new();
+                msg.push(&JsValue::from(1u32));
+                msg.push(&JsValue::from(id));
+                msg.push(&JsValue::from(w));
+                msg.push(&JsValue::from(h));
+                msg.push(&JsValue::from(ms));
+                let pixels = Uint8Array::from(rgba.as_slice()).buffer();
+                let transfers = Array::new();
+                transfers.push(&pixels);
+                msg.push(&pixels);
+                let _ = port.post_message_with_transfer(&msg, &transfers);
+            });
+        } else {
+            let target = WORKER_PROBE.with_borrow_mut(|slot| {
+                if slot.is_none() {
+                    let tex = pipe.dev.create_texture(&TextureDescriptor {
+                        label: Some("Scene worker probe"),
+                        size: Extent3d { width: ANCHOR_W, height: ANCHOR_MAX_H, depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: TextureDimension::D2,
+                        format: TextureFormat::Rgba16Float,
+                        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+                        view_formats: &[],
+                    });
+                    let view = tex.create_view(&TextureViewDescriptor::default());
+                    let read = pipe.dev.create_buffer(&BufferDescriptor {
+                        label: Some("Scene worker probe readback"),
+                        size: u64::from(ANCHOR_ROW_BYTES) * u64::from(ANCHOR_MAX_H),
+                        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+                        mapped_at_creation: false,
+                    });
+                    *slot = Some(WorkerProbeTarget { _tex: tex, view, read });
+                }
+                slot.clone().unwrap()
+            });
+            pipe.q.write_buffer(&pipe.probe_uniform, 0, &bytes);
+            let read_bytes = u64::from(ANCHOR_ROW_BYTES) * u64::from(h);
+            let mut enc = pipe.dev.create_command_encoder(&Default::default());
+            {
+                let targets = [Some(RenderPassColorAttachment {
+                    view: &target.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations { load: LoadOp::Clear(Color::TRANSPARENT), store: StoreOp::Store },
+                })];
+                let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
+                    label: Some("Scene worker probe"),
+                    color_attachments: &targets,
+                    ..Default::default()
+                });
+                pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
+                pass.set_pipeline(&pipe.probe_pipe);
+                pass.set_bind_group(0, &pipe.probe_bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            enc.copy_texture_to_buffer(
+                target._tex.as_image_copy(),
+                TexelCopyBufferInfo {
+                    buffer: &target.read,
+                    layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(ANCHOR_ROW_BYTES), rows_per_image: Some(h) },
+                },
+                Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            pipe.q.submit([enc.finish()]);
+            let read = target.read.clone();
+            read.clone().map_async(MapMode::Read, ..read_bytes, move |res| {
+                if res.is_err() { worker_post_error(2, id); return; }
+                let mut anchor_flat: Vec<f32> = Vec::new();
+                let mut point_flat: Vec<f32> = Vec::new();
+                {
+                    let Ok(data) = read.get_mapped_range(..read_bytes) else {
+                        read.unmap(); worker_post_error(2, id); return;
+                    };
+                    let mut buckets: Vec<Vec<(u32, u32, [f32; 3])>> = vec![Vec::new(); 256];
+                    for gy in 0..h {
+                        let row = (gy * ANCHOR_ROW_BYTES) as usize;
+                        for gx in 0..w {
+                            let off = row + gx as usize * 8;
+                            let f = |k: usize| half_to_f32(u16::from_le_bytes([data[off + k * 2], data[off + k * 2 + 1]]));
+                            let mid = f(3).round();
+                            if !(mid >= 1.0 && mid <= 255.0) { continue; }
+                            let pt = [f(0), f(1), f(2)];
+                            if pt.iter().all(|v| v.is_finite()) && pt.iter().any(|v| *v != 0.0) {
+                                buckets[mid as usize].push((gx, gy, pt));
+                            }
+                        }
+                    }
+                    for (mid, pixels) in buckets.into_iter().enumerate() {
+                        if pixels.is_empty() { continue; }
+                        let n = pixels.len() as f32;
+                        let mx = pixels.iter().map(|p| p.0 as f32).sum::<f32>() / n;
+                        let my = pixels.iter().map(|p| p.1 as f32).sum::<f32>() / n;
+                        let &(gx, gy, pt) = pixels.iter().min_by(|a, b| {
+                            let da = (a.0 as f32 - mx).powi(2) + (a.1 as f32 - my).powi(2);
+                            let db = (b.0 as f32 - mx).powi(2) + (b.1 as f32 - my).powi(2);
+                            da.total_cmp(&db)
+                        }).unwrap();
+                        let area = pixels.len() as f32;
+                        anchor_flat.extend_from_slice(&[mid as f32, (gx as f32 + 0.5) / w as f32, (gy as f32 + 0.5) / h as f32, area, area]);
+                        point_flat.extend_from_slice(&[mid as f32, pt[0], pt[1], pt[2], area, area]);
+                    }
+                }
+                read.unmap();
+                let ms = (perf::now() - started) as f32;
+                let port = js_sys::global().unchecked_into::<DedicatedWorkerGlobalScope>();
+                let msg = Array::new();
+                msg.push(&JsValue::from(2u32));
+                msg.push(&JsValue::from(id));
+                msg.push(&JsValue::from(ms));
+                let af = Float32Array::from(anchor_flat.as_slice()).buffer();
+                let pf = Float32Array::from(point_flat.as_slice()).buffer();
+                msg.push(&af); msg.push(&pf);
+                let transfers = Array::new();
+                transfers.push(&af); transfers.push(&pf);
+                let _ = port.post_message_with_transfer(&msg, &transfers);
+            });
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn scene_cancel(id: u32) { WORKER_CANCEL.set(id); }
+
+// ------------------------------- main-thread client -------------------------
+struct SceneClient {
+    port: Worker,
+    _message: Closure<dyn FnMut(MessageEvent)>,
+    _error: Closure<dyn FnMut(web_sys::Event)>,
+}
+impl Drop for SceneClient {
+    fn drop(&mut self) {
+        self.port.set_onmessage(None);
+        self.port.set_onerror(None);
+        self.port.terminate();
+    }
+}
+#[derive(Clone)]
+struct FrameMeta { id: u32, shot: Shot, generation: u64, started: f64 }
+struct FrameJob { id: u32, source: String, params: Vec<f32>, iw: u32, ih: u32 }
+#[derive(Clone)]
+struct ProbeMeta { id: u32, epoch: u64, chain: &'static str, scene: u8, started: f64 }
+struct ProbeJob { id: u32, source: String, params: Vec<f32>, gw: u32, gh: u32 }
+
+fn scene_worker_fallback(reason: &str) {
+    if CLIENT_STATE.replace(3) == 3 { return; }
+    web_sys::console::warn_1(&format!("Scene worker unavailable ({reason}); using the window renderer.").into());
+    FRAME_QUEUED.with(|q| *q.borrow_mut() = None);
+    FRAME_META.with(|m| *m.borrow_mut() = None);
+    PROBE_QUEUED.with(|q| *q.borrow_mut() = None);
+    PROBE_META.with(|m| *m.borrow_mut() = None);
+    WORK_SLOW.set(false);
+    ANCHOR_ACTIVE.set(false);
+    DISPLAY.with_borrow_mut(|d| {
+        d.busy = false;
+        d.anchor_busy = false;
+        d.progress = None;
+        d.dirty = true;
+    });
+    perf::mark("scene-worker-failed", 1.);
+    spawn_local(async { CLIENT.with_borrow_mut(|c| { *c = None; }); });
+}
+
+fn connect_scene_worker() {
+    CLIENT_STATE.set(1);
+    CLIENT_AT.set(perf::now());
+    let options = WorkerOptions::new();
+    options.set_type(WorkerType::Module);
+    options.set_name("OCULUM scene renderer");
+    let port = match Worker::new_with_options("./render.js", &options) {
+        Ok(port) => port,
+        Err(_) => { scene_worker_fallback("worker creation failed"); return; }
+    };
+    let message = Closure::new(|event: MessageEvent| {
+        scene_worker_message(event.data());
+    });
+    let error = Closure::new(|e: web_sys::Event| {
+        e.prevent_default();
+        scene_worker_fallback("module load failed");
+    });
+    port.set_onmessage(Some(message.as_ref().unchecked_ref()));
+    port.set_onerror(Some(error.as_ref().unchecked_ref()));
+    if port.post_message(&wasm_bindgen::module()).is_err() {
+        scene_worker_fallback("module message failed");
+        return;
+    }
+    CLIENT.with_borrow_mut(|c| {
+        *c = Some(SceneClient { port, _message: message, _error: error });
+    });
+}
+
+fn scene_worker_mode() -> bool {
+    match CLIENT_STATE.get() {
+        3 => false,
+        2 => true,
+        1 => true,
+        _ => { connect_scene_worker(); CLIENT_STATE.get() != 3 }
+    }
+}
+
+fn scene_worker_message(data: JsValue) {
+    if let Some(s) = data.as_string() {
+        if s == "ready" {
+            CLIENT_STATE.set(2);
+            perf::mark("scene-worker-ready", 1.);
+            let job = FRAME_QUEUED.with(|q| q.borrow_mut().take());
+            if let Some(job) = job { send_frame_job(&job); }
+            let probe = PROBE_QUEUED.with(|q| q.borrow_mut().take());
+            if let Some(job) = probe { send_probe_job(&job); }
+        } else if s == "incompatible" {
+            scene_worker_fallback("incompatible module");
+        }
+        return;
+    }
+    if !Array::is_array(&data) { return; }
+    let a = Array::from(&data);
+    match a.get(0).as_f64().unwrap_or(0.) as u32 {
+        1 => handle_frame_result(&a),
+        2 => handle_probe_result(&a),
+        _ => {}
+    }
+}
+
+fn send_frame_job(job: &FrameJob) {
+    let msg = Array::new();
+    msg.push(&JsValue::from("scene"));
+    msg.push(&JsValue::from(1u32));
+    msg.push(&JsValue::from(job.id));
+    msg.push(&JsValue::from(job.source.as_str()));
+    let params = Float32Array::from(job.params.as_slice());
+    msg.push(&params);
+    msg.push(&JsValue::from(job.iw));
+    msg.push(&JsValue::from(job.ih));
+    let ok = CLIENT.with_borrow(|c| c.as_ref().is_some_and(|c| c.port.post_message(&msg).is_ok()));
+    if !ok { scene_worker_fallback("post message failed"); }
+}
+
+fn start_worker_frame(shot: Shot, generation: u64, source: String) {
+    let id = NEXT_JOB.get().max(1);
+    NEXT_JOB.set(id.wrapping_add(1).max(1));
+    let iw = shot.params[15][0].round().clamp(1., 4096.) as u32;
+    let ih = shot.params[15][1].round().clamp(1., 4096.) as u32;
+    let mut params = Vec::with_capacity(64);
+    for v in shot.params.iter().flatten() { params.push(*v); }
+    while params.len() < 64 { params.push(0.); }
+    let job = FrameJob { id, source, params, iw, ih };
+    FRAME_META.with(|m| *m.borrow_mut() = Some(FrameMeta { id, shot, generation, started: perf::now() }));
+    if CLIENT_STATE.get() == 2 {
+        send_frame_job(&job);
+    } else {
+        FRAME_QUEUED.with(|q| *q.borrow_mut() = Some(job));
+    }
+}
+
+fn handle_frame_result(a: &Array) {
+    let id = a.get(1).as_f64().unwrap_or(0.) as u32;
+    let Some(meta) = FRAME_META.with(|m| m.borrow_mut().take()) else { return; };
+    if meta.id != id { return; }
+    if a.get(2).as_string().is_some() {
+        scene_worker_fallback("frame error");
+        return;
+    }
+    let iw = a.get(2).as_f64().unwrap_or(0.) as u32;
+    let ih = a.get(3).as_f64().unwrap_or(0.) as u32;
+    let worker_ms = a.get(4).as_f64().unwrap_or(0.);
+    let pixels = Uint8Array::new(&a.get(5));
+    if iw == 0 || ih == 0 || pixels.length() != iw.saturating_mul(ih).saturating_mul(4) {
+        scene_worker_fallback("pixel size mismatch");
+        return;
+    }
+    let rgba = pixels.to_vec();
+    let total = (perf::now() - meta.started).max(1.);
+    if meta.generation != GENERATION.get() {
+        DISPLAY.with_borrow_mut(|d| {
+            d.busy = false;
+            d.dirty = true;
+            d.progress = if d.anchor_busy { d.progress } else { None };
+        });
+        perf::mark("scene-interrupted", 1.);
+        return;
+    }
+    DISPLAY.with_borrow_mut(|d| {
+        d.image.replace(iw, ih, rgba);
+        d.shown = Some(meta.shot);
+        d.busy = false;
+        d.dirty = true;
+        d.progress = if d.anchor_busy { d.progress } else { None };
+    });
+    perf::mark("scene-resolved", total);
+    perf::mark("scene-resolved-kpx", f64::from(iw * ih) / 1e3);
+    perf::mark("scene-frame-worker", worker_ms);
+    if !software_adapter() {
+        let now = perf::now();
+        let level = WORK_LEVEL.get();
+        if total > 110. && level < 2 {
+            WORK_LEVEL.set(level + 1);
+            WORK_FAST.set(0);
+        } else if total < 55. && level > 0 {
+            let f = WORK_FAST.get().saturating_add(1);
+            if f >= 10 { WORK_LEVEL.set(level - 1); WORK_FAST.set(0); } else { WORK_FAST.set(f); }
+        } else {
+            WORK_FAST.set(0);
+        }
+        if total > 200. {
+            WORK_SLOW.set(true);
+            if WORK_PROBE_AT.get() <= now { WORK_PROBE_AT.set(now + 4000.); }
+        } else if total < 90. {
+            WORK_SLOW.set(false);
+        }
+    }
+}
+
+fn send_probe_job(job: &ProbeJob) {
+    let msg = Array::new();
+    msg.push(&JsValue::from("scene"));
+    msg.push(&JsValue::from(2u32));
+    msg.push(&JsValue::from(job.id));
+    msg.push(&JsValue::from(job.source.as_str()));
+    let params = Float32Array::from(job.params.as_slice());
+    msg.push(&params);
+    msg.push(&JsValue::from(job.gw));
+    msg.push(&JsValue::from(job.gh));
+    let ok = CLIENT.with_borrow(|c| c.as_ref().is_some_and(|c| c.port.post_message(&msg).is_ok()));
+    if !ok { scene_worker_fallback("probe post failed"); }
+}
+
+fn start_worker_probe(chain: &'static str, scene: u8, base: Params, gw: u32, gh: u32, source: String) {
+    ANCHOR_ACTIVE.set(true);
+    let id = NEXT_JOB.get().max(1);
+    NEXT_JOB.set(id.wrapping_add(1).max(1));
+    let mut grid = base;
+    grid[1][1] = -2.;
+    grid[15] = [gw as f32, gh as f32, gw as f32, gh as f32];
+    let mut params = Vec::with_capacity(64);
+    for v in grid.iter().flatten() { params.push(*v); }
+    while params.len() < 64 { params.push(0.); }
+    let job = ProbeJob { id, source, params, gw, gh };
+    PROBE_META.with(|m| *m.borrow_mut() = Some(ProbeMeta {
+        id, epoch: ANCHOR_EPOCH.get(), chain, scene, started: perf::now(),
+    }));
+    if CLIENT_STATE.get() == 2 {
+        send_probe_job(&job);
+    } else {
+        PROBE_QUEUED.with(|q| *q.borrow_mut() = Some(job));
+    }
+}
+
+fn handle_probe_result(a: &Array) {
+    let id = a.get(1).as_f64().unwrap_or(0.) as u32;
+    let matches = PROBE_META.with(|m| m.borrow().as_ref().is_some_and(|m| m.id == id));
+    if !matches { return; }
+    let Some(meta) = PROBE_META.with(|m| m.borrow_mut().take()) else { return; };
+    ANCHOR_ACTIVE.set(false);
+    if a.get(2).as_string().is_some() {
+        finish_anchor_failed(meta.chain, meta.scene);
+        return;
+    }
+    if meta.epoch != ANCHOR_EPOCH.get() {
+        DISPLAY.with_borrow_mut(|d| {
+            d.anchor_busy = false;
+            d.progress = if d.busy { d.progress } else { None };
+            d.dirty = true;
+        });
+        return;
+    }
+    let af = Float32Array::new(&a.get(3)).to_vec();
+    let pf = Float32Array::new(&a.get(4)).to_vec();
+    if af.len() % 5 != 0 || pf.len() % 6 != 0 {
+        finish_anchor_failed(meta.chain, meta.scene);
+        return;
+    }
+    let mut anchors = Vec::with_capacity(af.len() / 5);
+    for c in af.chunks_exact(5) {
+        anchors.push(Anchor {
+            id: c[0].round().max(0.) as usize,
+            point: [c[1], c[2]],
+            area: c[3].round().max(0.) as u32,
+            run: c[4].round().max(0.) as u32,
+        });
+    }
+    let mut points = Vec::with_capacity(pf.len() / 6);
+    for c in pf.chunks_exact(6) {
+        points.push(ProbePoint {
+            id: c[0].round().max(0.) as usize,
+            point: [c[1], c[2], c[3]],
+            area: c[4].round().max(0.) as u32,
+            run: c[5].round().max(0.) as u32,
+        });
+    }
+    let ok = !anchors.is_empty();
+    DISPLAY.with_borrow_mut(|d| {
+        if d.points_chain == Some(meta.chain) && d.points_scene == Some(meta.scene) {
+            if ok {
+                d.anchors = anchors;
+                d.points = points;
+                perf::mark("scene-probe", 1.);
+            }
+            d.anchor_tried = Some((meta.chain, meta.scene));
+            d.anchor_busy = false;
+            d.progress = if d.busy { d.progress } else { None };
+            d.dirty = true;
+        }
+    });
+    if ok {
+        perf::mark("scene-anchor", perf::now() - meta.started);
+        perf::mark("scene-anchor-grid-read", 1.);
+    } else {
+        perf::mark("scene-anchor-failed", 1.);
+    }
+    perf::mark("scene-anchor-worker", a.get(2).as_f64().unwrap_or(0.));
 }

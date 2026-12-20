@@ -936,11 +936,28 @@ fn map_adapter_info(adapter_info: &webgpu_sys::GpuAdapterInfo) -> wgt::AdapterIn
     };
     let size = |name: &str| field(name).and_then(|v| v.as_f64()).map_or(0, |v| v as u32);
     let fallback = field("isFallbackAdapter").and_then(|v| v.as_bool()).unwrap_or(false);
+    // OCULUM patch: Chrome masks description on most systems but exposes vendor
+    // ("google", "intel", "nvidia", "amd", "apple") and architecture
+    // ("swiftshader", "gen-12lp", "lovelace", ...). Keep them in the name so
+    // software adapters are recognised without mistaking real GPUs for software.
+    let text = |name: &str| field(name).and_then(|v| v.as_string()).unwrap_or_default();
+    let parts: Vec<String> = ["vendor", "architecture", "device", "description"]
+        .iter()
+        .map(|k| text(k))
+        .filter(|v| !v.is_empty())
+        .collect();
+    let name = parts.join(" ");
+    let lower = name.to_ascii_lowercase();
+    let software = fallback
+        || lower.contains("swiftshader")
+        || lower.contains("llvmpipe")
+        || lower.contains("software")
+        || lower.contains("subzero");
     wgt::AdapterInfo {
-        name: field("description").and_then(|v| v.as_string()).unwrap_or_default(),
+        name: if name.is_empty() { "WebGPU adapter".into() } else { name },
         vendor: 0,
         device: 0,
-        device_type: if fallback {
+        device_type: if software {
             wgt::DeviceType::Cpu
         } else {
             wgt::DeviceType::Other

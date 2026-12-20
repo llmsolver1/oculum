@@ -201,6 +201,13 @@ mod measured {
         DISPLAY.get().tier >= 3 || MESH.get().tier >= 4 || super::super::gpu::software()
     }
 
+    /// Whether automatic physiology/guide animation should keep advancing time.
+    /// Seems-good frames keep playing; sustained slow frames or a genuine
+    /// software adapter freeze animation while the sharp frame stays visible.
+    pub(crate) fn animation_ok() -> bool {
+        !super::super::gpu::software() && DISPLAY.get().tier < 3
+    }
+
     pub(in crate::body) fn interval_ms(mesh: bool) -> u64 {
         let tier = if mesh {
             DISPLAY.get().tier.max(MESH.get().tier)
@@ -239,6 +246,8 @@ mod measured {
 pub(crate) use measured::presented;
 #[cfg(target_arch = "wasm32")]
 pub(super) use measured::{congested, cost, interval_ms, mesh_frame};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use measured::animation_ok;
 /// Blur needs intermediate textures for every translucent control. Under
 /// pressure use the opaque panel colour and leave room for the next input.
 pub(crate) fn blur(radius: f32) -> f32 {
@@ -260,6 +269,8 @@ pub(super) fn cost(_: bool, _: bool) -> Pace {
 pub(super) fn interval_ms(_: bool) -> u64 {
     16
 }
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn animation_ok() -> bool { true }
 
 /// Plans the frame for a `w` x `h` point stage.
 pub(crate) fn plan(w: f32, h: f32, screen: Screen, activity: Activity) -> Plan {

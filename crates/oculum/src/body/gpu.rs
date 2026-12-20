@@ -437,12 +437,13 @@ async fn ensure_device() -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     let info=adapter.get_info();
-    let limits=adapter.limits();
-    let masked=info.name.is_empty() && info.vendor==0 && info.device==0;
     let name=info.name.to_ascii_lowercase();
+    // Only real software adapters use the compact static fallback. Never infer
+    // software from masked description or an 8192 texture limit: many hardware
+    // GPUs report those and must keep the sharp full-resolution path.
     let software = info.device_type==DeviceType::Cpu
-        || name.contains("swiftshader") || name.contains("llvmpipe") || name.contains("software")
-        || (masked && limits.max_texture_dimension_2d<=8192);
+        || name.contains("swiftshader") || name.contains("llvmpipe")
+        || name.contains("software") || name.contains("subzero");
     SOFTWARE.set(software);
     crate::perf::mark("gpu-software", if software { 1. } else { 0. });
     let (dev, queue) = adapter

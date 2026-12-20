@@ -1,5 +1,5 @@
 // Browser transport only. Reuse the compiled module, not a second download.
-import { initSync, eye_job, eye_cancel } from './app.js';
+import { initSync, eye_job, eye_cancel, scene_job, scene_cancel } from './app.js';
 self.onmessage = ({ data }) => {
   if (data instanceof WebAssembly.Module) {
     // A previous tab can outlive a deployment and pass an older compiled module.
@@ -13,6 +13,10 @@ self.onmessage = ({ data }) => {
     self.postMessage('ready');
   } else if (data === null || typeof data === 'number') {
     eye_cancel(data ?? 0);
+  } else if (Array.isArray(data) && data[0] === 'scene') {
+    // Background anatomy scene renderer: op 0 cancels, op 1 renders one frame.
+    if (data[1] === 0) scene_cancel(data[2] | 0);
+    else scene_job(data[1] | 0, data[2] | 0, data[3] || '', data[4], data[5] | 0, data[6] | 0);
   } else {
     eye_job(data);
   }

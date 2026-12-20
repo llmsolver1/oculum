@@ -1038,23 +1038,45 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     }
     let live = !reading && !z.paused && !calm();
     let interval = if z.moving() {12} else {quality::interval_ms(false)};
+    // Dynamic pacing: if presented frames are sustained-slow (or the adapter
+    // is a genuine software fallback) stop advancing the scene clock, keep the
+    // last sharp frame, and pulse cheaply so the pace can recover and resume.
+    let animating = quality::animation_ok() && {
+        #[cfg(target_arch="wasm32")]
+        { tiles::animation_ok() }
+        #[cfg(not(target_arch="wasm32"))]
+        { true }
+    };
     if live {
-        z.pending_time += dt.min(0.25);
         #[cfg(target_arch="wasm32")]
         if !z.moving() && tiles::pending() {
             // The readback wakes us when this phase is ready. Accumulate
             // elapsed time without queuing another full-screen redraw.
-            z.pending_time=z.pending_time.min(0.25);
+            z.pending_time=(z.pending_time+dt.min(0.25)).min(0.25);
             return changed;
         }
-        if z.pending_time>=interval as f32 * 0.001 {
-            z.time += z.pending_time;
+        if animating {
+            z.pending_time += dt.min(0.25);
+            if z.pending_time>=interval as f32 * 0.001 {
+                z.time += z.pending_time;
+                z.pending_time=0.;
+                changed=true;
+            }
+        } else {
             z.pending_time=0.;
-            changed=true;
         }
     }
     if live || z.dive.is_some() {
-        tx.wake_after(std::time::Duration::from_millis(interval));
+        // Camera transitions always run at the motion cadence; only the
+        // automatic tissue/scene clock pauses when rendering is slow.
+        let moving_camera = z.moving() || z.dive.is_some();
+        let wait = if !moving_camera && live && !animating {
+            #[cfg(target_arch="wasm32")]
+            { if super::gpu::software() { 2000 } else { 1200 } }
+            #[cfg(not(target_arch="wasm32"))]
+            { 1200 }
+        } else { interval };
+        tx.wake_after(std::time::Duration::from_millis(wait));
     }
     changed
 }
