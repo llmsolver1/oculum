@@ -398,7 +398,7 @@
           "camera": {
             "yaw": 0.28,
             "pitch": 0.1,
-            "dist": 2.25,
+            "dist": 2.35,
             "look": [
               0.02,
               -0.02,
@@ -596,19 +596,19 @@
           "detail": "@knee-guide.patella.detail",
           "scene": "patella",
           "camera": {
-            "yaw": 0.32,
-            "pitch": 0.1,
-            "dist": 1.7,
+            "yaw": 0.24,
+            "pitch": 0.06,
+            "dist": 1.28,
             "look": [
-              -0.14,
-              -0.1,
-              0.12
+              -0.235,
+              -0.04,
+              0.3
             ]
           },
           "dive": [
-            -0.15,
-            -0.1,
-            0.18
+            -0.235,
+            -0.04,
+            0.3
           ],
           "span_m": 0.2,
           "parts": [
