@@ -1421,13 +1421,20 @@ impl StoryLayout {
     }
 
     /// Only the copy scrolls. A new selection starts at the top even if the
-    /// previous card was scrolled to its last paragraph.
+    /// previous card was scrolled to its last paragraph. An optional fixed
+    /// footer (a guide's step navigator) sits between the copy and the primary
+    /// action, so neither can be clipped or covered by the other.
     fn card(self, identity: String, body: El, next: Option<El>) -> El {
+        self.card_with_steps(identity, body, None, next)
+    }
+
+    fn card_with_steps(self, identity: String, body: El, steps: Option<(El, f32)>, next: Option<El>) -> El {
         let indent = if self.compact { 16. } else { 0. };
         let pad = if self.compact { 14. } else { 0. };
         let link_top = self.y - self.top + pad;
         let height = link_top + Self::LINK_H + if self.compact { 12. } else { 0. };
-        let room = (link_top - pad - 5. + if next.is_none() { Self::LINK_H } else { 0. }).max(1.);
+        let reserve = steps.as_ref().map_or(0., |(_, h)| h + 6.);
+        let room = (link_top - pad - 5. - reserve + if next.is_none() { Self::LINK_H } else { 0. }).max(1.);
         let mut card = el()
             .key("reading-card")
             .absolute(self.x - indent, self.top - pad)
@@ -1446,8 +1453,18 @@ impl StoryLayout {
         let body = body.key(identity).max_h(room)
             .scroll(ScrollSpec { stick_bottom: false })
             .on_background_press(|_: &mut AppState| {});
-        card.child(copy.child(body))
-            .children(next.map(|button| button.absolute(indent, link_top)))
+        let mut card = card.child(copy.child(body));
+        if let Some((nav, h)) = steps {
+            card = card.child(
+                col()
+                    .key("guide-steps-holder")
+                    .absolute(indent, link_top - h - 6.)
+                    .size(self.width, h)
+                    .child(nav),
+            );
+        }
+        card.children(next.map(|button| button.absolute(indent, link_top)))
+            .on_background_press(|_: &mut AppState| {})
     }
 }
 
@@ -1645,35 +1662,42 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             content = content.child(scale);
         }
     }
+    let gap = if compact { 6.0 } else { 9.0 };
+    let round_size = if compact { 38.0 } else { 42.0 };
+    let step_size = if compact { 34.0 } else { 38.0 };
+    let toggle_size = if compact { 36.0 } else { 40.0 };
+    let pill_h = if compact { 36.0 } else { 40.0 };
     let zoom_pill = row()
-        .h(40.0)
+        .key("zoom-pill")
+        .h(pill_h)
         .px(1.0)
         .gap(1.0)
         .center_y()
-        .radius(21.0)
+        .radius(pill_h * 0.5)
         .fill(float_fill())
         .backdrop_blur(quality::blur(21.0))
         .border(1.0, rim())
         .child(
-            el().role("button").label("Zoom out").focusable(true).size(38.0, 38.0).center().radius(19.0)
+            el().role("button").label("Zoom out").focusable(true).size(step_size, step_size).center().radius(step_size * 0.5)
                 .hover_fill(Color::srgb(0xfff2e4).alpha(0.10))
                 .child(icon(&MINUS, 18.0).color(Color::srgb(0xccd0d8)))
                 .on_press(|s: &mut AppState, tx: &mut rune::Tx| { crate::body::atlas_zoom(s, false); tx.instant(); }),
         )
         .child(el().w(1.0).h(16.0).fill(Color::srgb(0xcdd8e6).alpha(0.18)))
         .child(
-            el().role("button").label("Zoom in").focusable(true).size(38.0, 38.0).center().radius(19.0)
+            el().role("button").label("Zoom in").focusable(true).size(step_size, step_size).center().radius(step_size * 0.5)
                 .hover_fill(Color::srgb(0xfff2e4).alpha(0.10))
                 .child(icon(&PLUS, 18.0).color(Color::srgb(0xccd0d8)))
                 .on_press(|s: &mut AppState, tx: &mut rune::Tx| { crate::body::atlas_zoom(s, true); tx.instant(); }),
         );
     let recenter = el()
+        .key("recenter-view")
         .role("button")
         .label("Recenter this view")
         .focusable(true)
-        .size(42.0, 42.0)
+        .size(round_size, round_size)
         .center()
-        .radius(21.0)
+        .radius(round_size * 0.5)
         .fill(float_fill())
         .backdrop_blur(quality::blur(21.0))
         .border(1.0, rim())
@@ -1684,11 +1708,27 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let playback = walk.then(|| {
         let paused = s.body.motion_paused;
         btn_round(if paused { &crate::shell::icons::PLAY } else { &crate::shell::icons::PAUSE },
-            if paused { "Play the animation" } else { "Pause the animation" }, 42.,
-            |s| s.body.motion_paused = !s.body.motion_paused)
+            if paused { "Play the animation" } else { "Pause the animation" }, round_size,
+            |s| s.body.motion_paused = !s.body.motion_paused).key("motion-toggle")
     });
-    let controls = row().gap(9.0).center_y().children(playback).child(zoom_pill).child(recenter);
-    let width = if walk { 190. } else { 139. };
+    let mut pager = annotations::pager(s);
+    let has_pager = pager.is_some();
+    let compact_pager = if compact { pager.take() } else { None };
+    let controls = row()
+        .key("view-controls")
+        .gap(gap)
+        .center_y()
+        .children(playback)
+        .children(pager)
+        .child(annotations::toggle(s, toggle_size))
+        .child(zoom_pill)
+        .child(recenter);
+    let width = if compact {
+        toggle_size + (step_size * 2. + 5.) + round_size + gap * 2.
+            + if walk { round_size + gap } else { 0. }
+    } else {
+        181. + if walk { 51. } else { 0. } + if has_pager { 89. } else { 0. }
+    };
     content = content.child(controls);
     if compact {
         // Reference phone layout: ruler on the left and zoom on the right, both resting on
@@ -1698,10 +1738,13 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         if let Some(scale) = scale {
             layer = layer.child(mobile_ruler(w,scale));
         }
-        layer.child(content.absolute(w - 10.0 - width, 0.0))
+        if let Some(pager) = compact_pager {
+            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0, -41.0).child(pager));
+        }
+        layer.child(content.w(width).absolute(w - 10.0 - width, 0.0))
     } else {
         let side = side_inset(w);
-        content.absolute(w - side - width, if inside { h - 114.0 } else { h - 77.0 })
+        content.w(width).absolute(w - side - width, if inside { h - 114.0 } else { h - 77.0 })
     }
 }
 
@@ -2026,14 +2069,30 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         let surface = match shader {
             Ok(Some(shader)) => {
                 #[cfg(target_arch="wasm32")]
-                let tiled=if moving || mesh || photo.is_some() {None} else {
-                    let layer=zoom::tiles::surface(&shader,w,h,cx.env().scale,pace.tier,s.ui.atlas_labels);
-                    if zoom::tiles::pending() {cx.wake_at_unix(cx.unix_ms()+24);}
+                let tiled=if moving || mesh || photo.is_some() {
+                    if photo.is_none() && !mesh && zoom::tiles::slow_mode() {
+                        // A software adapter cannot afford repeated live fragment
+                        // previews; hold the last complete image (or a clean stage)
+                        // while the next tiled frame is prepared.
+                        zoom::tiles::still(w,h).or_else(|| Some(el().size(w,h)))
+                    } else { None }
+                } else {
+                    let layer=zoom::tiles::surface(&shader,w,h,cx.env().scale,pace.tier,s.ui.atlas_labels,z.chain().key,z.current().scene);
+                    if zoom::tiles::pending() {cx.wake_at_unix(cx.unix_ms()+zoom::tiles::wake_ms() as i64);}
                     layer
                 };
                 #[cfg(not(target_arch="wasm32"))]
                 let tiled:Option<El>=None;
-                tiled.unwrap_or_else(||crate::eye::raster_layer(shader,w,h,budget))
+                tiled.unwrap_or_else(|| {
+                    // On a software adapter a full-resolution live fragment
+                    // preview would occupy the CPU graphics queue for minutes.
+                    // Keep a clean stage; the probe and static preview handle it.
+                    #[cfg(target_arch = "wasm32")]
+                    if photo.is_none() && zoom::tiles::slow_mode() {
+                        return el().size(w, h);
+                    }
+                    crate::eye::raster_layer(shader, w, h, budget)
+                })
             }
             Ok(None) => {
                 cx.wake_at_unix(cx.unix_ms()+50);
@@ -2157,6 +2216,8 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     let mut root = el().key("app-root").w_full().h_full().fill(Color::srgb(0x0d0e10)).child(stage);
     if s.ui.clean { return root; }
     root = root.child(top_bar(s, w, compact));
+    let transition = z.dive.is_some() || (mesh && s.body.flight.is_some());
+    annotations::prepare(s, w, h, photo, offset, transition);
     if compact {
         root = root.child(mobile_pills(s,w));
     } else {
@@ -2167,7 +2228,31 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(ladder_card(s, w, h, compact));
     }
     root = root.child(ladder_controls(s, w, h, compact));
-    root = annotations::overlay(root,s,w,h,photo,moving);
+    #[cfg(target_arch = "wasm32")]
+    if !s.ui.clean && photo.is_none() && let Some(fraction) = zoom::tiles::progress() {
+        // A short, quiet bar while a heavy scene frame or annotation pass is prepared;
+        // the old image and the controls stay usable underneath.
+        let width = (w * 0.22).clamp(104., 190.);
+        let label = if z.chain().guide { "Rendering step" } else if s.ui.atlas_labels { "Preparing labels" } else { "Sharpening view" };
+        let bar = col()
+            .key("scene-render-bar")
+            .absolute((w - width) * 0.5, if compact { 86. } else { 90. })
+            .w(width)
+            .gap(5.)
+            .padding(8.)
+            .radius(11.)
+            .fill(float_fill())
+            .border(1., rim())
+            .child(
+                row().w_full().center_y().gap(6.)
+                    .child(el().size(5., 5.).radius(2.5).fill(tint()))
+                    .child(text(format!("{label}  ·  {:.0}%", fraction * 100.)).font(sans(10.8, 520.)).color(ink()).grow(1.))
+            )
+            .child(crate::shell::cards::progress_line(fraction, width - 16., 2., tint()))
+            .inert();
+        root = root.child(bar);
+    }
+    root = annotations::overlay(root,s,w,h,photo,offset,transition);
     if s.ui.sheet.is_none() && !s.ui.atlas_tray {
         root=root.children(location::expanded(z,w,h));
     }
@@ -2258,7 +2343,8 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let z = &s.body.zoom;
     let chain = z.chain();
     let lv = z.current();
-    let mut body = col().w_full().gap(8.0);
+    let layout = StoryLayout::new(w, h);
+    let mut body = col().w_full().gap(if chain.guide { 6.0 } else { 8.0 });
     let station = s.body.focused.as_ref().map(|f|f.station);
     body = body.child(heading(format!("{}  ·  {} / {}", chain.organ, z.level + 1, chain.levels.len())));
     if lv.detail.is_some() {
@@ -2266,16 +2352,19 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             el().role("button").label(caption).focusable(true).min_h(32.).center_y()
                 .child(text(caption).font(sans(13., 545.)).color(tint()))
         };
-        body = body.child(row().gap(18.).center_y()
+        let mut links = row().gap(18.).center_y()
             .child(link(if z.show_detail { "Overview" } else { "Clinical notes" })
                 .expanded(z.show_detail).on_press(|s: &mut AppState| {
                     s.body.zoom.show_detail = !s.body.zoom.show_detail;
                     s.body.zoom.part = None;
-                }))
-            .child(link("Sources").on_press(move |s: &mut AppState| {
-                s.ui.credits_section = crate::shell::content::credits_section_index(chain.sources.unwrap_or("Vision clinic"));
+                }));
+        if let Some(sources) = chain.sources {
+            links = links.child(link("Sources").on_press(move |s: &mut AppState| {
+                s.ui.credits_section = crate::shell::content::credits_section_index(sources);
                 s.open_sheet(SheetKind::Credits);
-            })));
+            }));
+        }
+        body = body.child(links);
     }
     let selected = z.part.and_then(|i| lv.parts.get(i));
     body = body
@@ -2283,12 +2372,61 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .child(
             text(if chain.guide && let Some(part) = selected { part.note }
                 else { station.map_or(if z.show_detail { lv.detail.unwrap_or(lv.text) } else { lv.text },|st|st.text()) })
-                .font(if compact { sans_lh(14.0, 407.0) } else { sans(CARD_TEXT, 407.0).lh(24.32) })
+                .font(if compact { sans_lh(14.0, 407.0) } else { sans(CARD_TEXT, 407.0).lh(if chain.guide { 22.0 } else { 24.32 }) })
                 .color(Color::srgb(0xe5e4e1))
                 .w_full()
                 .wrap(),
         );
-    let layout = StoryLayout::new(w, h);
+    // A guide can be stepped through directly from the right card as well as the rail.
+    // The compact numbered pills are placed in a fixed footer between the scrollable
+    // copy and the primary action, so all steps stay visible and clickable without
+    // covering the CTA. Each button keeps the full "Step N of M: title" accessible name.
+    let mut guide_nav: Option<(El, f32)> = None;
+    if chain.guide {
+        let chip = 22.0;
+        let gap = if layout.compact { 2.0 } else { 3.0 };
+        let count = chain.levels.len();
+        let cols = (((layout.width + gap) / (chip + gap)).floor() as usize).max(1);
+        let rows = count.div_ceil(cols).max(1);
+        let height = 14.0 + 4.0 + rows as f32 * chip + (rows.saturating_sub(1)) as f32 * gap + 1.0;
+        let mut grid = row().key("guide-steps").w_full().gap(gap).flex_wrap();
+        for (i, level) in chain.levels.iter().enumerate() {
+            let active = i == z.level;
+            let title = level.title.to_string();
+            grid = grid.child(
+                el()
+                    .role("button")
+                    .label(format!("Step {} of {}: {}", i + 1, count, title))
+                    .a11y_selected(active)
+                    .focusable(true)
+                    .size(chip, chip)
+                    .center()
+                    .radius(7.0)
+                    .fill(if active { tint().alpha(0.30) } else { Color::srgb(0xfff2e4).alpha(0.055) })
+                    .border(1.0, if active { tint().alpha(0.9) } else { Color::srgb(0xfff2e4).alpha(0.12) })
+                    .hover_fill(Color::srgb(0xfff2e4).alpha(0.14))
+                    .child(
+                        text(format!("{}", i + 1))
+                            .font(sans(if layout.compact { 12.2 } else { 11.2 }, if active { 680. } else { 500. }))
+                            .color(if active { tint() } else { Color::srgb(0xd9d5cf) }),
+                    )
+                    .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                        navigate(s, tx, |s| super::zoom::goto(s, i));
+                    }),
+            );
+        }
+        let nav = col()
+            .w_full()
+            .gap(3.0)
+            .child(
+                text(format!("Steps · {}", count))
+                    .font(sans(10.8, 580.0).tracking(0.07))
+                    .color(tint())
+                    .w_full(),
+            )
+            .child(grid);
+        guide_nav = Some((nav, height));
+    }
     let forward = z.next().map(|next| {
             layout.link("ladder-next", content::fill(caption("rail.explore"),next.title), next.title).on_press(
                 |s: &mut AppState, tx: &mut rune::Tx| {
@@ -2318,7 +2456,7 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
                 .wrap(),
         );
     }
-    layout.card(format!("level-{}-{}-{}-{:?}-{}", z.chain, z.level, z.show_detail, z.part, station.map_or("", |st| st.key.as_str())), body, forward)
+    layout.card_with_steps(format!("level-{}-{}-{}-{:?}-{}", z.chain, z.level, z.show_detail, z.part, station.map_or("", |st| st.key.as_str())), body, guide_nav, forward)
 }
 
 /// Scale bar for a view `span` metres tall drawn `h` pixels high: (label, magnification, bar px).
@@ -2376,13 +2514,18 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     } else if z.chain().guide {
         text(format!("{} / {}", z.level + 1, z.chain().levels.len())).font(sans(12., 500.)).color(tint())
     } else { ruler(w,label,mag,px) };
+    let gap = if compact { 6.0 } else { 9.0 };
+    let round_size = if compact { 38.0 } else { 42.0 };
+    let step_size = if compact { 34.0 } else { 38.0 };
+    let toggle_size = if compact { 36.0 } else { 40.0 };
+    let pill_h = if compact { 36.0 } else { 40.0 };
     let round = |glyph: &'static rune::Icon, label: &'static str| {
         el().role("button")
             .label(label)
             .focusable(true)
-            .size(42.0, 42.0)
+            .size(round_size, round_size)
             .center()
-            .radius(21.0)
+            .radius(round_size * 0.5)
             .fill(float_fill())
             .backdrop_blur(quality::blur(21.0))
             .border(1.0, rim())
@@ -2402,9 +2545,9 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         el().role("button")
             .label(label)
             .focusable(true)
-            .size(38.0, 38.0)
+            .size(step_size, step_size)
             .center()
-            .radius(19.0)
+            .radius(step_size * 0.5)
             .hover_fill(Color::srgb(0xfff2e4).alpha(0.10))
             .child(icon(glyph, 18.0).color(Color::srgb(0xccd0d8)))
             .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
@@ -2420,11 +2563,12 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             })
     };
     let zoom_pill = row()
-        .h(40.0)
+        .key("zoom-pill")
+        .h(pill_h)
         .px(1.0)
         .gap(1.0)
         .center_y()
-        .radius(21.0)
+        .radius(pill_h * 0.5)
         .fill(float_fill())
         .backdrop_blur(quality::blur(21.0))
         .border(1.0, rim())
@@ -2442,25 +2586,41 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         super::zoom::sync(b);
         tx.instant();
     });
-    let controls = row().gap(9.0).center_y()
-        .child(if z.current().photograph.is_some(){el().size(42.,42.)}else{pause})
+    let mut pager = annotations::pager(s);
+    let has_pager = pager.is_some();
+    let compact_pager = if compact { pager.take() } else { None };
+    let controls = row().key("view-controls").gap(gap).center_y()
+        .child(if z.current().photograph.is_some(){el().size(round_size,round_size)}else{pause})
+        .children(pager)
+        .child(annotations::toggle(s, toggle_size))
         .child(zoom_pill).child(recenter);
+    let width = if compact {
+        round_size * 2. + toggle_size + (step_size * 2. + 5.) + gap * 3.
+    } else {
+        232. + if has_pager { 89. } else { 0. }
+    };
     if compact {
         let bottom = h - mobile_card_height(h) - 10.0;
-        return el()
+        let mut layer = el()
             .key("atlas-mobile-controls")
             .absolute(0.0, bottom - 42.0)
             .w(w)
             .h(42.0)
-            .child(mobile_ruler(w,scale))
-            .child(controls.absolute(w - 10.0 - 190.0, 0.0));
+            .child(mobile_ruler(w,scale));
+        if let Some(pager) = compact_pager {
+            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0, -41.0).child(pager));
+        }
+        return layer.child(controls.absolute(w - 10.0 - width, 0.0));
     }
     let side = side_inset(w);
-    col().gap(8.0).items_center().child(scale).child(controls).absolute(w - side - 190.0, h - 114.0)
+    col().w(width).gap(8.0).items_center().child(scale).child(controls).absolute(w - side - width, h - 114.0)
 }
 
 pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     let compact = w < 760.0;
+    if !s.ui.clean {
+        annotations::prepare(s, w, h, None, 0.0, s.body.flight.is_some());
+    }
     let mut stack = root;
     if s.ui.clean {
         if let Some(card) = reading_card(s, w, h) {
@@ -2526,7 +2686,7 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
         }
     }
     stack = stack.child(zoom_controls(s, w, h, compact));
-    stack=annotations::overlay(stack,s,w,h,None,s.body.dragging || s.body.flight.is_some());
+    stack = annotations::overlay(stack, s, w, h, None, 0.0, s.body.flight.is_some());
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {
             stack = stack.child(tip);
@@ -2616,7 +2776,7 @@ mod tests {
         };
         let top = position(&rt).unwrap();
         let forward = rt.find("ladder-next").unwrap();
-        for (i, y) in [744., 722., 693., 665., 642., 619., 608., 608.].into_iter().enumerate() {
+        for (i, y) in [712., 692., 672., 652., 632., 616., 606., 606.].into_iter().enumerate() {
             let phase = match i {
                 0 => rune::TouchPhase::Started,
                 7 => rune::TouchPhase::Ended,
@@ -3503,6 +3663,30 @@ mod tests {
         }
         assert!(!rt.state.body.zoom.active, "Back from the first level leaves the ladder");
         assert_eq!(rt.state.body.only, only, "on the structure it was opened from");
+    }
+
+    /// Guide step pills are present for every step and jump directly to that step,
+    /// both in the heart-flow and knee TKA guides; the compact footer never hides them.
+    #[test]
+    fn guide_step_pills_jump_between_steps() {
+        for (chain, steps, label, index) in [
+            ("heart-flow", 7usize, "Step 4 of 7: Gas exchange in the lungs", 3usize),
+            ("knee-surgery", 16, "Step 16 of 16: Early recovery and follow-up", 15),
+        ] {
+            let mut rt = desktop();
+            let c = zoom::chain_index(chain).unwrap_or_else(|| panic!("{chain} chain"));
+            zoom::jump(&mut rt.state, c, 0);
+            settle(&mut rt);
+            let all: Vec<_> = rt.elements().into_iter()
+                .filter(|e| !e.inert && e.label.as_deref().is_some_and(|l| l.starts_with("Step ") && l.contains(" of ")))
+                .collect();
+            assert_eq!(all.len(), steps, "{chain}: every step pill present");
+            assert!(all.iter().all(|e| e.visible[2] > 0.0 && e.visible[3] > 0.0), "{chain}: every pill has visible geometry");
+            assert_eq!(rt.state.body.zoom.chain, c);
+            rt.click_by_role("button", label);
+            settle(&mut rt);
+            assert_eq!(rt.state.body.zoom.level, index, "{chain}: jumped to {label}");
+        }
     }
 
     #[test]

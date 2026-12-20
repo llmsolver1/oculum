@@ -1,15 +1,21 @@
-//! Labels attach to a visible surface sample, never the projected centre of a
-//! possibly hollow structure. Pack the two margins of the free viewport;
-//! spill crowded or crossing callouts to another page.
+//! Fixed annotation labels and live leaders. Each label's screen rectangle is
+//! packed once for the current view and page; as the anatomy moves, only the
+//! leader endpoint follows the visible surface sample (or its 3D projection
+//! while a procedural scene is in motion).
 use super::*;
 use rune::{LineCap, Shape};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
+};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(in crate::body) struct Anchor {
-    id: usize,
-    point: [f32; 2],
-    area: u32,
-    run: u32,
+    pub(in crate::body) id: usize,
+    pub(in crate::body) point: [f32; 2],
+    pub(in crate::body) area: u32,
+    pub(in crate::body) run: u32,
 }
 
 /// Use the middle of a broad span of the actual ID. Tie-break in favour of
@@ -172,12 +178,34 @@ fn pack(items: &[Item], [left, top, right, bottom]: Rect) -> Vec<Vec<Label>> {
     pages
 }
 
+/// A packed label with a frozen rectangle on screen. `id` is the same stable
+/// identity used by live `Item`s, so changing camera never changes the box.
+#[derive(Clone, Debug)]
+struct Slot {
+    id: usize,
+    name: String,
+    rect: Rect,
+    to: Point,
+}
+struct Layout {
+    key: u64,
+    pages: Vec<Vec<Slot>>,
+}
+struct Plan {
+    count: usize,
+    slots: Vec<Slot>,
+}
+thread_local! {
+    static LAYOUT: RefCell<Option<Layout>> = RefCell::new(None);
+    static PLAN: RefCell<Plan> = RefCell::new(Plan { count: 0, slots: Vec::new() });
+}
+
 fn mesh(b: &Body) -> Vec<Anchor> {
     if !b.current_frame() {
         return vec![];
     }
     thread_local! {
-        static CACHE:std::cell::RefCell<Option<(u64,Vec<Anchor>)>>=const{std::cell::RefCell::new(None)};
+        static CACHE:RefCell<Option<(u64,Vec<Anchor>)>>=const{RefCell::new(None)};
     }
     CACHE.with_borrow_mut(|cache| {
         if let Some((key, data)) = cache
@@ -191,7 +219,13 @@ fn mesh(b: &Body) -> Vec<Anchor> {
     })
 }
 
-fn items(b: &Body, w: f32, h: f32, photo: Option<zoom::photo::View>) -> Vec<Item> {
+fn items(
+    b: &Body,
+    w: f32,
+    h: f32,
+    photo: Option<zoom::photo::View>,
+    offset: f32,
+) -> Vec<Item> {
     if let Some(p) = photo {
         return b
             .zoom
@@ -214,10 +248,11 @@ fn items(b: &Body, w: f32, h: f32, photo: Option<zoom::photo::View>) -> Vec<Item
     let points = if procedural {
         #[cfg(target_arch = "wasm32")]
         {
-            zoom::tiles::visible()
+            zoom::tiles::visible(&b.zoom, w, h, offset)
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let _ = offset;
             Vec::new()
         }
     } else {
@@ -249,21 +284,63 @@ fn items(b: &Body, w: f32, h: f32, photo: Option<zoom::photo::View>) -> Vec<Item
         .collect()
 }
 
-pub(super) fn overlay(
-    mut root: El,
+/// Everything that changes which annotations belong to the view. Camera pose,
+/// animation time and label page are deliberately excluded: those may move a
+/// leader, but never a label rectangle.
+fn layout_key(s: &AppState, w: f32, h: f32, bounds: Rect) -> u64 {
+    let b = &s.body;
+    let mut hash = DefaultHasher::new();
+    w.to_bits().hash(&mut hash);
+    h.to_bits().hash(&mut hash);
+    bounds.map(f32::to_bits).hash(&mut hash);
+    b.active.hash(&mut hash);
+    b.view_key().hash(&mut hash);
+    b.selected.hash(&mut hash);
+    b.atlas_title.hash(&mut hash);
+    b.atlas_parent.hash(&mut hash);
+    b.focused
+        .as_ref()
+        .map(|f| f.station.key.as_str())
+        .hash(&mut hash);
+    b.zoom.active.hash(&mut hash);
+    if b.zoom.active {
+        let z = &b.zoom;
+        z.chain.hash(&mut hash);
+        z.level.hash(&mut hash);
+        z.chain().key.hash(&mut hash);
+        z.current().key.hash(&mut hash);
+        z.current().scene.hash(&mut hash);
+        z.current().photograph.hash(&mut hash);
+    }
+    hash.finish()
+}
+
+fn active_plan(s: &AppState, transition: bool) -> bool {
+    let b = &s.body;
+    s.ui.atlas_labels
+        && s.ui.sheet.is_none()
+        && !s.ui.atlas_tray
+        && !(b.zoom.active && b.zoom.map_open)
+        && !transition
+}
+
+/// Pack the current view once. Later frames reuse those rectangles and only
+/// resolve the live anchor position for each slot.
+pub(super) fn prepare(
     s: &AppState,
     w: f32,
     h: f32,
     photo: Option<zoom::photo::View>,
-    moving: bool,
-) -> El {
-    let b = &s.body;
-    if s.ui.sheet.is_some() || s.ui.atlas_tray || b.zoom.active && b.zoom.map_open {
-        return root;
+    offset: f32,
+    transition: bool,
+) {
+    if !active_plan(s, transition) {
+        PLAN.with_borrow_mut(|p| p.count = 0);
+        return;
     }
+    let b = &s.body;
     let compact = w < 760.;
     let inside = b.zoom.active || b.selected.is_some() || b.only.is_some();
-    let active = s.ui.atlas_labels;
     let [_, _, rail, card] = contrast_area(s, w, h);
     let bottom = if compact {
         h - if inside {
@@ -274,37 +351,6 @@ pub(super) fn overlay(
     } else {
         h - 128.
     };
-    let x = if compact {
-        w - 50.
-    } else {
-        w - side_inset(w) - if inside { 241. } else { 190. }
-    };
-    let y = if compact {
-        bottom - 42.
-    } else if inside {
-        h - 81.
-    } else {
-        h - 77.
-    };
-    let btn = btn_round(
-        &crate::shell::icons::TAG,
-        if active {
-            "Hide annotations"
-        } else {
-            "Show annotations"
-        },
-        40.,
-        |s| s.toggle_view_labels(),
-    )
-    .key("atlas-annotations")
-    .absolute(x, y)
-    .a11y_selected(active)
-    .fill(float_fill())
-    .border(1., if active { tint() } else { rim() });
-    root = root.child(btn);
-    if !active || moving {
-        return root;
-    }
     let top = if compact { 96. } else { 80. };
     let bounds = [
         rail + 7.,
@@ -312,89 +358,82 @@ pub(super) fn overlay(
         card - 7.,
         if compact { bottom - 46. } else { bottom },
     ];
-    let mut entries = items(b, w, h, photo);
-    entries.retain(|e| e.at[0] > 0. && e.at[0] < w && e.at[1] >= 0. && e.at[1] < h);
-    entries.sort_by_key(|e| (std::cmp::Reverse(e.area.ilog2()), e.id));
-    let pages = pack(&entries, bounds);
-    if pages.is_empty() {
-        if !b.zoom.active && b.atlas_system.is_none() && b.only.is_none() {
-            root = root.children(labels_els(s, w, h, compact));
+    let key = layout_key(s, w, h, bounds);
+    let (count, slots) = LAYOUT.with_borrow_mut(|layout| {
+        if layout.as_ref().is_none_or(|l| l.key != key) {
+            let mut entries = items(b, w, h, photo, offset);
+            entries.retain(|e| e.at[0] > 0. && e.at[0] < w && e.at[1] >= 0. && e.at[1] < h);
+            entries.sort_by_key(|e| (std::cmp::Reverse(e.area.ilog2()), e.id));
+            let raw = pack(&entries, bounds);
+            if raw.is_empty() {
+                *layout = None;
+                return (0, Vec::new());
+            }
+            let pages: Vec<Vec<Slot>> = raw
+                .into_iter()
+                .map(|page| {
+                    page.into_iter()
+                        .map(|l| {
+                            let it = &entries[l.index];
+                            Slot {
+                                id: it.id,
+                                name: it.name.clone(),
+                                rect: l.rect,
+                                to: l.to,
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            *layout = Some(Layout { key, pages });
         }
-        return root;
+        let layout = layout.as_ref().unwrap();
+        let count = layout.pages.len();
+        let current = s.ui.annotation_page % count;
+        (count, layout.pages[current].clone())
+    });
+    PLAN.with_borrow_mut(|p| {
+        p.count = count;
+        p.slots = slots;
+    });
+}
+
+pub(super) fn toggle(s: &AppState, size: f32) -> El {
+    let active = s.ui.atlas_labels;
+    btn_round(
+        &crate::shell::icons::TAG,
+        if active {
+            "Hide annotations"
+        } else {
+            "Show annotations"
+        },
+        size,
+        |s| s.toggle_view_labels(),
+    )
+    .key("atlas-annotations")
+    .a11y_selected(active)
+    .fill(float_fill())
+    .border(1., if active { tint() } else { rim() })
+}
+
+pub(super) fn pager(s: &AppState) -> Option<El> {
+    let count = PLAN.with_borrow(|p| p.count);
+    if count <= 1 {
+        return None;
     }
-    let count = pages.len();
     let current = s.ui.annotation_page % count;
-    let mut lines = Shape::new().view_box(w, h);
-    for l in &pages[current] {
-        lines = lines
-            .line(
-                l.from,
-                l.to,
-                3.,
-                LineCap::Round,
-                Color::srgb(0x100d0b).alpha(0.65),
-            )
-            .line(l.from, l.to, 1.25, LineCap::Round, tint());
-    }
-    root = root.child(rune::canvas(lines).absolute(0., 0.).size(w, h).inert());
-    for l in &pages[current] {
-        let it = &entries[l.index];
-        let [x, y, r, d] = l.rect;
-        let id = it.id;
-        let part = it.name.clone();
-        root = root
-            .child(
-                el().absolute(l.from[0] - 3.5, l.from[1] - 3.5)
-                    .size(7., 7.)
-                    .radius(4.)
-                    .border(1., float_fill())
-                    .fill(tint())
-                    .inert(),
-            )
-            .child(
-                el().absolute(x, y)
-                    .size(r - x, d - y)
-                    .px(6.)
-                    .center()
-                    .radius(7.)
-                    .fill(float_fill())
-                    .border(1., rim())
-                    .role("button")
-                    .label(format!("Identify {part}"))
-                    .focusable(true)
-                    .hover_fill(Color::srgb(0x412b27))
-                    .child(
-                        text(part.clone())
-                            .font(sans(11.8, 510.).lh(13.5))
-                            .color(ink())
-                            .w_full()
-                            .wrap_anywhere(),
-                    )
-                    .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
-                        let b = &mut s.body;
-                        if b.zoom.active && b.zoom.current().cut.is_none() {
-                            b.zoom.select(id);
-                        } else if b.zoom.active {
-                            b.spotlight = Some((vec![id], part.clone()));
-                        } else {
-                            atlas_open_part(s, id, None, true);
-                        }
-                        tx.instant();
-                    }),
-            );
-    }
-    if count > 1 {
-        let pager = el()
-            .absolute(x - 86., y + 3.)
-            .size(80., 34.)
-            .radius(16.)
-            .center()
-            .fill(float_fill())
-            .border(1., rim())
+    Some(
+        el()
             .key("annotation-next")
             .role("button")
             .label("Next annotations")
             .focusable(true)
+            .size(80., 34.)
+            .center()
+            .radius(17.)
+            .fill(float_fill())
+            .border(1., rim())
+            .hover_fill(Color::srgb(0x302728))
             .child(
                 text(format!("{} / {}  ›", current + 1, count))
                     .font(sans(12., 530.))
@@ -403,8 +442,102 @@ pub(super) fn overlay(
             .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 s.ui.annotation_page = (current + 1) % count;
                 tx.instant();
-            });
-        root = root.child(pager);
+            }),
+    )
+}
+
+pub(super) fn overlay(
+    mut root: El,
+    s: &AppState,
+    w: f32,
+    h: f32,
+    photo: Option<zoom::photo::View>,
+    offset: f32,
+    transition: bool,
+) -> El {
+    if !active_plan(s, transition) {
+        return root;
+    }
+    let b = &s.body;
+    let compact = w < 760.;
+    let (count, slots) = PLAN.with_borrow(|p| (p.count, p.slots.clone()));
+    if count == 0 {
+        if !b.zoom.active && b.atlas_system.is_none() && b.only.is_none() {
+            root = root.children(labels_els(s, w, h, compact));
+        }
+        return root;
+    }
+    // Latest visible samples: the label boxes above are never recomputed here.
+    let positions: HashMap<usize, Point> = items(b, w, h, photo, offset)
+        .into_iter()
+        .map(|item| (item.id, item.at))
+        .collect();
+    let mut lines = Shape::new().view_box(w, h);
+    let mut markers = Vec::new();
+    for slot in &slots {
+        let Some(&from) = positions.get(&slot.id) else {
+            continue;
+        };
+        if from[0] < -1. || from[0] > w + 1. || from[1] < -1. || from[1] > h + 1. {
+            continue;
+        }
+        lines = lines
+            .line(
+                from,
+                slot.to,
+                3.,
+                LineCap::Round,
+                Color::srgb(0x100d0b).alpha(0.65),
+            )
+            .line(from, slot.to, 1.25, LineCap::Round, tint());
+        markers.push(from);
+    }
+    root = root.child(rune::canvas(lines).absolute(0., 0.).size(w, h).inert());
+    for from in markers {
+        root = root.child(
+            el().absolute(from[0] - 3.5, from[1] - 3.5)
+                .size(7., 7.)
+                .radius(4.)
+                .border(1., float_fill())
+                .fill(tint())
+                .inert(),
+        );
+    }
+    for slot in &slots {
+        let [x, y, r, d] = slot.rect;
+        let id = slot.id;
+        let part = slot.name.clone();
+        root = root.child(
+            el().absolute(x, y)
+                .size(r - x, d - y)
+                .px(6.)
+                .center()
+                .radius(7.)
+                .fill(float_fill())
+                .border(1., rim())
+                .role("button")
+                .label(format!("Identify {part}"))
+                .focusable(true)
+                .hover_fill(Color::srgb(0x412b27))
+                .child(
+                    text(part.clone())
+                        .font(sans(11.8, 510.).lh(13.5))
+                        .color(ink())
+                        .w_full()
+                        .wrap_anywhere(),
+                )
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                    let b = &mut s.body;
+                    if b.zoom.active && b.zoom.current().cut.is_none() {
+                        b.zoom.select(id);
+                    } else if b.zoom.active {
+                        b.spotlight = Some((vec![id], part.clone()));
+                    } else {
+                        atlas_open_part(s, id, None, true);
+                    }
+                    tx.instant();
+                }),
+        );
     }
     root
 }

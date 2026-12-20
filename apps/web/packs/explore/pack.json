@@ -24,7 +24,14 @@
         "myofibril",
         "sarcomere",
         "actin",
-        "myosin"
+        "myosin",
+        "blood-route",
+        "blood-right-fill",
+        "blood-right-eject",
+        "blood-lungs",
+        "blood-left-fill",
+        "blood-left-eject",
+        "blood-cycle"
       ],
       "materials": [
         {
@@ -118,6 +125,46 @@
         {
           "key": "myosin-tail",
           "id": 24
+        },
+        {
+          "key": "deoxygenated-red-cell",
+          "id": 25
+        },
+        {
+          "key": "oxygenated-red-cell",
+          "id": 26
+        },
+        {
+          "key": "plasma-glow",
+          "id": 27
+        },
+        {
+          "key": "alveolar-wall",
+          "id": 28
+        },
+        {
+          "key": "capillary-wall",
+          "id": 29
+        },
+        {
+          "key": "oxygen",
+          "id": 30
+        },
+        {
+          "key": "tricuspid-leaflet",
+          "id": 31
+        },
+        {
+          "key": "mitral-leaflet",
+          "id": 32
+        },
+        {
+          "key": "pulmonary-cusp",
+          "id": 33
+        },
+        {
+          "key": "aortic-cusp",
+          "id": 34
         }
       ]
     }
@@ -409,7 +456,7 @@
             0.1,
             0.1
           ],
-          "span_m": 0.00009,
+          "span_m": 9e-05,
           "parts": [
             {
               "name": "@explore.chain.heart.heart-muscle-cell.myofibrils.name",
@@ -453,7 +500,7 @@
             0.42,
             0.25
           ],
-          "span_m": 0.0000044,
+          "span_m": 4.4e-06,
           "parts": [
             {
               "name": "@explore.chain.heart.myofibril.myofibrils.name",
@@ -492,7 +539,7 @@
             0.1,
             0.1
           ],
-          "span_m": 0.0000022,
+          "span_m": 2.2e-06,
           "parts": [
             {
               "name": "@explore.chain.heart.sarcomere.z-discs.name",
@@ -531,7 +578,7 @@
             -0.3,
             0.0
           ],
-          "span_m": 4e-8,
+          "span_m": 4e-08,
           "parts": [
             {
               "name": "@explore.chain.heart.actin-filament.actin.name",
@@ -570,7 +617,7 @@
             0.0,
             0.0
           ],
-          "span_m": 6e-8,
+          "span_m": 6e-08,
           "parts": [
             {
               "name": "@explore.chain.heart.myosin.myosin-heads.name",
@@ -589,6 +636,9 @@
             }
           ]
         }
+      ],
+      "branches": [
+        "heart-flow"
       ]
     }
   ],

@@ -17,7 +17,7 @@ fn junction(p:vec3f)->vec2f {
     let end=.061*lane.x+.166+.041*sin(3.*lane.x+lane.y);
     let local=bundle-.1415*lane;
     let collagen=max(length(local)-.068,max(q.y-end,-p.y-.972));
-    let gap=.022-muscle;
+    let gap=.010-muscle;
     var h=U2(vec2f(muscle,1.),vec2f(max(collagen,gap),2.));
     let cuff=max(abs(muscle-.009)-.009,max(q.y-y-.168,-.38-q.y+y));
     h=U2(h,vec2f(cuff,3.));

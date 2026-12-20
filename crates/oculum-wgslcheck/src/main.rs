@@ -48,6 +48,8 @@ fn main() {
         if path.contains("/scenes/") {
             let rows = include_str!("../../oculum/src/body/zoom/tiles.wgsl");
             sources.push(format!("{rows}\n{body}"));
+            let probes = include_str!("../../oculum/src/body/zoom/probe.wgsl");
+            sources.push(format!("{probes}\n{body}"));
         }
         if path.ends_with("eye/model.wgsl")
             || path.ends_with("eye/preview.wgsl")

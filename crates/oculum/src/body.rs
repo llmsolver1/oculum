@@ -1458,7 +1458,7 @@ pub(crate) fn cancel_refinement() {zoom::tiles::cancel();}
 
 pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     #[cfg(target_arch="wasm32")]
-    if !b.zoom.active || b.micro.active { zoom::tiles::cancel(); }
+    if !b.zoom.active || b.micro.active { zoom::tiles::clear(); }
     #[cfg(all(target_arch="wasm32",not(feature="review")))]
     if b.overview && !reading && !b.ids.is_empty() && !b.dragging && !b.zoom.dragging && crate::web::page_revealed() {
         thread_local! { static PREPARED: std::cell::Cell<bool> = const {std::cell::Cell::new(false)}; }

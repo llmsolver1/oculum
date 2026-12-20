@@ -207,7 +207,11 @@ mod measured {
         } else {
             DISPLAY.get().tier
         };
-        let ms = [16, 20, 33, 50, 83, 166][tier as usize];
+        // Software WebGPU shares the CPU with the whole UI: a 6 fps animation
+        // cadence keeps strips, labels and input responsive instead of queueing
+        // redraws behind every frame.
+        let mut ms = [16, 20, 33, 50, 83, 166][tier as usize];
+        if super::super::gpu::software() { ms = ms.max(2000); }
         SCHEDULED.set(ms as f64);
         ms
     }

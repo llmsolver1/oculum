@@ -437,7 +437,14 @@ async fn ensure_device() -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     let info=adapter.get_info();
-    SOFTWARE.set(info.device_type==DeviceType::Cpu || info.name.to_ascii_lowercase().contains("swiftshader"));
+    let limits=adapter.limits();
+    let masked=info.name.is_empty() && info.vendor==0 && info.device==0;
+    let name=info.name.to_ascii_lowercase();
+    let software = info.device_type==DeviceType::Cpu
+        || name.contains("swiftshader") || name.contains("llvmpipe") || name.contains("software")
+        || (masked && limits.max_texture_dimension_2d<=8192);
+    SOFTWARE.set(software);
+    crate::perf::mark("gpu-software", if software { 1. } else { 0. });
     let (dev, queue) = adapter
         .request_device(&DeviceDescriptor::default())
         .await

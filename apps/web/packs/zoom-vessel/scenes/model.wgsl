@@ -18,7 +18,7 @@ fn pair_section(p:vec3f)->vec2f {
     d=U2(d,vec2f(smax(abs(radius-0.452)-0.039,edge,0.018)*0.68,4.));
     d=U2(d,vec2f(max(abs(radius-0.409)-0.011,edge-0.008)*0.68,5.));
     // Paired pockets attached at the wall; free edges point toward +z.
-    let base=sqrt(max(0.398*0.398-u.x*u.x,0.));
+    let base=sqrt(max(0.414*0.414-u.x*u.x,0.));
     let h=sat((p.z+0.32)/0.54);
     let cusp=base*(1.-0.68*h*h-0.07*h*sin(3.35*T()));
     let leaflet=max(abs(abs(u.y)-cusp)-0.012,max(abs(p.z+0.05)-0.27,abs(u.x)-0.365));
