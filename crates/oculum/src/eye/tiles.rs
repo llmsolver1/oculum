@@ -33,6 +33,16 @@ struct Scene {
     w: u32,
     h: u32,
 }
+impl Scene {
+    /// Only playback time, clinical phase and its envelope may advance
+    /// while a stationary eye is being drawn in the worker.
+    fn same_shot(mut self, other: Self) -> bool {
+        for i in [1, 24, 26] {
+            self.params[i] = other.params[i];
+        }
+        self == other
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Quality {
     Preview,
@@ -81,6 +91,7 @@ struct View {
     busy: [bool; LANES],
     failed: [bool; LANES],
     moving: bool,
+    playing: bool,
     adjusting: bool,
     budgets: [Option<f32>; 4],
     initial: Option<Scene>,
@@ -198,6 +209,9 @@ impl Frame {
         };
         if scene == self.scene {
             return true;
+        }
+        if v.playing && !v.moving {
+            return self.quality == Quality::Still && scene.same_shot(self.scene);
         }
         // Continuous motion can outrun readback. Permit a recent camera/time
         // or active slider sample, never a different camera, mask or style.
@@ -357,21 +371,22 @@ pub fn surface(
         let section = usize::from(scene.camera == CameraPreset::Section);
         let moving = s.pointer_drag
             || s.auto_rotate
-            || s.scenario_playing
             || s.slider_active
             || s.interact_until > 0.;
         if moving && !v.moving && v.refining {
             worker::cancel();
         }
         v.moving = moving;
+        v.playing = s.scenario_playing && !moving;
         v.adjusting = s.slider_active;
         if v.requested != Some(scene) {
             v.initial = None;
-            if v.refining && v.prefetch != Some(scene) {
+            let tick = v.playing && v.requested.is_some_and(|old| old.same_shot(scene));
+            if v.refining && v.prefetch != Some(scene) && !tick {
                 worker::cancel();
             }
             v.prefetch = None;
-            v.rapid = now - v.last_change < 90;
+            v.rapid = !tick && now - v.last_change < 90;
             v.last_change = now;
             v.requested = Some(scene);
             v.settle = now + 155;
@@ -408,7 +423,9 @@ pub fn surface(
                         | CameraPreset::Orbit
                 );
             let cold = v.budgets[2].is_none();
-            let quality = if current.is_none() {
+            let quality = if v.playing && current.is_none_or(|f| f.quality != Quality::Still) {
+                Some(Quality::Still)
+            } else if current.is_none() {
                 Some(
                     if intact
                         && !v.failed[PREVIEW]
@@ -445,6 +462,7 @@ pub fn surface(
             if let Some(quality) = quality {
                 v.dispatch(scene, quality);
             } else if !v.moving
+                && !v.playing
                 && !v.busy[MODEL]
                 && !v.prepared[1 - section]
                 && current.is_some_and(|f| f.quality == Quality::Still)
@@ -528,7 +546,9 @@ pub fn poll(s: &AppState, tx: &mut Tx) -> bool {
                 Ok(Some(f)) if active && f.wanted(v) && f.scene.camera == s.camera => {
                     // Input can change before Rune calls surface again.
                     if v.requested.is_some_and(|r| {
-                        r.params == params(s, r.params[0])
+                        let latest = Scene { params:params(s,r.params[0]), ..r };
+                        r == latest
+                            || (v.playing && s.scenario_playing && f.quality == Quality::Still && f.scene.same_shot(latest))
                             || (v.moving && f.quality != Quality::Still)
                     }) && !v.frame.as_ref().is_some_and(|old| {
                         (old.scene == f.scene && old.quality >= f.quality)

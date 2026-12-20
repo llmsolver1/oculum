@@ -163,7 +163,14 @@
       "key": "eye",
       "organ": "@zoom-eye.organ",
       "shader": "zoom-eye:model",
-      "branches": ["visual-clinic"],
+      "branches": ["visual-clinic","scotoma"],
+      "sites": {
+        "eyeball":"globe", "visual-pathway":"pathway", "optic-chiasm":"chiasm", "optic-nerve":"nerve",
+        "retina":"retina", "ganglion-cell":"ganglion", "cone-bipolar-cell":"middle",
+        "aii-amacrine-cell":"middle", "bipolar-cell":"middle", "photoreceptor":"outer",
+        "rod-synapse":"synapse", "outer-segment":"segment", "membrane-disc":"segment",
+        "rhodopsin":"segment", "retinal":"segment"
+      },
       "target": {
         "layer": 12,
         "also": [

@@ -35,8 +35,9 @@ one chain share one shader. Rebuild the app to pick up changes.
 5. Put `dive` on the visible surface of the structure the reader will visit
    next. For a section use offsets from `cut.centre` in units of `cut.half`
    along the atlas axes. For an unrelated site or change of orientation use
-   `"crossfade": true` on the level being left. A `guide` chain uses a short
-   dissolve throughout and a step counter in place of a scale bar.
+   `"crossfade": true` on the level being left. A `guide` defaults to a short
+   dissolve between lessons. A registered `child_scale` enables a continuous
+   flight in a guide as well.
    To show a child specimen in place in the parent, give the parent a
    `child_scale` between 0.01 and 1. In `sdf`, map a parent position `p` to
    `(p - parent.dive) / parent.child_scale + child.camera.look` and multiply
@@ -52,6 +53,18 @@ one chain share one shader. Rebuild the app to pick up changes.
    stem, include the image licence and source, and give every part a `landmark`
    of `[x, y, radius]` in fractions of the image side from the upper left.
    The rail, image hit test, panning and magnification use these coordinates.
+8. For eye routes, `sites` maps each level key to a `zoom::location::Site`.
+   The orientation strip follows this value independently of the camera.
+   The missing-spot example uses `choose_field` on the right-eye chart, with
+   four rows in upper right, upper left, lower right, lower left order. With
+   `follows_field` the positive x/y magnitudes of `dive` are reflected into
+   the opposite retinal quadrant. The field signs are in slots 34–35 of the
+   shared shader. The guide's `sources` text key selects its credit section.
+9. Both the Rune fragment pass and the interruptible compute pass call
+   `scene_colour` with the same full-image coordinates. Keep derivatives and
+   fragment-only operations out of `sdf`, `paint` and `tint`. Use `T()` for
+   tissue motion. Camera pan occupies slots 36–37. Slots 60–63 are reserved
+   for full image size, first row and row count during compute rendering.
 
 From the repository root run `cargo run -p oculum-wgslcheck` to validate all
 scene sources with the marcher and `cargo test -p oculum body::zoom` to check

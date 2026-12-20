@@ -56,9 +56,7 @@ pub(crate) fn surface(
     w: f32,
     h: f32,
 ) -> (El, ShaderStatus) {
-    if !playing {
-        params[if cells { 13 } else { 18 }] = 1.;
-    }
+    params[if cells { 13 } else { 18 }] = 1.;
     let camera = if cells {
         CameraPreset::Section
     } else if params[9] == 1. {
@@ -74,8 +72,6 @@ pub(crate) fn surface(
     };
     let quality = if cells {
         Quality::Cells
-    } else if playing {
-        Quality::Moving
     } else {
         Quality::Still
     };
@@ -93,15 +89,7 @@ pub(crate) fn surface(
         f.failed = None;
         let exact = f.shown == Some((chapter, scene));
         if !exact && free && f.pending.is_none() {
-            let budget = if !playing {
-                1_500_000.
-            } else if cells {
-                320_000.
-            } else if camera == CameraPreset::Fundus {
-                360_000.
-            } else {
-                105_000.
-            };
+            let budget = 1_500_000.;
             let scale = (budget / (w * h).max(1.)).sqrt().min(1.);
             f.pending = Some((lane, chapter));
             worker::submit(Frame {

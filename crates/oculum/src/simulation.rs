@@ -598,7 +598,7 @@ pub fn panels(s: &AppState, cx: &mut Cx<AppState>, m: &Metrics) -> (El, El, El) 
         {unreachable!()}
     }else{
         let status=cx.shader_status(&ShaderSpec::new(scene.source));
-        (eye::raster_layer(scene.shader,w,h,if p.playing {600_000.}else{f32::INFINITY}),status)
+        (eye::raster_layer(scene.shader,w,h,f32::INFINITY),status)
     };
     p.covered.set(mobile && s.phone_sheet != 0);
     p.failed.set(status == ShaderStatus::Failed);

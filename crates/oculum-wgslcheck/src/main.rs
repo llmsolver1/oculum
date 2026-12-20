@@ -45,6 +45,10 @@ fn main() {
             body = format!("{legibility}\n{core}\n{body}");
         }
         let mut sources = vec![format!("{PRELUDE}\n{body}")];
+        if path.contains("/scenes/") {
+            let rows = include_str!("../../oculum/src/body/zoom/tiles.wgsl");
+            sources.push(format!("{rows}\n{body}"));
+        }
         if path.ends_with("eye/model.wgsl")
             || path.ends_with("eye/preview.wgsl")
             || path.ends_with("cells/model.wgsl")

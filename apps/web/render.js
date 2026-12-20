@@ -11,8 +11,8 @@ self.onmessage = ({ data }) => {
       return;
     }
     self.postMessage('ready');
-  } else if (data === null) {
-    eye_cancel();
+  } else if (data === null || typeof data === 'number') {
+    eye_cancel(data ?? 0);
   } else {
     eye_job(data);
   }

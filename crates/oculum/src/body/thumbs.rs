@@ -128,7 +128,6 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
         dither: false,
         cutout: true,
         grain: 0.0,
-        adaptive: false,
         view,
         mood: [0.0; 4],
         colors,

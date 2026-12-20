@@ -235,6 +235,7 @@ mod tests {
             "Regional specimens",
             "Bundled interface fonts",
             "Vision clinic",
+            "Missing spot",
         ] {
             assert!(titles.iter().any(|t| t.contains(needle)), "missing `{needle}` in {titles:?}");
         }

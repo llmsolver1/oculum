@@ -144,6 +144,7 @@ pub struct Body {
     tree: tree::Tree,
     flight: Option<Flight>,
     last_frame: f64,
+    pending_tissue: f64,
     muscle: muscles::Explorer,
     bone_opacity: f32,
     opacity: [f32; LAYER_COUNT],
@@ -248,6 +249,7 @@ impl Body {
             tree: Default::default(),
             flight: None,
             last_frame: 0.,
+            pending_tissue: 0.,
             orbit: false,
             muscle: Default::default(),
             bone_opacity: 1.,
@@ -1152,20 +1154,17 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         quality::Activity::Moving
     } else if movie {
         quality::Activity::Movie
-    } else if b.muscle.playing {
-        quality::Activity::LiveMotion
     } else {
-        quality::Activity::Settled { animated: mode.clock }
+        quality::Activity::Settled
     };
     let screen = quality::Screen {
         scale: cx.env().scale,
         handheld,
-        budget_mp: gpu::budget(),
     };
     let mut plan = quality::plan(w, h, screen, activity);
     let pace = quality::cost(true, moving || mode.clock);
-    if b.overview && !b.ids.is_empty() && !movie && !cfg!(feature="review") {
-        pace.cap_mesh(&mut plan,moving,mode.clock);
+    if !b.ids.is_empty() && !movie && !cfg!(feature="review") {
+        pace.cap_mesh(&mut plan,moving);
     }
     let preview = b.preview();
     let mut visible = preview.map_or_else(||b.visible(),|(group,_)|group.to_vec());
@@ -1331,7 +1330,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     // one breathing step. Never while the user is moving the view.
     let sharp = b.size == [plan.width, plan.height] && b.stage == [w, h];
     if complete && !moving && sharp && b.current_frame() && gpu::idle()
-        && (b.key == key || (plan.adaptive && !b.preview_was_last)) {
+        && (b.key == key || (mode.clock && !b.preview_was_last)) {
         if let Some(job) = thumbs::next(b, screen.scale) {
             gpu::submit(job);
             cx.wake_at_unix(now + 16);
@@ -1434,7 +1433,6 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         cutout: false,
         // A close-up of soft tissue reads as a photograph of the specimen: a little grain.
         grain: if studio && !movie && mood[3] >= 0.99 { 0.55 } else { 0.0 },
-        adaptive: plan.adaptive,
         key,
         view,
         mood,
@@ -1449,7 +1447,21 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     }
     cx.wake_at_unix(cx.unix_ms() + 16);
 }
+#[cfg(target_arch="wasm32")]
+pub(crate) fn cancel_refinement() {zoom::tiles::cancel();}
+
 pub fn poll(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
+    #[cfg(target_arch="wasm32")]
+    if !b.zoom.active || b.micro.active { zoom::tiles::cancel(); }
+    #[cfg(all(target_arch="wasm32",not(feature="review")))]
+    if b.overview && !b.ids.is_empty() && !b.dragging && !b.zoom.dragging && crate::web::page_revealed() {
+        thread_local! { static PREPARED: std::cell::Cell<bool> = const {std::cell::Cell::new(false)}; }
+        if !PREPARED.replace(true) {
+            tx.prewarm_shader(rune::ShaderSpec::new(include_str!("body/flight.wgsl")));
+            tx.prewarm_shader(rune::ShaderSpec::new(include_str!("eye/resample.wgsl")));
+        }
+        if b.flight.is_none() && b.zoom.dive.is_none() {zoom::prepare_next(tx);}
+    }
     if b.micro.active {
         return micro::advance(b, t, tx);
     }
@@ -1469,12 +1481,19 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         } else {
             0.016
         };
-        if dt > 0.0 {
-            b.anim_t += dt;
-            b.resp_phase = (b.resp_phase + dt as f32 * 12.0 / 60.0).rem_euclid(1.0);
+        let interval = if b.flight.is_none() && !b.dragging {
+            quality::interval_ms(true).max(33)
+        } else { 16 };
+        b.pending_tissue+=dt;
+        if b.pending_tissue >= interval as f64/1000. {
+            b.anim_t += b.pending_tissue;
+            b.resp_phase = (b.resp_phase + b.pending_tissue as f32 * 12.0 / 60.0).rem_euclid(1.0);
+            b.pending_tissue=0.;
             idle_changed = true;
-            tx.wake_after(std::time::Duration::from_millis(33));
         }
+        tx.wake_after(std::time::Duration::from_millis(interval));
+    } else {
+        b.pending_tissue=0.;
     }
     #[cfg(target_arch = "wasm32")]
     let buffering = film::progress().is_some() && b.muscle.motion.is_some();
@@ -2841,7 +2860,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         let alpha=zoom::overlay(previous);
         let area=atlas::contrast_area(s,w,h);
         let offset=if w>=760. && !s.ui.clean { (area[2]+area[3])/w-1. } else {0.};
-        let (quality,budget)=quality::cost(false,true).scene(true,false,cx.env().scale);
+        let (quality,budget)=quality::cost(false,true).scene(true,cx.env().scale);
         if alpha>0.001 && let Ok(Some(shader))=zoom::shader(previous,w/h.max(1.),quality,offset,area) {
             stage=stage.child(el().absolute(0.,0.).size(w,h).opacity(alpha).inert()
                 .child(crate::eye::raster_layer(shader,w,h,budget)));

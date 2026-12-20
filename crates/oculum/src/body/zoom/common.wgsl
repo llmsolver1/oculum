@@ -14,6 +14,8 @@
 // 26 signed zoom direction | 27..29 focus in outer scene | 30 progress
 // 31 available stage height / window height | 32 vertical offset in NDC
 // 33 registered parent and child occupy a common coordinate system
+// 34..35 worked example field quadrant, in the patient's view (+right, +up)
+// 36..37 scene pan, in fractions of the viewport
 
 struct Mat { albedo: vec3f, wet: f32, sss: f32, glow: f32, bump: f32, freq: f32 }
 
@@ -277,8 +279,8 @@ fn shade(frag: vec2f) -> vec3f {
     var blend = sat(U(4u));
     let aspect = max(U(0u), 0.2);
     var uv = vec2f((frag.x * 2.0 - 1.0) * aspect, 1.0 - frag.y * 2.0);
-    uv.x -= U(21u) * aspect;
-    uv.y -= U(32u);
+    uv.x -= (U(21u)+2.*U(36u)) * aspect;
+    uv.y += 2.*U(37u)-U(32u);
     uv /= select(min(aspect,1.),U(31u),U(31u)>0.);
     // Keep parent tissue behind the incoming geometry until late in the
     // approach. A registered child shares its parent's ray exactly.
@@ -331,9 +333,7 @@ fn sample_offset(k: i32) -> vec2f {
     }
 }
 
-@fragment
-fn fs_main(in: RuneShaderIn) -> @location(0) vec4f {
-    let fw = fwidth(in.uv);
+fn scene_colour(uv:vec2f, fw:vec2f, pos:vec2f) -> vec4f {
     let height = select(clamp(U(0u),0.2,1.0),U(31u),U(31u)>0.);
     pixel_angle = 2.0 * max(fw.y, 1e-5) / (max(U(7u), 0.1)*height);
     // Settled frames take four rotated-grid samples per pixel; moving frames one.
@@ -341,11 +341,16 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4f {
     var c = vec3f(0.0);
     for (var k = cz(); k < n; k++) {
         let off = select(vec2f(0.0), sample_offset(select(k,2*k,n==2)), n > 1);
-        c += shade(in.uv + fw * off);
+        c += shade(uv + fw * off);
     }
     c /= f32(n);
     // Fine grain keeps the dark gradients from banding.
-    let g = (hash2(in.pos.xy) - 0.5) / 255.0;
+    let g = (hash2(pos) - 0.5) / 255.0;
     let area=vec4f(U(22u),U(23u),U(24u),U(25u));
-    return rune_from_srgb(vec4f(atlas_contrast(tonemap(c) + g,in.uv,area), 1.0));
+    return vec4f(atlas_contrast(tonemap(c) + g,uv,area), 1.0);
+}
+
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4f {
+    return rune_from_srgb(scene_colour(in.uv,fwidth(in.uv),in.pos.xy));
 }

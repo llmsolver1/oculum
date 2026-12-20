@@ -15,13 +15,9 @@ const SETTLED_PIXELS: f32 = 3_200_000.;
 const SETTLED_PIXELS_HANDHELD: f32 = 1_600_000.;
 const MOVING_PIXELS: f32 = 600_000.;
 const MOVIE_PIXELS: f32 = 1_500_000.;
-const LIVE_MOTION_PIXELS: f32 = 1_200_000.;
-/// Shaded megapixels for one-off (static) settled frames, and the ceiling of the governor.
+/// Shaded megapixels per settled frame, with or without tissue motion.
 pub(crate) const MAX_BUDGET_MP: f32 = 6.0;
 pub(crate) const MAX_BUDGET_MP_HANDHELD: f32 = 2.4;
-/// Starting point of the governor before any frame time is known.
-pub(crate) const INITIAL_BUDGET_MP: f32 = 4.5;
-const MIN_BUDGET_MP: f32 = 0.9;
 const MAX_SUPERSAMPLE: f32 = 2.0;
 /// Supersample steps: the frame key changes only when quality really changes.
 const SUPERSAMPLE_STEPS: f32 = 8.0;
@@ -35,10 +31,8 @@ pub(crate) enum Activity {
     Moving,
     /// Pre-rendering a cached movement film.
     Movie,
-    /// A muscle movement playing live (no film).
-    LiveMotion,
-    /// At rest. `animated` when breathing keeps redrawing it continuously.
-    Settled { animated: bool },
+    /// Camera at rest. The tissue clock is independent of the sampling plan.
+    Settled,
 }
 
 /// The device the frame is for.
@@ -47,8 +41,6 @@ pub(crate) struct Screen {
     /// Device pixels per logical point.
     pub scale: f32,
     pub handheld: bool,
-    /// Governor budget for animated frames, in shaded megapixels.
-    pub budget_mp: f32,
 }
 
 /// Size of one body frame.
@@ -59,8 +51,6 @@ pub(crate) struct Plan {
     pub height: u32,
     /// Shading supersample per axis (1 = shade at the delivered size).
     pub supersample: f32,
-    /// The frame belongs to a continuous animation and its cost steers the governor.
-    pub adaptive: bool,
 }
 
 #[cfg(test)]
@@ -80,12 +70,20 @@ pub(crate) fn shaded(width: u32, height: u32, supersample: f32, max_side: u32) -
 
 /// Supersample a job may request: rail previews use 3x, stage frames at most 2x.
 pub(crate) fn clamp_supersample(ss: f32) -> f32 {
-    if ss.is_finite() { ss.clamp(1.0, 3.0) } else { 1.0 }
+    if ss.is_finite() {
+        ss.clamp(1.0, 3.0)
+    } else {
+        1.0
+    }
 }
 
-/// Governor ceiling for this device, in shaded megapixels.
+/// Ceiling for this device, in shaded megapixels.
 pub(crate) fn budget_ceiling(handheld: bool) -> f32 {
-    if handheld { MAX_BUDGET_MP_HANDHELD } else { MAX_BUDGET_MP }
+    if handheld {
+        MAX_BUDGET_MP_HANDHELD
+    } else {
+        MAX_BUDGET_MP
+    }
 }
 
 /// Exploration quality follows the camera. Tissue animation is independent:
@@ -111,15 +109,19 @@ pub(super) struct Pace {
 
 impl Pace {
     pub fn observe(&mut self, ms: f64) {
-        if !ms.is_finite() || ms < 4. { return; }
+        if !ms.is_finite() || ms < 4. {
+            return;
+        }
         if ms > 45. {
             self.fast = 0;
             // Reserve the smallest preview for sustained stalls. One
             // expensive pipeline compile alone must not select it.
-            if self.tier>=4 {
-                if ms>145. {self.tier=5;}
+            if self.tier >= 4 {
+                if ms > 145. {
+                    self.tier = 5;
+                }
             } else {
-                self.tier = (self.tier + if ms>100. {2} else {1}).min(4);
+                self.tier = (self.tier + if ms > 100. { 2 } else { 1 }).min(4);
             }
         } else if ms <= 35. {
             self.fast += 1;
@@ -136,39 +138,43 @@ impl Pace {
         [600_000., 390_000., 230_000., 125_000., 68_000., 36_000.][self.tier as usize]
     }
 
-    pub fn cap_mesh(self, plan: &mut Plan, moving: bool, animated: bool) {
-        if !moving && !animated { return; }
+    pub fn cap_mesh(self, plan: &mut Plan, moving: bool) {
+        if !moving {
+            return;
+        }
         let pixels = (plan.width * plan.height) as f32;
-        let cap = self.moving_pixels() * if moving { 1. } else { 6. };
+        let cap = self.moving_pixels();
         if pixels > cap {
             let factor = (cap / pixels).sqrt();
             plan.width = (plan.width as f32 * factor).round().max(1.) as u32;
             plan.height = (plan.height as f32 * factor).round().max(1.) as u32;
         }
-        if animated && self.tier >= 3 { plan.supersample = plan.supersample.min(1.25); }
     }
 
-    pub fn scene(self, moving: bool, animated: bool, density: f32) -> (f32, f32) {
+    pub fn scene(self, moving: bool, density: f32) -> (f32, f32) {
         let dpr2 = density.max(1.).powi(2);
         if moving {
-            let budget = [260_000., 172_000., 103_000., 54_000., 26_000.,14_400.][self.tier as usize];
-            return (if self.tier>=3 {-2.} else {-1.},budget/dpr2);
+            let budget =
+                [260_000., 172_000., 103_000., 54_000., 26_000., 14_400.][self.tier as usize];
+            return (if self.tier >= 3 { -2. } else { -1. }, budget / dpr2);
         }
-        if animated {
-            match self.tier {
-                5 => return (-1., 96_000./dpr2),
-                4 => return (0., 310_000./dpr2),
-                3 => return (0., 680_000./dpr2),
-                2 => return (0.5, 1_280_000./dpr2),
-                1 => return (1., 2_500_000./dpr2),
-                _ => {}
-            }
+        // The animation clock may change how often we draw, never the
+        // resolution or sample count of a settled camera.
+        exploration(false, density)
+    }
+
+    fn presented(&mut self, elapsed: f64, scheduled: f64) {
+        // A throttled background tab commonly ticks at exactly 1 Hz. Also
+        // exclude the intentional delay between animation ticks, otherwise
+        // a slow tier can never recover even on an idle GPU.
+        if (945.0..=1080.).contains(&elapsed) || elapsed >= 5000. {
+            return;
         }
-        exploration(false,density)
+        self.observe((elapsed - (scheduled - 16.).max(0.)).max(4.));
     }
 }
 
-#[cfg(target_arch="wasm32")]
+#[cfg(target_arch = "wasm32")]
 mod measured {
     use super::*;
     use std::cell::Cell;
@@ -177,46 +183,62 @@ mod measured {
         static MESH: Cell<Pace> = Cell::default();
         static LAST: Cell<f64> = const {Cell::new(0.)};
         static ACTIVE: Cell<bool> = const {Cell::new(false)};
+        static SCHEDULED: Cell<f64> = const {Cell::new(0.)};
     }
 
     pub(in crate::body) fn cost(mesh: bool, active: bool) -> Pace {
         ACTIVE.set(active);
         let mut pace = DISPLAY.get();
-        if mesh { pace.tier = pace.tier.max(MESH.get().tier); }
-        else if MESH.get().tier==5 { pace.tier=pace.tier.max(3); }
+        if mesh {
+            pace.tier = pace.tier.max(MESH.get().tier);
+        } else if MESH.get().tier == 5 {
+            pace.tier = pace.tier.max(3);
+        }
         pace
     }
 
-    pub(in crate::body) fn interval_ms() -> u64 {
-        [16,20,24,34,52,96][DISPLAY.get().tier as usize]
+    pub(in crate::body) fn interval_ms(mesh: bool) -> u64 {
+        let tier = if mesh {
+            DISPLAY.get().tier.max(MESH.get().tier)
+        } else {
+            DISPLAY.get().tier
+        };
+        let ms = [16, 20, 33, 50, 83, 166][tier as usize];
+        SCHEDULED.set(ms as f64);
+        ms
     }
 
     pub(crate) fn presented(now: f64) {
-        let before = LAST.replace(if ACTIVE.replace(false) {now} else {0.});
-        let ms = now-before;
-        if before>0. && ms<5000. {
+        let before = LAST.replace(if ACTIVE.replace(false) { now } else { 0. });
+        let ms = now - before;
+        let scheduled = SCHEDULED.replace(0.);
+        if before > 0. {
             let mut pace = DISPLAY.get();
-            pace.observe(ms);
+            pace.presented(ms, scheduled);
             DISPLAY.set(pace);
         }
     }
 
-    pub(in crate::body) fn mesh_frame(ms:f64) {
+    pub(in crate::body) fn mesh_frame(ms: f64) {
         let mut pace = MESH.get();
         pace.observe(ms);
         MESH.set(pace);
-        crate::perf::mark("mesh-pressure",pace.tier as f64);
+        crate::perf::mark("mesh-pressure", pace.tier as f64);
     }
 }
 
-#[cfg(target_arch="wasm32")]
-pub(super) use measured::{cost,interval_ms,mesh_frame};
-#[cfg(target_arch="wasm32")]
+#[cfg(target_arch = "wasm32")]
 pub(crate) use measured::presented;
-#[cfg(not(target_arch="wasm32"))]
-pub(super) fn cost(_:bool,_:bool) -> Pace { Pace::default() }
-#[cfg(not(target_arch="wasm32"))]
-pub(super) fn interval_ms()->u64 { 16 }
+#[cfg(target_arch = "wasm32")]
+pub(super) use measured::{cost, interval_ms, mesh_frame};
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn cost(_: bool, _: bool) -> Pace {
+    Pace::default()
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn interval_ms(_: bool) -> u64 {
+    16
+}
 
 /// Plans the frame for a `w` x `h` point stage.
 pub(crate) fn plan(w: f32, h: f32, screen: Screen, activity: Activity) -> Plan {
@@ -226,34 +248,22 @@ pub(crate) fn plan(w: f32, h: f32, screen: Screen, activity: Activity) -> Plan {
     let device = w * h * density * density;
     // Points to delivered pixels, never above the density and within a pixel cap.
     let fit = |pixels: f32| (pixels / device).sqrt().min(1.0) * density;
-    let (factor, supersample, adaptive) = match activity {
-        Activity::Moving => (fit(MOVING_PIXELS).min(0.5 * density), 1.0, false),
+    let (factor, supersample) = match activity {
+        Activity::Moving => (fit(MOVING_PIXELS).min(0.5 * density), 1.0),
         Activity::Movie => {
             let f = fit(MOVIE_PIXELS);
-            (f, (3_400_000. / (w * h * f * f)).sqrt().clamp(1.0, 1.5), false)
+            (f, (3_400_000. / (w * h * f * f)).sqrt().clamp(1.0, 1.5))
         }
-        Activity::LiveMotion => (fit(LIVE_MOTION_PIXELS).min(0.72 * density), 1.0, false),
-        Activity::Settled { animated } => {
+        Activity::Settled => {
             let f = fit(if screen.handheld {
                 SETTLED_PIXELS_HANDHELD
             } else {
                 SETTLED_PIXELS
             });
-            let ceiling = budget_ceiling(screen.handheld);
-            let budget = if animated {
-                finite(screen.budget_mp, INITIAL_BUDGET_MP).min(ceiling)
-            } else {
-                ceiling
-            };
+            let budget = budget_ceiling(screen.handheld);
             let pixels = w * h * f * f;
-            // Settled frames are always supersampled; a slow GPU lowers the breathing frame
-            // rate rather than the sharpness. The floor eases from 1.5x on coarse screens to
-            // 1.25x on dense ones and never pushes the shaded size past the device ceiling.
-            let dense = ((f - 1.25) / 0.5).clamp(0.0, 1.0);
-            let floor = if screen.handheld { 1.25 } else { 1.5 - 0.25 * dense };
-            let floor = floor.min((ceiling * 1e6 / pixels).sqrt()).max(1.0);
-            let ss = (budget * 1e6 / pixels).sqrt().clamp(floor, MAX_SUPERSAMPLE);
-            (f, (ss * SUPERSAMPLE_STEPS).floor() / SUPERSAMPLE_STEPS, animated)
+            let ss = (budget * 1e6 / pixels).sqrt().clamp(1., MAX_SUPERSAMPLE);
+            (f, (ss * SUPERSAMPLE_STEPS).floor() / SUPERSAMPLE_STEPS)
         }
     };
     let side = |v: f32| (v * factor).round().clamp(1.0, 4096.0) as u32;
@@ -261,27 +271,7 @@ pub(crate) fn plan(w: f32, h: f32, screen: Screen, activity: Activity) -> Plan {
         width: side(w),
         height: side(h),
         supersample,
-        adaptive,
     }
-}
-
-/// Frame-time governor: keeps a breathing body near 25–30 fps by shading fewer
-/// supersamples when frames run long and recovering gradually with headroom, bounded by
-/// the device `ceiling` so a fast phone never winds up past what it may use.
-pub(crate) fn steer(budget_mp: f32, frame_ms: f64, ceiling: f32) -> f32 {
-    let budget = if budget_mp.is_finite() {
-        budget_mp
-    } else {
-        INITIAL_BUDGET_MP
-    };
-    let next = if frame_ms > 55. {
-        budget * 0.85
-    } else if frame_ms < 34. {
-        budget * 1.05
-    } else {
-        budget
-    };
-    next.clamp(MIN_BUDGET_MP, ceiling.max(MIN_BUDGET_MP))
 }
 
 /// What the body view is doing, derived once per frame and shared by rendering, the
@@ -324,32 +314,62 @@ mod tests {
     const DESKTOP: Screen = Screen {
         scale: 1.,
         handheld: false,
-        budget_mp: INITIAL_BUDGET_MP,
     };
-
-    fn settled(animated: bool) -> Activity {
-        Activity::Settled { animated }
-    }
 
     #[test]
     fn overload_drops_work_quickly_and_pause_always_refines() {
-        let mut pace=Pace::default();
-        let high=pace.scene(true,true,2.).1;
-        for ms in [140.,115.] {pace.observe(ms);}
-        assert_eq!(pace.tier,4);
-        assert!(pace.scene(true,true,2.).1 < high/5.);
-        assert_eq!(pace.scene(false,false,2.),exploration(false,2.));
-        let mut frame=plan(1280.,800.,DESKTOP,Activity::Moving);
-        pace.cap_mesh(&mut frame,true,false);
-        assert!(frame.width*frame.height <= 69_000);
-        for _ in 0..11 {pace.observe(16.7);}
-        assert_eq!(pace.tier,4);
-        for _ in 0..37 {pace.observe(16.7);}
-        assert_eq!(pace.tier,0);
-        assert_eq!(pace.scene(true,true,2.).1,high);
-        for _ in 0..3 {pace.observe(380.);}
-        assert_eq!(pace.tier,5);
-        assert_eq!(pace.scene(false,false,1.),exploration(false,1.));
+        let mut pace = Pace::default();
+        let high = pace.scene(true, 2.).1;
+        for ms in [140., 115.] {
+            pace.observe(ms);
+        }
+        assert_eq!(pace.tier, 4);
+        assert!(pace.scene(true, 2.).1 < high / 5.);
+        assert_eq!(pace.scene(false, 2.), exploration(false, 2.));
+        let mut frame = plan(1280., 800., DESKTOP, Activity::Moving);
+        pace.cap_mesh(&mut frame, true);
+        assert!(frame.width * frame.height <= 69_000);
+        for _ in 0..11 {
+            pace.observe(16.7);
+        }
+        assert_eq!(pace.tier, 4);
+        for _ in 0..37 {
+            pace.observe(16.7);
+        }
+        assert_eq!(pace.tier, 0);
+        assert_eq!(pace.scene(true, 2.).1, high);
+        for _ in 0..3 {
+            pace.observe(380.);
+        }
+        assert_eq!(pace.tier, 5);
+        assert_eq!(pace.scene(false, 1.), exploration(false, 1.));
+        for _ in 0..12 {
+            pace.presented(104., 96.);
+        }
+        assert_eq!(
+            pace.tier, 4,
+            "scheduled waits must not trap a device at low quality"
+        );
+        pace.presented(1000., 16.);
+        assert_eq!(pace.tier, 4, "ignore background timer throttling");
+    }
+
+    #[test]
+    fn tissue_load_cannot_reduce_settled_quality() {
+        for tier in 0..=5 {
+            let pace = Pace { tier, fast: 0 };
+            for (w, h, dpr) in [(1280., 800., 1.), (390., 844., 3.), (1920., 1080., 2.)] {
+                assert_eq!(pace.scene(false, dpr), exploration(false, dpr));
+                let screen = Screen {
+                    scale: dpr,
+                    handheld: w < 760.,
+                };
+                let mut live = plan(w, h, screen, Activity::Settled);
+                pace.cap_mesh(&mut live, false);
+                assert_eq!(live, plan(w, h, screen, Activity::Settled));
+                assert!(live.supersample > 1.);
+            }
+        }
     }
 
     #[test]
@@ -364,26 +384,40 @@ mod tests {
 
     #[test]
     fn settled_desktop_frame_is_pixel_exact_and_supersampled() {
-        let p = plan(1018., 785., DESKTOP, settled(false));
-        assert_eq!((p.width, p.height), (1018, 785), "one texel per device pixel");
+        let p = plan(1018., 785., DESKTOP, Activity::Settled);
+        assert_eq!(
+            (p.width, p.height),
+            (1018, 785),
+            "one texel per device pixel"
+        );
         assert_eq!(p.supersample, 2.0);
-        assert!(!p.adaptive);
         assert_eq!(p.shaded(MAX_SIDE), (2036, 1570));
     }
 
     #[test]
     fn hidpi_follows_device_pixels_up_to_the_cap() {
-        let retina = Screen { scale: 2., ..DESKTOP };
-        let p = plan(800., 600., retina, settled(false));
+        let retina = Screen {
+            scale: 2.,
+            ..DESKTOP
+        };
+        let p = plan(800., 600., retina, Activity::Settled);
         assert_eq!((p.width, p.height), (1600, 1200));
         assert!(p.supersample >= 1.25);
         // A large HiDPI screen is capped in delivered pixels, keeping the aspect.
-        let p = plan(1920., 1080., retina, settled(true));
+        let p = plan(1920., 1080., retina, Activity::Settled);
         assert!(p.width as f32 * p.height as f32 <= SETTLED_PIXELS * 1.01);
         let aspect = p.width as f32 / p.height as f32;
         assert!((aspect - 1920. / 1080.).abs() < 0.01);
         // Above 2x the frame stays at 2x.
-        let p = plan(390., 844., Screen { scale: 3., handheld: true, ..DESKTOP }, settled(false));
+        let p = plan(
+            390.,
+            844.,
+            Screen {
+                scale: 3.,
+                handheld: true,
+            },
+            Activity::Settled,
+        );
         assert!(p.width <= 780);
     }
 
@@ -393,23 +427,13 @@ mod tests {
         assert_eq!(p.supersample, 1.0);
         assert!(p.width <= 509 && p.height <= 393, "{p:?}");
         assert!(p.width as f32 * p.height as f32 <= MOVING_PIXELS * 1.01);
-        assert!(!p.adaptive);
     }
 
     #[test]
-    fn breathing_uses_the_governor_but_never_drops_supersampling() {
-        let slow = Screen { budget_mp: MIN_BUDGET_MP, ..DESKTOP };
-        let p = plan(1018., 785., slow, settled(true));
-        assert!(p.adaptive);
-        assert_eq!(p.supersample, 1.5, "floor keeps settled frames antialiased");
-        let fast = Screen { budget_mp: 100., ..DESKTOP };
-        assert_eq!(plan(1018., 785., fast, settled(true)).supersample, 2.0);
-    }
-
-    #[test]
-    fn floor_is_continuous_in_density_and_respects_the_ceiling() {
+    fn supersampling_is_quantised_and_respects_the_ceiling() {
         let shaded_mp = |scale: f32| {
-            let p = plan(1280., 800., Screen { scale, budget_mp: 0.0, ..DESKTOP }, settled(true));
+            let p = plan(1280., 800., Screen { scale, ..DESKTOP }, Activity::Settled);
+            assert_eq!((p.supersample * 8.).fract(), 0.0);
             let (w, h) = p.shaded(MAX_SIDE);
             (w * h) as f32 / 1e6
         };
@@ -418,28 +442,62 @@ mod tests {
             let now = shaded_mp(1.0 + k as f32 * 0.025);
             assert!(now <= MAX_BUDGET_MP * 1.02, "ceiling at step {k}: {now}");
             // Quantisation allows one supersample step (1/8) of change, never a jump.
-            assert!((now - previous).abs() < 0.45 * now.max(previous), "jump at step {k}: {previous} -> {now}");
+            assert!(
+                (now - previous).abs() < 0.45 * now.max(previous),
+                "jump at step {k}: {previous} -> {now}"
+            );
             previous = now;
         }
     }
 
     #[test]
-    fn supersample_is_quantised_so_budget_drift_keeps_the_key() {
-        let a = plan(1018., 785., Screen { budget_mp: 2.70, ..DESKTOP }, settled(true));
-        let b = plan(1018., 785., Screen { budget_mp: 2.72, ..DESKTOP }, settled(true));
-        assert_eq!(a.supersample, b.supersample);
-        assert_eq!((a.supersample * 8.).fract(), 0.0);
-    }
-
-    #[test]
     fn mode_is_shared_by_render_and_clock() {
-        let base = ModeInput { now_ms: 1000, ..Default::default() };
-        assert_eq!(mode(base), Mode { moving: false, clock: true });
-        assert!(mode(ModeInput { moving_until_ms: 1100, ..base }).moving);
-        assert!(!mode(ModeInput { moving_until_ms: 900, ..base }).moving);
-        assert!(!mode(ModeInput { subworkspace: true, ..base }).clock);
-        assert!(!mode(ModeInput { review: true, ..base }).clock);
-        assert!(!mode(ModeInput { sectioned: true, ..base }).clock);
+        let base = ModeInput {
+            now_ms: 1000,
+            ..Default::default()
+        };
+        assert_eq!(
+            mode(base),
+            Mode {
+                moving: false,
+                clock: true
+            }
+        );
+        assert!(
+            mode(ModeInput {
+                moving_until_ms: 1100,
+                ..base
+            })
+            .moving
+        );
+        assert!(
+            !mode(ModeInput {
+                moving_until_ms: 900,
+                ..base
+            })
+            .moving
+        );
+        assert!(
+            !mode(ModeInput {
+                subworkspace: true,
+                ..base
+            })
+            .clock
+        );
+        assert!(
+            !mode(ModeInput {
+                review: true,
+                ..base
+            })
+            .clock
+        );
+        assert!(
+            !mode(ModeInput {
+                sectioned: true,
+                ..base
+            })
+            .clock
+        );
     }
 
     #[test]
@@ -451,8 +509,13 @@ mod tests {
 
     #[test]
     fn degenerate_sizes_and_scales_stay_valid() {
-        for (w, h, scale) in [(0., 0., 1.), (f32::NAN, 10., f32::NAN), (1e6, 1e6, 1.), (5., 5., 0.)] {
-            let p = plan(w, h, Screen { scale, ..DESKTOP }, settled(false));
+        for (w, h, scale) in [
+            (0., 0., 1.),
+            (f32::NAN, 10., f32::NAN),
+            (1e6, 1e6, 1.),
+            (5., 5., 0.),
+        ] {
+            let p = plan(w, h, Screen { scale, ..DESKTOP }, Activity::Settled);
             assert!(p.width >= 1 && p.height >= 1 && p.width <= 4096 && p.height <= 4096);
             let (sw, sh) = p.shaded(MAX_SIDE);
             assert!(sw <= MAX_SIDE && sh <= MAX_SIDE);
@@ -461,23 +524,22 @@ mod tests {
     }
 
     #[test]
-    fn governor_converges_and_stays_bounded() {
-        let mut b = INITIAL_BUDGET_MP;
-        for _ in 0..100 {
-            b = steer(b, 80., MAX_BUDGET_MP);
+    fn idle_pulse_cannot_restart_a_camera_draft() {
+        for paused in [true, false] {
+            for now_ms in [50, 149, 150, 151, 1_000, 20_000] {
+                let state = mode(ModeInput {
+                    paused,
+                    now_ms,
+                    moving_until_ms: 150,
+                    ..Default::default()
+                });
+                assert_eq!(state.moving, now_ms < 150);
+                assert_eq!(state.clock, !paused);
+                for tier in 0..=5 {
+                    let q = Pace { tier, fast: 0 }.scene(state.moving, 1.);
+                    assert_eq!(q.0 > 0.5, now_ms >= 150);
+                }
+            }
         }
-        assert_eq!(b, MIN_BUDGET_MP);
-        for _ in 0..200 {
-            b = steer(b, 10., MAX_BUDGET_MP);
-        }
-        assert_eq!(b, MAX_BUDGET_MP);
-        assert_eq!(steer(3.0, 45., MAX_BUDGET_MP), 3.0, "dead band holds steady");
-        assert_eq!(steer(f32::NAN, 45., MAX_BUDGET_MP), INITIAL_BUDGET_MP);
-        // A phone never winds up past its own ceiling.
-        let mut b = MAX_BUDGET_MP_HANDHELD;
-        for _ in 0..50 {
-            b = steer(b, 5., MAX_BUDGET_MP_HANDHELD);
-        }
-        assert_eq!(b, MAX_BUDGET_MP_HANDHELD);
     }
 }

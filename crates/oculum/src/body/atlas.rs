@@ -5,6 +5,7 @@
 
 use super::*;
 pub(super) mod related;
+mod location;
 use crate::shell::icons::{
     ARROW_RIGHT, BACK, BRAIN_ORGAN, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, CONNECTIVE_ORGAN, EYE_ORGAN,
     FULLSCREEN, GLAND_ORGAN, HEART_ORGAN, HELP, KIDNEY_ORGAN, LAYERS as ICON_LAYERS,
@@ -959,14 +960,28 @@ fn system_view_rail(s: &AppState, w: f32, h: f32) -> El {
     rail_shell(s, w, h, sys.title, content)
 }
 
+/// A reduced-motion jump has no flight to mark its first frame as interactive.
+/// Check the destination so opening a note or closing a map stays sharp.
+fn navigate(s:&mut AppState, tx:&mut rune::Tx, action:impl FnOnce(&mut AppState)) {
+    let position=|s:&AppState| {
+        let z=&s.body.zoom;
+        z.active.then_some((z.chain,z.level))
+    };
+    let before=position(s);
+    action(s);
+    if position(s)!=before {
+        s.body.moving_until=tx.unix_ms()+150;
+    }
+    tx.instant();
+}
+
 /// A rail link in the list face. `action` runs on press.
 fn rail_link(label: impl Into<String>, active: bool, action: impl Fn(&mut AppState) + 'static) -> El {
     rail_item(label.into(), active).on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
         // The row may vanish with the view it opens, so its hover never ends: clear here.
         s.body.spotlight = None;
         s.ui.atlas_tray = false;
-        action(s);
-        tx.instant();
+        navigate(s,tx,&action);
     })
 }
 
@@ -1016,7 +1031,8 @@ fn back_and_home(back: impl Fn(&mut AppState) + 'static) -> El {
     row()
         .gap(14.0)
         .center_y()
-        .child(back_row(caption("rail.back"), false).on_press(back))
+        .child(back_row(caption("rail.back"), false).on_press(
+            move |s:&mut AppState,tx:&mut rune::Tx| navigate(s,tx,&back)))
         .child(
             el().role("button")
                 .label(caption("rail.home"))
@@ -1765,11 +1781,16 @@ fn mobile_pills(s: &AppState, w: f32) -> El {
     let home = b.atlas_system.is_none() && b.only.is_none();
     let mut bar = row().key("atlas-mobile-pills").absolute(10.0, 52.0).w(w - 20.0).center_y().gap(8.0);
     if b.zoom.active {
+        let map=location::button(&b.zoom,w,true);
+        let limit=if map.is_some() {
+            (w - if w<360. {158.}else{180.}).min(w*0.56)
+        }else{w*0.56};
         return bar.child(pill("atlas-home-pill","Back".into(),&BACK,false,None)
-            .on_press(|s:&mut AppState|super::zoom::up(s)))
+            .on_press(|s:&mut AppState,tx:&mut rune::Tx|navigate(s,tx,super::zoom::up)))
             .child(el().grow(1.0))
+            .children(map)
             .child(pill("atlas-system-pill",b.zoom.chain().organ.into(),&ICON_LAYERS,true,Some(s.ui.atlas_tray))
-                .max_w(w*0.56).on_press(toggle_tray));
+                .max_w(limit).on_press(toggle_tray));
     }
     if home {
         return bar.child(
@@ -1958,6 +1979,10 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         ((left + card_x(w)) * 0.5 / w) * 2.0 - 1.0
     };
     let wheel = cx.unix_ms() < s.body.moving_until;
+    let field_centre = if compact && !s.ui.clean {
+        let [_,shift]=mobile_stage(w,h);
+        [w*0.5,(1.-shift)*h*0.5]
+    } else {[(1.+offset)*w*0.5,h*0.5]};
     if wheel { cx.wake_at_unix(s.body.moving_until + 1); }
     let moving = wheel || z.moving() || (super::zoom::uses_mesh(z) && (s.body.dragging || s.body.flight.is_some()));
     let area = contrast_area(s,w,h);
@@ -1971,14 +1996,17 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     });
     let animated = !z.paused && !zoom::calm() && photo.is_none();
     let pace = quality::cost(false,moving || animated);
-    let (quality, budget) = pace.scene(moving && photo.is_none(),animated,cx.env().scale);
+    let (quality, budget) = pace.scene(moving && photo.is_none(),cx.env().scale);
     #[cfg(target_arch="wasm32")]
     if photo.is_none() {
         crate::perf::mark("scene-pressure",pace.tier as f64);
         crate::perf::mark("scene-budget-kpx",(budget*cx.env().scale.powi(2)/1000.) as f64);
+        crate::perf::mark("scene-samples",if quality>0.5 {4.}else{1.});
     }
     let mesh = super::zoom::uses_mesh(z);
     let alpha = super::zoom::overlay(z);
+    #[cfg(target_arch="wasm32")]
+    if moving || mesh || photo.is_some() { zoom::tiles::cancel(); }
     let mut stage = el().key("ladder-stage").absolute(0.0, 0.0).size(w, h).fill(Color::srgb(0x0d0b0a));
     if mesh && !s.body.ids.is_empty() {
         // A section level: the atlas renderer's frame of the cut organ.
@@ -1990,7 +2018,17 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             None => super::zoom::shader(z,w/h.max(1.),quality,offset,area),
         };
         let surface = match shader {
-            Ok(Some(shader)) => crate::eye::raster_layer(shader,w,h,budget),
+            Ok(Some(shader)) => {
+                #[cfg(target_arch="wasm32")]
+                let tiled=if moving || mesh || photo.is_some() {None} else {
+                    let layer=zoom::tiles::surface(&shader,w,h,cx.env().scale,pace.tier);
+                    if zoom::tiles::pending() {cx.wake_at_unix(cx.unix_ms()+24);}
+                    layer
+                };
+                #[cfg(not(target_arch="wasm32"))]
+                let tiled:Option<El>=None;
+                tiled.unwrap_or_else(||crate::eye::raster_layer(shader,w,h,budget))
+            }
             Ok(None) => {
                 cx.wake_at_unix(cx.unix_ms()+50);
                 el().size(w,h).center().child(el().padding(10.).radius(8.).fill(float_fill())
@@ -2012,11 +2050,15 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             match d.phase {
                 Phase::Down => {
                     b.zoom.drag_from = if on_cut { b.angles } else { [b.zoom.yaw, b.zoom.pitch] };
-                    b.zoom.dragging = true;
+                    if d.press_mods().shift && !on_cut && photo.is_none() && !b.zoom.current().choose_field {
+                        d.data=1.;
+                        b.zoom.drag_from=b.zoom.pan;
+                    }
                     if on_cut {
                         b.interrupt();
                     }
                 }
+                Phase::Move if b.zoom.current().choose_field => {}
                 Phase::Move if on_cut => {
                     let rate = (std::f32::consts::PI / (d.w * 0.86).max(1.0)).max(0.0054);
                     b.dragging = true;
@@ -2027,11 +2069,22 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                     b.zoom.yaw = (b.zoom.drag_from[0]-d.dx/side).clamp(-0.45,0.45);
                     b.zoom.pitch = (b.zoom.drag_from[1]-d.dy/side).clamp(-0.45,0.45);
                 }
+                Phase::Move if d.data==1. => {
+                    b.zoom.pan=[b.zoom.drag_from[0]+d.dx/w,b.zoom.drag_from[1]+d.dy/h].map(|v|v.clamp(-0.45,0.45));
+                }
                 Phase::Move => {
                     b.zoom.yaw = b.zoom.drag_from[0] - d.dx * 0.006;
                     b.zoom.pitch = (b.zoom.drag_from[1] + d.dy * 0.005).clamp(-1.0, 1.0);
                 }
                 Phase::Up => {
+                    if b.zoom.current().choose_field && !d.cancelled() && d.dx.hypot(d.dy)<7. {
+                        let x=d.x-field_centre[0];
+                        let y=d.y-field_centre[1];
+                        let side=if compact {mobile_stage(w,h)[0]}else{h.min(w)};
+                        if x.abs().min(y.abs())>3. && x.abs().max(y.abs())<side*0.43*(-b.zoom.zoom).exp() {
+                            b.zoom.select(usize::from(x<0.)+2*usize::from(y>0.));
+                        }
+                    }
                     if let Some(view) = photo && !d.cancelled() && d.dx.hypot(d.dy)<5. {
                         let hit = view.nearest(&b.zoom,d.x,d.y);
                         b.zoom.part = hit.filter(|i| Some(*i) != b.zoom.part);
@@ -2041,9 +2094,40 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                     b.dragging = false;
                 }
             }
+            if d.phase==Phase::Move && !b.zoom.current().choose_field {
+                b.zoom.dragging=true;
+            }
             tx.instant();
         })
+        .on_magnify(move |s: &mut AppState, ev:rune::MagnifyEvent, tx:&mut rune::Tx| {
+            let b=&mut s.body;
+            let scale=(1.+ev.delta).max(0.05);
+            b.moving_until=tx.unix_ms()+150;
+            if let Some(cut)=&b.zoom.current().cut {
+                b.interrupt();
+                b.half=(b.half/scale).clamp(cut.half*0.3,cut.half*2.2);
+            } else {
+                b.zoom.zoom=(b.zoom.zoom-scale.ln()).clamp(-1.3,0.9);
+            }
+            tx.instant();
+            true
+        })
         .on_wheel(move |s: &mut AppState, ev: WheelEvent, tx: &mut rune::Tx| {
+            if ev.touch {
+                let b=&mut s.body;
+                b.moving_until=tx.unix_ms()+150;
+                if let Some(view)=photo {
+                    b.zoom.yaw=(b.zoom.yaw-ev.dx/view.side).clamp(-0.45,0.45);
+                    b.zoom.pitch=(b.zoom.pitch-ev.dy/view.side).clamp(-0.45,0.45);
+                }else if b.zoom.current().cut.is_some() {
+                    b.interrupt();
+                    b.pan_by(ev.dx,ev.dy,w,h);
+                }else if !b.zoom.current().choose_field {
+                    b.zoom.pan=[b.zoom.pan[0]+ev.dx/w,b.zoom.pan[1]+ev.dy/h].map(|v|v.clamp(-0.45,0.45));
+                }
+                tx.instant();
+                return true;
+            }
             let raw = if ev.dy.abs() > 0.01 { ev.dy } else { ev.dx };
             let amount = match ev.ticks {
                 Some(t) if t.abs() > 1e-4 => t * 0.16,
@@ -2071,11 +2155,15 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(mobile_pills(s,w));
     } else {
         root = root.child(ladder_rail(s, w, h));
+        if s.ui.sheet.is_none() { root=root.children(location::button(z,w,false)); }
     }
     if s.ui.sheet.is_none() {
         root = root.child(ladder_card(s, w, h, compact));
     }
     root = root.child(ladder_controls(s, w, h, compact));
+    if s.ui.sheet.is_none() && !s.ui.atlas_tray {
+        root=root.children(location::expanded(z,w,h));
+    }
     if compact && s.ui.atlas_tray { root=root.child(systems_tray(s,w,h)); }
     root
 }
@@ -2098,8 +2186,7 @@ fn ladder_sections(s:&AppState)->Vec<El> {
         .enumerate()
         .map(|(i, p)| {
             rail_link(p.name, z.part == Some(i), move |s: &mut AppState| {
-                let z = &mut s.body.zoom;
-                z.part = if z.part == Some(i) { None } else { Some(i) };
+                s.body.zoom.select(i);
             })
             .on_hover_change(move |s:&mut AppState,inside:bool,tx:&mut rune::Tx| {
                 let z=&mut s.body.zoom;
@@ -2172,8 +2259,8 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
                     s.body.zoom.show_detail = !s.body.zoom.show_detail;
                     s.body.zoom.part = None;
                 }))
-            .child(link("Sources").on_press(|s: &mut AppState| {
-                s.ui.credits_section = crate::shell::content::credits_section_index("Vision clinic");
+            .child(link("Sources").on_press(move |s: &mut AppState| {
+                s.ui.credits_section = crate::shell::content::credits_section_index(chain.sources.unwrap_or("Vision clinic"));
                 s.open_sheet(SheetKind::Credits);
             })));
     }
@@ -2198,11 +2285,7 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let forward = z.next().map(|next| {
             layout.link("ladder-next", content::fill(caption("rail.explore"),next.title), next.title).on_press(
                 |s: &mut AppState, tx: &mut rune::Tx| {
-                    super::zoom::deeper(s);
-                    // A reduced-motion reader can step several times before a
-                    // four-sample frame finishes. Refine after the last press.
-                    s.body.moving_until = tx.unix_ms() + 180;
-                    tx.instant();
+                    navigate(s,tx,super::zoom::deeper);
                 },
             )
     });
@@ -2279,7 +2362,11 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         (super::zoom::view_span(z),if compact {mobile_stage(w,h)[0]} else {h.min(w)})
     };
     let (label, mag, px) = scale_for_span(span, w, extent);
-    let scale = if z.chain().guide {
+    let scale = if z.chain().key=="scotoma" {
+        col().gap(1.).items_center()
+            .child(text(z.field.field()).font(sans(11.,520.)).color(tint()))
+            .child(text(format!("→ {}",z.field.retina())).font(sans(11.,480.)).color(ink()))
+    } else if z.chain().guide {
         text(format!("{} / {}", z.level + 1, z.chain().levels.len())).font(sans(12., 500.)).color(tint())
     } else { ruler(w,label,mag,px) };
     let round = |glyph: &'static rune::Icon, label: &'static str| {
@@ -2339,9 +2426,11 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .child(step("Zoom in", &PLUS, -0.22));
     let recenter = round(&RESTORE, "Recenter this view").on_press(|s: &mut AppState, tx: &mut rune::Tx| {
         let b = &mut s.body;
+        b.moving_until = tx.unix_ms() + 150;
         b.zoom.yaw = 0.0;
         b.zoom.pitch = 0.0;
         b.zoom.zoom = 0.0;
+        b.zoom.pan = [0.;2];
         b.zoom.applied = None;
         super::zoom::sync(b);
         tx.instant();
@@ -2949,7 +3038,7 @@ mod tests {
             atlas_open_system(&mut rt.state,sys);
             atlas_open_group(&mut rt.state,group.clone(),title.clone(),group.first().copied());
             check(&mut rt,"organ");
-            for (key,level) in [("heart","heart-chambers"),("eye","optic-nerve"),("eye","retinal"),
+            for (key,level) in [("heart","heart-chambers"),("eye","optic-nerve"),("eye","retinal"),("scotoma","spot-field"),
                                 ("visual-clinic","right-fundus"),("visual-clinic","antiretinal-antibodies")] {
                 zoom::open_named(&mut rt.state,key,level);
                 check(&mut rt,level);
@@ -3183,10 +3272,64 @@ mod tests {
     }
 
     #[test]
+    fn field_choices_follow_the_opposite_retinal_patch_and_survive_back() {
+        for mobile in [false,true] {
+            let mut rt=if mobile {phone(false)}else{desktop()};
+            zoom::open_named(&mut rt.state,"eye","retina");
+            rt.state.body.zoom.pan=[0.1,-0.16];
+            zoom::jump(&mut rt.state,zoom::chain_index("visual-clinic").unwrap(),4);
+            zoom::jump(&mut rt.state,zoom::chain_index("scotoma").unwrap(),0);
+            settle(&mut rt);
+            let anchor=rt.find("ladder-next").unwrap();
+            let (w,h)=rt.viewport();
+            let centre=if mobile {
+                [w*0.5,(1.-mobile_stage(w,h)[1])*h*0.5]
+            }else{
+                let area=contrast_area(&rt.state,w,h);
+                [(area[2]+area[3])*0.5,h*0.5]
+            };
+            for (dx,dy,expected) in [
+                (50.,-50.,"Inferonasal"),(-50.,-50.,"Inferotemporal"),
+                (50.,50.,"Superonasal"),(-50.,50.,"Superotemporal"),
+            ] {
+                let (x,y)=(centre[0]+dx,centre[1]+dy);
+                rt.pointer_move(x,y);
+                rt.pointer_down(x,y);
+                rt.pointer_up(x,y);
+                settle(&mut rt);
+                assert_eq!(rt.state.body.zoom.field.retina(),expected);
+                assert_eq!(rt.find("ladder-next"),Some(anchor));
+            }
+            rt.click("eye-location");
+            settle(&mut rt);
+            assert!(rt.find("eye-location-map").is_some());
+            zoom::up(&mut rt.state);
+            assert!(!rt.state.body.zoom.map_open && rt.state.body.zoom.level==0);
+            for i in 1..=4 {
+                settle(&mut rt);
+                rt.click("ladder-next");
+                settle(&mut rt);
+                assert_eq!(rt.state.body.zoom.level,i);
+                assert_eq!(rt.state.body.zoom.field.retina(),"Superotemporal");
+            }
+            let json=serde_json::to_string(&atlas_moment(&rt.state.body)).unwrap();
+            atlas_home(&mut rt.state);
+            atlas_restore(&mut rt.state,&serde_json::from_str(&json).unwrap());
+            assert_eq!(rt.state.body.zoom.field.retina(),"Superotemporal");
+            for _ in 0..5 {zoom::up(&mut rt.state);}
+            assert_eq!(rt.state.body.zoom.current().key,"scotoma");
+            zoom::up(&mut rt.state);
+            assert_eq!(rt.state.body.zoom.current().key,"retina");
+            assert_eq!(rt.state.body.zoom.pan,[0.1,-0.16]);
+        }
+    }
+
+    #[test]
     fn direct_entries_go_back_to_the_invoking_system() {
         for (key, label, dest) in [
             ("sensory", "Scotomas and flashes", "scotoma"),
             ("sensory", "Vision clinic", "focus"),
+            ("sensory", "Trace a missing spot", "spot-field"),
             ("muscular", "Muscle fibre", "muscle-fibre"),
             ("immune", "Marrow", "marrow-cavity"),
         ] {

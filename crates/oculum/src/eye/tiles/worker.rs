@@ -26,7 +26,7 @@ thread_local! {
     static OPENED: Cell<f64> = const { Cell::new(0.) };
     static PENDING: [Cell<Option<Frame>>;LANES] = const { [const { Cell::new(None) };LANES] };
     static IN_WORKER: Cell<bool> = const { Cell::new(false) };
-    static CANCELLED: Cell<bool> = const { Cell::new(false) };
+    static CANCELLED: [Cell<bool>; LANES] = const { [const { Cell::new(false) }; LANES] };
 }
 pub(super) fn starting() -> bool {
     !INITIALIZED.get() && !DISABLED.get()
@@ -50,15 +50,18 @@ pub(super) fn check_startup() {
     }
 }
 pub(super) fn cancelled(frame: &Frame) -> bool {
-    if IN_WORKER.get() {
-        return CANCELLED.get() && matches!(frame.quality, Quality::Still | Quality::Moving);
-    }
+    if CANCELLED.with(|lanes|lanes[frame.quality.lane()].get()) {return true;}
+    if IN_WORKER.get() {return false;}
     !playback::busy(frame.quality.lane()) && !VIEW.with_borrow(|v| frame.wanted(v))
 }
 pub(super) fn cancel() {
+    cancel_lane(MODEL);
+}
+pub(super) fn cancel_lane(lane:usize) {
+    CANCELLED.with(|lanes|lanes[lane].set(true));
     CLIENT.with_borrow(|client| {
         if let Some(c) = client {
-            let _ = c.port.post_message(&JsValue::NULL);
+            let _ = c.port.post_message(&JsValue::from(lane as u32));
         }
     });
 }
@@ -168,6 +171,7 @@ fn local(frame: Frame) {
     });
 }
 pub(super) fn submit(mut f: Frame) {
+    CANCELLED.with(|lanes|lanes[f.quality.lane()].set(false));
     prepare();
     if DISABLED.get() {
         local(f);
@@ -203,8 +207,8 @@ pub(super) fn submit(mut f: Frame) {
 }
 
 #[wasm_bindgen]
-pub fn eye_cancel() {
-    CANCELLED.set(true);
+pub fn eye_cancel(lane:usize) {
+    CANCELLED.with(|lanes|if let Some(active)=lanes.get(lane){active.set(true);});
 }
 
 #[wasm_bindgen]
@@ -219,7 +223,7 @@ pub fn eye_job(values: Vec<f32>) {
         3 => Quality::Cells,
         _ => Quality::Still,
     };
-    CANCELLED.set(false);
+    CANCELLED.with(|lanes|lanes[quality.lane()].set(false));
     let (w, h) = (values[36] as u32, values[37] as u32);
     let camera = CameraPreset::ALL
         .get(values[39] as usize)

@@ -607,8 +607,8 @@ fn raster_budget(s: &AppState, cx: &Cx<AppState>, draft: bool, active: bool) -> 
 fn stage(s: &AppState, cx: &mut Cx<AppState>, m: &Metrics) -> El {
     let (aspect, bar_y) = fit_stage(s, m);
     let narrow = m.center_w < 640.;
-    let active = (s.cell_playing && !two_d(s)) || s.pointer_drag || s.auto_rotate || s.interact_until > 0.0;
-    let draft = active;
+    let draft = s.pointer_drag || s.auto_rotate || s.interact_until > 0.0;
+    let active = draft || (s.cell_playing && !two_d(s));
     let budget = raster_budget(s, cx, draft, active);
     #[cfg(target_arch="wasm32")]
     let (surface,status)=crate::eye::tiles::retina::surface(s,cx,m.w,m.main_h,aspect,draft,budget);

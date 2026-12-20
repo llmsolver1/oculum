@@ -101,10 +101,6 @@ pub(crate) fn surface(
     params[..22].copy_from_slice(&crate::cells::params(s, aspect, draft));
     let hover = params[15] as i32;
     params[15] = -1.;
-    let moving = s.pointer_drag || s.auto_rotate || s.interact_until > 0.;
-    if s.cell_playing && !moving {
-        params[13] = 0.;
-    }
     let camera = if flat {
         CameraPreset::Section
     } else {
@@ -117,12 +113,8 @@ pub(crate) fn surface(
         h: h.ceil() as u32,
     };
     let dpi = cx.env().scale.clamp(1., 2.);
-    let scale = if !moving && (flat || !s.cell_playing) {
+    let scale = if !draft {
         dpi.min((3_000_000. / (w * h)).sqrt())
-    } else if !flat && !moving && s.cell_playing {
-        // Keep retinal layers spatially resolved when only circulation moves.
-        // Camera motion alone permits the smaller interactive budgets.
-        dpi.min((1_000_000. / (w * h)).sqrt())
     } else {
         dpi * ((budget.min(2_400_000. / (dpi * dpi)) / (w * h))
             .sqrt()
@@ -134,6 +126,10 @@ pub(crate) fn surface(
     );
     STATE.with_borrow_mut(|r| {
         let now = crate::perf::now();
+        if r.busy && draft && !r.view.moving {
+            worker::cancel_lane(RETINA);
+        }
+        r.view.moving=draft;
         if r.view.requested.is_none_or(|old| !same_view(old, scene)) {
             // Present the selected tab and the loading ring first.
             r.start_at = now + 40.;

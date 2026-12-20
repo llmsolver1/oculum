@@ -28,6 +28,11 @@
   }],
   "explore_chains": [{
     "key":"visual-clinic","organ":"@clinic.name","shader":"zoom-visual-clinic:model","guide":true,
+    "branches":["scotoma"],"sources":"@clinic.name",
+    "sites":{"focus":"globe","fundus":"macula","right-fundus":"right-fundus","left-fundus":"left-fundus",
+      "scotoma":"field","dual-supply":"retina","vasospasm":"plexus","middle-retina":"middle",
+      "photopsia":"vitreous","aura":"cortex","optic-neuropathy":"nerve","autoimmune-retinopathy":"outer",
+      "antiretinal-antibodies":"assay","case-review":"macula"},
     "target":{"layer":12,"stems":["visual symptoms","vision clinic","scotoma"],"priority":6},
     "levels":[
       {"key":"focus","title":"@clinic.focus","body":"@clinic.focus.body","detail":"@clinic.focus.detail","scene":"focus","camera":{"yaw":-0.09,"pitch":0.07,"dist":4.05,"look":[0,0,0]},"dive":[0.86,0,0],"span_m":0.034,

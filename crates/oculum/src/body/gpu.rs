@@ -137,8 +137,6 @@ pub struct Job {
     pub cutout: bool,
     /// Film grain in the delivered frame (organ close-ups), 0 for none.
     pub grain: f32,
-    /// Part of a continuous animation: its cost steers the supersampling budget.
-    pub adaptive: bool,
     pub view: [f32; 24],
     /// Organ close-up look: surround tint (linear RGB) and strength (0 = studio).
     pub mood: [f32; 4],
@@ -153,7 +151,7 @@ thread_local! {
     static BUSY: Cell<bool> = const { Cell::new(false) };
     static FRAME: Cell<Option<Result<Frame,String>>> = const { Cell::new(None) };
     static STARTED: Cell<f64> = const { Cell::new(0.) };
-    static DRAWN: Cell<(f64, bool)> = const { Cell::new((0., false)) };
+    static DRAWN: Cell<f64> = const { Cell::new(0.) };
     /// Packs downloading now (bit per pack).
     static INFLIGHT: Cell<u64> = const { Cell::new(0) };
     /// Downloaded packs waiting for the device to upload them.
@@ -165,16 +163,16 @@ thread_local! {
     static RESIDENT: Cell<u64> = const { Cell::new(0) };
     /// The device was lost: the next job recreates the studio and reloads meshes.
     static LOST: Cell<bool> = const { Cell::new(false) };
-    /// Megapixels shaded per animated frame, steered by measured frame time.
-    static BUDGET: Cell<f32> = const { Cell::new(quality::INITIAL_BUDGET_MP) };
+    static SOFTWARE: Cell<bool> = const { Cell::new(false) };
+}
+pub(super) fn software() -> bool { SOFTWARE.get() }
+pub(super) fn scene_device() -> Option<(Device,Queue)> {
+    if LOST.get() {return None;}
+    GPU.with_borrow(|gpu|gpu.as_ref().map(|g|(g.dev.clone(),g.queue.clone())))
 }
 /// Downloads at once: enough to keep the link busy, few enough that the first packs finish
 /// early instead of all of them finishing late.
 const MAX_INFLIGHT: u32 = 3;
-/// Supersampled megapixels a continuous animation may currently shade per frame.
-pub(super) fn budget() -> f32 {
-    BUDGET.get()
-}
 /// A mesh pack is downloading.
 pub(super) fn loading() -> bool {
     downloading() || !ARRIVED.with_borrow(Vec::is_empty)
@@ -266,7 +264,7 @@ pub fn submit(job: Job) {
             BUSY.set(false);
             return;
         }
-        DRAWN.set((crate::perf::now(), job.adaptive));
+        DRAWN.set(crate::perf::now());
         GPU.with_borrow_mut(|gpu| gpu.as_mut().unwrap().draw(job));
     });
 }
@@ -274,14 +272,10 @@ fn finish(frame: Result<Frame, String>) {
     BUSY.set(false);
     let now = crate::perf::now();
     crate::perf::mark("body-frame", now - STARTED.get());
-    // Animated frames steer the supersampling budget; mesh downloads are excluded.
-    let (drawn, adaptive) = DRAWN.replace((0., false));
+    // Measure rendering and readback only. Slow frames reduce animation cadence.
+    let drawn = DRAWN.replace(0.);
     if drawn>0. && matches!(&frame,Ok(f) if f.tag == Tag::Main) {
         quality::mesh_frame(now-drawn);
-    }
-    if adaptive && drawn > 0. && frame.is_ok() {
-        let ceiling = quality::budget_ceiling(crate::web::handheld());
-        BUDGET.set(quality::steer(BUDGET.get(), now - drawn, ceiling));
     }
     if let Ok(ref f) = frame {
         if super::film::capture(f) {
@@ -442,6 +436,8 @@ async fn ensure_device() -> Result<(), String> {
         .request_adapter(&Default::default())
         .await
         .map_err(|e| e.to_string())?;
+    let info=adapter.get_info();
+    SOFTWARE.set(info.device_type==DeviceType::Cpu || info.name.to_ascii_lowercase().contains("swiftshader"));
     let (dev, queue) = adapter
         .request_device(&DeviceDescriptor::default())
         .await

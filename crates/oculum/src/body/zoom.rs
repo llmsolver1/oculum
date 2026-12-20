@@ -10,8 +10,11 @@ use serde::{Deserialize, Serialize};
 
 const COMMON: &str = concat!(include_str!("legibility.wgsl"), "\n", include_str!("zoom/common.wgsl"));
 pub(super) mod photo;
+pub(super) mod location;
 #[cfg(target_arch = "wasm32")]
 mod stream;
+#[cfg(target_arch="wasm32")]
+pub(super) mod tiles;
 
 /// A ray-marched scene shader as packs see it (section `explore_shaders`): the names of its
 /// scenes in `sdf` case order and of the material ids its `paint` knows. The WGSL itself is
@@ -53,6 +56,10 @@ pub(super) struct ChainDef {
     /// A clinical guide can change scale between cases; its diagrams have no scale bar.
     #[serde(default)]
     pub guide: bool,
+    #[serde(default)]
+    pub sources: Option<Text>,
+    #[serde(default)]
+    pub sites: std::collections::BTreeMap<String,location::Site>,
     /// An illustrated diagram offered from the first level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagram: Option<DiagramLink>,
@@ -120,6 +127,11 @@ pub(super) struct LevelDef {
     /// renderers can follow a single camera in different coordinate systems.
     #[serde(default, skip_serializing_if="Option::is_none")]
     pub child_scale: Option<f32>,
+    /// The retinal focus follows the opposite quadrant of a worked field example.
+    #[serde(default)]
+    pub follows_field: bool,
+    #[serde(default)]
+    pub choose_field: bool,
     /// Height of the resting view in metres, for the scale bar.
     pub span_m: f32,
     pub parts: Vec<PartDef>,
@@ -228,6 +240,9 @@ pub(crate) struct Level {
     pub dive: [f32; 3],
     pub crossfade: bool,
     pub child_scale: Option<f32>,
+    pub site: Option<location::Site>,
+    pub follows_field: bool,
+    pub choose_field: bool,
     /// Height of the resting view in metres, for the scale bar.
     pub span: f32,
     pub parts: Vec<Part>,
@@ -257,6 +272,7 @@ pub(crate) struct Chain {
     pub organ: &'static str,
     pub branches: &'static [String],
     pub guide: bool,
+    pub sources: Option<&'static str>,
     /// Key of the shader, for the compiled-shader cache.
     pub shader: &'static str,
     pub target: &'static Target,
@@ -285,6 +301,9 @@ static EMPTY_LEVEL: Level = Level {
     dive: [0.0; 3],
     crossfade: false,
     child_scale: None,
+    site: None,
+    follows_field: false,
+    choose_field: false,
     span: 1.0,
     parts: Vec::new(),
     cut: None,
@@ -294,6 +313,7 @@ static EMPTY: Chain = Chain {
     organ: "",
     branches: &[],
     guide: false,
+    sources: None,
     shader: "",
     target: &Target {
         layer: usize::MAX,
@@ -370,6 +390,9 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
             dive: lv.dive,
             crossfade: lv.crossfade,
             child_scale: lv.child_scale,
+            site: def.sites.get(&lv.key).copied(),
+            follows_field: lv.follows_field,
+            choose_field:lv.choose_field,
             span: lv.span_m,
             parts: lv
                 .parts
@@ -399,6 +422,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
         organ: text(&def.organ),
         branches: &def.branches,
         guide: def.guide,
+        sources: def.sources.as_ref().map(text),
         shader: &def.shader,
         target: &def.target,
         wgsl,
@@ -467,6 +491,7 @@ pub(crate) struct Dive {
     pub yaw: f32,
     pub pitch: f32,
     pub zoom: f32,
+    pub pan: [f32;2],
 }
 
 #[derive(Default)]
@@ -476,6 +501,8 @@ pub(crate) struct Ladder {
     pub level: usize,
     pub entry: usize,
     pub show_detail: bool,
+    pub field: location::Field,
+    pub map_open: bool,
     parent: Option<Box<Bookmark>>,
     pub dive: Option<Dive>,
     pub time: f32,
@@ -487,11 +514,12 @@ pub(crate) struct Ladder {
     pub pitch: f32,
     pub zoom: f32,
     pub drag_from: [f32; 2],
+    pub pan: [f32;2],
     pub dragging: bool,
     /// The incoming illustration overlays a camera flight on the original mesh.
     pub entering_mesh: bool,
     /// Preserve the user's orbit when following a connection back out.
-    trail: Vec<(usize,[f32;3])>,
+    trail: Vec<(usize,[f32;3],[f32;2])>,
     /// Chosen part of the level (index into `parts`).
     pub part: Option<usize>,
     /// Temporary material highlight; leaving a row restores the selected material.
@@ -527,10 +555,14 @@ pub(super) struct Bookmark {
     chain:String,
     level:String,
     camera:[f32;3],
+    #[serde(default)]
+    pan:[f32;2],
     material:Option<i32>,
     paused:bool,
     #[serde(default)]
     show_detail:bool,
+    #[serde(default)]
+    field:location::Field,
     #[serde(default)]
     entry: Option<String>,
     #[serde(default)]
@@ -542,9 +574,11 @@ impl Bookmark {
             chain:z.chain().key.into(),
             level:z.current().key.into(),
             camera:[z.yaw,z.pitch,z.zoom],
+            pan:z.pan,
             material:z.part.and_then(|i| z.current().parts.get(i)).map(|p|p.id),
             paused:z.paused,
             show_detail:z.show_detail,
+            field:z.field,
             entry:z.chain().levels.get(z.entry).map(|l| l.key.into()),
             parent:z.parent.clone(),
         })
@@ -561,6 +595,8 @@ impl Bookmark {
         z.part=self.material.and_then(|id|z.current().parts.iter().position(|p|p.id==id));
         z.paused=self.paused;
         z.show_detail=self.show_detail;
+        z.field=self.field;
+        z.pan=self.pan.map(|x|if x.is_finite() {x.clamp(-0.45,0.45)}else{0.});
         // A saved camera is already at its destination. An opening animation
         // would temporarily replace its orbit with the default one.
         z.dive=None;
@@ -571,6 +607,24 @@ impl Bookmark {
 }
 
 impl Ladder {
+    pub(super) fn select(&mut self, i:usize) {
+        if self.current().choose_field {
+            if let Some(field) = location::Field::from_row(i) {
+                self.field = field;
+                self.part = Some(i);
+            }
+        } else {
+            self.part = (self.part!=Some(i)).then_some(i);
+        }
+        self.show_detail=false;
+    }
+
+    fn focus(&self,level:&Level)->[f32;3] {
+        let [x,y,z]=level.dive;
+        if !level.follows_field {return level.dive;}
+        let [sx,sy]=self.field.signs();
+        [-sx*x,-sy*y,z]
+    }
     pub(crate) fn chain(&self) -> &'static Chain {
         chains().get(self.chain).unwrap_or(&EMPTY)
     }
@@ -592,12 +646,14 @@ impl Ladder {
             && self.chain().levels[level].photograph.is_none();
         let camera = [self.yaw,self.pitch,self.zoom];
         let mut dest = [0.;3];
+        let mut pan=[0.;2];
         if level == self.level+1 {
-            self.trail.retain(|(index,_)| *index < self.level);
-            self.trail.push((self.level,camera));
+            self.trail.retain(|(index,..)| *index < self.level);
+            self.trail.push((self.level,camera,self.pan));
         } else if level+1 == self.level {
-            if let Some((_,saved)) = self.trail.iter().find(|(i,_)|*i==level) {
+            if let Some((_,saved,offset)) = self.trail.iter().find(|(i,..)|*i==level) {
                 dest = *saved;
+                pan=*offset;
             }
         } else {
             self.trail.clear();
@@ -608,6 +664,7 @@ impl Ladder {
         if let Some(d) = self.dive.filter(|d| d.from==Some(level)) {
             start = 1.-d.t;
             dest = [d.yaw,d.pitch,d.zoom];
+            pan=d.pan;
         }
         self.dive = motion.then_some(Dive {
             from: Some(self.level),
@@ -616,12 +673,16 @@ impl Ladder {
             yaw: self.yaw,
             pitch: self.pitch,
             zoom: self.zoom,
+            pan:self.pan,
         });
         self.level = level;
         [self.yaw,self.pitch,self.zoom] = dest;
+        self.pan=pan;
+        self.dragging=false;
         self.part = None;
         self.hover = None;
         self.show_detail = false;
+        self.map_open = false;
         self.last = 0.;
     }
     pub(crate) fn moving(&self) -> bool {
@@ -694,6 +755,7 @@ pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
         yaw: 0.0,
         pitch: 0.0,
         zoom: 0.0,
+        pan:[0.;2],
     });
     b.phone = phone::Sheet::None;
     b.hover = None;
@@ -722,6 +784,7 @@ pub(crate) fn up(s: &mut AppState) {
     step_up(&mut s.body);
 }
 pub(crate) fn step_up(b: &mut Body) {
+    if std::mem::take(&mut b.zoom.map_open) {return;}
     if station::back(b) {
         return;
     }
@@ -736,6 +799,7 @@ pub(crate) fn step_up(b: &mut Body) {
                 entry: parent.entry.as_ref().and_then(|key| chains()[index].levels.iter().position(|l| l.key == key)).unwrap_or(0),
                 yaw: parent.camera[0], pitch: parent.camera[1], zoom: parent.camera[2],
                 paused: parent.paused, show_detail: parent.show_detail,
+                field: parent.field, pan:parent.pan,
                 parent: parent.parent, saved: z.saved.take(),
                 part: parent.material.and_then(|id| chains()[index].levels[level].parts.iter().position(|p| p.id == id)),
                 ..Default::default()
@@ -787,7 +851,8 @@ pub(crate) fn leave(b: &mut Body) {
         Some(Exit::Scene(Box::new(Ladder {
             active:true, chain:z.chain, level:z.level, time:z.time, yaw:z.yaw,pitch:z.pitch,zoom:z.zoom,
             entering_mesh:true,
-            dive:Some(Dive{from:None,t:1.,up:true,yaw:z.yaw,pitch:z.pitch,zoom:z.zoom}),
+            dive:Some(Dive{from:None,t:1.,up:true,yaw:z.yaw,pitch:z.pitch,zoom:z.zoom,pan:[0.;2]}),
+            pan:z.pan,
             ..Default::default()
         })))
     } else {None};
@@ -943,10 +1008,12 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         return true;
     }
     let mut changed = false;
+    #[cfg(target_arch="wasm32")]
+    {changed |= tiles::poll(tx);}
     let short = z.dive.and_then(|d| d.from).is_some_and(|i| {
         i.abs_diff(z.level) != 1 || z.chain().levels[i.min(z.level)].crossfade
     });
-    let duration = if z.chain().guide || short { 0.29 } else { DIVE_S };
+    let duration = if short || (z.chain().guide && dive_target(z)[0]==0.) { 0.29 } else { DIVE_S };
     if let Some(d) = &mut z.dive {
         d.t += dt / duration;
         #[cfg(target_arch="wasm32")]
@@ -957,9 +1024,16 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     let live = !z.paused && !calm();
-    let interval = quality::interval_ms();
+    let interval = if z.moving() {12} else {quality::interval_ms(false)};
     if live {
-        z.pending_time += dt.min(0.1);
+        z.pending_time += dt.min(0.25);
+        #[cfg(target_arch="wasm32")]
+        if !z.moving() && tiles::pending() {
+            // The readback wakes us when this phase is ready. Accumulate
+            // elapsed time without queuing another full-screen redraw.
+            z.pending_time=z.pending_time.min(0.25);
+            return changed;
+        }
         if z.pending_time>=interval as f32 * 0.001 {
             z.time += z.pending_time;
             z.pending_time=0.;
@@ -967,7 +1041,7 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         }
     }
     if live || z.dive.is_some() {
-        tx.wake_after(std::time::Duration::from_millis(if z.moving() { 12 } else { interval }));
+        tx.wake_after(std::time::Duration::from_millis(interval));
     }
     changed
 }
@@ -1000,11 +1074,12 @@ fn dive_target(z: &Ladder) -> [f32; 5] {
     let Some(d) = z.dive else { return [0.; 5] };
     let Some(i) = d.from else { return [0.; 5] };
     let chain = z.chain();
-    if chain.guide || i.abs_diff(z.level) != 1 { return [0.; 5] }
+    if i.abs_diff(z.level) != 1 { return [0.; 5] }
     let outer = &chain.levels[i.min(z.level)];
     let inner = &chain.levels[i.max(z.level)];
+    if chain.guide && outer.child_scale.is_none() {return [0.;5];}
     if outer.crossfade || outer.cut.is_some() || inner.cut.is_some() { return [0.; 5] }
-    let [x, y, depth] = outer.dive;
+    let [x, y, depth] = z.focus(outer);
     [if d.up { -1. } else { 1. }, x, y, depth, d.t.clamp(0., 1.)]
 }
 
@@ -1081,8 +1156,9 @@ pub(crate) fn cameras(z: &Ladder) -> ([f32; 7], [f32; 7], f32) {
         let delta = inner.yaw+b[0]-yaw0;
         let yaw = yaw0 + delta.sin().atan2(delta.cos())*travel;
         let pitch = (outer.pitch+a[1])*(1.-travel)+(inner.pitch+b[1])*travel;
-        let look = lerp3(outer.look,outer.dive,towards);
-        let local = std::array::from_fn(|j| inner.look[j]+(look[j]-outer.dive[j])/scale);
+        let focus=z.focus(outer);
+        let look = lerp3(outer.look,focus,towards);
+        let local = std::array::from_fn(|j| inner.look[j]+(look[j]-focus[j])/scale);
         let eye = rest(outer,yaw-outer.yaw,pitch-outer.pitch,a[2],factor,look);
         let close = rest(inner,yaw-inner.yaw,pitch-inner.pitch,b[2],factor/ratio,local);
         (eye,close)
@@ -1181,7 +1257,9 @@ pub(crate) fn shader(
         } else { [aspect.clamp(0.2,1.),0.] };
         let registered = z.dive.and_then(|d|d.from)
             .is_some_and(|i| z.chain().levels[i.min(z.level)].child_scale.is_some());
+        let pan = z.dive.map_or(z.pan, |d|std::array::from_fn(|i|d.pan[i]+(z.pan[i]-d.pan[i])*ease(d.t)));
         let params = contrast.into_iter().chain(dive_target(z)).chain(frame).chain([if registered {1.} else {0.}])
+            .chain(z.field.signs()).chain(pan)
             .fold(uniforms(z, aspect, quality, offset), |u, v| u.f32(v));
         ElementShader::new(s).uniforms(params)
     }))
@@ -1190,6 +1268,11 @@ pub(crate) fn shader(
 #[cfg(target_arch = "wasm32")]
 pub(super) fn preload(priority: &[usize]) {
     stream::preload(priority, chains());
+}
+
+#[cfg(target_arch="wasm32")]
+pub(super) fn prepare_next(tx:&mut Tx) {
+    stream::prepare_next(tx);
 }
 
 /// Height of the current view in metres (follows zoom, ignores a dive in progress).
@@ -1218,7 +1301,7 @@ mod tests {
             );
             for (i, lv) in c.levels.iter().enumerate() {
                 if lv.child_scale.is_some() {
-                    assert!(!c.guide && !lv.crossfade && lv.cut.is_none());
+                    assert!(!lv.crossfade && lv.cut.is_none());
                     assert!(c.levels.get(i+1).is_some_and(|child|child.cut.is_none()));
                 }
                 assert!(!lv.title.is_empty() && lv.text.len() > 60, "{} {i}", c.key);
@@ -1241,10 +1324,29 @@ mod tests {
     }
 
     #[test]
+    fn every_selected_field_quadrant_drives_the_registered_camera_and_shader() {
+        let chain=chain_index("scotoma").unwrap();
+        let at=chains()[chain].levels.iter().position(|l|l.follows_field).unwrap();
+        for row in 0..4 {
+            let mut z=Ladder{active:true,chain,..Default::default()};
+            z.select(row);
+            let [x,y]=z.field.signs();
+            z.go(at,false);
+            z.go(at+1,true);
+            let [direction,u,v,_,_]=dive_target(&z);
+            assert_eq!([direction,u,v],[1.,-x*0.26,-y*0.22]);
+            let data=shader(&z,1.6,1.,0.,[0.;4]).unwrap().unwrap().uniform_data().resolve().0;
+            assert_eq!([data[8][2],data[8][3]],[x,y]);
+            z.go(at,true);
+            assert_eq!(&dive_target(&z)[..3],&[-1.,u,v]);
+        }
+    }
+
+    #[test]
     fn interrupted_camera_flights_reverse_without_a_jump() {
         for (index,c) in chains().iter().enumerate() {
             for (i,levels) in c.levels.windows(2).enumerate() {
-                if c.guide || levels[0].crossfade || levels.iter().any(|l|l.cut.is_some()) {continue;}
+                if (c.guide && levels[0].child_scale.is_none()) || levels[0].crossfade || levels.iter().any(|l|l.cut.is_some()) {continue;}
                 for progress in [0.09,0.42,0.56,0.83] {
                     let mut z=Ladder{active:true,chain:index,level:i,yaw:0.21,pitch:-0.17,zoom:0.12,..Default::default()};
                     z.go(i+1,true);
@@ -1544,8 +1646,13 @@ mod tests {
             assert_eq!(chain.levels.len(), def.levels.len());
             for key in chain.branches {
                 let target = &chains()[chain_index(key).expect("missing branch")];
-                assert!(target.branches.is_empty(), "branch cycles are not supported");
+                assert_ne!(target.key,chain.key);
+                for child in target.branches {
+                    let leaf=&chains()[chain_index(child).expect("missing nested guide")];
+                    assert!(leaf.branches.is_empty() && leaf.key!=chain.key, "branch cycle or unsupported depth");
+                }
             }
+            assert!(def.sites.keys().all(|key|chain.levels.iter().any(|l|l.key==key)));
             if chain.guide {
                 assert!(chain.levels.iter().all(|l| l.detail.is_some_and(|text| text.len() > 80)));
             }

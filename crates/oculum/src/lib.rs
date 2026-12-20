@@ -767,6 +767,8 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
         let body_changed = body::poll(&mut s.body, t, tx);
         return body_changed || shell_changed;
     }
+    #[cfg(target_arch="wasm32")]
+    body::cancel_refinement();
     let dt = (t - s.last_clock).clamp(0.0, 0.25);
     s.last_clock = t;
     s.clock = t;
