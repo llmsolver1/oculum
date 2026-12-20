@@ -116,6 +116,10 @@ pub(super) struct LevelDef {
     /// Two neighbouring levels may be separate anatomical sites.
     #[serde(default)]
     pub crossfade: bool,
+    /// Scale of a copy of the next scene embedded at `dive`. The two
+    /// renderers can follow a single camera in different coordinate systems.
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub child_scale: Option<f32>,
     /// Height of the resting view in metres, for the scale bar.
     pub span_m: f32,
     pub parts: Vec<PartDef>,
@@ -223,6 +227,7 @@ pub(crate) struct Level {
     /// The point the camera dives towards on the way to the next level.
     pub dive: [f32; 3],
     pub crossfade: bool,
+    pub child_scale: Option<f32>,
     /// Height of the resting view in metres, for the scale bar.
     pub span: f32,
     pub parts: Vec<Part>,
@@ -279,6 +284,7 @@ static EMPTY_LEVEL: Level = Level {
     look: [0.0; 3],
     dive: [0.0; 3],
     crossfade: false,
+    child_scale: None,
     span: 1.0,
     parts: Vec::new(),
     cut: None,
@@ -340,6 +346,9 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
     };
     let text = |t: &'static Text| reg.text(t);
     let level = |lv: &'static LevelDef| {
+        if lv.child_scale.is_some_and(|s| !s.is_finite() || !(0.01..=1.).contains(&s)) {
+            return None;
+        }
         let photograph = if let Some(name) = &lv.photograph {
             if !def.guide || lv.cut.is_some() || !lv.parts.iter().all(|p| {
                 p.landmark.is_some_and(|[x,y,r]| (0.0..=1.0).contains(&x)
@@ -360,6 +369,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
             look: lv.camera.look,
             dive: lv.dive,
             crossfade: lv.crossfade,
+            child_scale: lv.child_scale,
             span: lv.span_m,
             parts: lv
                 .parts
@@ -444,7 +454,7 @@ impl PartSelector {
 }
 
 /// Seconds a dive between levels takes.
-const DIVE_S: f32 = 0.94;
+const DIVE_S: f32 = 0.64;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Dive {
@@ -469,6 +479,8 @@ pub(crate) struct Ladder {
     parent: Option<Box<Bookmark>>,
     pub dive: Option<Dive>,
     pub time: f32,
+    /// Accumulated tissue time. Camera and input use the display clock.
+    pending_time: f32,
     pub paused: bool,
     /// Orbit offsets from the level's resting camera; `zoom` is log distance.
     pub yaw: f32,
@@ -478,6 +490,8 @@ pub(crate) struct Ladder {
     pub dragging: bool,
     /// The incoming illustration overlays a camera flight on the original mesh.
     pub entering_mesh: bool,
+    /// Preserve the user's orbit when following a connection back out.
+    trail: Vec<(usize,[f32;3])>,
     /// Chosen part of the level (index into `parts`).
     pub part: Option<usize>,
     /// Temporary material highlight; leaving a row restores the selected material.
@@ -570,27 +584,45 @@ impl Ladder {
     /// Move to `level`, diving in or out from where the camera is.
     pub(crate) fn go(&mut self, level: usize, motion: bool) {
         let level = level.min(self.chain().levels.len() - 1);
-        if level == self.level && self.dive.is_none() {
+        if level == self.level {
             return;
         }
         self.entering_mesh = false;
         let motion = motion && self.current().photograph.is_none()
             && self.chain().levels[level].photograph.is_none();
+        let camera = [self.yaw,self.pitch,self.zoom];
+        let mut dest = [0.;3];
+        if level == self.level+1 {
+            self.trail.retain(|(index,_)| *index < self.level);
+            self.trail.push((self.level,camera));
+        } else if level+1 == self.level {
+            if let Some((_,saved)) = self.trail.iter().find(|(i,_)|*i==level) {
+                dest = *saved;
+            }
+        } else {
+            self.trail.clear();
+        }
+        // A Back press during a flight reverses its clock instead of
+        // restarting the camera from the not-yet-reached destination.
+        let mut start = 0.;
+        if let Some(d) = self.dive.filter(|d| d.from==Some(level)) {
+            start = 1.-d.t;
+            dest = [d.yaw,d.pitch,d.zoom];
+        }
         self.dive = motion.then_some(Dive {
             from: Some(self.level),
-            t: 0.0,
+            t: start,
             up: level < self.level,
             yaw: self.yaw,
             pitch: self.pitch,
             zoom: self.zoom,
         });
         self.level = level;
-        self.yaw = 0.0;
-        self.pitch = 0.0;
-        self.zoom = 0.0;
+        [self.yaw,self.pitch,self.zoom] = dest;
         self.part = None;
         self.hover = None;
         self.show_detail = false;
+        self.last = 0.;
     }
     pub(crate) fn moving(&self) -> bool {
         self.dive.is_some() || self.dragging
@@ -719,9 +751,46 @@ pub(crate) fn step_up(b: &mut Body) {
     }
 }
 
+/// A departing view is visual only: navigation, picking and the card already
+/// belong to the destination. It is dropped if another action interrupts it.
+pub(super) enum Exit {
+    Section { plane:i32, at:f32, span:f32, initial:f32 },
+    Scene(Box<Ladder>),
+}
+
+impl Exit {
+    pub(super) fn section(&self,t:f32)->Option<(i32,f32)> {
+        let Self::Section{plane,at,span,initial}=*self else {return None;};
+        Some((plane,at+initial+(span-initial)*ease(t)))
+    }
+
+    pub(super) fn advance(&mut self,t:f32) {
+        if let Self::Scene(z)=self && let Some(d)=z.dive.as_mut() {
+            d.t=1.-t.clamp(0.,1.);
+        }
+    }
+}
+
 /// Closes the ladder, putting back the atlas view it was opened from.
 pub(crate) fn leave(b: &mut Body) {
     b.focused = None;
+    let exit = if calm() || b.ids.is_empty() || b.zoom.level!=0
+        || !b.zoom.saved.as_ref().is_some_and(|s|s.only.is_some() && s.plane==0) {
+        None
+    } else if let Some(cut)=&b.zoom.current().cut {
+        Some(Exit::Section {
+            plane:cut.plane,at:cut.at,span:cut.plane.signum() as f32 * cut.half * 1.35,
+            initial:plane_offset(&b.zoom),
+        })
+    } else if !b.zoom.chain().guide {
+        let z=&b.zoom;
+        Some(Exit::Scene(Box::new(Ladder {
+            active:true, chain:z.chain, level:z.level, time:z.time, yaw:z.yaw,pitch:z.pitch,zoom:z.zoom,
+            entering_mesh:true,
+            dive:Some(Dive{from:None,t:1.,up:true,yaw:z.yaw,pitch:z.pitch,zoom:z.zoom}),
+            ..Default::default()
+        })))
+    } else {None};
     let z = &mut b.zoom;
     z.active = false;
     z.dive = None;
@@ -741,6 +810,7 @@ pub(crate) fn leave(b: &mut Body) {
         b.key = 0;
         if !calm() {
             b.fly_from(from);
+            if let Some(f)=&mut b.flight {f.exit=exit;}
         }
     }
 }
@@ -859,7 +929,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
     let z = &mut b.zoom;
     let dt = if z.last > 0.0 {
-        (t - z.last).clamp(0.0, 0.1) as f32
+        (t - z.last).clamp(0.0, 1.) as f32
     } else {
         0.0
     };
@@ -876,21 +946,28 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
     let short = z.dive.and_then(|d| d.from).is_some_and(|i| {
         i.abs_diff(z.level) != 1 || z.chain().levels[i.min(z.level)].crossfade
     });
-    let duration = if z.chain().guide || short { 0.48 } else { DIVE_S };
+    let duration = if z.chain().guide || short { 0.29 } else { DIVE_S };
     if let Some(d) = &mut z.dive {
         d.t += dt / duration;
+        #[cfg(target_arch="wasm32")]
+        crate::perf::mark("dive-progress",f64::from(d.t.min(1.)));
         if d.t >= 1.0 {
             z.dive = None;
         }
         changed = true;
     }
     let live = !z.paused && !calm();
+    let interval = quality::interval_ms();
     if live {
-        z.time += dt;
-        changed = true;
+        z.pending_time += dt.min(0.1);
+        if z.pending_time>=interval as f32 * 0.001 {
+            z.time += z.pending_time;
+            z.pending_time=0.;
+            changed=true;
+        }
     }
     if live || z.dive.is_some() {
-        tx.wake_after(std::time::Duration::from_millis(30));
+        tx.wake_after(std::time::Duration::from_millis(if z.moving() { 12 } else { interval }));
     }
     changed
 }
@@ -957,17 +1034,15 @@ pub(crate) fn cameras(z: &Ladder) -> ([f32; 7], [f32; 7], f32) {
         return (still, still, 1.0);
     };
     let p = d.t.clamp(0.0, 1.0);
-    let arrive = ease((p - 0.3) / 0.7);
     let Some(from) = d.from.map(|i| &levels[i.min(levels.len() - 1)]) else {
         // Opening: the first level arrives from further out.
         return (
             still,
-            rest(b, 0.0, 0.0, 0.0, 1.0 + (if z.chain().guide { 0.12 } else { 1.25 }) * (1.0 - ease(p)), b.look),
+            rest(b, z.yaw, z.pitch, z.zoom, 1.0 + (if z.chain().guide { 0.12 } else { 1.25 }) * (1.0 - ease(p)), b.look),
             1.0,
         );
     };
     let leave = ease(p / 0.7);
-    let blend = ease((p - 0.32) / 0.4);
     if b.cut.is_some() {
         // Back out to a section: only the scene being left is drawn, shrinking away.
         let a = rest(from, d.yaw, d.pitch, d.zoom, 1.0 + 3.0 * leave, from.look);
@@ -984,35 +1059,42 @@ pub(crate) fn cameras(z: &Ladder) -> ([f32; 7], [f32; 7], f32) {
     if dive_target(z)[0] == 0. {
         return (
             rest(from, d.yaw, d.pitch, d.zoom, 1. + 0.06 * ease(p), from.look),
-            rest(b, 0., 0., 0., 1. + 0.08 * (1. - ease(p)), b.look),
+            rest(b, z.yaw, z.pitch, z.zoom, 1. + 0.08 * (1. - ease(p)), b.look),
             ease(p)
         );
     }
-    if d.up {
-        // Out: the deeper level shrinks away; the shallower one pulls back from its dive point.
-        let a = rest(from, d.yaw, d.pitch, d.zoom, 1.0 + 2.4 * ease(p), from.look);
-        let bb = rest(
-            b,
-            0.0,
-            0.0,
-            0.0,
-            0.31 + 0.69 * arrive,
-            lerp3(b.dive, b.look, ease(p / 0.87)),
-        );
-        (a, bb, blend)
+    let before = [d.yaw,d.pitch,d.zoom];
+    let after = [z.yaw,z.pitch,z.zoom];
+    let (outer,inner,a,b,t) = if d.up {
+        (b,from,after,before,1.-p)
+    } else { (from,b,before,after,p) };
+    let travel = ease(t);
+    let (wide,detail) = if let Some(scale) = outer.child_scale {
+        // Convert a single moving eye and look point into each level's
+        // units. At the handover the highlighted neuron occupies exactly
+        // the same pixels, down to its branches, at any starting orbit.
+        let radius = outer.dist*a[2].exp();
+        let ratio = inner.dist*b[2].exp()*scale/radius;
+        let factor = ratio.powf(travel);
+        let towards = 1.-(1.-travel)*factor.min(1.);
+        let yaw0 = outer.yaw+a[0];
+        let delta = inner.yaw+b[0]-yaw0;
+        let yaw = yaw0 + delta.sin().atan2(delta.cos())*travel;
+        let pitch = (outer.pitch+a[1])*(1.-travel)+(inner.pitch+b[1])*travel;
+        let look = lerp3(outer.look,outer.dive,towards);
+        let local = std::array::from_fn(|j| inner.look[j]+(look[j]-outer.dive[j])/scale);
+        let eye = rest(outer,yaw-outer.yaw,pitch-outer.pitch,a[2],factor,look);
+        let close = rest(inner,yaw-inner.yaw,pitch-inner.pitch,b[2],factor/ratio,local);
+        (eye,close)
     } else {
-        // In: the camera closes on the dive point; the next level grows in from a distance.
-        let a = rest(
-            from,
-            d.yaw,
-            d.pitch,
-            d.zoom,
-            1.0 - 0.69 * leave,
-            lerp3(from.look, from.dive, ease(p / 0.63)),
-        );
-        let bb = rest(b, 0.0, 0.0, 0.0, 1.0 + 2.4 * (1.0 - ease(p)), b.look);
-        (a, bb, blend)
-    }
+        let focus = ease(t/0.68);
+        let factor = 0.235f32.powf(ease(t/0.76));
+        let eye = rest(outer,a[0],a[1],a[2],factor,lerp3(outer.look,outer.dive,1.-(1.-focus)*factor));
+        let close = rest(inner,b[0],b[1],b[2],3.7f32.powf(1.-travel),inner.look);
+        (eye,close)
+    };
+    let blend = smooth(0.38,0.73,t);
+    if d.up { (detail,wide,1.-blend) } else { (wide,detail,blend) }
 }
 
 /// Uniforms for `zoom/common.wgsl` (slot table at the top of that file).
@@ -1092,7 +1174,14 @@ pub(crate) fn shader(
     #[cfg(not(target_arch = "wasm32"))]
     let spec = spec(z.chain)?;
     Ok(spec.map(|s| {
-        let params = contrast.into_iter().chain(dive_target(z))
+        let [w,h,_,_] = contrast;
+        let frame = if w>0. && w<760. && h>0. {
+            let [side, shift] = atlas::mobile_stage(w,h);
+            [side/h,shift]
+        } else { [aspect.clamp(0.2,1.),0.] };
+        let registered = z.dive.and_then(|d|d.from)
+            .is_some_and(|i| z.chain().levels[i.min(z.level)].child_scale.is_some());
+        let params = contrast.into_iter().chain(dive_target(z)).chain(frame).chain([if registered {1.} else {0.}])
             .fold(uniforms(z, aspect, quality, offset), |u, v| u.f32(v));
         ElementShader::new(s).uniforms(params)
     }))
@@ -1128,6 +1217,10 @@ mod tests {
                 c.key
             );
             for (i, lv) in c.levels.iter().enumerate() {
+                if lv.child_scale.is_some() {
+                    assert!(!c.guide && !lv.crossfade && lv.cut.is_none());
+                    assert!(c.levels.get(i+1).is_some_and(|child|child.cut.is_none()));
+                }
                 assert!(!lv.title.is_empty() && lv.text.len() > 60, "{} {i}", c.key);
                 assert!(lv.parts.len() >= 2, "{}: {}", c.key, lv.title);
                 assert!(lv.dist > 0.5 && lv.span > 0.0, "{}: {}", c.key, lv.title);
@@ -1148,6 +1241,55 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_camera_flights_reverse_without_a_jump() {
+        for (index,c) in chains().iter().enumerate() {
+            for (i,levels) in c.levels.windows(2).enumerate() {
+                if c.guide || levels[0].crossfade || levels.iter().any(|l|l.cut.is_some()) {continue;}
+                for progress in [0.09,0.42,0.56,0.83] {
+                    let mut z=Ladder{active:true,chain:index,level:i,yaw:0.21,pitch:-0.17,zoom:0.12,..Default::default()};
+                    z.go(i+1,true);
+                    z.dive.as_mut().unwrap().t=progress;
+                    let (a,b,t)=cameras(&z);
+                    z.go(i,true);
+                    let (c0,d,u)=cameras(&z);
+                    assert!((1.-u-t).abs()<2e-6);
+                    for j in 0..7 {
+                        assert!((a[j]-d[j]).abs()<1e-5 && (b[j]-c0[j]).abs()<1e-5,"{} {}",c.key,i);
+                    }
+                    assert_eq!([z.yaw,z.pitch,z.zoom],[0.21,-0.17,0.12]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn dump_flight_uniforms() {
+        let mut rows = Vec::new();
+        for (index,c) in chains().iter().enumerate() {
+            for (i,level) in c.levels.iter().enumerate() {
+                if level.child_scale.is_none() {continue;}
+                let mut z=Ladder{active:true,chain:index,level:i,time:0.18,..Default::default()};
+                for (destination,back) in [(i+1,false),(i,true)] {
+                    z.dive=None;
+                    z.go(destination,true);
+                    let mut frames=Vec::new();
+                    for t in [0.,0.23,0.4,0.53,0.66,0.82,1.] {
+                        z.dive.as_mut().unwrap().t=t;
+                        let source=shader(&z,1.6,-1.,0.,[0.;4]).unwrap().unwrap();
+                        let (params,_)=source.uniform_data().resolve();
+                        frames.push(serde_json::json!({"t":t,"data":params}));
+                    }
+                    rows.push(serde_json::json!({"chain":c.key,"title":level.title,"back":back,"frames":frames}));
+                }
+            }
+        }
+        let out=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/flight-uniforms.json");
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        std::fs::write(out,serde_json::to_vec(&rows).unwrap()).unwrap();
+    }
+
+    #[test]
     fn adjacent_levels_share_the_authored_focus_in_both_directions() {
         let eye = chain_index("eye").unwrap();
         let retina = chains()[eye].levels.iter().position(|v| v.key=="retina").unwrap();
@@ -1162,13 +1304,18 @@ mod tests {
         assert_eq!(dive_target(&z)[0], 1.);
         assert_eq!(&dive_target(&z)[1..4], &focus);
         z.dive.as_mut().unwrap().t = 0.7;
-        for (&a,b) in cameras(&z).0[4..].iter().zip(focus) {
-            assert!((a-b).abs() < 1e-6);
+        let (outer,inner,_) = cameras(&z);
+        let scale = z.chain().levels[retina].child_scale.unwrap();
+        let look = z.current().look;
+        for i in 0..6 {
+            let j = i%3;
+            let world = focus[j]+scale*(inner[1+i]-look[j]);
+            assert!((outer[1+i]-world).abs()<2e-6);
         }
         z.dive.as_mut().unwrap().t = 1.;
         let end = cameras(&z).1;
         z.dive = None;
-        assert_eq!(cameras(&z).1, end);
+        for (x,y) in cameras(&z).1.into_iter().zip(end) { assert!((x-y).abs()<1e-5); }
         z.go(retina, true);
         assert_eq!(dive_target(&z)[0], -1.);
         assert_eq!(&dive_target(&z)[1..4], &focus);
@@ -1178,6 +1325,23 @@ mod tests {
         assert_eq!(dive_target(&z), [0.;5], "non-adjacent jump");
         z.go(9, false);
         assert!(z.dive.is_none(), "reduced motion");
+    }
+
+    #[test]
+    fn leaving_the_chambers_retracts_the_plane_without_delaying_navigation() {
+        let mut s=AppState::new();
+        s.body.ids=vec![0;4];
+        s.body.only=Some(vec![2,3,4]);
+        open(&mut s,chain_index("heart").unwrap());
+        s.body.flight=None;
+        s.body.zoom.dive=None;
+        let plane=s.body.zoom.current().cut.as_ref().unwrap();
+        up(&mut s);
+        assert_eq!(s.body.plane,0);
+        assert!(!s.body.zoom.active);
+        let exit=s.body.flight.as_ref().unwrap().exit.as_ref().unwrap();
+        assert_eq!(exit.section(0.),Some((plane.plane,plane.at)));
+        assert!(exit.section(1.).unwrap().1>plane.at+plane.half);
     }
 
     #[test]

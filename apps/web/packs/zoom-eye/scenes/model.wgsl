@@ -164,13 +164,14 @@ fn retinal_block(p:vec3f)->vec2f {
     let arbor=sd_cap(split,centre,vec3f(0.011,-0.507,0.),0.021);
     let tree=sd_cap(split,vec3f(0.011,-0.51,0.),vec3f(0.114,-0.415,0.),0.012);
     let fork=sd_cap(split,vec3f(0.054,-0.47,0.),vec3f(0.038,-0.372,0.032),0.008);
-    h=U2(h,vec2f(min(g,min(arbor,min(tree,fork))),13.));
+    let featured=row.x==0. && row.y==1.;
+    if(!featured) { h=U2(h,vec2f(min(g,min(arbor,min(tree,fork))),13.)); }
     // Interleaving neurites at two depths; gaps reveal the connections.
     let syn=sd_cyl_x(vec3f(q.x,abs(q.y+0.131)-0.281+0.015*sin(23.*q.x+seed),xz.y),0.936,0.019);
     h=U2(h,vec2f(syn,14.));
     let ax=sd_cyl_x(vec3f(q.x,q.y+0.787+0.014*sin(8.*q.x+1.6*cell.y),xz.y),0.958,0.036);
     let bend=sd_cap(a,centre,vec3f(0.056,-0.781,0.),0.019);
-    h=U2(h,vec2f(min(ax,bend),7.));
+    h=U2(h,vec2f(select(min(ax,bend),ax,featured),7.));
     h.x*=0.69;
     return h;
 }
@@ -407,13 +408,28 @@ fn chromophore(p:vec3f)->vec2f {
     return h;
 }
 
+// The front neuron is the actual next specimen. Keep the larger arbour
+// outside the bounds of the section and skip distant rays cheaply.
+fn retina_and_neuron(p:vec3f, whole:bool)->vec2f {
+    let scale=0.30;
+    let local=(p-vec3f(0.,-0.52,0.41))/scale+vec3f(0.,-0.03,0.);
+    var section=vec2f(4.,2.);
+    if(whole) {
+        section=retinal_block(p);
+        let bound=sd_box(local,vec3f(1.16,0.92,1.08),0.05)*scale;
+        if(bound>0.022) { return vec2f(min(bound,section.x),section.y); }
+    }
+    let cell=ganglion(select(p,local,whole));
+    if(!whole){return cell;}
+    return U2(section,vec2f(cell.x*scale,cell.y));
+}
+
 fn sdf(p:vec3f,scene:i32)->vec2f {
     switch scene {
         case 0:{return globe(p);}
         case 1:{return chiasm(p);}
         case 2:{return nerve(p);}
-        case 3:{return retinal_block(p);}
-        case 4:{return ganglion(p);}
+        case 3,4:{return retina_and_neuron(p,scene==3);}
         case 5:{return bipolar(p,false);}
         case 6:{return amacrine(p);}
         case 7:{return bipolar(p,true);}
@@ -479,6 +495,9 @@ fn paint(id:i32,p:vec3f,n:vec3f,scene:i32)->Mat {
         return Mat(rose*f,0.52,0.46,0.08+0.08*sin(4.5*T()),0.13,28.);
     }
     if(scene==3) {
+        if(id==15){return matb(vec3f(0.32,0.712,0.807)*f,0.43,0.46,0.15,44.);}
+        if(id==16){return mat(rose*f,0.52,0.46);}
+        if(id==13 && p.z>0.317){return mat(rose*f,0.47,0.53);}
         let depth=0.63+0.37*smoothstep(-0.2,0.3,p.z);
         let pulse=0.14*smoothstep(0.92,1.,cos(4.*p.y+T()*2.9));
         let layer=vec3f(p.x,p.y+0.084*p.x*p.x+0.014*sin(7.*p.x+3.*p.z),p.z);

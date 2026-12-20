@@ -37,7 +37,7 @@ mod plates;
 mod practice;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod preload;
-mod quality;
+pub(crate) mod quality;
 mod radiograph;
 #[cfg(all(feature = "review", target_arch = "wasm32"))]
 mod review;
@@ -111,6 +111,8 @@ const OVERVIEW_MASK: u32 = (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
 pub struct Body {
     /// Identity of the geometry in the current RGBA/pick pair, independent of animation time.
     presented_view: u64,
+    /// Camera of the delivered colour frame, including screen-size corrections.
+    presented_camera: Option<[f32; 8]>,
     /// Alternate rail jobs with animated frames. A static view can drain its queue.
     preview_was_last: bool,
     add: add::Added,
@@ -268,6 +270,7 @@ impl Body {
             pixels: Pixels::new(),
             ids: vec![],
             presented_view: 0,
+            presented_camera: None,
             preview_was_last: false,
             size: [0, 0],
             stage: [0., 0.],
@@ -322,16 +325,14 @@ impl Body {
             self.pan[1],
         ];
         if let Some(f) = &self.flight {
-            let t = f.elapsed / 0.55;
-            let smooth = t * t * (3. - 2. * t);
-            // Pan into a small target before zooming. Geometric zoom with
-            // linear pivot interpolation can fly past the face or hands.
-            let centre = if to[3] < f.from[3] {
-                let weight = to[3] / f.from[3];
-                smooth / (smooth + (1. - smooth) * weight)
-            } else {
-                smooth
-            };
+            let t = (f.elapsed / FLIGHT_SECONDS).clamp(0.,1.);
+            let smooth = t * t * t * (10. + t * (6. * t - 15.));
+            // Interpolate the projected target in screen space. The same
+            // path in reverse keeps the small organ centred on the way out.
+            let ratio = (to[3] / f.from[3]).max(1e-5);
+            let centre = if ratio < 1. {
+                1. - (1.-smooth) * ratio.powf(smooth)
+            } else { smooth * ratio.powf(smooth-1.) };
             for (i, v) in to.iter_mut().enumerate() {
                 let mut diff = *v - f.from[i];
                 if i == 4 {
@@ -356,13 +357,14 @@ impl Body {
                 from: self.pose(),
                 elapsed: 0.,
                 pull,
+                exit: None,
             });
         }
     }
     /// Starts a camera flight from an earlier pose (state resets in between must not snap).
     fn fly_from(&mut self, from: [f32; 8]) {
-        if !self.ids.is_empty() {
-            self.flight = Some(Flight { from, elapsed: 0., pull: 0. });
+        if !self.ids.is_empty() && !zoom::calm() {
+            self.flight = Some(Flight { from, elapsed: 0., pull: 0., exit: None });
         }
     }
     fn interrupt(&mut self) {
@@ -374,7 +376,7 @@ impl Body {
         self.flight = None;
     }
     /// Screen offset the renderer adds to `pan`: panel clearance and phone framing.
-    fn shift(&self, w: f32) -> [f32; 2] {
+    fn shift(&self, w: f32, h: f32) -> [f32; 2] {
         let context = self.system == 0
             && self.tree.scene.is_some()
             && self.plane == 0
@@ -392,7 +394,9 @@ impl Body {
             if self.overview && w < 760. {
                 // Atlas phone layout: the body sits just below centre under the masthead;
                 // an opened structure rises above the bottom reading sheet.
-                if self.only.is_none() { -0.04 } else { 0.30 }
+                if self.only.is_none() { -0.04 }
+                else if self.selected.is_some() || self.zoom.active { atlas::mobile_stage(w,h)[1] }
+                else { 0. }
             } else if w < 860. && self.region == 0 && self.only.is_none() {
                 0.10
             } else {
@@ -427,7 +431,7 @@ impl Body {
             now_ms,
             moving_until_ms: self.moving_until,
             sectioned: (self.plane != 0 && !self.zoom.active) || self.micro.active,
-            paused: if self.zoom.active { self.zoom.paused } else { self.motion_paused },
+            paused: zoom::calm() || if self.zoom.active { self.zoom.paused } else { self.motion_paused },
             subworkspace: self.subworkspace(),
             review: cfg!(feature = "review"),
         })
@@ -440,6 +444,10 @@ impl Body {
                 v.min_width * 0.5 * h / (w.max(1.) * v.half)
             });
             half * 1.16f32.max(fit)
+        } else if self.overview && self.only.is_some() && w < 760. && (self.selected.is_some() || self.zoom.active) {
+            // Fit both the narrow side and the vertical space left by the reading card.
+            let [_,top,_,bottom] = atlas::mobile_stage_rect(w,h);
+            half * (h / (bottom-top)).max(0.84*h/w.max(1.))
         } else if self.overview && self.only.is_some() && w < h * 0.84 {
             // A structure fitted by height overflows a portrait phone sideways: also fit
             // its width (focus() sizes `half` from the largest extent).
@@ -461,7 +469,7 @@ impl Body {
         // A framing already outside the range may only move back into it.
         let half = (self.half / factor.max(0.2)).clamp(lo.min(self.half), hi.max(self.half));
         let f = self.half / half;
-        let [sx, sy] = self.shift(w);
+        let [sx, sy] = self.shift(w,h);
         let m = [2. * x / w - 1. - sx, 1. - 2. * y / h - sy];
         if m.iter().all(|v| v.is_finite()) {
             self.pan = [m[0] - f * (m[0] - self.pan[0]), m[1] - f * (m[1] - self.pan[1])];
@@ -881,8 +889,35 @@ impl Body {
         !self.ids.is_empty() && self.presented_view == self.view_key()
     }
 
+    /// Reproject just the colour plane between mesh readbacks. This lets
+    /// navigation respond at display cadence even on a slow rendering device.
+    /// The original picking plane remains tied to its exact view and pose.
+    fn stage_image(&self, layer: El, w:f32, h:f32) -> El {
+        if self.overview && self.flight.is_some() && self.preview().is_none()
+            && let Some(old) = self.presented_camera && self.stage == [w,h]
+            && !self.ids.is_empty()
+        {
+            let [x,y,z,half,_,_,px,py] = self.pose();
+            let [sx,sy]=self.shift(w,h);
+            let half=self.view_half(half,w,h);
+            let delta=atlas::rotate_vec([x-old[0],y-old[1],z-old[2]],old[4],old[5]);
+            let old_half=old[3].max(1e-6);
+            let centre=[0.5+0.5*(delta[0]*h/(w*old_half)+old[6]),0.5-0.5*(delta[1]/old_half+old[7])];
+            let target=[0.5+0.5*(px+sx),0.5-0.5*(py+sy)];
+            let ratio=(half/old_half).clamp(0.16,2.4);
+            thread_local! {
+                static SHIFT: rune::ShaderSpec = rune::ShaderSpec::new(include_str!("body/flight.wgsl"));
+            }
+            return layer.shader(SHIFT.with(|spec|rune::ElementShader::new(spec.clone())
+                .texture(&self.pixels).uniform_vec2(centre).uniform_vec2(target).uniform_f32(ratio)));
+        }
+        if self.current_frame() || (self.zoom.active && !self.ids.is_empty()) {
+            layer.pixels(&self.pixels)
+        } else {layer}
+    }
+
     fn hit(&self, x: f32, y: f32, w: f32, h: f32) -> Option<usize> {
-        if !self.current_frame() {return None;}
+        if !self.current_frame() || self.flight.is_some() {return None;}
         let [a, b] = self.size;
         if x < 0.0 || y < 0.0 || x >= w || y >= h {
             return None;
@@ -892,10 +927,12 @@ impl Body {
         id.checked_sub(1).filter(|i| *i < catalog().parts.len())
     }
 }
+const FLIGHT_SECONDS: f32 = 0.52;
 struct Flight {
     from: [f32; 8],
     elapsed: f32,
     pull: f32,
+    exit: Option<zoom::Exit>,
 }
 struct Scene {
     tree: tree::Tree,
@@ -1125,7 +1162,11 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         handheld,
         budget_mp: gpu::budget(),
     };
-    let plan = quality::plan(w, h, screen, activity);
+    let mut plan = quality::plan(w, h, screen, activity);
+    let pace = quality::cost(true, moving || mode.clock);
+    if b.overview && !b.ids.is_empty() && !movie && !cfg!(feature="review") {
+        pace.cap_mesh(&mut plan,moving,mode.clock);
+    }
     let preview = b.preview();
     let mut visible = preview.map_or_else(||b.visible(),|(group,_)|group.to_vec());
     if b.compare_mode {
@@ -1191,6 +1232,12 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let mask = mesh_mask(&visible,lungs);
     let home = b.overview && b.atlas_system.is_none() && b.only.is_none();
     let complete = gpu::request(mask, home, handheld);
+    // Admission and priority still run on navigation. Avoid rebuilding a
+    // full material table for a submission that would just be dropped.
+    if !gpu::idle() {
+        cx.wake_at_unix(now+16);
+        return;
+    }
     if !complete && gpu::loading() {
         cx.wake_at_unix(now + 70);
     }
@@ -1205,13 +1252,16 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         motion[1..].fill(0.);
     }
     let [x, y, z, half, yaw, pitch, px, py] = preview.map_or_else(||b.pose(),|(_,pose)|pose);
-    let [sx, sy] = b.shift(w);
+    let [sx, sy] = b.shift(w,h);
     let breath = if movie {0.0} else {b.breath()};
     let breathing = if (b.plane == 0 || b.zoom.active) && !b.micro.active && !cfg!(feature = "review") && !zoom::calm() {
         1.0
     } else {
         0.0
     };
+    let (render_plane, render_at) = b.flight.as_ref()
+        .and_then(|f| f.exit.as_ref()?.section(f.elapsed / FLIGHT_SECONDS))
+        .unwrap_or((b.plane,b.pivot[axis]+b.cut/1000.+zoom::plane_offset(&b.zoom)));
     let view = [
         x,
         y,
@@ -1220,8 +1270,8 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         yaw,
         pitch,
         w / h,
-        b.pivot[axis] + b.cut / 1000. + zoom::plane_offset(&b.zoom),
-        b.plane as f32,
+        render_at,
+        render_plane as f32,
         if movie {
             0.
         } else {
@@ -1450,7 +1500,12 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         } else {
             delta
         };
-        if f.elapsed >= 0.55 {
+        #[cfg(target_arch="wasm32")]
+        crate::perf::mark("mesh-flight",f64::from((f.elapsed/FLIGHT_SECONDS).min(1.)));
+        if let Some(exit)=&mut f.exit {
+            exit.advance(f.elapsed / FLIGHT_SECONDS);
+        }
+        if f.elapsed >= FLIGHT_SECONDS {
             b.flight = None;
         }
         changed = true;
@@ -1504,12 +1559,13 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
                 }
                 b.key = frame.key;
                 b.presented_view = frame.view_key;
+                b.presented_camera = Some(frame.camera);
                 b.preview_was_last = false;
                 b.ids = frame.ids;
                 b.size = [frame.width, frame.height];
                 b.stage = frame.stage;
                 b.pixels.set(frame.width, frame.height, frame.rgba);
-                if first
+                if first && !zoom::calm()
                     && !turned
                     && !cfg!(feature = "review")
                     && b.system == 0
@@ -2780,8 +2836,16 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     }
     let small = w < 980.0;
     let mut stage = el().key("body-stage").w_full().h_full().fill(BG);
-    if b.current_frame() {
-        stage = stage.pixels(&b.pixels);
+    stage = b.stage_image(stage,w,h);
+    if let Some(zoom::Exit::Scene(previous)) = b.flight.as_ref().and_then(|f|f.exit.as_ref()) {
+        let alpha=zoom::overlay(previous);
+        let area=atlas::contrast_area(s,w,h);
+        let offset=if w>=760. && !s.ui.clean { (area[2]+area[3])/w-1. } else {0.};
+        let (quality,budget)=quality::cost(false,true).scene(true,false,cx.env().scale);
+        if alpha>0.001 && let Ok(Some(shader))=zoom::shader(previous,w/h.max(1.),quality,offset,area) {
+            stage=stage.child(el().absolute(0.,0.).size(w,h).opacity(alpha).inert()
+                .child(crate::eye::raster_layer(shader,w,h,budget)));
+        }
     }
     stage = stage
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
@@ -3373,9 +3437,11 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
 
 /// Reference-atlas actions used by the body atlas shell, search, and phone sheets.
 pub(crate) fn atlas_open_system(s: &mut AppState, index: usize) {
+    let from = s.body.pose();
     show_body(s);
     s.ui.atlas_rail_folded = false;
     s.body.open_atlas_system(index);
+    s.body.fly_from(from);
     s.ui.atlas_tray = false;
 }
 
@@ -3714,7 +3780,9 @@ pub(crate) fn atlas_deeper(s: &mut AppState) {
 }
 
 pub(crate) fn atlas_home(s: &mut AppState) {
+    let from = s.body.pose();
     show_body(s);
+    s.body.fly_from(from);
 }
 
 /// One step up from a structure: the system it was opened from, else the whole body.
@@ -4355,6 +4423,35 @@ mod atlas_nav_tests {
         let before = s.body.visible().len();
         s.body.toggle_atlas_layer(5);
         assert!(s.body.visible().len() < before);
+    }
+
+    #[test]
+    fn system_camera_reverses_the_specimen_flight_and_ignores_stale_picks() {
+        let mut s = AppState::new();
+        atlas_open_system(&mut s,system("cardiovascular"));
+        let overview = s.body.pose();
+        s.body.ids=vec![0;4];
+        s.body.size=[1,1];
+        let (label,ids)=&atlas::system_entries(0,system("cardiovascular"))[0];
+        atlas_open_group(&mut s,ids.clone(),label.clone(),ids.first().copied());
+        assert_eq!(s.body.pose(),overview);
+        s.body.flight.as_mut().unwrap().elapsed=FLIGHT_SECONDS*0.37;
+        let inward=s.body.pose();
+        s.body.flight=None;
+        let heart=s.body.pose();
+        assert!(heart[3]<overview[3]);
+        atlas_up(&mut s);
+        assert_eq!(s.body.pose(),heart);
+        s.body.flight.as_mut().unwrap().elapsed=FLIGHT_SECONDS*0.63;
+        let outward=s.body.pose();
+        for (x,y) in inward.into_iter().zip(outward) {
+            assert!((x-y).abs()<2e-6,"{inward:?} {outward:?}");
+        }
+        s.body.presented_view=s.body.view_key();
+        s.body.ids=1u32.to_le_bytes().to_vec();
+        assert_eq!(s.body.hit(0.,0.,1.,1.),None);
+        s.body.flight=None;
+        assert_eq!(s.body.hit(0.,0.,1.,1.),Some(0));
     }
 
     #[test]

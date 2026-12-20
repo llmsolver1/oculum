@@ -100,6 +100,124 @@ pub(crate) fn exploration(moving: bool, density: f32) -> (f32, f32) {
     }
 }
 
+/// One scale change after a missed frame; recover one step only after a
+/// sustained run with headroom. Sample the whole display path and the separate
+/// mesh readback queue. A long idle interval is not a slow animation frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Pace {
+    pub tier: u8,
+    fast: u8,
+}
+
+impl Pace {
+    pub fn observe(&mut self, ms: f64) {
+        if !ms.is_finite() || ms < 4. { return; }
+        if ms > 45. {
+            self.fast = 0;
+            // Reserve the smallest preview for sustained stalls. One
+            // expensive pipeline compile alone must not select it.
+            if self.tier>=4 {
+                if ms>145. {self.tier=5;}
+            } else {
+                self.tier = (self.tier + if ms>100. {2} else {1}).min(4);
+            }
+        } else if ms <= 35. {
+            self.fast += 1;
+            if self.fast >= 12 {
+                self.tier = self.tier.saturating_sub(1);
+                self.fast = 0;
+            }
+        } else {
+            self.fast = 0;
+        }
+    }
+
+    pub fn moving_pixels(self) -> f32 {
+        [600_000., 390_000., 230_000., 125_000., 68_000., 36_000.][self.tier as usize]
+    }
+
+    pub fn cap_mesh(self, plan: &mut Plan, moving: bool, animated: bool) {
+        if !moving && !animated { return; }
+        let pixels = (plan.width * plan.height) as f32;
+        let cap = self.moving_pixels() * if moving { 1. } else { 6. };
+        if pixels > cap {
+            let factor = (cap / pixels).sqrt();
+            plan.width = (plan.width as f32 * factor).round().max(1.) as u32;
+            plan.height = (plan.height as f32 * factor).round().max(1.) as u32;
+        }
+        if animated && self.tier >= 3 { plan.supersample = plan.supersample.min(1.25); }
+    }
+
+    pub fn scene(self, moving: bool, animated: bool, density: f32) -> (f32, f32) {
+        let dpr2 = density.max(1.).powi(2);
+        if moving {
+            let budget = [260_000., 172_000., 103_000., 54_000., 26_000.,14_400.][self.tier as usize];
+            return (if self.tier>=3 {-2.} else {-1.},budget/dpr2);
+        }
+        if animated {
+            match self.tier {
+                5 => return (-1., 96_000./dpr2),
+                4 => return (0., 310_000./dpr2),
+                3 => return (0., 680_000./dpr2),
+                2 => return (0.5, 1_280_000./dpr2),
+                1 => return (1., 2_500_000./dpr2),
+                _ => {}
+            }
+        }
+        exploration(false,density)
+    }
+}
+
+#[cfg(target_arch="wasm32")]
+mod measured {
+    use super::*;
+    use std::cell::Cell;
+    thread_local! {
+        static DISPLAY: Cell<Pace> = Cell::default();
+        static MESH: Cell<Pace> = Cell::default();
+        static LAST: Cell<f64> = const {Cell::new(0.)};
+        static ACTIVE: Cell<bool> = const {Cell::new(false)};
+    }
+
+    pub(in crate::body) fn cost(mesh: bool, active: bool) -> Pace {
+        ACTIVE.set(active);
+        let mut pace = DISPLAY.get();
+        if mesh { pace.tier = pace.tier.max(MESH.get().tier); }
+        else if MESH.get().tier==5 { pace.tier=pace.tier.max(3); }
+        pace
+    }
+
+    pub(in crate::body) fn interval_ms() -> u64 {
+        [16,20,24,34,52,96][DISPLAY.get().tier as usize]
+    }
+
+    pub(crate) fn presented(now: f64) {
+        let before = LAST.replace(if ACTIVE.replace(false) {now} else {0.});
+        let ms = now-before;
+        if before>0. && ms<5000. {
+            let mut pace = DISPLAY.get();
+            pace.observe(ms);
+            DISPLAY.set(pace);
+        }
+    }
+
+    pub(in crate::body) fn mesh_frame(ms:f64) {
+        let mut pace = MESH.get();
+        pace.observe(ms);
+        MESH.set(pace);
+        crate::perf::mark("mesh-pressure",pace.tier as f64);
+    }
+}
+
+#[cfg(target_arch="wasm32")]
+pub(super) use measured::{cost,interval_ms,mesh_frame};
+#[cfg(target_arch="wasm32")]
+pub(crate) use measured::presented;
+#[cfg(not(target_arch="wasm32"))]
+pub(super) fn cost(_:bool,_:bool) -> Pace { Pace::default() }
+#[cfg(not(target_arch="wasm32"))]
+pub(super) fn interval_ms()->u64 { 16 }
+
 /// Plans the frame for a `w` x `h` point stage.
 pub(crate) fn plan(w: f32, h: f32, screen: Screen, activity: Activity) -> Plan {
     let finite = |v: f32, fallback: f32| if v.is_finite() && v > 0. { v } else { fallback };
@@ -211,6 +329,27 @@ mod tests {
 
     fn settled(animated: bool) -> Activity {
         Activity::Settled { animated }
+    }
+
+    #[test]
+    fn overload_drops_work_quickly_and_pause_always_refines() {
+        let mut pace=Pace::default();
+        let high=pace.scene(true,true,2.).1;
+        for ms in [140.,115.] {pace.observe(ms);}
+        assert_eq!(pace.tier,4);
+        assert!(pace.scene(true,true,2.).1 < high/5.);
+        assert_eq!(pace.scene(false,false,2.),exploration(false,2.));
+        let mut frame=plan(1280.,800.,DESKTOP,Activity::Moving);
+        pace.cap_mesh(&mut frame,true,false);
+        assert!(frame.width*frame.height <= 69_000);
+        for _ in 0..11 {pace.observe(16.7);}
+        assert_eq!(pace.tier,4);
+        for _ in 0..37 {pace.observe(16.7);}
+        assert_eq!(pace.tier,0);
+        assert_eq!(pace.scene(true,true,2.).1,high);
+        for _ in 0..3 {pace.observe(380.);}
+        assert_eq!(pace.tier,5);
+        assert_eq!(pace.scene(false,false,1.),exploration(false,1.));
     }
 
     #[test]

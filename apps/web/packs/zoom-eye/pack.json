@@ -360,10 +360,11 @@
           "title": "@zoom-eye.retina.title",
           "body": "@zoom-eye.retina.body",
           "scene": "retina",
+          "child_scale": 0.30,
           "camera": {
-            "yaw": 0.34,
-            "pitch": 0.16,
-            "dist": 4.1,
+            "yaw": 0.16,
+            "pitch": 0.08,
+            "dist": 3.65,
             "look": [
               0,
               0,
@@ -372,8 +373,8 @@
           },
           "dive": [
             0,
-            -0.61,
-            0.242
+            -0.52,
+            0.41
           ],
           "span_m": 0.00032,
           "parts": [

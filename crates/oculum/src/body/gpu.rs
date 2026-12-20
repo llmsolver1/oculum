@@ -105,6 +105,7 @@ struct Studio {
 pub struct Frame {
     pub view_key: u64,
     pub orbit: [f32; 2],
+    pub camera: [f32; 8],
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
@@ -275,6 +276,9 @@ fn finish(frame: Result<Frame, String>) {
     crate::perf::mark("body-frame", now - STARTED.get());
     // Animated frames steer the supersampling budget; mesh downloads are excluded.
     let (drawn, adaptive) = DRAWN.replace((0., false));
+    if drawn>0. && matches!(&frame,Ok(f) if f.tag == Tag::Main) {
+        quality::mesh_frame(now-drawn);
+    }
     if adaptive && drawn > 0. && frame.is_ok() {
         let ceiling = quality::budget_ceiling(crate::web::handheld());
         BUDGET.set(quality::steer(BUDGET.get(), now - drawn, ceiling));
@@ -300,15 +304,23 @@ fn resident() -> u64 {
     let uploaded = GPU.with_borrow(|g| g.as_ref().map_or(0, Studio::uploaded));
     ARRIVED.with_borrow(|a| a.iter().fold(uploaded, |m, x| m | 1 << x.pack))
 }
-/// Draw a survey slice only until that part's full-resolution source is available.
+/// A broad camera flight can reuse the resident survey, even after the
+/// full mesh has arrived. Keep fine geometry near a specimen and on sections.
 fn show(id: usize, slot: usize, ready: u64, job: &Job) -> bool {
-    let source = catalog().parts[id - 1].pack();
+    if job.colors[id]==0 {return false;}
+    let part=&catalog().parts[id-1];
+    let source = part.pack();
     if slot==RESPIRATORY_CONTEXT {
         return job.colors[id]!=0 && job.mask & (1<<source)==0;
     }
-    job.colors[id] != 0
-        && job.mask & (1 << source) != 0
-        && (slot == source || ready & (1 << source) == 0)
+    if job.mask & (1<<source)==0 {return false;}
+    if job.tag==Tag::Main && job.view[14]==0. && job.view[8]==0.
+        && job.view[3]>0.135 && part.primary() && !cfg!(feature="review")
+    {
+        let tier=if super::OVERVIEW_MASK & (1<<part.layer)!=0 {HOME}else{SYSTEMS};
+        if ready & (1<<tier)!=0 {return slot==tier;}
+    }
+    slot == source || ready & (1 << source) == 0
 }
 
 fn drawable(job: &Job) -> bool {
@@ -1176,6 +1188,7 @@ impl Studio {
             let frame = Frame {
                 view_key:job.view_key,
                 orbit: [job.view[4],job.view[5]],
+                camera: [job.view[0],job.view[1],job.view[2],job.view[3],job.view[4],job.view[5],job.view[12],job.view[13]],
                 width,
                 height,
                 key,

@@ -25,6 +25,7 @@ fn main() {
             "crates/oculum/src/eye/resample.wgsl".into(),
             "crates/oculum/src/cells/model.wgsl".into(),
             "crates/oculum/src/body/model.wgsl".into(),
+            "crates/oculum/src/body/flight.wgsl".into(),
             "crates/oculum/src/body/zoom/photo.wgsl".into(),
             "crates/oculum/src/simulation.wgsl".into(),
             "crates/oculum/src/vision.wgsl".into(),

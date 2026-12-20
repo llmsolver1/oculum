@@ -62,7 +62,7 @@ pub(super) fn contrast_area(s: &AppState, w: f32, h: f32) -> [f32; 4] {
 /* ----------------------------- geometry helpers --------------------------- */
 
 /// Mirrors `rotate()` in `body/model.wgsl` so labels track the rendered model.
-fn rotate_vec(v: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
+pub(super) fn rotate_vec(v: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
     let c = yaw.cos();
     let s = yaw.sin();
     let p = pitch.cos();
@@ -75,7 +75,7 @@ fn project(s: &AppState, anchor: [f32; 3], w: f32, h: f32) -> (f32, f32) {
     let b = &s.body;
     let [px, py, pz, half, yaw, pitch, panx, pany] = b.preview().map_or_else(||b.pose(),|(_,pose)|pose);
     let half = b.view_half(half, w, h);
-    let [sx, sy] = b.shift(w);
+    let [sx, sy] = b.shift(w,h);
     let v = rotate_vec([anchor[0] - px, anchor[1] - py, anchor[2] - pz], yaw, pitch);
     let x = v[0] / (half * (w / h).max(0.2)) + panx + sx;
     let y = v[1] / half + pany + sy;
@@ -1586,7 +1586,19 @@ fn mobile_card_top(s: &AppState, h: f32) -> Option<f32> {
 }
 
 /// Phone reading sheet height (the sheet hugs the bottom edge).
-fn mobile_card_height(h: f32) -> f32 { (h * 0.46).clamp(150., 260.).min(h) }
+fn mobile_card_height(h: f32) -> f32 { (h * 0.40).clamp(150., 260.).min(h) }
+
+/// Stage between the navigation pills and the playback row. Both camera
+/// types and the ruler must use the same available height on short phones.
+pub(super) fn mobile_stage(w: f32, h: f32) -> [f32;2] {
+    let [_,top,_,bottom] = mobile_stage_rect(w,h);
+    let side = w.min(bottom-top).max(1.);
+    [side, 1.-(top+bottom)/h.max(1.)]
+}
+
+pub(super) fn mobile_stage_rect(w:f32,h:f32)->[f32;4] {
+    [6.,94.,w-6.,(h-mobile_card_height(h)-58.).max(95.)]
+}
 
 // Choose a smaller physical interval before rounding to 1, 2 or 5. Clipping
 // the finished line to fit would make its displayed measurement inaccurate.
@@ -1951,19 +1963,26 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     let area = contrast_area(s,w,h);
     let photo = z.current().photograph.as_ref().map(|_| {
         let frame = if s.ui.clean { [0.,0.,w,h] } else if compact {
-            [6.,94.,w-6.,h-mobile_card_height(h)-58.]
+            mobile_stage_rect(w,h)
         } else {
             [area[2]+12.,76.,area[3]-12.,h-32.]
         };
         zoom::photo::View::new(z,frame)
     });
-    let (quality, budget) = quality::exploration(moving && photo.is_none(), cx.env().scale);
+    let animated = !z.paused && !zoom::calm() && photo.is_none();
+    let pace = quality::cost(false,moving || animated);
+    let (quality, budget) = pace.scene(moving && photo.is_none(),animated,cx.env().scale);
+    #[cfg(target_arch="wasm32")]
+    if photo.is_none() {
+        crate::perf::mark("scene-pressure",pace.tier as f64);
+        crate::perf::mark("scene-budget-kpx",(budget*cx.env().scale.powi(2)/1000.) as f64);
+    }
     let mesh = super::zoom::uses_mesh(z);
     let alpha = super::zoom::overlay(z);
     let mut stage = el().key("ladder-stage").absolute(0.0, 0.0).size(w, h).fill(Color::srgb(0x0d0b0a));
     if mesh && !s.body.ids.is_empty() {
         // A section level: the atlas renderer's frame of the cut organ.
-        stage = stage.child(el().absolute(0.0, 0.0).size(w, h).pixels(&s.body.pixels));
+        stage = stage.child(s.body.stage_image(el().absolute(0.0, 0.0).size(w, h),w,h));
     }
     if alpha > 0.001 {
         let shader = match photo {
@@ -2226,8 +2245,10 @@ fn scale_for_span(span: f32, w: f32, h: f32) -> (String, String, f32) {
         format!("Scale {:.0} mm", nice * 1e3)
     } else if nice >= 1e-6 {
         format!("Scale {:.0} µm", nice * 1e6)
-    } else {
+    } else if nice >= 0.99999e-9 {
         format!("Scale {:.0} nm", nice * 1e9)
+    } else {
+        format!("Scale {:.0} pm", nice * 1e12)
     };
     let physical = nice * 100.0 / 2.54 * 96.0;
     let mag = px / physical.max(1e-12);
@@ -2252,8 +2273,12 @@ fn scale_for_span(span: f32, w: f32, h: f32) -> (String, String, f32) {
 
 fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let z = &s.body.zoom;
-    let span = if z.current().cut.is_some() { super::zoom::mesh_span(&s.body) } else { super::zoom::view_span(z) };
-    let (label, mag, px) = scale_for_span(span, w, if z.current().cut.is_some() { h } else { h.min(w) });
+    let (span, extent) = if z.current().cut.is_some() {
+        (s.body.view_half(super::zoom::mesh_span(&s.body),w,h),h)
+    } else {
+        (super::zoom::view_span(z),if compact {mobile_stage(w,h)[0]} else {h.min(w)})
+    };
+    let (label, mag, px) = scale_for_span(span, w, extent);
     let scale = if z.chain().guide {
         text(format!("{} / {}", z.level + 1, z.chain().levels.len())).font(sans(12., 500.)).color(tint())
     } else { ruler(w,label,mag,px) };
@@ -2368,7 +2393,7 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
                         .on_press(|s: &mut AppState| s.body.retry_models()),
                 ),
         );
-    } else if !s.body.current_frame() {
+    } else if !s.body.current_frame() && (s.body.flight.is_none() || s.body.ids.is_empty()) {
         stack = stack.child(
             row()
                 .absolute(0.0, h * 0.45)
@@ -2849,6 +2874,23 @@ mod tests {
         super::super::zoom::open_at(&mut rt.state, 0, 0);
         settle(&mut rt);
         assert_eq!(header(&rt), home, "an explore level moved the back arrow");
+    }
+
+    #[test]
+    fn short_phones_keep_the_resting_scene_above_controls_and_scales_nonzero() {
+        for (w,h) in [(320.,568.),(360.,640.),(390.,844.),(430.,932.),(740.,390.)] {
+            let [size,shift] = mobile_stage(w,h);
+            let centre = (1.-shift)*0.5*h;
+            assert!(centre-size*0.5 >= 93.9);
+            assert!(centre+size*0.5 <= h-mobile_card_height(h)-57.9);
+            for level in zoom::chains().iter().flat_map(|c|c.levels) {
+                for factor in [0.273,1.,2.46] {
+                    let (label,_,width) = scale_for_span(level.span*factor,w,size);
+                    assert!(!label.starts_with("Scale 0 "), "{}: {label}",level.key);
+                    assert!(width+28. <= w-200., "{}: {width}",level.key);
+                }
+            }
+        }
     }
 
     #[test]

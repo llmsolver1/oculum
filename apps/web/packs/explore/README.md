@@ -37,10 +37,21 @@ one chain share one shader. Rebuild the app to pick up changes.
    along the atlas axes. For an unrelated site or change of orientation use
    `"crossfade": true` on the level being left. A `guide` chain uses a short
    dissolve throughout and a step counter in place of a scale bar.
+   To show a child specimen in place in the parent, give the parent a
+   `child_scale` between 0.01 and 1. In `sdf`, map a parent position `p` to
+   `(p - parent.dive) / parent.child_scale + child.camera.look` and multiply
+   the child's distance by `parent.child_scale` before taking the union. Both
+   cameras follow this mapping during a flight and its reverse. See the
+   retinal neuron and the embedded cardiac muscle samples.
 6. To connect a branch, add `branches` with chain keys. A `mesh_entries` row
    can use `jump: [chain, level]` to open a teaching scene directly. Its
    `parts` provide the system preview. A mesh row can name a following mesh
    entry with `next`. See the regional and visual clinic packs for examples.
+7. For a registered image in a guide, supply a square JPEG no larger than
+   2048 × 2048 under `plates/` in its shader pack. Set `photograph` to the file
+   stem, include the image licence and source, and give every part a `landmark`
+   of `[x, y, radius]` in fractions of the image side from the upper left.
+   The rail, image hit test, panning and magnification use these coordinates.
 
 From the repository root run `cargo run -p oculum-wgslcheck` to validate all
 scene sources with the marcher and `cargo test -p oculum body::zoom` to check

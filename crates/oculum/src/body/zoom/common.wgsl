@@ -12,6 +12,8 @@
 // 20 motion (0 frozen, 1 live) | 21 viewport x offset of the centre column (-1..1, in NDC)
 // 22..25 logical viewport size and text margins
 // 26 signed zoom direction | 27..29 focus in outer scene | 30 progress
+// 31 available stage height / window height | 32 vertical offset in NDC
+// 33 registered parent and child occupy a common coordinate system
 
 struct Mat { albedo: vec3f, wet: f32, sss: f32, glow: f32, bump: f32, freq: f32 }
 
@@ -108,6 +110,7 @@ fn cz() -> i32 { return i32(min(U(0u), 0.0)); }
 var<private> pixel_angle: f32 = 0.002;
 // World direction for packs that supply an out-of-focus surround in tint().
 var<private> background_ray: vec3f;
+var<private> ray_hit: bool;
 
 // Dark surround with a soft glow of the scene's colour, blotched as if out of focus.
 fn backdrop(rd: vec3f, uv: vec2f, scene: i32) -> vec3f {
@@ -148,16 +151,18 @@ fn glint(n:vec3f,v:vec3f,l:vec3f,rough:f32)->f32 {
 
 // Shade one ray of `scene` seen from `eye` towards `look`; returns linear colour.
 fn render(uv: vec2f, scene: i32, eye: vec3f, look: vec3f) -> vec3f {
+    ray_hit=false;
     let fw = normalize(look - eye);
     let rt = normalize(cross(fw, vec3f(0.0, 1.0, 0.0)));
     let up = cross(rt, fw);
     let rd = normalize(fw * U(7u) + rt * uv.x + up * uv.y);
     let bg = backdrop(rd, uv, scene);
     let draft = U(5u) < 0.0;
-    let steps = select(180, 80, draft);
+    let economical = U(5u) < -1.5;
+    let steps = select(180,select(76,54,economical),draft);
     // At high DPI a fixed world-space threshold visibly inflates fibres
     // and bridges adjacent silhouettes. Limit it to a fraction of a pixel.
-    let tolerance = select(clamp(0.18 * pixel_angle, 0.000035, 0.00055), 0.0008, draft);
+    let tolerance = select(clamp(0.18 * pixel_angle, 0.000035, 0.00055), clamp(0.28*pixel_angle,0.00065,0.0016), draft);
     // Start at the bounding sphere (radius 2.6) instead of the eye.
     let b = dot(eye, rd);
     let disc = b * b - dot(eye, eye) + 2.6 * 2.6;
@@ -203,6 +208,7 @@ fn render(uv: vec2f, scene: i32, eye: vec3f, look: vec3f) -> vec3f {
             if (k == 4) {
                 n = normalize(nacc + vec3f(0.0,0.0,1e-8));
                 if(dot(n,rd)>0.0){n = -n;}
+                if(economical){ break; }
                 phase = 2; k = 0;
             }
         } else if (phase == 2) {
@@ -222,12 +228,13 @@ fn render(uv: vec2f, scene: i32, eye: vec3f, look: vec3f) -> vec3f {
         }
     }
     if (id < 0) { return bg; }
+    ray_hit=true;
     let m = paint(id, pos, n, scene);
     // Relief: tilt the normal along the gradient of a noise field (cheap next to the scene).
     // Fade relief finer than about two pixels: it would only sparkle.
     let footprint = length(pos - eye) * pixel_angle;
     let detail = 1.0 - smoothstep(0.08, 0.35, footprint * m.freq);
-    if (m.bump > 0.0 && detail > 0.0) {
+    if (!draft && m.bump > 0.0 && detail > 0.0) {
         let f = m.freq;
         let g0 = fbm(pos * f);
         let gx = fbm((pos + vec3f(0.004, 0.0, 0.0)) * f) - g0;
@@ -271,31 +278,21 @@ fn shade(frag: vec2f) -> vec3f {
     let aspect = max(U(0u), 0.2);
     var uv = vec2f((frag.x * 2.0 - 1.0) * aspect, 1.0 - frag.y * 2.0);
     uv.x -= U(21u) * aspect;
-    // On a portrait screen reserve the lower card's space and fit both
-    // horizontal edges of the specimen at the resting camera.
-    if (aspect < 1.0) {
-        uv.y -= min(0.25, (1.0-aspect)*0.46);
-        uv /= aspect;
-    }
-    // Project the authored focus through the actual outgoing camera, including
-    // the reader's current orbit. The inset follows that point as we approach
-    // and grows into the next scene. Reverse the same reveal when backing out.
+    uv.y -= U(32u);
+    uv /= select(min(aspect,1.),U(31u),U(31u)>0.);
+    // Keep parent tissue behind the incoming geometry until late in the
+    // approach. A registered child shares its parent's ray exactly.
     let direction=U(26u);
     var origin=vec2f(0.);
-    if (abs(direction)>0.5) {
+    let travel=select(U(30u),1.-U(30u),direction<0.);
+    if (abs(direction)>0.5 && U(33u)<0.5) {
         let index=select(8u,14u,direction<0.);
         let eye=vec3f(U(index),U(index+1u),U(index+2u));
         let fw=normalize(vec3f(U(index+3u),U(index+4u),U(index+5u))-eye);
         let rt=normalize(cross(fw,vec3f(0.,1.,0.)));
         let point=vec3f(U(27u),U(28u),U(29u))-eye;
-        let t=select(U(30u),1.-U(30u),direction<0.);
         let projected=vec2f(dot(point,rt),dot(point,cross(rt,fw)))*U(7u)/max(0.01,dot(point,fw));
-        origin=clamp(projected,vec2f(-0.88),vec2f(0.88))*(1.-smoothstep(0.22,0.65,t));
-        let radius=0.07+1.47*smoothstep(0.095,0.84,t);
-        let soft=0.05+radius*0.21;
-        let reveal=1.-smoothstep(radius-soft,radius+soft,length(uv-origin));
-        let amount=mix(reveal,1.,smoothstep(0.51,0.82,t))*smoothstep(0.04,0.22,t);
-        blend=select(amount,1.-amount,direction<0.);
+        origin=clamp(projected,vec2f(-0.88),vec2f(0.88))*(1.-smoothstep(0.35,0.67,travel));
     }
     var col = vec3f(0.0);
     var other = vec3f(0.0);
@@ -307,10 +304,14 @@ fn shade(frag: vec2f) -> vec3f {
         let inside=(direction>0.5 && c==1) || (direction< -0.5 && c==0);
         let view_uv=select(uv,uv-origin,inside);
         let rgb = render(view_uv, scene, vec3f(U(o), U(o + 1u), U(o + 2u)), vec3f(U(o + 3u), U(o + 4u), U(o + 5u)));
+        if(inside && first!=last) {
+            let weight=select(smoothstep(0.49,0.73,travel),smoothstep(0.38,0.6,travel),ray_hit);
+            blend=select(weight,1.-weight,direction<0.);
+        }
         if (c == 0) { col = rgb; } else { other = rgb; }
     }
     if (first == 1) { col = other; }
-    else if (last == 1) { col = mix(col, other, smoothstep(0.0, 1.0, blend)); }
+    else if (last == 1) { col = mix(col, other, blend); }
     return col;
 }
 
@@ -333,12 +334,13 @@ fn sample_offset(k: i32) -> vec2f {
 @fragment
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4f {
     let fw = fwidth(in.uv);
-    pixel_angle = 2.0 * max(fw.y, 1e-5) / (max(U(7u), 0.1)*clamp(U(0u),0.2,1.0));
+    let height = select(clamp(U(0u),0.2,1.0),U(31u),U(31u)>0.);
+    pixel_angle = 2.0 * max(fw.y, 1e-5) / (max(U(7u), 0.1)*height);
     // Settled frames take four rotated-grid samples per pixel; moving frames one.
-    let n = select(1, 4, U(5u) > 0.5);
+    let n = select(select(1,2,U(5u)>0.25), 4, U(5u) > 0.5);
     var c = vec3f(0.0);
     for (var k = cz(); k < n; k++) {
-        let off = select(vec2f(0.0), sample_offset(k), n > 1);
+        let off = select(vec2f(0.0), sample_offset(select(k,2*k,n==2)), n > 1);
         c += shade(in.uv + fw * off);
     }
     c /= f32(n);

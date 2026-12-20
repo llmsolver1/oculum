@@ -1053,6 +1053,7 @@ pub fn start() {
     #[cfg(target_arch = "wasm32")]
     let app = app.cpu_first(rune::CpuFirst::Off).on_frame_drawn(|_rt| {
         perf::frame();
+        body::quality::presented(perf::now());
     });
     app.run();
 }

@@ -304,6 +304,7 @@
           "title": "@explore.chain.heart.left-ventricle-wall.title",
           "body": "@explore.chain.heart.left-ventricle-wall.body",
           "scene": "wall",
+          "child_scale": 0.19,
           "camera": {
             "yaw": 0.7,
             "pitch": 0.5,
@@ -353,6 +354,7 @@
           "title": "@explore.chain.heart.heart-muscle.title",
           "body": "@explore.chain.heart.heart-muscle.body",
           "scene": "tissue",
+          "child_scale": 0.335,
           "camera": {
             "yaw": 0.6,
             "pitch": 0.25,
@@ -366,7 +368,7 @@
           "dive": [
             0.1,
             0.0,
-            0.0
+            0.68
           ],
           "span_m": 0.0002,
           "parts": [

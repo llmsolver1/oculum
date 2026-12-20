@@ -318,12 +318,41 @@ fn scene_myosin(p: vec3f) -> vec2f {
     return s;
 }
 
+// The wall's opened face exposes a magnified sample, including the same
+// contracting myocyte seen at the next two scales. Common camera registration
+// uses the corresponding centre and child_scale from the pack.
+fn myocardial_views(p:vec3f, scene:i32) -> vec2f {
+    let tissue_scale=0.19;
+    let cell_scale=0.335;
+    let q=select(p,(p-vec3f(0.2,0.,0.8))/tissue_scale,scene==1);
+    var wall=vec2f(8.,2.);
+    if(scene==1) {
+        wall=scene_wall(p);
+        let box=sd_box(q,vec3f(1.7,0.92,0.9),0.04)*tissue_scale;
+        if(box>0.014){return vec2f(min(box,wall.x),wall.y);}
+    }
+    var block=vec2f(8.,10.);
+    let c=select((q-vec3f(0.1,0.,0.68))/cell_scale,p,scene==3);
+    if(scene!=3){
+        block=scene_tissue(q);
+        // Make room for the opened cell in the front row.
+        let space=sd_box(c,vec3f(1.67,0.49,0.49),0.18)*cell_scale;
+        block.x=max(block.x,-space);
+    }
+    let bound=sd_box(c,vec3f(1.76,0.61,0.56),0.06)*cell_scale;
+    if(bound<0.022 || scene==3) {
+        let cell=scene_cell(c);
+        if(scene==3){return cell;}
+        block=U2(block,vec2f(cell.x*cell_scale,cell.y));
+    }else{block.x=min(block.x,bound);}
+    if(scene==2){return block;}
+    return U2(wall,vec2f(block.x*tissue_scale,block.y));
+}
+
 fn sdf(p: vec3f, scene: i32) -> vec2f {
     switch scene {
         case 0: { return scene_section(p); }
-        case 1: { return scene_wall(p); }
-        case 2: { return scene_tissue(p); }
-        case 3: { return scene_cell(p); }
+        case 1,2,3: { return myocardial_views(p,scene); }
         case 4: { return scene_myofibril(p); }
         case 5: { return scene_sarcomere(p); }
         case 6: { return scene_actin(p); }

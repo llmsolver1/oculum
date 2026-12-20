@@ -181,7 +181,7 @@ fn pinch_keeps_the_point_under_the_fingers() {
     let mut b = Body::new();
     b.pan = [0.1, -0.2];
     let (w, h, x, y) = (820., 1180., 300., 400.);
-    let [sx, sy] = b.shift(w);
+    let [sx, sy] = b.shift(w,h);
     let m = [2. * x / w - 1. - sx, 1. - 2. * y / h - sy];
     let before = [(m[0] - b.pan[0]) * b.half, (m[1] - b.pan[1]) * b.half];
     b.zoom_at(1.6, x, y, w, h);
