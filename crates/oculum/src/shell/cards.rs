@@ -167,7 +167,8 @@ pub fn section_chips(labels: &[String], active: usize, on_select: fn(&mut crate:
                 .role("button")
                 .label(format!("Section: {label}"))
                 .focusable(true)
-                .h(26.0)
+                .min_h(28.0)
+                .max_w(250.)
                 .px(9.0)
                 .center()
                 .radius(13.0)
@@ -178,7 +179,7 @@ pub fn section_chips(labels: &[String], active: usize, on_select: fn(&mut crate:
                     text(label.clone())
                         .font(style(9.8, 550.0))
                         .color(if is_active { BG } else { PANEL_TEXT })
-                        .single_line(),
+                        .min_w(0.).wrap_anywhere(),
                 )
                 .on_press(move |s: &mut crate::state::AppState| on_select(s, i)),
         );

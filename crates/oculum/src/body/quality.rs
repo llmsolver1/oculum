@@ -197,6 +197,10 @@ mod measured {
         pace
     }
 
+    pub(in crate::body) fn congested() -> bool {
+        DISPLAY.get().tier >= 3 || MESH.get().tier >= 4 || super::super::gpu::software()
+    }
+
     pub(in crate::body) fn interval_ms(mesh: bool) -> u64 {
         let tier = if mesh {
             DISPLAY.get().tier.max(MESH.get().tier)
@@ -230,7 +234,20 @@ mod measured {
 #[cfg(target_arch = "wasm32")]
 pub(crate) use measured::presented;
 #[cfg(target_arch = "wasm32")]
-pub(super) use measured::{cost, interval_ms, mesh_frame};
+pub(super) use measured::{congested, cost, interval_ms, mesh_frame};
+/// Blur needs intermediate textures for every translucent control. Under
+/// pressure use the opaque panel colour and leave room for the next input.
+pub(crate) fn blur(radius: f32) -> f32 {
+    #[cfg(target_arch = "wasm32")]
+    if congested() {
+        return 0.;
+    }
+    radius
+}
+#[cfg(target_arch = "wasm32")]
+pub(super) fn yield_to_input() -> bool {
+    congested() && crate::perf::input_age() < 55.
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn cost(_: bool, _: bool) -> Pace {
     Pace::default()

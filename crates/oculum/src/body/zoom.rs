@@ -153,6 +153,9 @@ pub(super) struct Orbit {
 pub(super) struct PartDef {
     pub name: Text,
     pub note: Text,
+    /// Stable index of an explanatory hypothesis tied to this material.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub mechanism: Option<u16>,
     /// Material name in the chain's shader (highlighted when the part is chosen).
     pub material: String,
     /// Image-space landmark (x, y, radius), divided by the image side.
@@ -219,8 +222,14 @@ include!(concat!(env!("OUT_DIR"), "/shaders.rs"));
 pub(crate) struct Part {
     pub name: &'static str,
     pub id: i32,
+    pub mechanism: Option<u16>,
     pub note: &'static str,
     pub landmark: Option<[f32; 3]>,
+}
+impl Part {
+    // Multiple hypotheses may highlight one structure. Material ids are
+    // positive; keep the two namespaces distinct in existing bookmarks.
+    fn bookmark(&self)->i32 {self.mechanism.map_or(self.id,|n|-i32::from(n))}
 }
 
 #[derive(Debug)]
@@ -401,6 +410,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
                     Some(Part {
                         name: text(&p.name),
                         id: material(&p.material)?,
+                        mechanism:p.mechanism,
                         note: text(&p.note),
                         landmark: p.landmark,
                     })
@@ -575,7 +585,7 @@ impl Bookmark {
             level:z.current().key.into(),
             camera:[z.yaw,z.pitch,z.zoom],
             pan:z.pan,
-            material:z.part.and_then(|i| z.current().parts.get(i)).map(|p|p.id),
+            material:z.part.and_then(|i| z.current().parts.get(i)).map(Part::bookmark),
             paused:z.paused,
             show_detail:z.show_detail,
             field:z.field,
@@ -592,7 +602,7 @@ impl Bookmark {
             z.pitch=self.camera[1].clamp(-1.,1.);
             z.zoom=self.camera[2].clamp(-1.3,0.9);
         }
-        z.part=self.material.and_then(|id|z.current().parts.iter().position(|p|p.id==id));
+        z.part=self.material.and_then(|id|z.current().parts.iter().position(|p|p.bookmark()==id));
         z.paused=self.paused;
         z.show_detail=self.show_detail;
         z.field=self.field;
@@ -607,6 +617,7 @@ impl Bookmark {
 }
 
 impl Ladder {
+    pub(crate) fn field_guide(&self)->bool { self.chain().levels.first().is_some_and(|l|l.choose_field) }
     pub(super) fn select(&mut self, i:usize) {
         if self.current().choose_field {
             if let Some(field) = location::Field::from_row(i) {
@@ -708,9 +719,11 @@ pub(crate) fn open(s: &mut AppState, chain: usize) {
 /// Open a selected level directly. Back from this point returns to the
 /// invoking system, organ, or previous guide, even after saving a moment.
 pub(super) fn jump(s: &mut AppState, chain: usize, level: usize) {
+    let field=s.body.zoom.field_guide().then_some(s.body.zoom.field);
     let parent = Bookmark::capture(&s.body.zoom).map(Box::new);
     open_at(s, chain, level);
     let z = &mut s.body.zoom;
+    if let Some(field)=field && z.field_guide(){z.field=field;}
     z.entry = z.level;
     z.parent = parent;
 }
@@ -801,7 +814,7 @@ pub(crate) fn step_up(b: &mut Body) {
                 paused: parent.paused, show_detail: parent.show_detail,
                 field: parent.field, pan:parent.pan,
                 parent: parent.parent, saved: z.saved.take(),
-                part: parent.material.and_then(|id| chains()[index].levels[level].parts.iter().position(|p| p.id == id)),
+                part: parent.material.and_then(|id| chains()[index].levels[level].parts.iter().position(|p| p.bookmark() == id)),
                 ..Default::default()
             };
             sync(b);
@@ -991,7 +1004,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     ease((x - a) / (b - a))
 }
 
-pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
+pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     let z = &mut b.zoom;
     let dt = if z.last > 0.0 {
         (t - z.last).clamp(0.0, 1.) as f32
@@ -1023,7 +1036,7 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         }
         changed = true;
     }
-    let live = !z.paused && !calm();
+    let live = !reading && !z.paused && !calm();
     let interval = if z.moving() {12} else {quality::interval_ms(false)};
     if live {
         z.pending_time += dt.min(0.25);
@@ -1321,6 +1334,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn each_case_mechanism_has_a_unique_bookmark_and_a_tissue_target() {
+        let case=&chains()[chain_index("spot-case").unwrap()];
+        assert_eq!(case.levels.len(),24);
+        let mut ids=Vec::new();
+        for level in case.levels {
+            assert!(level.site.is_some());
+            for p in &level.parts {
+                if let Some(n)=p.mechanism {
+                    assert!(level.parts.iter().any(|label|label.mechanism.is_none() && label.id==p.id));
+                    assert!(p.note.len()>38);
+                    assert_eq!(p.bookmark(),-i32::from(n));
+                    ids.push(n);
+                }
+            }
+        }
+        assert_eq!(ids,(1..=128).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1644,14 +1676,15 @@ mod tests {
             let i = chain_index(&def.key).expect("chain should resolve");
             let chain = &chains()[i];
             assert_eq!(chain.levels.len(), def.levels.len());
-            for key in chain.branches {
-                let target = &chains()[chain_index(key).expect("missing branch")];
-                assert_ne!(target.key,chain.key);
-                for child in target.branches {
-                    let leaf=&chains()[chain_index(child).expect("missing nested guide")];
-                    assert!(leaf.branches.is_empty() && leaf.key!=chain.key, "branch cycle or unsupported depth");
+            fn visit(chain:&Chain, trail:&mut Vec<&'static str>) {
+                assert!(!trail.contains(&chain.key),"branch cycle at {}",chain.key);
+                trail.push(chain.key);
+                for key in chain.branches {
+                    visit(&chains()[chain_index(key).expect("missing branch")],trail);
                 }
+                trail.pop();
             }
+            visit(chain,&mut Vec::new());
             assert!(def.sites.keys().all(|key|chain.levels.iter().any(|l|l.key==key)));
             if chain.guide {
                 assert!(chain.levels.iter().all(|l| l.detail.is_some_and(|text| text.len() > 80)));

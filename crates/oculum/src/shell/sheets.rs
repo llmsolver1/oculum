@@ -34,6 +34,7 @@ fn phone(u: f32) -> bool {
 /// Floating card over a dimmed stage scrim.
 fn floating(sheet: SheetKind, w: f32, h: f32, x: f32, y: f32, card_w: f32, card_h: Option<f32>, content: El) -> El {
     let mut card = col()
+        .on_background_press(|_: &mut AppState| {})
         .absolute(x, y)
         .w(card_w)
         .min_w(0.0)
@@ -42,7 +43,7 @@ fn floating(sheet: SheetKind, w: f32, h: f32, x: f32, y: f32, card_w: f32, card_
         .padding(if phone(w) { 14.0 } else { 16.0 })
         .gap(8.0)
         .fill(PANEL.alpha(0.94))
-        .backdrop_blur(30.0)
+        .backdrop_blur(crate::body::quality::blur(30.0))
         .border(1.0, BORDER_HI)
         .shadow(4.0, 28.0, Color::srgb(0x000000).alpha(0.5));
     if let Some(ch) = card_h {
@@ -66,6 +67,7 @@ fn bottom_sheet(sheet: SheetKind, w: f32, h: f32, max_frac: f32, content: El) ->
     let card_w = w - 16.0;
     let max_h = h * max_frac;
     let card = col()
+        .on_background_press(|_: &mut AppState| {})
         .absolute(8.0, (h - max_h).max(52.0))
         .w(card_w)
         .max_h(max_h)
@@ -75,7 +77,7 @@ fn bottom_sheet(sheet: SheetKind, w: f32, h: f32, max_frac: f32, content: El) ->
         .pb(18.0)
         .gap(8.0)
         .fill(PANEL.alpha(0.96))
-        .backdrop_blur(30.0)
+        .backdrop_blur(crate::body::quality::blur(30.0))
         .border(1.0, BORDER_HI)
         .shadow(4.0, 28.0, Color::srgb(0x000000).alpha(0.55));
     el()
@@ -886,7 +888,7 @@ fn doc_block(block: &Block) -> El {
             .font(reader_style(12.2, 400.0))
             .color(PANEL_TEXT)
             .w_full()
-            .wrap(),
+            .wrap_anywhere(),
         Block::Bullet(b) => row()
             .w_full()
             .items_start()
@@ -899,7 +901,7 @@ fn doc_block(block: &Block) -> El {
                     .color(PANEL_TEXT)
                     .grow(1.0)
                     .min_w(0.0)
-                    .wrap(),
+                    .wrap_anywhere(),
             ),
     }
 }
@@ -929,9 +931,15 @@ fn doc_sheet(
         return popover(sheet, w, h, 320.0, col().child(kicker(kicker_text)).child(close_button()));
     };
     let labels: Vec<String> = sections.iter().map(|s| s.title.clone()).collect();
-    let chips = section_chips(&labels, active, setter);
+    let chips = section_chips(&labels, active, setter)
+        .key("document-index")
+        .max_h(if h<530. {61.} else {96.})
+        .scroll(rune::ScrollSpec {stick_bottom:false})
+        .on_background_press(|_: &mut AppState| {});
+    let height=if compact { (h*0.9).min(h-52.) }else{h-68.};
     let mut body = col()
         .w_full()
+        .h((height-34.).max(1.))
         .min_h(0.0)
         .gap(8.0)
         .child(
@@ -944,34 +952,27 @@ fn doc_sheet(
                 .child(close_button()),
         )
         .child(chips);
-    if let Some((target, label)) = link_to {
-        body = body.child(
-            row().w_full().justify_end()
-                .child(button(label, false, move |s| s.ui.sheet = Some(target))),
-        );
-    }
-    body = body.child(
+    let mut doc = col().w_full().gap(8.0).pb(16.0).child(
         row().w_full().center_y().gap(8.0).pt(4.0)
             .child(dot(ACCENT, 6.0))
             .child(
                 text(section.title.clone())
                     .font(display_style(if compact { 20.0 } else { 23.0 }, 440.0))
                     .color(ACCENT_INK)
-                    .single_line(),
+                    .grow(1.).min_w(0.).wrap_anywhere(),
             )
-            .child(el().grow(1.0))
             .child(txt(format!("{} / {}", active + 1, sections.len()), 10.0, 520.0, MUTED)),
     );
-    let mut doc = col().w_full().gap(8.0).pb(8.0);
     for block in &section.blocks {
         doc = doc.child(doc_block(block));
     }
-    let scroll_h = if compact { h - 250.0 } else { h - 270.0 };
-    let scroll = el()
-        .w_full()
-        .h(scroll_h.max(140.0))
-        .child(scrolling(format!("doc-{}-{}", kicker_text, active), doc));
-    body = body.child(scroll);
+    if let Some((target, label)) = link_to {
+        doc=doc.child(button(label,false,move |s|s.open_sheet(target)));
+    }
+    // Both touch and mouse presses inside the viewport belong to the
+    // document, including the empty end of a short section.
+    body = body.child(scrolling(format!("doc-{}-{}", kicker_text, active), doc)
+        .grow(1.).min_h(0.).on_background_press(|_:&mut AppState|{}));
     if compact {
         bottom_sheet(sheet, w, h, 0.90, body)
     } else {

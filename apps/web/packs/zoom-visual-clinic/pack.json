@@ -28,7 +28,7 @@
   }],
   "explore_chains": [{
     "key":"visual-clinic","organ":"@clinic.name","shader":"zoom-visual-clinic:model","guide":true,
-    "branches":["scotoma"],"sources":"@clinic.name",
+    "branches":["scotoma","spot-case"],"sources":"@clinic.name",
     "sites":{"focus":"globe","fundus":"macula","right-fundus":"right-fundus","left-fundus":"left-fundus",
       "scotoma":"field","dual-supply":"retina","vasospasm":"plexus","middle-retina":"middle",
       "photopsia":"vitreous","aura":"cortex","optic-neuropathy":"nerve","autoimmune-retinopathy":"outer",

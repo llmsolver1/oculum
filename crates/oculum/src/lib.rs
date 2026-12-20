@@ -14,6 +14,16 @@ mod perf {
     use wasm_bindgen::prelude::*;
 
     #[wasm_bindgen(inline_js = r#"
+// Observe real input before Rune dispatch. Never wait for a GPU callback
+// to discover that the user has asked for a different view.
+let inputAt = -Infinity;
+if (typeof window !== 'undefined') {
+    const note = () => { inputAt = performance.now(); };
+    for (const event of ['pointerdown','pointerup','wheel','keydown','touchmove'])
+        window.addEventListener(event,note,{capture:true,passive:true});
+    window.addEventListener('pointermove', e=>{ if(e.buttons) note(); },{capture:true,passive:true});
+}
+export function ocInputAge() { return performance.now() - inputAt; }
 export function ocFrame() {
     const st = window.__oculum || (window.__oculum = { frames: 0, fps: 0, firstFrameMs: 0, marks: [] });
     const now = performance.now();
@@ -78,6 +88,8 @@ export function ocMark(name, ms) {
         pub fn frame();
         #[wasm_bindgen(js_name = ocNow)]
         pub fn now() -> f64;
+        #[wasm_bindgen(js_name = ocInputAge)]
+        pub fn input_age() -> f64;
         #[wasm_bindgen(js_name = ocFps)]
         pub fn fps() -> f32;
         #[wasm_bindgen(js_name = ocShaderState)]
@@ -764,7 +776,8 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     #[cfg(target_arch="wasm32")]
     let eye_changed = eye::tiles::poll(s,tx);
     if s.body.active {
-        let body_changed = body::poll(&mut s.body, t, tx);
+        let reading = s.ui.sheet.is_some() || s.ui.atlas_tray;
+        let body_changed = body::poll(&mut s.body, t, tx, reading);
         return body_changed || shell_changed;
     }
     #[cfg(target_arch="wasm32")]

@@ -1,0 +1,2022 @@
+{
+  "schema": 1,
+  "id": "zoom-spot-case",
+  "version": "1.0.0",
+  "requires": [
+    "explore"
+  ],
+  "licences": [
+    {
+      "files": [
+        "pack.json",
+        "text/en.json",
+        "scenes/model.wgsl",
+        "SOURCES.md"
+      ],
+      "spdx": "MIT",
+      "attribution": "OCULUM authors"
+    }
+  ],
+  "mesh_entries": [
+    {
+      "key": "spot-case",
+      "systems": [
+        "sensory"
+      ],
+      "at": 2,
+      "title": "@paths.name",
+      "parts": [
+        "ZA-12-30",
+        "ZA-12-15",
+        "ZA-15-161"
+      ],
+      "jump": [
+        "spot-case",
+        "case-field"
+      ]
+    }
+  ],
+  "explore_shaders": [
+    {
+      "key": "zoom-spot-case:model",
+      "scenes": [
+        "case-field",
+        "case-map",
+        "layer-test",
+        "supply",
+        "obstruction",
+        "return-flow",
+        "endothelium",
+        "inflammation",
+        "outer-immune",
+        "susac",
+        "fuel",
+        "cristae",
+        "ion-pump",
+        "mosaic",
+        "renewal",
+        "network",
+        "output",
+        "oxidation",
+        "cell-fate",
+        "barriers",
+        "occult",
+        "systemic",
+        "evidence",
+        "convergence"
+      ],
+      "materials": [
+        {
+          "key": "ur",
+          "id": 1
+        },
+        {
+          "key": "ul",
+          "id": 2
+        },
+        {
+          "key": "lr",
+          "id": 3
+        },
+        {
+          "key": "ll",
+          "id": 4
+        },
+        {
+          "key": "disc",
+          "id": 5
+        },
+        {
+          "key": "window",
+          "id": 6
+        },
+        {
+          "key": "inner",
+          "id": 7
+        },
+        {
+          "key": "middle",
+          "id": 8
+        },
+        {
+          "key": "rod",
+          "id": 9
+        },
+        {
+          "key": "rpe",
+          "id": 10
+        },
+        {
+          "key": "choroid",
+          "id": 11
+        },
+        {
+          "key": "wall",
+          "id": 12
+        },
+        {
+          "key": "flow",
+          "id": 13
+        },
+        {
+          "key": "plug",
+          "id": 14
+        },
+        {
+          "key": "immune",
+          "id": 15
+        },
+        {
+          "key": "leak",
+          "id": 16
+        },
+        {
+          "key": "eye",
+          "id": 17
+        },
+        {
+          "key": "ear",
+          "id": 18
+        },
+        {
+          "key": "brain",
+          "id": 19
+        },
+        {
+          "key": "mito",
+          "id": 20
+        },
+        {
+          "key": "fold",
+          "id": 21
+        },
+        {
+          "key": "energy",
+          "id": 22
+        },
+        {
+          "key": "stress",
+          "id": 23
+        },
+        {
+          "key": "relay",
+          "id": 24
+        },
+        {
+          "key": "axon",
+          "id": 25
+        },
+        {
+          "key": "band",
+          "id": 26
+        },
+        {
+          "key": "gap",
+          "id": 27
+        },
+        {
+          "key": "normal",
+          "id": 28
+        }
+      ]
+    }
+  ],
+  "explore_chains": [
+    {
+      "key": "spot-case",
+      "organ": "@paths.name",
+      "sources": "@paths.sources",
+      "guide": true,
+      "shader": "zoom-spot-case:model",
+      "target": {
+        "layer": 12,
+        "stems": [
+          "recurrent scotomas",
+          "brazilian case"
+        ],
+        "priority": 10
+      },
+      "sites": {
+        "case-field": "field",
+        "case-map": "macula",
+        "layer-test": "retina",
+        "supply": "plexus",
+        "obstruction": "plexus",
+        "return-flow": "plexus",
+        "endothelium": "plexus",
+        "inflammation": "plexus",
+        "outer-immune": "outer",
+        "susac": "pathway",
+        "fuel": "segment",
+        "cristae": "segment",
+        "ion-pump": "synapse",
+        "mosaic": "outer",
+        "renewal": "outer",
+        "network": "middle",
+        "output": "nerve",
+        "oxidation": "segment",
+        "cell-fate": "outer",
+        "barriers": "retina",
+        "occult": "macula",
+        "systemic": "plexus",
+        "evidence": "macula",
+        "convergence": "retina"
+      },
+      "levels": [
+        {
+          "key": "case-field",
+          "title": "@paths.case-field.title",
+          "body": "@paths.case-field.body",
+          "detail": "@paths.case-field.detail",
+          "scene": "case-field",
+          "camera": {
+            "yaw": 0,
+            "pitch": 0,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.02,
+          "parts": [
+            {
+              "material": "ur",
+              "name": "@paths.label.ur",
+              "note": "@paths.note.ur"
+            },
+            {
+              "material": "ul",
+              "name": "@paths.label.ul",
+              "note": "@paths.note.ul"
+            },
+            {
+              "material": "lr",
+              "name": "@paths.label.lr",
+              "note": "@paths.note.lr"
+            },
+            {
+              "material": "ll",
+              "name": "@paths.label.ll",
+              "note": "@paths.note.ll"
+            }
+          ],
+          "choose_field": true
+        },
+        {
+          "key": "case-map",
+          "title": "@paths.case-map.title",
+          "body": "@paths.case-map.body",
+          "detail": "@paths.case-map.detail",
+          "scene": "case-map",
+          "camera": {
+            "yaw": 0,
+            "pitch": 0,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0.27,
+            0.23,
+            0.1
+          ],
+          "span_m": 0.018,
+          "parts": [
+            {
+              "material": "disc",
+              "name": "@paths.label.disc",
+              "note": "@paths.note.disc"
+            },
+            {
+              "material": "window",
+              "name": "@paths.label.window",
+              "note": "@paths.note.window"
+            }
+          ],
+          "follows_field": true,
+          "child_scale": 0.174
+        },
+        {
+          "key": "layer-test",
+          "title": "@paths.layer-test.title",
+          "body": "@paths.layer-test.body",
+          "detail": "@paths.layer-test.detail",
+          "scene": "layer-test",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.37,
+            0.22
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "inner",
+              "name": "@paths.label.inner",
+              "note": "@paths.note.inner"
+            },
+            {
+              "material": "middle",
+              "name": "@paths.label.middle",
+              "note": "@paths.note.middle"
+            },
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "material": "choroid",
+              "name": "@paths.label.choroid",
+              "note": "@paths.note.choroid"
+            },
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            }
+          ],
+          "child_scale": 0.244
+        },
+        {
+          "key": "supply",
+          "title": "@paths.supply.title",
+          "body": "@paths.supply.body",
+          "detail": "@paths.supply.detail",
+          "scene": "supply",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00013,
+          "parts": [
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "flow",
+              "name": "@paths.label.flow",
+              "note": "@paths.note.flow"
+            },
+            {
+              "material": "choroid",
+              "name": "@paths.label.choroid",
+              "note": "@paths.note.choroid"
+            },
+            {
+              "mechanism": 1,
+              "material": "wall",
+              "name": "@paths.m1",
+              "note": "@paths.e1"
+            },
+            {
+              "mechanism": 2,
+              "material": "choroid",
+              "name": "@paths.m2",
+              "note": "@paths.e2"
+            },
+            {
+              "mechanism": 3,
+              "material": "flow",
+              "name": "@paths.m3",
+              "note": "@paths.e3"
+            },
+            {
+              "mechanism": 4,
+              "material": "choroid",
+              "name": "@paths.m4",
+              "note": "@paths.e4"
+            },
+            {
+              "mechanism": 5,
+              "material": "flow",
+              "name": "@paths.m5",
+              "note": "@paths.e5"
+            },
+            {
+              "mechanism": 6,
+              "material": "choroid",
+              "name": "@paths.m6",
+              "note": "@paths.e6"
+            },
+            {
+              "mechanism": 7,
+              "material": "wall",
+              "name": "@paths.m7",
+              "note": "@paths.e7"
+            },
+            {
+              "mechanism": 8,
+              "material": "choroid",
+              "name": "@paths.m8",
+              "note": "@paths.e8"
+            }
+          ]
+        },
+        {
+          "key": "obstruction",
+          "title": "@paths.obstruction.title",
+          "body": "@paths.obstruction.body",
+          "detail": "@paths.obstruction.detail",
+          "scene": "obstruction",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "flow",
+              "name": "@paths.label.flow",
+              "note": "@paths.note.flow"
+            },
+            {
+              "material": "plug",
+              "name": "@paths.label.plug",
+              "note": "@paths.note.plug"
+            },
+            {
+              "mechanism": 9,
+              "material": "wall",
+              "name": "@paths.m9",
+              "note": "@paths.e9"
+            },
+            {
+              "mechanism": 10,
+              "material": "wall",
+              "name": "@paths.m10",
+              "note": "@paths.e10"
+            },
+            {
+              "mechanism": 11,
+              "material": "flow",
+              "name": "@paths.m11",
+              "note": "@paths.e11"
+            },
+            {
+              "mechanism": 12,
+              "material": "plug",
+              "name": "@paths.m12",
+              "note": "@paths.e12"
+            },
+            {
+              "mechanism": 13,
+              "material": "plug",
+              "name": "@paths.m13",
+              "note": "@paths.e13"
+            },
+            {
+              "mechanism": 14,
+              "material": "plug",
+              "name": "@paths.m14",
+              "note": "@paths.e14"
+            },
+            {
+              "mechanism": 15,
+              "material": "flow",
+              "name": "@paths.m15",
+              "note": "@paths.e15"
+            }
+          ]
+        },
+        {
+          "key": "return-flow",
+          "title": "@paths.return-flow.title",
+          "body": "@paths.return-flow.body",
+          "detail": "@paths.return-flow.detail",
+          "scene": "return-flow",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "flow",
+              "name": "@paths.label.flow",
+              "note": "@paths.note.flow"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "mechanism": 16,
+              "material": "flow",
+              "name": "@paths.m16",
+              "note": "@paths.e16"
+            },
+            {
+              "mechanism": 17,
+              "material": "stress",
+              "name": "@paths.m17",
+              "note": "@paths.e17"
+            },
+            {
+              "mechanism": 18,
+              "material": "wall",
+              "name": "@paths.m18",
+              "note": "@paths.e18"
+            },
+            {
+              "mechanism": 19,
+              "material": "wall",
+              "name": "@paths.m19",
+              "note": "@paths.e19"
+            },
+            {
+              "mechanism": 20,
+              "material": "wall",
+              "name": "@paths.m20",
+              "note": "@paths.e20"
+            },
+            {
+              "mechanism": 21,
+              "material": "wall",
+              "name": "@paths.m21",
+              "note": "@paths.e21"
+            }
+          ]
+        },
+        {
+          "key": "endothelium",
+          "title": "@paths.endothelium.title",
+          "body": "@paths.endothelium.body",
+          "detail": "@paths.endothelium.detail",
+          "scene": "endothelium",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "immune",
+              "name": "@paths.label.immune",
+              "note": "@paths.note.immune"
+            },
+            {
+              "material": "flow",
+              "name": "@paths.label.flow",
+              "note": "@paths.note.flow"
+            },
+            {
+              "mechanism": 22,
+              "material": "immune",
+              "name": "@paths.m22",
+              "note": "@paths.e22"
+            },
+            {
+              "mechanism": 23,
+              "material": "immune",
+              "name": "@paths.m23",
+              "note": "@paths.e23"
+            },
+            {
+              "mechanism": 24,
+              "material": "immune",
+              "name": "@paths.m24",
+              "note": "@paths.e24"
+            },
+            {
+              "mechanism": 25,
+              "material": "immune",
+              "name": "@paths.m25",
+              "note": "@paths.e25"
+            },
+            {
+              "mechanism": 26,
+              "material": "wall",
+              "name": "@paths.m26",
+              "note": "@paths.e26"
+            },
+            {
+              "mechanism": 27,
+              "material": "wall",
+              "name": "@paths.m27",
+              "note": "@paths.e27"
+            },
+            {
+              "mechanism": 28,
+              "material": "flow",
+              "name": "@paths.m28",
+              "note": "@paths.e28"
+            }
+          ]
+        },
+        {
+          "key": "inflammation",
+          "title": "@paths.inflammation.title",
+          "body": "@paths.inflammation.body",
+          "detail": "@paths.inflammation.detail",
+          "scene": "inflammation",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "immune",
+              "name": "@paths.label.immune",
+              "note": "@paths.note.immune"
+            },
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "leak",
+              "name": "@paths.label.leak",
+              "note": "@paths.note.leak"
+            },
+            {
+              "mechanism": 29,
+              "material": "wall",
+              "name": "@paths.m29",
+              "note": "@paths.e29"
+            },
+            {
+              "mechanism": 30,
+              "material": "immune",
+              "name": "@paths.m30",
+              "note": "@paths.e30"
+            },
+            {
+              "mechanism": 31,
+              "material": "wall",
+              "name": "@paths.m31",
+              "note": "@paths.e31"
+            },
+            {
+              "mechanism": 32,
+              "material": "immune",
+              "name": "@paths.m32",
+              "note": "@paths.e32"
+            },
+            {
+              "mechanism": 33,
+              "material": "leak",
+              "name": "@paths.m33",
+              "note": "@paths.e33"
+            },
+            {
+              "mechanism": 34,
+              "material": "immune",
+              "name": "@paths.m34",
+              "note": "@paths.e34"
+            }
+          ]
+        },
+        {
+          "key": "outer-immune",
+          "title": "@paths.outer-immune.title",
+          "body": "@paths.outer-immune.body",
+          "detail": "@paths.outer-immune.detail",
+          "scene": "outer-immune",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "immune",
+              "name": "@paths.label.immune",
+              "note": "@paths.note.immune"
+            },
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "mechanism": 35,
+              "material": "immune",
+              "name": "@paths.m35",
+              "note": "@paths.e35"
+            },
+            {
+              "mechanism": 36,
+              "material": "rpe",
+              "name": "@paths.m36",
+              "note": "@paths.e36"
+            },
+            {
+              "mechanism": 37,
+              "material": "rod",
+              "name": "@paths.m37",
+              "note": "@paths.e37"
+            },
+            {
+              "mechanism": 38,
+              "material": "immune",
+              "name": "@paths.m38",
+              "note": "@paths.e38"
+            },
+            {
+              "mechanism": 39,
+              "material": "stress",
+              "name": "@paths.m39",
+              "note": "@paths.e39"
+            }
+          ]
+        },
+        {
+          "key": "susac",
+          "title": "@paths.susac.title",
+          "body": "@paths.susac.body",
+          "detail": "@paths.susac.detail",
+          "scene": "susac",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.16,
+          "parts": [
+            {
+              "material": "eye",
+              "name": "@paths.label.eye",
+              "note": "@paths.note.eye"
+            },
+            {
+              "material": "ear",
+              "name": "@paths.label.ear",
+              "note": "@paths.note.ear"
+            },
+            {
+              "material": "brain",
+              "name": "@paths.label.brain",
+              "note": "@paths.note.brain"
+            },
+            {
+              "mechanism": 40,
+              "material": "eye",
+              "name": "@paths.m40",
+              "note": "@paths.e40"
+            },
+            {
+              "mechanism": 41,
+              "material": "eye",
+              "name": "@paths.m41",
+              "note": "@paths.e41"
+            },
+            {
+              "mechanism": 42,
+              "material": "brain",
+              "name": "@paths.m42",
+              "note": "@paths.e42"
+            },
+            {
+              "mechanism": 43,
+              "material": "eye",
+              "name": "@paths.m43",
+              "note": "@paths.e43"
+            },
+            {
+              "mechanism": 44,
+              "material": "ear",
+              "name": "@paths.m44",
+              "note": "@paths.e44"
+            },
+            {
+              "mechanism": 45,
+              "material": "brain",
+              "name": "@paths.m45",
+              "note": "@paths.e45"
+            }
+          ]
+        },
+        {
+          "key": "fuel",
+          "title": "@paths.fuel.title",
+          "body": "@paths.fuel.body",
+          "detail": "@paths.fuel.detail",
+          "scene": "fuel",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0.08,
+            0.19
+          ],
+          "span_m": 4e-05,
+          "parts": [
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "mito",
+              "name": "@paths.label.mito",
+              "note": "@paths.note.mito"
+            },
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "material": "energy",
+              "name": "@paths.label.energy",
+              "note": "@paths.note.energy"
+            },
+            {
+              "mechanism": 46,
+              "material": "mito",
+              "name": "@paths.m46",
+              "note": "@paths.e46"
+            },
+            {
+              "mechanism": 47,
+              "material": "mito",
+              "name": "@paths.m47",
+              "note": "@paths.e47"
+            },
+            {
+              "mechanism": 48,
+              "material": "energy",
+              "name": "@paths.m48",
+              "note": "@paths.e48"
+            },
+            {
+              "mechanism": 49,
+              "material": "mito",
+              "name": "@paths.m49",
+              "note": "@paths.e49"
+            },
+            {
+              "mechanism": 50,
+              "material": "mito",
+              "name": "@paths.m50",
+              "note": "@paths.e50"
+            },
+            {
+              "mechanism": 51,
+              "material": "rod",
+              "name": "@paths.m51",
+              "note": "@paths.e51"
+            },
+            {
+              "mechanism": 52,
+              "material": "rpe",
+              "name": "@paths.m52",
+              "note": "@paths.e52"
+            },
+            {
+              "mechanism": 53,
+              "material": "energy",
+              "name": "@paths.m53",
+              "note": "@paths.e53"
+            },
+            {
+              "mechanism": 54,
+              "material": "rpe",
+              "name": "@paths.m54",
+              "note": "@paths.e54"
+            }
+          ],
+          "child_scale": 0.28
+        },
+        {
+          "key": "cristae",
+          "title": "@paths.cristae.title",
+          "body": "@paths.cristae.body",
+          "detail": "@paths.cristae.detail",
+          "scene": "cristae",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 3e-06,
+          "parts": [
+            {
+              "material": "mito",
+              "name": "@paths.label.mito",
+              "note": "@paths.note.mito"
+            },
+            {
+              "material": "fold",
+              "name": "@paths.label.fold",
+              "note": "@paths.note.fold"
+            },
+            {
+              "material": "energy",
+              "name": "@paths.label.energy",
+              "note": "@paths.note.energy"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "mechanism": 55,
+              "material": "mito",
+              "name": "@paths.m55",
+              "note": "@paths.e55"
+            },
+            {
+              "mechanism": 56,
+              "material": "fold",
+              "name": "@paths.m56",
+              "note": "@paths.e56"
+            },
+            {
+              "mechanism": 57,
+              "material": "mito",
+              "name": "@paths.m57",
+              "note": "@paths.e57"
+            },
+            {
+              "mechanism": 58,
+              "material": "stress",
+              "name": "@paths.m58",
+              "note": "@paths.e58"
+            },
+            {
+              "mechanism": 59,
+              "material": "energy",
+              "name": "@paths.m59",
+              "note": "@paths.e59"
+            }
+          ]
+        },
+        {
+          "key": "ion-pump",
+          "title": "@paths.ion-pump.title",
+          "body": "@paths.ion-pump.body",
+          "detail": "@paths.ion-pump.detail",
+          "scene": "ion-pump",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "relay",
+              "name": "@paths.label.relay",
+              "note": "@paths.note.relay"
+            },
+            {
+              "material": "energy",
+              "name": "@paths.label.energy",
+              "note": "@paths.note.energy"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "mechanism": 60,
+              "material": "relay",
+              "name": "@paths.m60",
+              "note": "@paths.e60"
+            },
+            {
+              "mechanism": 61,
+              "material": "energy",
+              "name": "@paths.m61",
+              "note": "@paths.e61"
+            },
+            {
+              "mechanism": 62,
+              "material": "stress",
+              "name": "@paths.m62",
+              "note": "@paths.e62"
+            }
+          ]
+        },
+        {
+          "key": "mosaic",
+          "title": "@paths.mosaic.title",
+          "body": "@paths.mosaic.body",
+          "detail": "@paths.mosaic.detail",
+          "scene": "mosaic",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "mechanism": 63,
+              "material": "rod",
+              "name": "@paths.m63",
+              "note": "@paths.e63"
+            },
+            {
+              "mechanism": 64,
+              "material": "rod",
+              "name": "@paths.m64",
+              "note": "@paths.e64"
+            },
+            {
+              "mechanism": 65,
+              "material": "rod",
+              "name": "@paths.m65",
+              "note": "@paths.e65"
+            },
+            {
+              "mechanism": 66,
+              "material": "rod",
+              "name": "@paths.m66",
+              "note": "@paths.e66"
+            },
+            {
+              "mechanism": 67,
+              "material": "stress",
+              "name": "@paths.m67",
+              "note": "@paths.e67"
+            },
+            {
+              "mechanism": 68,
+              "material": "rpe",
+              "name": "@paths.m68",
+              "note": "@paths.e68"
+            },
+            {
+              "mechanism": 69,
+              "material": "rod",
+              "name": "@paths.m69",
+              "note": "@paths.e69"
+            },
+            {
+              "mechanism": 70,
+              "material": "rpe",
+              "name": "@paths.m70",
+              "note": "@paths.e70"
+            }
+          ]
+        },
+        {
+          "key": "renewal",
+          "title": "@paths.renewal.title",
+          "body": "@paths.renewal.body",
+          "detail": "@paths.renewal.detail",
+          "scene": "renewal",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "mechanism": 71,
+              "material": "rpe",
+              "name": "@paths.m71",
+              "note": "@paths.e71"
+            },
+            {
+              "mechanism": 72,
+              "material": "rpe",
+              "name": "@paths.m72",
+              "note": "@paths.e72"
+            },
+            {
+              "mechanism": 73,
+              "material": "stress",
+              "name": "@paths.m73",
+              "note": "@paths.e73"
+            },
+            {
+              "mechanism": 74,
+              "material": "rod",
+              "name": "@paths.m74",
+              "note": "@paths.e74"
+            },
+            {
+              "mechanism": 75,
+              "material": "stress",
+              "name": "@paths.m75",
+              "note": "@paths.e75"
+            },
+            {
+              "mechanism": 76,
+              "material": "rod",
+              "name": "@paths.m76",
+              "note": "@paths.e76"
+            },
+            {
+              "mechanism": 77,
+              "material": "stress",
+              "name": "@paths.m77",
+              "note": "@paths.e77"
+            },
+            {
+              "mechanism": 78,
+              "material": "rod",
+              "name": "@paths.m78",
+              "note": "@paths.e78"
+            }
+          ]
+        },
+        {
+          "key": "network",
+          "title": "@paths.network.title",
+          "body": "@paths.network.body",
+          "detail": "@paths.network.detail",
+          "scene": "network",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "relay",
+              "name": "@paths.label.relay",
+              "note": "@paths.note.relay"
+            },
+            {
+              "material": "inner",
+              "name": "@paths.label.inner",
+              "note": "@paths.note.inner"
+            },
+            {
+              "material": "axon",
+              "name": "@paths.label.axon",
+              "note": "@paths.note.axon"
+            },
+            {
+              "mechanism": 79,
+              "material": "inner",
+              "name": "@paths.m79",
+              "note": "@paths.e79"
+            },
+            {
+              "mechanism": 80,
+              "material": "inner",
+              "name": "@paths.m80",
+              "note": "@paths.e80"
+            },
+            {
+              "mechanism": 81,
+              "material": "inner",
+              "name": "@paths.m81",
+              "note": "@paths.e81"
+            },
+            {
+              "mechanism": 82,
+              "material": "relay",
+              "name": "@paths.m82",
+              "note": "@paths.e82"
+            },
+            {
+              "mechanism": 83,
+              "material": "relay",
+              "name": "@paths.m83",
+              "note": "@paths.e83"
+            },
+            {
+              "mechanism": 84,
+              "material": "relay",
+              "name": "@paths.m84",
+              "note": "@paths.e84"
+            },
+            {
+              "mechanism": 85,
+              "material": "relay",
+              "name": "@paths.m85",
+              "note": "@paths.e85"
+            }
+          ]
+        },
+        {
+          "key": "output",
+          "title": "@paths.output.title",
+          "body": "@paths.output.body",
+          "detail": "@paths.output.detail",
+          "scene": "output",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "inner",
+              "name": "@paths.label.inner",
+              "note": "@paths.note.inner"
+            },
+            {
+              "material": "axon",
+              "name": "@paths.label.axon",
+              "note": "@paths.note.axon"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "mechanism": 86,
+              "material": "inner",
+              "name": "@paths.m86",
+              "note": "@paths.e86"
+            },
+            {
+              "mechanism": 87,
+              "material": "stress",
+              "name": "@paths.m87",
+              "note": "@paths.e87"
+            },
+            {
+              "mechanism": 88,
+              "material": "inner",
+              "name": "@paths.m88",
+              "note": "@paths.e88"
+            },
+            {
+              "mechanism": 89,
+              "material": "axon",
+              "name": "@paths.m89",
+              "note": "@paths.e89"
+            },
+            {
+              "mechanism": 90,
+              "material": "axon",
+              "name": "@paths.m90",
+              "note": "@paths.e90"
+            },
+            {
+              "mechanism": 91,
+              "material": "axon",
+              "name": "@paths.m91",
+              "note": "@paths.e91"
+            },
+            {
+              "mechanism": 92,
+              "material": "inner",
+              "name": "@paths.m92",
+              "note": "@paths.e92"
+            }
+          ]
+        },
+        {
+          "key": "oxidation",
+          "title": "@paths.oxidation.title",
+          "body": "@paths.oxidation.body",
+          "detail": "@paths.oxidation.detail",
+          "scene": "oxidation",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 3e-06,
+          "parts": [
+            {
+              "material": "mito",
+              "name": "@paths.label.mito",
+              "note": "@paths.note.mito"
+            },
+            {
+              "material": "fold",
+              "name": "@paths.label.fold",
+              "note": "@paths.note.fold"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "material": "energy",
+              "name": "@paths.label.energy",
+              "note": "@paths.note.energy"
+            },
+            {
+              "mechanism": 93,
+              "material": "stress",
+              "name": "@paths.m93",
+              "note": "@paths.e93"
+            },
+            {
+              "mechanism": 94,
+              "material": "fold",
+              "name": "@paths.m94",
+              "note": "@paths.e94"
+            },
+            {
+              "mechanism": 95,
+              "material": "mito",
+              "name": "@paths.m95",
+              "note": "@paths.e95"
+            },
+            {
+              "mechanism": 96,
+              "material": "mito",
+              "name": "@paths.m96",
+              "note": "@paths.e96"
+            },
+            {
+              "mechanism": 97,
+              "material": "stress",
+              "name": "@paths.m97",
+              "note": "@paths.e97"
+            },
+            {
+              "mechanism": 98,
+              "material": "energy",
+              "name": "@paths.m98",
+              "note": "@paths.e98"
+            },
+            {
+              "mechanism": 99,
+              "material": "stress",
+              "name": "@paths.m99",
+              "note": "@paths.e99"
+            },
+            {
+              "mechanism": 100,
+              "material": "mito",
+              "name": "@paths.m100",
+              "note": "@paths.e100"
+            }
+          ]
+        },
+        {
+          "key": "cell-fate",
+          "title": "@paths.cell-fate.title",
+          "body": "@paths.cell-fate.body",
+          "detail": "@paths.cell-fate.detail",
+          "scene": "cell-fate",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "stress",
+              "name": "@paths.label.stress",
+              "note": "@paths.note.stress"
+            },
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "mechanism": 101,
+              "material": "stress",
+              "name": "@paths.m101",
+              "note": "@paths.e101"
+            },
+            {
+              "mechanism": 102,
+              "material": "rod",
+              "name": "@paths.m102",
+              "note": "@paths.e102"
+            },
+            {
+              "mechanism": 103,
+              "material": "stress",
+              "name": "@paths.m103",
+              "note": "@paths.e103"
+            },
+            {
+              "mechanism": 104,
+              "material": "stress",
+              "name": "@paths.m104",
+              "note": "@paths.e104"
+            },
+            {
+              "mechanism": 105,
+              "material": "rod",
+              "name": "@paths.m105",
+              "note": "@paths.e105"
+            },
+            {
+              "mechanism": 106,
+              "material": "rpe",
+              "name": "@paths.m106",
+              "note": "@paths.e106"
+            }
+          ]
+        },
+        {
+          "key": "barriers",
+          "title": "@paths.barriers.title",
+          "body": "@paths.barriers.body",
+          "detail": "@paths.barriers.detail",
+          "scene": "barriers",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "leak",
+              "name": "@paths.label.leak",
+              "note": "@paths.note.leak"
+            },
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "mechanism": 107,
+              "material": "wall",
+              "name": "@paths.m107",
+              "note": "@paths.e107"
+            },
+            {
+              "mechanism": 108,
+              "material": "rpe",
+              "name": "@paths.m108",
+              "note": "@paths.e108"
+            },
+            {
+              "mechanism": 109,
+              "material": "wall",
+              "name": "@paths.m109",
+              "note": "@paths.e109"
+            },
+            {
+              "mechanism": 110,
+              "material": "rpe",
+              "name": "@paths.m110",
+              "note": "@paths.e110"
+            },
+            {
+              "mechanism": 111,
+              "material": "leak",
+              "name": "@paths.m111",
+              "note": "@paths.e111"
+            },
+            {
+              "mechanism": 112,
+              "material": "rod",
+              "name": "@paths.m112",
+              "note": "@paths.e112"
+            },
+            {
+              "mechanism": 113,
+              "material": "leak",
+              "name": "@paths.m113",
+              "note": "@paths.e113"
+            },
+            {
+              "mechanism": 114,
+              "material": "wall",
+              "name": "@paths.m114",
+              "note": "@paths.e114"
+            },
+            {
+              "mechanism": 115,
+              "material": "wall",
+              "name": "@paths.m115",
+              "note": "@paths.e115"
+            }
+          ]
+        },
+        {
+          "key": "occult",
+          "title": "@paths.occult.title",
+          "body": "@paths.occult.body",
+          "detail": "@paths.occult.detail",
+          "scene": "occult",
+          "camera": {
+            "yaw": 0,
+            "pitch": 0,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.001,
+          "parts": [
+            {
+              "material": "band",
+              "name": "@paths.label.band",
+              "note": "@paths.note.band"
+            },
+            {
+              "material": "gap",
+              "name": "@paths.label.gap",
+              "note": "@paths.note.gap"
+            },
+            {
+              "material": "normal",
+              "name": "@paths.label.normal",
+              "note": "@paths.note.normal"
+            },
+            {
+              "mechanism": 116,
+              "material": "gap",
+              "name": "@paths.m116",
+              "note": "@paths.e116"
+            },
+            {
+              "mechanism": 117,
+              "material": "gap",
+              "name": "@paths.m117",
+              "note": "@paths.e117"
+            },
+            {
+              "mechanism": 118,
+              "material": "band",
+              "name": "@paths.m118",
+              "note": "@paths.e118"
+            },
+            {
+              "mechanism": 119,
+              "material": "gap",
+              "name": "@paths.m119",
+              "note": "@paths.e119"
+            }
+          ]
+        },
+        {
+          "key": "systemic",
+          "title": "@paths.systemic.title",
+          "body": "@paths.systemic.body",
+          "detail": "@paths.systemic.detail",
+          "scene": "systemic",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "flow",
+              "name": "@paths.label.flow",
+              "note": "@paths.note.flow"
+            },
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "plug",
+              "name": "@paths.label.plug",
+              "note": "@paths.note.plug"
+            },
+            {
+              "mechanism": 120,
+              "material": "flow",
+              "name": "@paths.m120",
+              "note": "@paths.e120"
+            },
+            {
+              "mechanism": 121,
+              "material": "wall",
+              "name": "@paths.m121",
+              "note": "@paths.e121"
+            },
+            {
+              "mechanism": 122,
+              "material": "flow",
+              "name": "@paths.m122",
+              "note": "@paths.e122"
+            },
+            {
+              "mechanism": 123,
+              "material": "flow",
+              "name": "@paths.m123",
+              "note": "@paths.e123"
+            },
+            {
+              "mechanism": 124,
+              "material": "plug",
+              "name": "@paths.m124",
+              "note": "@paths.e124"
+            },
+            {
+              "mechanism": 125,
+              "material": "plug",
+              "name": "@paths.m125",
+              "note": "@paths.e125"
+            },
+            {
+              "mechanism": 126,
+              "material": "flow",
+              "name": "@paths.m126",
+              "note": "@paths.e126"
+            },
+            {
+              "mechanism": 127,
+              "material": "wall",
+              "name": "@paths.m127",
+              "note": "@paths.e127"
+            },
+            {
+              "mechanism": 128,
+              "material": "wall",
+              "name": "@paths.m128",
+              "note": "@paths.e128"
+            }
+          ]
+        },
+        {
+          "key": "evidence",
+          "title": "@paths.evidence.title",
+          "body": "@paths.evidence.body",
+          "detail": "@paths.evidence.detail",
+          "scene": "evidence",
+          "camera": {
+            "yaw": 0,
+            "pitch": 0,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.001,
+          "parts": [
+            {
+              "material": "band",
+              "name": "@paths.label.band",
+              "note": "@paths.note.band"
+            },
+            {
+              "material": "gap",
+              "name": "@paths.label.gap",
+              "note": "@paths.note.gap"
+            },
+            {
+              "material": "normal",
+              "name": "@paths.label.normal",
+              "note": "@paths.note.normal"
+            }
+          ]
+        },
+        {
+          "key": "convergence",
+          "title": "@paths.convergence.title",
+          "body": "@paths.convergence.body",
+          "detail": "@paths.convergence.detail",
+          "scene": "convergence",
+          "camera": {
+            "yaw": 0.08,
+            "pitch": 0.07,
+            "dist": 4.2,
+            "look": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dive": [
+            0,
+            0,
+            0
+          ],
+          "span_m": 0.00055,
+          "parts": [
+            {
+              "material": "wall",
+              "name": "@paths.label.wall",
+              "note": "@paths.note.wall"
+            },
+            {
+              "material": "inner",
+              "name": "@paths.label.inner",
+              "note": "@paths.note.inner"
+            },
+            {
+              "material": "rod",
+              "name": "@paths.label.rod",
+              "note": "@paths.note.rod"
+            },
+            {
+              "material": "rpe",
+              "name": "@paths.label.rpe",
+              "note": "@paths.note.rpe"
+            },
+            {
+              "material": "choroid",
+              "name": "@paths.label.choroid",
+              "note": "@paths.note.choroid"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

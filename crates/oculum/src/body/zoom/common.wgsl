@@ -113,6 +113,7 @@ var<private> pixel_angle: f32 = 0.002;
 // World direction for packs that supply an out-of-focus surround in tint().
 var<private> background_ray: vec3f;
 var<private> ray_hit: bool;
+var<private> surface_id: i32;
 
 // Dark surround with a soft glow of the scene's colour, blotched as if out of focus.
 fn backdrop(rd: vec3f, uv: vec2f, scene: i32) -> vec3f {
@@ -154,6 +155,7 @@ fn glint(n:vec3f,v:vec3f,l:vec3f,rough:f32)->f32 {
 // Shade one ray of `scene` seen from `eye` towards `look`; returns linear colour.
 fn render(uv: vec2f, scene: i32, eye: vec3f, look: vec3f) -> vec3f {
     ray_hit=false;
+    surface_id=0;
     let fw = normalize(look - eye);
     let rt = normalize(cross(fw, vec3f(0.0, 1.0, 0.0)));
     let up = cross(rt, fw);
@@ -231,6 +233,7 @@ fn render(uv: vec2f, scene: i32, eye: vec3f, look: vec3f) -> vec3f {
     }
     if (id < 0) { return bg; }
     ray_hit=true;
+    surface_id=id;
     let m = paint(id, pos, n, scene);
     // Relief: tilt the normal along the gradient of a noise field (cheap next to the scene).
     // Fade relief finer than about two pixels: it would only sparkle.

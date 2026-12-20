@@ -1,6 +1,7 @@
 //! A full-screen four-sample pass can monopolise the graphics queue on a
 //! software adapter. Split it into cancellable strips and swap only complete
 //! images. The camera, tissue phase and pixel footprint stay fixed per job.
+use super::super::atlas::annotations::{Anchor, anchors};
 use super::super::gpu;
 use crate::perf;
 use rune::{El, ElementShader, Pixels, ShaderSpec, Tx, el};
@@ -20,6 +21,7 @@ impl Shot {
         // Time and highlighting can change without moving the camera.
         self.params[0][1] = other.params[0][1];
         self.params[1][2] = other.params[1][2];
+        self.params[14][3] = other.params[14][3];
         self == other
     }
 }
@@ -33,6 +35,10 @@ struct Display {
     busy: bool,
     dirty: bool,
     renderer: Option<Renderer>,
+    anchors: Vec<Anchor>,
+    // When switching from an already sharp Rune layer, retain its cached
+    // uniforms until the first complete frame with material IDs arrives.
+    direct: Option<ElementShader>,
 }
 thread_local! {
     static DISPLAY:RefCell<Display>=RefCell::default();
@@ -43,6 +49,7 @@ pub(in crate::body) fn cancel() {
     DISPLAY.with_borrow_mut(|d| {
         if d.requested.take().is_some() {
             GENERATION.set(GENERATION.get().wrapping_add(1));
+            d.direct = None;
         }
     });
 }
@@ -58,6 +65,12 @@ pub(super) fn poll(tx: &mut Tx) -> bool {
 pub(in crate::body) fn pending() -> bool {
     DISPLAY.with_borrow(|d| d.busy && d.requested.is_some())
 }
+pub(in crate::body) fn visible() -> Vec<Anchor> {
+    DISPLAY.with_borrow(|d| match (d.requested, d.shown) {
+        (Some(a), Some(b)) if a.same_camera(b) => d.anchors.clone(),
+        _ => Vec::new(),
+    })
+}
 
 /// Decide once per camera. A pressure change during playback must never
 /// replace an already sharp Rune surface with a temporary preview.
@@ -67,9 +80,11 @@ pub(in crate::body) fn surface(
     h: f32,
     dpr: f32,
     pressure: u8,
+    labels: bool,
 ) -> Option<El> {
     let scale = dpr.min((8_294_400. / (w * h).max(1.)).sqrt());
     let mut params = shader.uniform_data().resolve().0;
+    params[14][3] = if labels { 1. } else { 0. };
     params[15] = [
         (w * scale).ceil().max(1.),
         (h * scale).ceil().max(1.),
@@ -82,7 +97,11 @@ pub(in crate::body) fn surface(
     };
     DISPLAY.with_borrow_mut(|d| {
         if d.requested.is_none_or(|old| !old.same_camera(shot)) {
-            d.tiled = gpu::software() || pressure == 5;
+            d.direct = None;
+            d.tiled = gpu::software() || pressure == 5 || labels;
+        }
+        if labels || pressure == 5 {
+            d.tiled = true;
         }
         if d.requested
             .is_some_and(|old| !old.same_camera(shot) || old.params[1][2] != shot.params[1][2])
@@ -91,6 +110,7 @@ pub(in crate::body) fn surface(
         }
         d.requested = Some(shot);
         if !d.tiled || d.failed == Some(shot.shader) {
+            d.direct = Some(shader.clone());
             return None;
         }
         if !d.busy && d.shown != Some(shot) {
@@ -114,7 +134,16 @@ pub(in crate::body) fn surface(
             });
         }
         if d.shown.is_some_and(|old| old.same_camera(shot)) {
+            d.direct = None;
             return Some(el().absolute(0., 0.).size(w, h).pixels(&d.image));
+        }
+        if let Some(old) = &d.direct {
+            return Some(crate::eye::raster_layer(
+                old.clone(),
+                w,
+                h,
+                8_294_400. / dpr.powi(2),
+            ));
         }
         // Hold one inexpensive frame at the destination until the first
         // complete image arrives. Do not resubmit it on every clock tick.
@@ -233,6 +262,15 @@ impl Renderer {
                 d.dirty = true;
                 d.renderer = Some(self);
                 if generation == GENERATION.get() {
+                    d.anchors = if shot.params[14][3] > 0.5 {
+                        let points = anchors(&rgba, w, h, true);
+                        for pixel in rgba.chunks_exact_mut(4) {
+                            pixel[3] = 255;
+                        }
+                        points
+                    } else {
+                        Vec::new()
+                    };
                     d.image.replace(w, h, rgba);
                     d.shown = Some(shot);
                     perf::mark("scene-resolved", perf::now() - start);
@@ -245,6 +283,13 @@ impl Renderer {
         }
         if y == 0 {
             rgba.reserve((w * h * 4) as usize);
+        }
+        if super::super::quality::yield_to_input() {
+            spawn_local(async move {
+                crate::web::sleep(16).await;
+                self.next(shot, generation, rgba, start);
+            });
+            return;
         }
         let rows = (self.pixels as u32 / w).max(1).min(h - y);
         params[15][2] = y as f32;

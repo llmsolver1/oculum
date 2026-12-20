@@ -1021,6 +1021,7 @@ impl AppState {
     pub fn toggle_view_labels(&mut self) {
         if self.body.active && self.body.overview {
             self.ui.atlas_labels = !self.ui.atlas_labels;
+            self.ui.annotation_page=0;
         } else {
             self.labels = !self.labels;
         }

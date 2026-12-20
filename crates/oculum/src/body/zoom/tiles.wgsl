@@ -12,5 +12,9 @@ fn render_rows(@builtin(global_invocation_id) id:vec3u) {
     if (id.x>=u32(size.x) || id.y>=u32(size.w)) { return; }
     let pos = vec2f(id.xy) + vec2f(0.5, size.z + 0.5);
     let fw = 1. / size.xy;
-    scene_pixels[id.y*u32(size.x)+id.x] = pack4x8unorm(scene_colour(pos*fw,fw,pos));
+    let colour = scene_colour(pos*fw,fw,pos);
+    // Transport the last visible sample's material in the otherwise opaque
+    // alpha byte. The CPU restores opacity before publishing the image.
+    let alpha = select(1.,f32(surface_id)/255.,scene_params[14].w>0.5);
+    scene_pixels[id.y*u32(size.x)+id.x] = pack4x8unorm(vec4f(colour.rgb,alpha));
 }

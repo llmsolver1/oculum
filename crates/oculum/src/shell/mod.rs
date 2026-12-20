@@ -82,6 +82,7 @@ pub struct UiState {
     pub close_at: Option<f64>,
     /// Reference body atlas: map labels shown, mobile systems tray open.
     pub atlas_labels: bool,
+    pub annotation_page: usize,
     pub atlas_tray: bool,
     /// The atlas side rail is folded (independent of the Eye mode side panels).
     pub atlas_rail_folded: bool,
@@ -113,6 +114,7 @@ impl UiState {
             sound_notice: false,
             close_at: None,
             atlas_labels: false,
+            annotation_page: 0,
             atlas_tray: false,
             atlas_rail_folded: false,
             atlas_sections: 0,
@@ -143,6 +145,7 @@ pub fn toggle_sheet(s: &mut AppState, sheet: SheetKind) {
 
 impl AppState {
     pub fn open_sheet(&mut self, sheet: SheetKind) {
+        self.ui.close_at=None;
         self.ui.sheet = Some(sheet);
         if sheet == SheetKind::Search {
             self.ui.search_query = TextEdit::new("");

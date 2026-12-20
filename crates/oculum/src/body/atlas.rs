@@ -6,6 +6,7 @@
 use super::*;
 pub(super) mod related;
 mod location;
+pub(super) mod annotations;
 use crate::shell::icons::{
     ARROW_RIGHT, BACK, BRAIN_ORGAN, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, CONNECTIVE_ORGAN, EYE_ORGAN,
     FULLSCREEN, GLAND_ORGAN, HEART_ORGAN, HELP, KIDNEY_ORGAN, LAYERS as ICON_LAYERS,
@@ -371,7 +372,7 @@ fn entry_row(s: &AppState, system: usize, entry: usize, title: &str, group: &'st
                 .color(Color::srgb(0xe5e4e1))
                 .grow(1.0)
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         )
         .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
             s.ui.atlas_tray = false;
@@ -730,7 +731,7 @@ fn utility(s: &AppState, w: f32, compact: bool) -> El {
             .center_y()
             .radius(21.0)
             .fill(Color::srgb(0xd9e2fb).alpha(0.043))
-            .backdrop_blur(22.0)
+            .backdrop_blur(quality::blur(22.0))
             .border(1.0, rim())
             .hover_fill(Color::srgb(0xfff2e4).alpha(0.08))
             .child(icon(&SEARCH, 18.0).color(Color::srgb(0xaeb4c0)))
@@ -813,7 +814,7 @@ fn rail_shell(s: &AppState, w: f32, h: f32, folded_label: &str, content: El) -> 
                 .center_y()
                 .radius(18.0)
                 .fill(float_fill())
-                .backdrop_blur(20.0)
+                .backdrop_blur(quality::blur(20.0))
                 .border(1.0, rim())
                 .hover_fill(Color::srgb(0x201d1c).alpha(0.9))
                 .child(icon(&ICON_LAYERS, 16.0).color(Color::srgb(0xedeff5)))
@@ -970,6 +971,7 @@ fn navigate(s:&mut AppState, tx:&mut rune::Tx, action:impl FnOnce(&mut AppState)
     let before=position(s);
     action(s);
     if position(s)!=before {
+        s.ui.annotation_page=0;
         s.body.moving_until=tx.unix_ms()+150;
     }
     tx.instant();
@@ -1414,7 +1416,7 @@ impl StoryLayout {
             .child(text(visible.to_string())
                 .font(sans(if self.compact || self.width < 235. { 15. } else { CARD_TEXT }, 515.)
                     .tracking(-0.064).lh(19.))
-                .color(tint()).grow(1.).min_w(0.).wrap())
+                .color(tint()).grow(1.).min_w(0.).wrap_anywhere())
             .child(icon(&ARROW_RIGHT, 18.).color(tint()))
     }
 
@@ -1433,7 +1435,7 @@ impl StoryLayout {
         if self.compact {
             card = card.radius(22.)
                 .fill(Color::srgb(0x111318).alpha(0.985))
-                .backdrop_blur(26.)
+                .backdrop_blur(quality::blur(26.))
                 .border(1., rim())
                 .shadow(4., 24., Color::srgb(0x000000).alpha(0.45));
         }
@@ -1523,13 +1525,7 @@ fn reading_card(s: &AppState, w: f32, h: f32) -> Option<El> {
     let body = col()
         .w_full().gap(if compact { 5. } else { 8. })
         .child(kicker_row)
-        .child(
-            text(title)
-                .font(if compact { serif(28., 420.) } else { serif(card_title_size(w), 404.).tracking(-card_title_size(w) * 0.037) })
-                .color(ink())
-                .w_full()
-                .wrap(),
-        )
+        .child(story_title(&title,w))
         .child(
             text(summary)
                 .font(if compact { sans_lh(13.2, 410.) } else { sans(CARD_TEXT, 407.).lh(24.32) })
@@ -1656,7 +1652,7 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .center_y()
         .radius(21.0)
         .fill(float_fill())
-        .backdrop_blur(21.0)
+        .backdrop_blur(quality::blur(21.0))
         .border(1.0, rim())
         .child(
             el().role("button").label("Zoom out").focusable(true).size(38.0, 38.0).center().radius(19.0)
@@ -1679,7 +1675,7 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .center()
         .radius(21.0)
         .fill(float_fill())
-        .backdrop_blur(21.0)
+        .backdrop_blur(quality::blur(21.0))
         .border(1.0, rim())
         .hover_fill(Color::srgb(0x201d1c).alpha(0.92))
         .child(icon(&RESTORE, 19.0).color(Color::srgb(0xccd0d8)))
@@ -1716,11 +1712,6 @@ fn hover_tip(s: &AppState, w: f32, h: f32, compact: bool) -> Option<El> {
     let i = s.body.hover?;
     let p = catalog().parts.get(i)?;
     let name = beautify(&p.name);
-    let name: String = if name.chars().count() > 36 {
-        name.chars().take(35).collect::<String>() + "…"
-    } else {
-        name
-    };
     let [_,_,rail,card] = contrast_area(s,w,h);
     let width = 270_f32.min(card-rail-24.);
     if width < 60. {return None;}
@@ -1730,13 +1721,13 @@ fn hover_tip(s: &AppState, w: f32, h: f32, compact: bool) -> Option<El> {
         el()
             .absolute(x, y)
             .max_w(width)
-            .h(26.0)
+            .min_h(26.0).py(4.)
             .px(9.0)
             .center()
             .radius(8.0)
             .fill(Color::srgb(0x14171d).alpha(0.95))
             .border(1.0, rim())
-            .child(text(name).font(sans(12.0, 430.0)).color(ink()).min_w(0.).single_line()),
+            .child(text(name).font(sans(12.0, 430.0)).color(ink()).min_w(0.).max_w(width-18.).wrap_anywhere()),
     )
 }
 
@@ -1756,7 +1747,7 @@ fn pill(key: &'static str, label: String, lead: &'static rune::Icon, chevron: bo
         .center_y()
         .radius(18.0)
         .fill(float_fill())
-        .backdrop_blur(20.0)
+        .backdrop_blur(quality::blur(20.0))
         .border(1.0, rim())
         .hover_fill(Color::srgb(0x201d1c).alpha(0.92))
         .child(icon(lead, 16.0).color(ink()))
@@ -1789,7 +1780,7 @@ fn mobile_pills(s: &AppState, w: f32) -> El {
             .on_press(|s:&mut AppState,tx:&mut rune::Tx|navigate(s,tx,super::zoom::up)))
             .child(el().grow(1.0))
             .children(map)
-            .child(pill("atlas-system-pill",b.zoom.chain().organ.into(),&ICON_LAYERS,true,Some(s.ui.atlas_tray))
+            .child(pill("atlas-system-pill",b.zoom.chain().organ.into(),&ICON_LAYERS,w>=360.,Some(s.ui.atlas_tray))
                 .max_w(limit).on_press(toggle_tray));
     }
     if home {
@@ -1902,7 +1893,7 @@ fn systems_tray(s: &AppState, w: f32, h: f32) -> El {
                 .pb(16.0)
                 .radius(24.0)
                 .fill(Color::srgb(0x141619).alpha(0.97))
-                .backdrop_blur(28.0)
+                .backdrop_blur(quality::blur(28.0))
                 .border(1.0, rim())
                 .child(
                     row().w_full().center_y().gap(6.0)
@@ -1922,6 +1913,21 @@ fn systems_tray(s: &AppState, w: f32, h: f32) -> El {
 // text). Every card and rail uses these so the atlas and the explore ladder read the same.
 
 fn card_title_size(w: f32) -> f32 { (w * 0.0335).clamp(30.0, 46.0) }
+fn story_title(title:&str,w:f32)->El {
+    let width=StoryLayout::new(w,800.).width;
+    let preferred=if w<760. {28.} else {card_title_size(w)};
+    // Fit the longest word first. Very long terms retain a readable floor
+    // and may wrap within the word, with the original text intact.
+    let em=title.split_whitespace().map(|word|word.chars().map(|c|match c {
+        'i'|'l'|'j'|'f'|'t'|'r'|'.'|','=>0.34,
+        'm'|'w'|'M'|'W'=>0.9,
+        c if c.is_uppercase()=>0.74,
+        _=>0.55,
+    }).sum::<f32>()).fold(1.,f32::max);
+    let size=preferred.min((width-5.)/em).max(22.);
+    text(title.to_owned()).key("story-title").font(serif(size,404.))
+        .color(ink()).w_full().min_w(0.).wrap_anywhere()
+}
 fn card_width(w: f32) -> f32 { (w * 0.192).clamp(218.0, 280.0) }
 /// Left edge of the desktop reading card.
 fn card_x(w: f32) -> f32 { w - side_inset(w) - 5.0 - card_width(w) }
@@ -1934,7 +1940,7 @@ fn heading(label: impl Into<String>) -> El {
     text(label.into().to_uppercase())
         .font(sans(11.5, 570.0).tracking(1.725))
         .color(tint())
-        .single_line()
+        .w_full().min_w(0.).wrap_anywhere()
 }
 
 /// A rail entry in the list face (serif), highlighted when `active`.
@@ -1958,7 +1964,7 @@ fn rail_item(label: String, active: bool) -> El {
                 .color(if active { ink() } else { Color::srgb(0xe5e4e1) })
                 .grow(1.0)
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         )
 }
 
@@ -2021,7 +2027,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             Ok(Some(shader)) => {
                 #[cfg(target_arch="wasm32")]
                 let tiled=if moving || mesh || photo.is_some() {None} else {
-                    let layer=zoom::tiles::surface(&shader,w,h,cx.env().scale,pace.tier);
+                    let layer=zoom::tiles::surface(&shader,w,h,cx.env().scale,pace.tier,s.ui.atlas_labels);
                     if zoom::tiles::pending() {cx.wake_at_unix(cx.unix_ms()+24);}
                     layer
                 };
@@ -2161,6 +2167,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(ladder_card(s, w, h, compact));
     }
     root = root.child(ladder_controls(s, w, h, compact));
+    root = annotations::overlay(root,s,w,h,photo,moving);
     if s.ui.sheet.is_none() && !s.ui.atlas_tray {
         root=root.children(location::expanded(z,w,h));
     }
@@ -2180,12 +2187,14 @@ fn ladder_sections(s:&AppState)->Vec<El> {
     if lv.cut.is_some() && chain.key == "heart" {
         return section_rows(s);
     }
-    let parts: Vec<El> = lv
+    let part_rows = |mechanisms:bool| lv
         .parts
         .iter()
         .enumerate()
+        .filter(move|(_,p)|p.mechanism.is_some()==mechanisms)
         .map(|(i, p)| {
-            rail_link(p.name, z.part == Some(i), move |s: &mut AppState| {
+            let label=p.mechanism.map_or_else(||p.name.to_string(),|n|format!("{n}. {}",p.name));
+            rail_link(label, z.part == Some(i), move |s: &mut AppState| {
                 s.body.zoom.select(i);
             })
             .on_hover_change(move |s:&mut AppState,inside:bool,tx:&mut rune::Tx| {
@@ -2195,7 +2204,7 @@ fn ladder_sections(s:&AppState)->Vec<El> {
                 tx.instant();
             })
         })
-        .collect();
+        .collect::<Vec<_>>();
     let mut levels: Vec<El> = chain
         .levels
         .iter()
@@ -2207,7 +2216,11 @@ fn ladder_sections(s:&AppState)->Vec<El> {
     }
     let in_view = tables().rail.in_this_view;
     let ladder_title = if chain.guide { chain.organ.to_string() } else { content::fill(tables().rail.organ_to_molecule, chain.organ) };
-    let mut sections = vec![rail_section(s, 3, in_view, true, parts)];
+    let mut sections = vec![rail_section(s, 3, in_view, true, part_rows(false))];
+    let mechanisms=part_rows(true);
+    if !mechanisms.is_empty() {
+        sections.push(rail_section(s,5,"Possible mechanisms",true,mechanisms));
+    }
     for key in chain.branches {
         if let Some(i) = zoom::chain_index(key) {
             sections.push(rail_link(zoom::chains()[i].organ, false, move |s| zoom::jump(s,i,0)));
@@ -2266,13 +2279,7 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     }
     let selected = z.part.and_then(|i| lv.parts.get(i));
     body = body
-        .child(
-            text(if chain.guide { selected.map_or(lv.title, |p| p.name) } else { station.map_or(lv.title,|st|st.title()) })
-                .font(if compact { serif(28.0, 404.0) } else { serif(card_title_size(w), 404.0).tracking(-card_title_size(w) * 0.037) })
-                .color(ink())
-                .w_full()
-                .wrap(),
-        )
+        .child(story_title(if chain.guide { selected.map_or(lv.title, |p| p.name) } else { station.map_or(lv.title,|st|st.title()) },w))
         .child(
             text(if chain.guide && let Some(part) = selected { part.note }
                 else { station.map_or(if z.show_detail { lv.detail.unwrap_or(lv.text) } else { lv.text },|st|st.text()) })
@@ -2362,7 +2369,7 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         (super::zoom::view_span(z),if compact {mobile_stage(w,h)[0]} else {h.min(w)})
     };
     let (label, mag, px) = scale_for_span(span, w, extent);
-    let scale = if z.chain().key=="scotoma" {
+    let scale = if z.field_guide() {
         col().gap(1.).items_center()
             .child(text(z.field.field()).font(sans(11.,520.)).color(tint()))
             .child(text(format!("→ {}",z.field.retina())).font(sans(11.,480.)).color(ink()))
@@ -2377,7 +2384,7 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             .center()
             .radius(21.0)
             .fill(float_fill())
-            .backdrop_blur(21.0)
+            .backdrop_blur(quality::blur(21.0))
             .border(1.0, rim())
             .hover_fill(Color::srgb(0x201d1c).alpha(0.92))
             .child(icon(glyph, 18.0).color(Color::srgb(0xccd0d8)))
@@ -2419,7 +2426,7 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .center_y()
         .radius(21.0)
         .fill(float_fill())
-        .backdrop_blur(21.0)
+        .backdrop_blur(quality::blur(21.0))
         .border(1.0, rim())
         .child(step("Zoom out", &MINUS, 0.22))
         .child(el().w(1.0).h(16.0).fill(Color::srgb(0xcdd8e6).alpha(0.18)))
@@ -2507,13 +2514,6 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     } else {
         stack = stack.child(overview_rail(s, w, h));
     }
-    // Labels name the composite whole body; system and structure views have their rails.
-    let home = s.body.atlas_system.is_none() && s.body.only.is_none();
-    if s.ui.atlas_labels && home && !(compact && s.ui.atlas_tray) {
-        for el_ in labels_els(s, w, h, compact) {
-            stack = stack.child(el_);
-        }
-    }
     if !compact && s.ui.sheet.is_none() {
         if let Some(card) = reading_card(s, w, h) {
             stack = stack.child(card);
@@ -2521,12 +2521,13 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     }
     if !compact && s.ui.sheet.is_none() {
         stack = stack.child(hint_el(s, w, h, compact));
-        if let Some(label) = spotlight_label(s, w, h) {
+        if !s.ui.atlas_labels && let Some(label) = spotlight_label(s, w, h) {
             stack = stack.child(label);
         }
     }
     stack = stack.child(zoom_controls(s, w, h, compact));
-    if s.ui.sheet.is_none() {
+    stack=annotations::overlay(stack,s,w,h,None,s.body.dragging || s.body.flight.is_some());
+    if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {
             stack = stack.child(tip);
         }
@@ -2541,6 +2542,67 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn document_scroll_stays_open_and_does_not_move_the_underlying_camera() {
+        for (w,h) in [(320.,568.),(390.,844.),(1280.,800.)] {
+            let mut rt=desktop();
+            rt.set_viewport((w,h),1.);
+            zoom::open_named(&mut rt.state,"spot-case","supply");
+            settle(&mut rt);
+            rt.click_by_role("button","Sources");
+            settle(&mut rt);
+            let y=|rt:&rune::Runtime<AppState>|rt.find_all_by_role("button","Reference reader").first().unwrap().rect[1];
+            let before=y(&rt);
+            let close=rt.find_all_by_role("button","Close").first().unwrap().rect;
+            if w<760. {
+                for (i,p) in [0.85,0.78,0.70,0.63,0.58,0.52,0.52].into_iter().enumerate() {
+                    let phase=match i {0=>rune::TouchPhase::Started,6=>rune::TouchPhase::Ended,_=>rune::TouchPhase::Moved};
+                    rt.touch(1,phase,w*0.5,h*p,0.1+0.05*i as f64);
+                    rt.frame(0.05);
+                }
+            } else {
+                rt.wheel(w*0.5,h*0.64,-310.);
+            }
+            settle(&mut rt);
+            assert_eq!(rt.state.ui.sheet,Some(SheetKind::Credits));
+            assert!(y(&rt)<before-12.,"{w} document did not scroll: {} vs {before}",y(&rt));
+            for delta in [-1800.,-1800.,1900.] {
+                rt.wheel(w*0.5,h*0.69,delta);
+                settle(&mut rt);
+                assert_eq!(rt.state.ui.sheet,Some(SheetKind::Credits));
+                assert_eq!(rt.find_all_by_role("button","Close").first().unwrap().rect,close);
+            }
+            let z=&rt.state.body.zoom;
+            assert_eq!([z.yaw,z.pitch,z.zoom],[0.;3]);
+            rt.click_by_role("button","Close");
+            settle(&mut rt);
+            assert!(rt.state.ui.sheet.is_none());
+            assert_eq!(rt.state.body.zoom.current().key,"supply");
+        }
+    }
+
+    #[test]
+    fn case_mechanisms_and_annotations_are_reachable_in_the_atlas() {
+        for mobile in [false,true] {
+            let mut rt=if mobile {phone(false)}else{desktop()};
+            zoom::open_named(&mut rt.state,"spot-case","endothelium");
+            settle(&mut rt);
+            rt.click("atlas-annotations");
+            settle(&mut rt);
+            assert!(rt.state.ui.atlas_labels);
+            if mobile {rt.click("atlas-system-pill");settle(&mut rt);}
+            rt.click_by_role("button","22. CD8+ T-cell endotheliopathy");
+            settle(&mut rt);
+            let z=&rt.state.body.zoom;
+            assert_eq!(z.current().parts[z.part.unwrap()].mechanism,Some(22));
+            let saved=atlas_moment(&rt.state.body);
+            atlas_home(&mut rt.state);
+            atlas_restore(&mut rt.state,&saved);
+            let z=&rt.state.body.zoom;
+            assert_eq!(z.current().parts[z.part.unwrap()].mechanism,Some(22));
+        }
+    }
 
     #[test]
     fn clinic_swipe_moves_the_notes_without_dragging_the_scene() {
@@ -3039,7 +3101,7 @@ mod tests {
             atlas_open_group(&mut rt.state,group.clone(),title.clone(),group.first().copied());
             check(&mut rt,"organ");
             for (key,level) in [("heart","heart-chambers"),("eye","optic-nerve"),("eye","retinal"),("scotoma","spot-field"),
-                                ("visual-clinic","right-fundus"),("visual-clinic","antiretinal-antibodies")] {
+                                 ("spot-case","endothelium"),("visual-clinic","right-fundus"),("visual-clinic","antiretinal-antibodies")] {
                 zoom::open_named(&mut rt.state,key,level);
                 check(&mut rt,level);
             }
@@ -3330,6 +3392,7 @@ mod tests {
             ("sensory", "Scotomas and flashes", "scotoma"),
             ("sensory", "Vision clinic", "focus"),
             ("sensory", "Trace a missing spot", "spot-field"),
+            ("sensory", "Dead pixels · case study", "case-field"),
             ("muscular", "Muscle fibre", "muscle-fibre"),
             ("immune", "Marrow", "marrow-cavity"),
         ] {

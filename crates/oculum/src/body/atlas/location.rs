@@ -151,7 +151,7 @@ impl Drawing {
 }
 
 fn diagram(z: &zoom::Ladder, site: Site, large: bool, side: f32) -> El {
-    let example = z.chain().key == "scotoma";
+    let example = z.field_guide();
     let width = if large { 344. } else { 158. };
     let mut d = Drawing(Shape::new().view_box(width, 72.));
     if large {
@@ -207,8 +207,8 @@ pub(super) fn button(z: &zoom::Ladder, w: f32, compact: bool) -> Option<El> {
             tx.instant();
         });
     if !compact && width >= 204. {
-        let place = if z.chain().key == "scotoma" {
-            format!("{} retina", z.field.retina())
+        let place = if z.field_guide() && width>=310. {
+            format!("{} · {}", site.name(), z.field.retina())
         } else {
             site.name().to_owned()
         };
@@ -259,7 +259,7 @@ pub(super) fn expanded(z: &zoom::Ladder, w: f32, h: f32) -> Option<El> {
     } else {
         (rail_frame(w, h).0 + rail_frame(w, h).2 + card_x(w) - width) * 0.5
     };
-    let example = z.chain().key == "scotoma";
+    let example = z.field_guide();
     let title = if example {
         format!(
             "{} field → {} retina",

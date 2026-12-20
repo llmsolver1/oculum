@@ -1139,6 +1139,12 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let now = cx.unix_ms();
     let mode = b.mode(now);
     let moving = mode.moving;
+    if !b.ids.is_empty() && quality::yield_to_input() && !moving {
+        // The layout and the last colour frame can be presented immediately.
+        // Coalesce rapid button presses before another full mesh submission.
+        cx.wake_at_unix(now+16);
+        return;
+    }
     let eligible = !cfg!(feature = "review")
         && b.muscle.motion.is_some()
         && !b.live_motion
@@ -1450,24 +1456,24 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
 #[cfg(target_arch="wasm32")]
 pub(crate) fn cancel_refinement() {zoom::tiles::cancel();}
 
-pub fn poll(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
+pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     #[cfg(target_arch="wasm32")]
     if !b.zoom.active || b.micro.active { zoom::tiles::cancel(); }
     #[cfg(all(target_arch="wasm32",not(feature="review")))]
-    if b.overview && !b.ids.is_empty() && !b.dragging && !b.zoom.dragging && crate::web::page_revealed() {
+    if b.overview && !reading && !b.ids.is_empty() && !b.dragging && !b.zoom.dragging && crate::web::page_revealed() {
         thread_local! { static PREPARED: std::cell::Cell<bool> = const {std::cell::Cell::new(false)}; }
         if !PREPARED.replace(true) {
             tx.prewarm_shader(rune::ShaderSpec::new(include_str!("body/flight.wgsl")));
             tx.prewarm_shader(rune::ShaderSpec::new(include_str!("eye/resample.wgsl")));
         }
-        if b.flight.is_none() && b.zoom.dive.is_none() {zoom::prepare_next(tx);}
+        if b.flight.is_none() && b.zoom.dive.is_none() && crate::perf::input_age()>240. {zoom::prepare_next(tx);}
     }
     if b.micro.active {
         return micro::advance(b, t, tx);
     }
     let mut idle_changed = false;
     if b.zoom.active {
-        let changed = zoom::advance(b, t, tx);
+        let changed = zoom::advance(b, t, tx,reading);
         if !zoom::uses_mesh(&b.zoom) {
             return changed;
         }
@@ -1475,7 +1481,7 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         idle_changed = changed;
     }
     // Poll has seconds, not wall time: the clock part of the mode does not depend on it.
-    if b.mode(0).clock && b.error.is_none() && !b.ids.is_empty() {
+    if !reading && b.mode(0).clock && b.error.is_none() && !b.ids.is_empty() {
         let dt = if b.last_frame > 0.0 {
             (t - b.last_frame).clamp(0.0, 0.25)
         } else {
@@ -1634,6 +1640,7 @@ fn chip(title: impl Into<String>, active: bool, action: impl Fn(&mut AppState) +
 }
 fn sheet(x: f32, y: f32, w: f32, h: f32, contents: El) -> El {
     col()
+        .on_background_press(|_:&mut AppState|{})
         .absolute(x, y)
         .w(w)
         .h(h)
@@ -1652,6 +1659,7 @@ fn sheet(x: f32, y: f32, w: f32, h: f32, contents: El) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .on_background_press(|_:&mut AppState|{})
                 .padding(13.0)
                 .gap(12.0)
                 .child(contents),

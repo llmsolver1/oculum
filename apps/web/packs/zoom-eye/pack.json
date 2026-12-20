@@ -163,7 +163,7 @@
       "key": "eye",
       "organ": "@zoom-eye.organ",
       "shader": "zoom-eye:model",
-      "branches": ["visual-clinic","scotoma"],
+      "branches": ["visual-clinic","scotoma","spot-case"],
       "sites": {
         "eyeball":"globe", "visual-pathway":"pathway", "optic-chiasm":"chiasm", "optic-nerve":"nerve",
         "retina":"retina", "ganglion-cell":"ganglion", "cone-bipolar-cell":"middle",

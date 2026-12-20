@@ -63,8 +63,14 @@ one chain share one shader. Rebuild the app to pick up changes.
 9. Both the Rune fragment pass and the interruptible compute pass call
    `scene_colour` with the same full-image coordinates. Keep derivatives and
    fragment-only operations out of `sdf`, `paint` and `tint`. Use `T()` for
-   tissue motion. Camera pan occupies slots 36–37. Slots 60–63 are reserved
+   tissue motion. Camera pan occupies slots 36–37. Slot 59 enables material
+   readback for annotations. Slots 60–63 are reserved
    for full image size, first row and row count during compute rendering.
+10. A numbered hypothesis can use an optional positive `mechanism` number
+    on a part. Give it its own name and note. Its `material` refers to an
+    anatomical part already shown in this level. The rail groups hypotheses
+    separately, and bookmarks retain the number even when several hypotheses
+    highlight one surface. For annotations use material IDs 1–255.
 
 From the repository root run `cargo run -p oculum-wgslcheck` to validate all
 scene sources with the marcher and `cargo test -p oculum body::zoom` to check

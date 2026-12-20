@@ -17,7 +17,7 @@
     ]
   }],
   "explore_chains":[{
-    "key":"scotoma","organ":"@spot.name","guide":true,"shader":"zoom-scotoma:model","sources":"@spot.sources",
+    "key":"scotoma","organ":"@spot.name","guide":true,"shader":"zoom-scotoma:model","sources":"@spot.sources","branches":["spot-case"],
     "target":{"layer":12,"stems":["trace a missing spot","dead pixel"],"priority":9},
     "sites":{"spot-field":"field","projection":"globe","find-patch":"macula","tissue":"retina","flow":"plexus","pamm":"middle","amn":"outer","relay":"ganglion","nerve":"nerve","both-eyes":"cortex","immune":"outer","correlate":"macula"},
     "levels":[
