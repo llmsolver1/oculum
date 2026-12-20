@@ -282,13 +282,10 @@ fn header(s: &AppState, w: f32) -> El {
                 })),
         )
         .child(el().grow(1.));
+    // Model style lives in the labelled More sheet; an unlabelled icon here
+    // used to turn the whole phone screen yellow/ivory on an accidental tap.
     for (name, glyph, action) in [
-        (
-            "Cycle model style",
-            &STYLE,
-            (|s: &mut AppState| s.body.style = (s.body.style + 1) % 3) as fn(&mut AppState),
-        ),
-        ("Toggle sound", if s.sound { &SOUND } else { &MUTE }, |s| {
+        ("Toggle sound", if s.sound { &SOUND } else { &MUTE }, |s: &mut AppState| {
             s.sound = !s.sound;
             if s.sound {
                 crate::picking::tick();

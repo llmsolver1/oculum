@@ -508,21 +508,18 @@ pub(super) fn overlay(
         let id = slot.id;
         let part = slot.name.clone();
         root = root.child(
+            // Plain text with a live leader: no filled plate behind the label.
             el().absolute(x, y)
                 .size(r - x, d - y)
                 .px(6.)
                 .center()
-                .radius(7.)
-                .fill(float_fill())
-                .border(1., rim())
                 .role("button")
                 .label(format!("Identify {part}"))
                 .focusable(true)
-                .hover_fill(Color::srgb(0x412b27))
                 .child(
                     text(part.clone())
-                        .font(sans(11.8, 510.).lh(13.5))
-                        .color(ink())
+                        .font(sans(11.8, 540.).lh(13.5))
+                        .color(Color::srgb(0xfff7ee))
                         .w_full()
                         .wrap_anywhere(),
                 )

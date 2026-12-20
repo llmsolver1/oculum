@@ -534,7 +534,7 @@ fn section_color(px:vec2i,id:u32,uv:vec2f,scale:f32,base:vec3f)->vec3f {
         }
         color*=0.84+0.19*max(0.0,dot(n,KEY));
     }else if(camera.options.w==2.0){
-        color=vec3f(0.98,0.94,0.84);
+        color=vec3f(0.84,0.88,0.93);
     }
     let rim=select(0.79,0.24,camera.cardiac.w>0.0);
     return color*(1.0-rim*outline);
@@ -545,8 +545,10 @@ fn highlight(id:u32,color:vec3f,edge:f32)->vec4f {
         let grey=dot(result,vec3f(0.333333));
         result=mix(result,vec3f(grey),0.45)*0.4;
     }
-    if (id == u32(camera.options.z)) { result = mix(result,vec3f(1.0,0.71,0.21),0.48+0.3*edge); }
-    if (id == u32(camera.options.y)) { result += vec3f(0.21,0.17,0.09)+0.12*edge; }
+    // Restrained neutral/cool highlights: golden-yellow overlays made skeletal
+    // views look uniformly yellow from above.
+    if (id == u32(camera.options.z)) { result = mix(result,vec3f(0.62,0.82,0.95),0.34+0.22*edge); }
+    if (id == u32(camera.options.y)) { result += vec3f(0.075,0.090,0.110)+0.055*edge; }
     return vec4f(result,1.0);
 }
 // ----------------------------------------------------------------------------------------
@@ -870,12 +872,13 @@ fn globe(uv:vec2f,n:vec3f,scale:f32,ao:f32) -> vec3f {
                 }
             }
             if(bone){
-                base=vec3f(0.953,0.887,0.746)+vec3f(0.066,0.104,0.147)*mottling
-                     -vec3f(0.052,0.065,0.078)*pores;
-                gloss=0.047*(1.0-pores);
-                exponent=12.0;
-                wrap=0.14;
-                relief=0.3;
+                // Neutral warm-ivory bone, not saturated yellow when lit from above.
+                base=vec3f(0.914,0.897,0.846)+vec3f(0.052,0.076,0.105)*mottling
+                     -vec3f(0.052,0.060,0.070)*pores;
+                gloss=0.042*(1.0-pores);
+                exponent=14.0;
+                wrap=0.12;
+                relief=0.34;
             } else if(packed==0xb9cbd5u){
                 base=vec3f(0.80,0.855,0.873)+0.035*mottling;
                 gloss=0.19;
@@ -1037,7 +1040,11 @@ fn globe(uv:vec2f,n:vec3f,scale:f32,ao:f32) -> vec3f {
         let excess=max(color-0.88,vec3f(0.0));
         color=min(color,vec3f(0.88))+excess/(1.0+8.333*excess);
     }
-    if (camera.options.w == 2.0) { color = vec3f(0.98,0.94,0.84)*mix(0.16,1.0,smoothstep(0.0,0.72,n.z)*ao); }
+    if (camera.options.w == 2.0) {
+        // Porcelain study style: cool neutral studio clay, never a flat yellow flood.
+        color = vec3f(0.86,0.89,0.93)*mix(0.22,1.0,smoothstep(0.0,0.82,n.z)*ao)
+              * (0.82+0.18*max(0.0,dot(n,KEY)));
+    }
     return highlight(id,color,edge);
 }
 // Delivery: the scene is shaded supersampled; each delivered pixel box-filters its footprint

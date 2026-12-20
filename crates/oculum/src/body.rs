@@ -188,7 +188,7 @@ pub struct Body {
     dragging: bool,
     plane: i32,
     cut: f32, // millimetres from the pivot, independent of zoom
-    style: usize,
+    pub(crate) style: usize,
     left: bool,
     resources: bool,
     question: Option<usize>,

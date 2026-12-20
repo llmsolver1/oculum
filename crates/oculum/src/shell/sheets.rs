@@ -381,6 +381,9 @@ fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
                 crate::picking::tick();
             }
         }))
+        .child(menu_row(&SPARK, "Model style", Some("Realistic · Textbook · Porcelain (explicit choices)".into()), Some(["Realistic", "Textbook", "Porcelain"][s.body.style.min(2)].to_string()), |s| {
+            s.body.style = (s.body.style + 1) % 3;
+        }))
         .child(menu_row(&SLIDERS, "Graphics", Some("Low · Balanced · High".into()), Some(q), |s| {
             s.ui.sheet = Some(SheetKind::Graphics);
         }))
@@ -414,7 +417,18 @@ fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
             s.ui.sheet = Some(SheetKind::Blocks);
         }));
     if compact {
-        bottom_sheet(SheetKind::More, w, h, 0.82, scrolling("more-scroll".to_string(), list))
+        let max_h = h * 0.82;
+        let view = col()
+            .w_full()
+            .h((max_h - 32.0).max(1.0))
+            .min_h(0.0)
+            .child(
+                scrolling("more-scroll".to_string(), list.pb(14.0))
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .on_background_press(|_: &mut AppState| {}),
+            );
+        bottom_sheet(SheetKind::More, w, h, 0.82, view)
     } else {
         floating(
             SheetKind::More,
