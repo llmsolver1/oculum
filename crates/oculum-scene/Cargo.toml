@@ -1,0 +1,17 @@
+[package]
+name = "oculum-scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Rigged mesh scenes: file format, pose evaluation and the physically based renderer"
+
+[features]
+# The renderer. Off for tools that only read or write scene files.
+gpu = ["dep:wgpu", "dep:bytemuck"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"], optional = true }
+bytemuck = { version = "1", features = ["derive"], optional = true }

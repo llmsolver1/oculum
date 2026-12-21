@@ -12,6 +12,7 @@ members = [
     "crates/oculum-ajika",
     "crates/oculum-serve",
     "crates/oculum-wgslcheck",
+    "crates/oculum-scene",
 ]
 
 [workspace.package]
@@ -29,6 +30,7 @@ oculum-mesh = { path = "crates/oculum-mesh" }
 oculum-core = { path = "crates/oculum-core" }
 oculum-optics = { path = "crates/oculum-optics" }
 oculum-vision = { path = "crates/oculum-vision" }
+oculum-scene = { path = "crates/oculum-scene" }
 
 [profile.dev]
 debug = 0

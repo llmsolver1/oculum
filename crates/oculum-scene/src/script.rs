@@ -1,0 +1,401 @@
+//! What a guide shows at each step, as data. `Script::frame` is a pure function of the step and
+//! time, so the browser, the native preview and the tests always agree.
+use crate::format::{MAX_JOINTS, Scene};
+use crate::math::{Quat, Rigid, V3, smooth, v3};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Script {
+    pub schema: u32,
+    /// File name of the scene, next to this script.
+    pub scene: String,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub key: String,
+    /// Part keys. A trailing `*` matches a prefix.
+    pub show: Vec<String>,
+    /// Parts removed again from `show`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hide: Vec<String>,
+    /// See-through context.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ghost: Vec<Ghost>,
+    pub camera: Camera,
+    /// Length of the loop in seconds. 0 is a still.
+    #[serde(default)]
+    pub seconds: f32,
+    /// The moment shown when motion is off. It must show what the text describes.
+    #[serde(default)]
+    pub still: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub motion: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<Cut>,
+    /// Named groups for labels, highlighting and picking.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<Label>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ghost {
+    pub parts: Vec<String>,
+    pub opacity: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Label {
+    pub key: String,
+    pub parts: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Camera {
+    pub eye: V3,
+    pub target: V3,
+    /// Vertical field of view in degrees.
+    pub fov: f32,
+    /// Direction that points up on screen.
+    #[serde(default = "up")]
+    pub up: V3,
+}
+fn up() -> V3 {
+    V3::Y
+}
+impl Default for Camera {
+    fn default() -> Self {
+        Camera { eye: v3(0., 0., 500.), target: V3::ZERO, fov: 24., up: V3::Y }
+    }
+}
+
+/// Movement of one joint, relative to its rest pose and its parent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub joint: String,
+    /// In order of time. One key is a fixed pose.
+    pub keys: Vec<Key>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Key {
+    #[serde(default)]
+    pub t: f32,
+    /// Rotation about the joint's pivot: axis x, y, z and degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<[f32; 4]>,
+    /// Movement in mm.
+    #[serde(default)]
+    pub shift: V3,
+    /// Move at constant speed to this key instead of easing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linear: bool,
+}
+
+/// A saw cut that advances through parts. The pieces are already separate surfaces; this opens
+/// the gap between them as the blade passes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Cut {
+    pub parts: Vec<String>,
+    /// The plane: `dot(normal, p) = offset` in rest-pose mm.
+    pub normal: V3,
+    pub offset: f32,
+    /// Direction the blade advances in the plane.
+    pub toward: V3,
+    /// Width of the gap in mm.
+    pub width: f32,
+    /// `(time, position)`: material before `position` along `toward` is cut.
+    pub progress: Vec<[f32; 2]>,
+}
+
+/// Movement of a joint before its parent is applied.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Local {
+    q: Quat,
+    shift: V3,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FrameCut {
+    pub normal: V3,
+    pub offset: f32,
+    pub toward: V3,
+    pub position: f32,
+    pub width: f32,
+}
+
+/// Everything the renderer needs for one picture.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Frame {
+    /// Rest pose to world, one per scene joint.
+    pub joints: Vec<Rigid>,
+    /// One per part: 0 hidden to 1 solid.
+    pub opacity: Vec<f32>,
+    /// One per part: index into `cuts`, or `u32::MAX`.
+    pub cut: Vec<u32>,
+    pub cuts: Vec<FrameCut>,
+    /// One per part: index into the step's labels plus one, or 0.
+    pub label: Vec<u32>,
+    pub camera: Camera,
+}
+
+/// `pattern` is a part key, or a prefix ending in `*`.
+pub fn matches(pattern: &str, key: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => key.starts_with(prefix),
+        None => pattern == key,
+    }
+}
+fn any(patterns: &[String], key: &str) -> bool {
+    patterns.iter().any(|p| matches(p, key))
+}
+fn sample(keys: &[[f32; 2]], t: f32) -> f32 {
+    match keys.iter().position(|k| k[0] > t) {
+        Some(0) => keys[0][1],
+        None => keys.last().map_or(f32::MIN, |k| k[1]),
+        Some(i) => {
+            let (a, b) = (keys[i - 1], keys[i]);
+            a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]).max(1e-6)
+        }
+    }
+}
+impl Track {
+    fn at(&self, t: f32) -> Local {
+        let local = |k: &Key| Local {
+            q: k.turn.map_or(Quat::ID, |[x, y, z, d]| Quat::axis_deg(v3(x, y, z), d)),
+            shift: k.shift,
+        };
+        match self.keys.iter().position(|k| k.t > t) {
+            Some(0) => local(&self.keys[0]),
+            None => self.keys.last().map(local).unwrap_or_default(),
+            Some(i) => {
+                let (a, b) = (&self.keys[i - 1], &self.keys[i]);
+                let u = (t - a.t) / (b.t - a.t).max(1e-6);
+                blend(local(a), local(b), if b.linear { u } else { smooth(u) })
+            }
+        }
+    }
+}
+fn blend(a: Local, b: Local, t: f32) -> Local {
+    Local { q: a.q.slerp(b.q, t), shift: a.shift.lerp(b.shift, t) }
+}
+
+impl Camera {
+    /// Moves around the target, keeping the distance, instead of cutting through the subject.
+    fn blend(self, o: Camera, t: f32) -> Camera {
+        let (a, b) = (self.eye - self.target, o.eye - o.target);
+        let dir = a.unit_or(V3::Z).lerp(b.unit_or(V3::Z), t).unit_or(V3::Z);
+        let target = self.target.lerp(o.target, t);
+        let distance = a.len().max(1e-3).ln() * (1. - t) + b.len().max(1e-3).ln() * t;
+        Camera {
+            eye: target + dir * distance.exp(),
+            target,
+            fov: self.fov + (o.fov - self.fov) * t,
+            up: self.up.lerp(o.up, t).unit(),
+        }
+    }
+    /// Applies the user's orbit. `yaw` and `pitch` in radians, `zoom` a natural-log distance
+    /// change, `pan` in fractions of the picture height.
+    pub fn orbit(self, yaw: f32, pitch: f32, zoom: f32, pan: [f32; 2]) -> Camera {
+        let back = self.eye - self.target;
+        let up = self.up.unit();
+        let turned = Quat::axis_deg(up, yaw.to_degrees()).rotate(back);
+        let right = up.cross(turned).unit_or(V3::X);
+        // Stop just short of the pole, where the horizon would flip.
+        let now = (turned.dot(up) / turned.len().max(1e-6)).clamp(-1., 1.).asin();
+        let pitch = (now + pitch).clamp(-1.48, 1.48) - now;
+        let turned = Quat::axis_deg(right, -pitch.to_degrees()).rotate(turned) * zoom.exp();
+        let height = 2. * turned.len() * (self.fov.to_radians() * 0.5).tan();
+        let view_up = turned.cross(right).unit();
+        let shift = right * (-pan[0] * height) + view_up * (pan[1] * height);
+        Camera { eye: self.target + turned + shift, target: self.target + shift, ..self }
+    }
+}
+
+impl Script {
+    pub fn parse(json: &str) -> Result<Script, String> {
+        let s: Script = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if s.schema != 1 || s.steps.is_empty() {
+            return Err("unsupported or empty script".into());
+        }
+        Ok(s)
+    }
+    pub fn step(&self, key: &str) -> Option<usize> {
+        self.steps.iter().position(|s| s.key == key)
+    }
+    /// Every name in the script that does not exist in the scene, and every broken loop.
+    pub fn problems(&self, scene: &Scene) -> Vec<String> {
+        let mut out = vec![];
+        for s in &self.steps {
+            let lists = s.ghost.iter().map(|g| &g.parts).chain(s.labels.iter().map(|l| &l.parts));
+            for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain([&s.show, &s.hide]).flatten() {
+                if !scene.parts.iter().any(|q| matches(p, &q.key)) {
+                    out.push(format!("{}: no part matches `{p}`", s.key));
+                }
+            }
+            for l in &s.labels {
+                let seen = scene.parts.iter().any(|q| {
+                    any(&l.parts, &q.key) && any(&s.show, &q.key) && !any(&s.hide, &q.key)
+                });
+                if !seen {
+                    out.push(format!("{}: label `{}` has no visible part", s.key, l.key));
+                }
+            }
+            for t in &s.motion {
+                if scene.joint(&t.joint).is_none() {
+                    out.push(format!("{}: unknown joint `{}`", s.key, t.joint));
+                }
+                if !t.keys.is_sorted_by(|a, b| a.t < b.t) || t.keys.is_empty() {
+                    out.push(format!("{}: `{}` keys are not in order", s.key, t.joint));
+                    continue;
+                }
+                let (a, b) = (t.at(0.), t.at(s.seconds));
+                if t.keys.len() > 1 && ((a.shift - b.shift).len() > 0.05 || (a.q.v - b.q.v).len() > 1e-3) {
+                    out.push(format!("{}: `{}` jumps when the loop restarts", s.key, t.joint));
+                }
+            }
+            if s.still < 0. || s.still > s.seconds {
+                out.push(format!("{}: `still` is outside the loop", s.key));
+            }
+        }
+        out
+    }
+    fn locals(&self, scene: &Scene, step: usize, t: f32) -> Vec<Local> {
+        let mut out = vec![Local::default(); scene.joints.len().min(MAX_JOINTS)];
+        for track in &self.steps[step].motion {
+            if let Some(j) = scene.joint(&track.joint) {
+                out[j] = track.at(t);
+            }
+        }
+        out
+    }
+    fn opacities(&self, scene: &Scene, step: usize) -> Vec<f32> {
+        let s = &self.steps[step];
+        scene
+            .parts
+            .iter()
+            .map(|p| {
+                if let Some(g) = s.ghost.iter().find(|g| any(&g.parts, &p.key)) {
+                    g.opacity
+                } else if any(&s.show, &p.key) && !any(&s.hide, &p.key) {
+                    1.
+                } else {
+                    0.
+                }
+            })
+            .collect()
+    }
+    /// Time inside the loop.
+    pub fn local_time(&self, step: usize, t: f32) -> f32 {
+        let seconds = self.steps[step].seconds;
+        if seconds > 0. { t.rem_euclid(seconds) } else { 0. }
+    }
+    /// The picture at `t` seconds into `step`. `from` is the previous step, the time it was left
+    /// at, and the transition's progress from 0 to 1.
+    pub fn frame(&self, scene: &Scene, step: usize, t: f32, from: Option<(usize, f32, f32)>) -> Frame {
+        let step = step.min(self.steps.len() - 1);
+        let s = &self.steps[step];
+        let t = self.local_time(step, t);
+        let mut locals = self.locals(scene, step, t);
+        let mut opacity = self.opacities(scene, step);
+        let mut camera = s.camera;
+        if let Some((old, old_t, progress)) = from.filter(|f| f.0 < self.steps.len() && f.2 < 1.) {
+            let u = smooth(progress);
+            let before = self.locals(scene, old, self.local_time(old, old_t));
+            for (now, was) in locals.iter_mut().zip(before) {
+                *now = blend(was, *now, u);
+            }
+            for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old)) {
+                *now = was + (*now - was) * u;
+            }
+            camera = self.steps[old].camera.blend(camera, u);
+        }
+        let mut joints: Vec<Rigid> = Vec::with_capacity(locals.len());
+        for (l, j) in locals.iter().zip(&scene.joints) {
+            let own = Rigid::about(j.pivot, l.q, l.shift);
+            joints.push(j.parent.map_or(own, |p| joints[p as usize].then_inner(own)));
+        }
+        let cuts: Vec<FrameCut> = s
+            .cuts
+            .iter()
+            .map(|c| FrameCut {
+                normal: c.normal.unit(),
+                offset: c.offset,
+                toward: c.toward.unit(),
+                position: sample(&c.progress, t),
+                width: c.width,
+            })
+            .collect();
+        let cut = scene
+            .parts
+            .iter()
+            .map(|p| s.cuts.iter().position(|c| any(&c.parts, &p.key)).map_or(u32::MAX, |i| i as u32))
+            .collect();
+        let label = scene
+            .parts
+            .iter()
+            .map(|p| s.labels.iter().position(|l| any(&l.parts, &p.key)).map_or(0, |i| i as u32 + 1))
+            .collect();
+        Frame { joints, opacity, cut, cuts, label, camera }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::format::tests::tetrahedron;
+    fn script() -> Script {
+        Script::parse(
+            r#"{"schema":1,"scene":"t.osc","steps":[
+            {"key":"a","show":["tet"],"camera":{"eye":[0,0,500],"target":[0,0,0],"fov":24}},
+            {"key":"b","show":["te*"],"camera":{"eye":[500,0,0],"target":[0,10,0],"fov":30},"seconds":4,"still":1,
+             "motion":[{"joint":"tibia","keys":[{"t":0},{"t":2,"turn":[1,0,0,90]},{"t":4}]}],
+             "labels":[{"key":"bone","parts":["tet"]}],
+             "cuts":[{"parts":["tet"],"normal":[0,1,0],"offset":2,"toward":[0,0,-1],"width":1.2,"progress":[[0,-10],[4,10]]}]}]}"#,
+        )
+        .unwrap()
+    }
+    #[test]
+    fn a_valid_script_has_no_problems_and_typos_are_found() {
+        let (s, scene) = (script(), tetrahedron());
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let mut bad = s.clone();
+        bad.steps[1].show = vec!["tibia".into()];
+        bad.steps[1].motion[0].keys.pop();
+        let p = bad.problems(&scene);
+        assert!(p.iter().any(|p| p.contains("no part matches")) && p.iter().any(|p| p.contains("jumps")), "{p:?}");
+    }
+    #[test]
+    fn flexion_turns_about_the_joint_and_repeats() {
+        let (s, scene) = (script(), tetrahedron());
+        let f = s.frame(&scene, 1, 2., None);
+        let pivot = scene.joints[1].pivot;
+        assert!((f.joints[1].apply(pivot) - pivot).len() < 1e-4);
+        assert!((f.joints[1].apply(pivot + V3::Y) - (pivot + V3::Z)).len() < 1e-4);
+        assert_eq!(s.frame(&scene, 1, 1.25, None), s.frame(&scene, 1, 5.25, None));
+    }
+    #[test]
+    fn a_transition_starts_and_ends_exactly_on_its_steps() {
+        let (s, scene) = (script(), tetrahedron());
+        let (a, b) = (s.frame(&scene, 0, 0., None), s.frame(&scene, 1, 0., None));
+        let start = s.frame(&scene, 1, 0., Some((0, 0., 0.)));
+        assert!((start.camera.eye - a.camera.eye).len() < 0.01);
+        assert_eq!(s.frame(&scene, 1, 0., Some((0, 0., 1.))), b);
+        // The camera swings around the subject; it never flies through it.
+        let mid = s.frame(&scene, 1, 0., Some((0, 0., 0.5))).camera;
+        assert!((mid.eye - mid.target).len() > 450.);
+    }
+    #[test]
+    fn orbiting_keeps_the_distance_and_never_flips() {
+        let c = Camera::default();
+        for i in 0..50 {
+            let o = c.orbit(i as f32 * 0.7, i as f32 * 0.3 - 7., 0., [0.; 2]);
+            assert!(((o.eye - o.target).len() - 500.).abs() < 0.1);
+            assert!((o.eye - o.target).unit().dot(V3::Y).abs() < 0.9999);
+        }
+        assert!(c.orbit(0., 0.3, 0., [0.; 2]).eye.y > 0., "positive pitch looks from above");
+        assert!(c.orbit(0., 0., -0.5, [0.; 2]).eye.z < 500., "negative zoom moves closer");
+    }
+}

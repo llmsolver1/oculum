@@ -1,0 +1,10 @@
+//! Rigged mesh scenes. See `README.md`.
+pub mod format;
+#[cfg(feature = "gpu")]
+pub mod gpu;
+pub mod math;
+pub mod script;
+
+pub use format::{Joint, Material, Part, Scene, Surface, Vertex};
+pub use math::{Quat, Rigid, V3};
+pub use script::{Camera, Frame, Script, Step};
