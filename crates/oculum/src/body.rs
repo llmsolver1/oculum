@@ -1342,7 +1342,10 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     // Rail previews render between body frames: when the stage is current, or in place of
     // one breathing step. Never while the user is moving the view.
     let sharp = b.size == [plan.width, plan.height] && b.stage == [w, h];
-    if complete && !moving && sharp && b.current_frame() && gpu::idle()
+    // Rail previews only need their own pack, so they are not blocked on `complete`:
+    // render each one when the stage is settled and the shared worker is free.
+    if !moving && sharp && b.current_frame() && gpu::idle()
+        && !zoom::tiles::shared_pending()
         && (b.key == key || (mode.clock && !b.preview_was_last)) {
         if let Some(job) = thumbs::next(b, screen.scale) {
             gpu::submit(job);
@@ -1371,7 +1374,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let geometry = {
         let mut g = std::collections::hash_map::DefaultHasher::new();
         mask.hash(&mut g);
-        (if movie && complete { 0 } else { gpu::resident_generation() }).hash(&mut g);
+        (if movie && complete { 0 } else { gpu::resident_bits() }).hash(&mut g);
         (&visible, b.compare_mode, b.compare, b.selected, b.variant).hash(&mut g);
         (b.atlas_hidden_layers, b.exposed_eye).hash(&mut g);
         (view[7].to_bits(), view[8].to_bits()).hash(&mut g);
@@ -1466,7 +1469,9 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     };
     if movie && complete {
         film::start(b, job);
-    } else {
+    } else if !zoom::tiles::shared_pending() {
+        // One GPU job at a time on the shared worker: a guide frame/probe in
+        // flight finishes before the next whole-body frame is submitted.
         gpu::submit(job);
     }
     cx.wake_at_unix(cx.unix_ms() + 16);
@@ -1484,7 +1489,6 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
             tx.prewarm_shader(rune::ShaderSpec::new(include_str!("body/flight.wgsl")));
             tx.prewarm_shader(rune::ShaderSpec::new(include_str!("eye/resample.wgsl")));
         }
-        if b.flight.is_none() && b.zoom.dive.is_none() && crate::perf::input_age()>240. {zoom::prepare_next(tx);}
     }
     if b.micro.active {
         return micro::advance(b, t, tx);

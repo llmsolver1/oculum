@@ -30,14 +30,14 @@ const { values: opt } = parseArgs({ options: {
   'settle-timeout': { type: 'string' }, scenario: { type: 'string' }, help: { type: 'boolean' },
 } });
 if (opt.help) {
-  console.log('node scripts/workers.mjs [--url http://localhost:5199/] [--out .tmp/workers] [--latency-budget 2000] [--apply-budget 150] [--settle-timeout 30000]');
+  console.log('node scripts/workers.mjs [--url http://localhost:5199/] [--out .tmp/workers] [--latency-budget 2000] [--apply-budget 150] [--settle-timeout 90000]');
   process.exit(0);
 }
 const url = opt.url || process.env.OCULUM_URL || 'http://localhost:5199/';
 const out = opt.out || '.tmp/workers';
 const latencyBudget = Number(opt['latency-budget'] || 2000);
 const applyBudget = Number(opt['apply-budget'] || 150);
-const settleTimeout = Number(opt['settle-timeout'] || 30000);
+const settleTimeout = Number(opt['settle-timeout'] || 90000);
 const scenario = opt.scenario || 'all';
 const logStarted = Date.now();
 const log = (...args) => console.log(`[${((Date.now() - logStarted) / 1000).toFixed(1)}s]`, ...args);
@@ -80,6 +80,25 @@ async function closeBrowser() {
 const summary = page => page.evaluate(() => Object.fromEntries(
   Object.entries(window.__oculum?.summary || {}).map(([k, v]) => [k, { n: v.n, last: v.last, max: v.max, first: v.first || 0 }])));
 const counter = (s, k) => s[k]?.n || 0;
+let activePage = null;
+async function waitSettledWorker(page) {
+  // Worker idle + intro flight finished for a couple of Rune frames. Under
+  // SwiftShader a single Rune frame can take seconds, so allow time.
+  let lastFrames = -1, quiet = 0;
+  for (let i = 0; i < Math.ceil(settleTimeout / 400); i++) {
+    const s = await summary(page);
+    const frames = counter(s, 'body-frame-worker');
+    const done = frames + counter(s, 'body-worker-release') + counter(s, 'body-worker-error');
+    const arrived = (s['mesh-flight']?.last ?? 1) >= 1;
+    if (arrived && done === counter(s, 'body-worker-job') && frames === lastFrames) quiet++;
+    else quiet = 0;
+    lastFrames = frames;
+    if (quiet >= 5) return true;
+    await sleep(400);
+  }
+  return false;
+}
+
 async function open(blockBodyWorker) {
   const page = await browser.newPage({ viewport: { width: 900, height: 650 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
   page.setDefaultTimeout(settleTimeout);
@@ -118,6 +137,7 @@ async function open(blockBodyWorker) {
   });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__oculumRevealed && window.__oculum.firstBodyMs > 0);
+  activePage = page;
   return page;
 }
 
@@ -175,6 +195,12 @@ try {
     }
     const labelCount = await page.getByRole('button', { name: /^Identify / }).count();
     assert(labelCount >= 2, `annotations did not appear (got ${labelCount})`);
+    // Wait until the worker has finished loading the home pack set: a later pack
+    // arrival legitimately changes the picking geometry and rescans anchors once.
+    await page.waitForFunction(() => (window.__oculum.summary?.['body-loading']?.last ?? 1) === 0,
+      null, { timeout: settleTimeout });
+    const software = await page.evaluate(() => (window.__oculum.summary?.['gpu-software']?.last || 0) > 0);
+    if (software) await waitSettledWorker(page);
     const labels = () => page.getByRole('button', { name: /^Identify / }).evaluateAll(els => els.map(e => {
       const r = e.getBoundingClientRect();
       return [e.getAttribute('aria-label'), +r.x.toFixed(1), +r.y.toFixed(1), +r.width.toFixed(1), +r.height.toFixed(1)];
@@ -205,6 +231,26 @@ try {
     const busyWait = () => page.waitForFunction(() =>
       (window.__oculum.summary['body-worker-job']?.n || 0) >
       (window.__oculum.summary['body-frame-worker']?.n || 0), null, { timeout: settleTimeout });
+    if (software) {
+      // On software WebGPU, installing new mesh packs while a readback is pending
+      // can stall SwiftShader for a long time. Warm the system packs on a first
+      // visit if they are not resident yet, return home, and settle the worker
+      // before the busy-interaction test.
+      const settled = await summary(page);
+      if ((settled['body-packs']?.last ?? 0) < 12) {
+        const before = counter(settled, 'body-worker-job');
+        await press(page, 'Cardiovascular');
+        await waitButton(page, 'Heart');
+        await page.waitForFunction(n => (window.__oculum.summary?.['body-worker-job']?.n || 0) > n,
+          before, { timeout: settleTimeout }).catch(() => {});
+        await page.waitForFunction(() => (window.__oculum.summary?.['body-loading']?.last ?? 1) === 0,
+          null, { timeout: settleTimeout });
+        await waitSettledWorker(page);
+        await press(page, 'Whole body');
+        await waitButton(page, 'Cardiovascular');
+        await waitSettledWorker(page);
+      }
+    }
     // Zoom in is a real camera control that asks the worker for a new frame
     // (automatic breathing is paused on software adapters).
     await press(page, 'Zoom in');
@@ -222,8 +268,13 @@ try {
     }));
     // The new system's render job is submitted once the earlier in-flight job
     // returns; wait until it has actually been sent, then toggle during it.
-    await page.waitForFunction(n => (window.__oculum.summary['body-worker-job']?.n || 0) > n,
-      jobsBeforeClick, { timeout: settleTimeout });
+    let jobSent = false;
+    for (let i = 0; i < Math.ceil(settleTimeout / 500); i++) {
+      const s = await summary(page);
+      if (counter(s, 'body-worker-job') > jobsBeforeClick) { jobSent = true; break; }
+      await sleep(500);
+    }
+    assert(jobSent, 'system render job was never submitted after the click');
     await busyWait();
     const showLocator = page.getByRole('button', { name: 'Show annotations', exact: true });
     const hideLocator = page.getByRole('button', { name: 'Hide annotations', exact: true });
@@ -246,6 +297,9 @@ try {
     // Wait for the system frame to complete so the report includes its timing.
     await page.waitForFunction(n => (window.__oculum.summary['body-frame-worker']?.n || 0) >= n,
       jobAtBusy, { timeout: settleTimeout });
+    // Rail previews are rendered by the same worker after the stage settles.
+    await page.waitForFunction(() => (window.__oculum.summary['thumb-store']?.n || 0) >= 1,
+      null, { timeout: settleTimeout });
     const final = await summary(page);
     const measure = {
       workerReadyMs,
@@ -265,6 +319,8 @@ try {
       labelCheckTrigger: 'model-style',
       workerFramesDuringLabelCheck: labelFrames,
       anchorRescansDuringLabelCheck: anchorRescans,
+      thumbnailsRequested: counter(final, 'thumb-job'),
+      thumbnailsStored: counter(final, 'thumb-store'),
       software: final['gpu-software']?.n ? true : false,
     };
     report.normal = { passed: false, ...measure };
@@ -280,6 +336,8 @@ try {
       'system click was not measured while a worker job was in flight');
     assert.equal(measure.workerBusyAtAnnotationToggle, true,
       'annotation toggle was not measured while a worker job was in flight');
+    assert(measure.thumbnailsStored >= 1,
+      'rail preview thumbnails did not load after opening the system');
     if (measure.software && measure.lastWorkerDrawMs > latencyBudget) {
       assert(busyInputMs < measure.lastWorkerDrawMs,
         'UI response must not wait for the long worker frame on software WebGPU');
@@ -319,6 +377,9 @@ try {
 } catch (error) {
   failed = true;
   report.error = error.stack || String(error);
+  if (activePage) {
+    try { log('failure state', JSON.stringify(await summary(activePage))); } catch {}
+  }
   console.error(error.stack || String(error));
 } finally {
   await closeBrowser();

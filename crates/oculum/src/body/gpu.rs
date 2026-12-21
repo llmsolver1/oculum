@@ -186,6 +186,9 @@ thread_local! {
     static LAST_REQUEST: Cell<Option<(u64, bool, bool)>> = const { Cell::new(None) };
     static LAST_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
     static QUEUED_RETRY: Cell<bool> = const { Cell::new(false) };
+    static WORKER_HOME: Cell<bool> = const { Cell::new(false) };
+    static WORKER_HANDHELD: Cell<bool> = const { Cell::new(false) };
+    static WORKER_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
     static MIRROR: RefCell<Mirror> = const { RefCell::new(Mirror::new()) };
 }
 #[derive(Clone, Copy)]
@@ -236,6 +239,23 @@ pub(super) fn scene_device() -> Option<(Device, Queue)> {
     raw
 }
 fn worker_thread() -> bool { WORKER_ROLE.get() }
+/// Main-thread access to the shared anatomy worker for guide scene jobs.
+pub(in crate::body) fn shared_worker_ready() -> bool {
+    !worker_thread() && WORKER_STATE.get() == 2
+}
+pub(in crate::body) fn shared_worker_failed() -> bool {
+    !worker_thread() && WORKER_STATE.get() == 3
+}
+pub(in crate::body) fn shared_post(msg: &js_sys::Array) -> bool {
+    !worker_thread() && WORKER_STATE.get() == 2 && send_worker(msg)
+}
+/// Worker-side device for the guide scene jobs: reuse the whole-body worker's
+/// existing wgpu device instead of creating another WebGPU device (device creation
+/// is slow and multiple devices contend on software and virtualized adapters).
+pub(in crate::body) async fn worker_scene_device() -> Option<(Device, Queue)> {
+    if !worker_thread() { return None; }
+    ensure_raw_device().await.ok()
+}
 /// True while body frames are (or are about to be) rendered in the background worker.
 pub(super) fn worker_rendering() -> bool {
     !worker_thread() && WORKER_STATE.get() != 3
@@ -301,6 +321,11 @@ pub(super) fn failed_detail() -> Option<&'static str> {
 pub(super) fn resident_generation() -> u64 {
     if worker_engaged() { MIRROR.with_borrow(|m| m.generation) } else { RESIDENT.get() }
 }
+/// Bitmask of drawable packs only (no counter/cache invalidation noise). Label anchors
+/// key on this so a failed/unrelated pack invalidation does not rescan the picking plane.
+pub(super) fn resident_bits() -> u64 {
+    if worker_engaged() { MIRROR.with_borrow(|m| m.resident) } else { resident() }
+}
 
 /// Per-view progress counts bytes of complete, verified geometry. Exclude the
 /// survey, other tabs and optional surface decoration from the denominator.
@@ -343,10 +368,10 @@ pub fn take() -> Option<Result<Frame, String>> {
 }
 fn worker_check_timeout() {
     let now = crate::perf::now();
-    if WORKER_STATE.get() == 1 && now - WORKER_AT.get() > 15_000. {
+    if WORKER_STATE.get() == 1 && now - WORKER_AT.get() > 45_000. {
         worker_fallback("startup timeout");
     } else if WORKER_STATE.get() == 2 && BUSY.get() && ACTIVE_JOB.get() != 0
-        && WORKER_JOB_AT.get() > 0. && now - WORKER_JOB_AT.get() > 180_000.
+        && WORKER_JOB_AT.get() > 0. && now - WORKER_JOB_AT.get() > 120_000.
     {
         // A lost GPU device can leave readback pending forever; recover instead
         // of holding BUSY and polling for the rest of the session.
@@ -361,6 +386,7 @@ fn worker_fallback(reason: &str) {
         client.port.set_onerror(None);
         client.port.terminate();
     }
+    super::zoom::tiles::shared_worker_unavailable();
     QUEUED_JOB.with_borrow_mut(|q| *q = None);
     QUEUED_RETRY.set(false);
     LAST_REQUEST.set(None);
@@ -408,9 +434,6 @@ fn connect_body_worker() {
     WORKER_CLIENT.with_borrow_mut(|c| {
         *c = Some(BodyClient { port, _message: message, _error: error });
     });
-    // Warm the shared window raw device once (deduplicated). Guide fallback and the
-    // software-adapter draft/probe use it; the whole-body worker keeps its own device.
-    spawn_local(async { let _ = ensure_raw_device().await; });
 }
 fn send_worker(msg: &js_sys::Array) -> bool {
     WORKER_CLIENT.with_borrow(|c| c.as_ref().is_some_and(|c| c.port.post_message(msg).is_ok()))
@@ -491,6 +514,7 @@ fn body_worker_message(data: JsValue) {
         if text == "ready" {
             WORKER_STATE.set(2);
             crate::perf::mark("body-worker-ready", 1.);
+            crate::perf::mark("body-worker-startup", crate::perf::now() - WORKER_AT.get());
             if let Some((mask, home, handheld)) = LAST_REQUEST.take() {
                 send_body_request(mask, home, handheld);
                 LAST_REQUEST.set(Some((mask, home, handheld)));
@@ -501,6 +525,7 @@ fn body_worker_message(data: JsValue) {
             if let Some((id, job)) = QUEUED_JOB.with_borrow_mut(|q| q.take()) {
                 send_body_job(id, &job);
             }
+            super::zoom::tiles::shared_worker_ready();
         } else if text == "incompatible" {
             worker_fallback("incompatible module");
         }
@@ -508,6 +533,12 @@ fn body_worker_message(data: JsValue) {
     }
     if !js_sys::Array::is_array(&data) { return; }
     let a = js_sys::Array::from(&data);
+    // Guide scene replies on the shared worker start with a numeric kind (1 frame,
+    // 2 probe; render.js answers ['scene', ...] with those raw arrays).
+    if a.get(0).as_f64().is_some() {
+        super::zoom::tiles::scene_worker_message(data.clone());
+        return;
+    }
     match a.get(1).as_f64().unwrap_or(0.) as u32 {
         2 => {
             let apply_started = crate::perf::now();
@@ -577,7 +608,11 @@ fn body_worker_message(data: JsValue) {
                 m.progress = progress;
                 m.loading = flags & 1 != 0;
                 m.downloading = flags & 2 != 0;
-                if changed { WAKE.set(true); }
+                if changed {
+                    WAKE.set(true);
+                    crate::perf::mark("body-packs", resident.count_ones() as f64);
+                    crate::perf::mark("body-loading", if flags & 1 != 0 { 1. } else { 0. });
+                }
             });
             if flags & 4 != 0 && !SOFTWARE.replace(true) {
                 crate::perf::mark("gpu-software", 1.);
@@ -589,6 +624,7 @@ fn body_worker_message(data: JsValue) {
             if id == ACTIVE_JOB.get() {
                 BUSY.set(false);
                 ACTIVE_JOB.set(0);
+                crate::perf::mark("body-worker-error", 1.);
                 FRAME.set(Some(Err(message)));
                 WAKE.set(true);
             }
@@ -598,6 +634,7 @@ fn body_worker_message(data: JsValue) {
             if id == ACTIVE_JOB.get() || ACTIVE_JOB.get() == 0 {
                 BUSY.set(false);
                 ACTIVE_JOB.set(0);
+                crate::perf::mark("body-worker-release", 1.);
                 WAKE.set(true);
             }
         }
@@ -741,7 +778,7 @@ fn submit_local(mut job: Job, id: u32) {
     });
 }
 fn finish(frame: Result<Frame, String>) {
-    BUSY.set(false);
+    if !BUSY.replace(false) { return; }
     let now = crate::perf::now();
     crate::perf::mark("body-frame", now - STARTED.get());
     let drawn = DRAWN.replace(0.);
@@ -825,6 +862,8 @@ pub fn body_message(data: JsValue) {
                 | (u64::from(a.get(3).as_f64().unwrap_or(0.) as u32) << 32);
             let home = a.get(4).as_f64().unwrap_or(0.) != 0.;
             let handheld = a.get(5).as_f64().unwrap_or(0.) != 0.;
+            WORKER_HOME.set(home);
+            WORKER_HANDHELD.set(handheld);
             request_local(mask, home, handheld);
             post_worker_status();
         }
@@ -836,6 +875,7 @@ pub fn body_message(data: JsValue) {
         5 => {
             let mask = u64::from(a.get(2).as_f64().unwrap_or(0.) as u32)
                 | (u64::from(a.get(3).as_f64().unwrap_or(0.) as u32) << 32);
+            WORKER_PREVIEW.set(mask);
             preview_ready_local(mask);
             post_worker_status();
         }
@@ -859,8 +899,16 @@ fn show(id: usize, slot: usize, ready: u64, job: &Job) -> bool {
     if job.mask & (1<<source)==0 {return false;}
     // A genuine software adapter keeps the coarse survey even for a settled view:
     // the full layered geometry at 200k pixels still costs many seconds on SwiftShader.
-    if job.tag==Tag::Main && (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0.
-        && job.view[3]>0.135 && part.primary() && !cfg!(feature="review")
+    // Rail previews use the same coarse survey: drawing the detailed organ packs at
+    // 30 pt on the shared CPU/GPU can monopolise the worker for over a minute.
+    let preview = matches!(job.tag, Tag::Thumb(_));
+    let survey = if preview {
+        SOFTWARE.get() && job.view[8]==0.
+    } else {
+        job.tag==Tag::Main && (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0.
+            && job.view[3]>0.135
+    };
+    if survey && part.primary() && !cfg!(feature="review")
     {
         let tier=if super::OVERVIEW_MASK & (1<<part.layer)!=0 {HOME}else{SYSTEMS};
         if ready & (1<<tier)!=0 {return slot==tier;}
@@ -900,8 +948,21 @@ fn start(i: usize) {
                 web_sys::console::warn_1(&message.into());
             }
         }
-        if worker_thread() && GPU.with_borrow(Option::is_some) {
-            install_arrived();
+        if worker_thread() {
+            if GPU.with_borrow(Option::is_some) {
+                install_arrived();
+            }
+            // The main thread only sends a pack plan when the desired mask changes.
+            // After each arrival/failure advance the active view and preview queues
+            // here, otherwise the first in-flight batch would be the last one loaded.
+            let view = VIEW.get();
+            if view != 0 {
+                request_local(view, WORKER_HOME.get(), WORKER_HANDHELD.get());
+            }
+            let preview = WORKER_PREVIEW.get();
+            if preview != u64::MAX {
+                preview_ready_local(preview);
+            }
         }
         invalidate();
         if worker_thread() { post_worker_status(); }
@@ -1053,7 +1114,14 @@ async fn create_raw_device() -> Result<(Device, Queue), String> {
         .await
         .map_err(|e| e.to_string())?;
     // A lost device (driver reset, memory pressure) is rebuilt on the next frame.
-    dev.set_device_lost_callback(|_, _| LOST.set(true));
+    // An in-flight job may never settle its readback promise after loss, so fail it
+    // immediately instead of leaving BUSY wedged until the job timeout.
+    dev.set_device_lost_callback(|_, _| {
+        LOST.set(true);
+        if BUSY.get() {
+            finish(Err("WebGPU device was lost. Retry to rebuild it.".into()));
+        }
+    });
     Ok((dev, queue))
 }
 async fn ensure_device() -> Result<(), String> {

@@ -16,9 +16,6 @@ thread_local! {
     static DIRTY: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
     static QUEUE: RefCell<VecDeque<&'static Chain>> = RefCell::default();
     static WARMING: Cell<u8> = const { Cell::new(0) };
-    static PIPELINES: RefCell<VecDeque<&'static str>> = RefCell::default();
-    static SENT: RefCell<std::collections::BTreeSet<&'static str>> = RefCell::default();
-    static LAST_COMPILE: Cell<f64> = const {Cell::new(0.)};
 }
 
 pub(super) fn waiting(key: &str) -> bool {
@@ -75,9 +72,6 @@ pub(super) fn preload(priority: &[usize], all: &'static [Chain]) {
             queue.push_back(c);
         }
     }
-    // Request GPU compilation for the active rail only. Unrelated sources
-    // can download cheaply without evicting the reader's pipelines.
-    PIPELINES.set(queue.iter().map(|chain| chain.shader).collect());
     if !crate::web::save_data() {
         queue.extend(
             all.iter()
@@ -88,44 +82,6 @@ pub(super) fn preload(priority: &[usize], all: &'static [Chain]) {
     }
     QUEUE.set(queue);
     pump();
-}
-
-pub(super) fn prepare_next(tx: &mut rune::Tx) {
-    let now = crate::perf::now();
-    if PIPELINES.with_borrow(VecDeque::is_empty) {
-        return;
-    }
-    if now - LAST_COMPILE.get() < 180. {
-        tx.wake_after(std::time::Duration::from_millis(180));
-        return;
-    }
-    while let Some(key) = PIPELINES.with_borrow_mut(VecDeque::pop_front) {
-        if SENT.with_borrow(|seen| seen.contains(key)) {
-            continue;
-        }
-        let pending = SCENES.with_borrow(|scenes| match scenes.get(key) {
-            Some(State::Ready(spec)) => {
-                tx.prewarm_shader(spec.clone());
-                SENT.with_borrow_mut(|seen| seen.insert(key));
-                LAST_COMPILE.set(now);
-                crate::perf::mark("scene-prewarmed", 1.);
-                false
-            }
-            Some(State::Pending { .. }) => true,
-            _ => false,
-        });
-        if pending {
-            PIPELINES.with_borrow_mut(|q| q.push_front(key));
-        }
-        if !PIPELINES.with_borrow(VecDeque::is_empty) {
-            tx.wake_after(std::time::Duration::from_millis(if pending {
-                50
-            } else {
-                180
-            }));
-        }
-        break;
-    }
 }
 
 fn pump() {

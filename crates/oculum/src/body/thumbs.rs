@@ -32,6 +32,8 @@ pub(super) fn store(tag: u32, width: u32, height: u32, rgba: Vec<u8>) {
     if PENDING.get() == Some(tag) {
         PENDING.set(None);
     }
+    #[cfg(target_arch = "wasm32")]
+    crate::perf::mark("thumb-store", 1.);
     let pixels = Pixels::new();
     pixels.set(width, height, rgba);
     READY.with_borrow_mut(|r| {
@@ -51,6 +53,8 @@ pub(super) fn pending() -> bool {
 pub(super) fn abandon() {
     if let Some(tag) = PENDING.take() {
         FAILED.with_borrow_mut(|f| f.insert(tag));
+        #[cfg(target_arch = "wasm32")]
+        crate::perf::mark("thumb-fail", 1.);
     }
 }
 
@@ -82,7 +86,7 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
         return None;
     }
     let system = b.atlas_system.or(b.atlas_parent)?;
-    let (entry, group) = atlas::system_entries(b.variant, system)
+    let found = atlas::system_entries(b.variant, system)
         .iter()
         .enumerate()
         .find(|(i, (_, group))| {
@@ -92,8 +96,28 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
             get(b.variant, system, *i).is_none() && !FAILED.with_borrow(|f| f.contains(&tag))
                 && gpu::preview_ready(super::mesh_mask(group, false))
         })
-        .map(|(i, (_, group))| (i, group))?;
+        .map(|(i, (_, group))| (i, group));
+    let (entry, group) = found?;
     let tag = key(b.variant, system, entry);
+    // Software previews draw the coarse survey meshes; wait until those are resident
+    // rather than falling back to a detailed organ pack that stalls the worker.
+    if gpu::software() {
+        let mut tiers = 0u64;
+        for &i in group {
+            let part = &catalog().parts[i];
+            if part.primary() {
+                let tier = if OVERVIEW_MASK & (1 << part.layer) != 0 {
+                    oculum_mesh::HOME
+                } else {
+                    oculum_mesh::SYSTEMS
+                };
+                tiers |= 1 << tier;
+            }
+        }
+        if gpu::resident_bits() & tiers != tiers {
+            return None;
+        }
+    }
     let (centre, half) = framing(group)?;
     let parts = &catalog().parts;
     let stride = parts.len() + 1;
@@ -115,6 +139,7 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
     ];
     let side = (SIDE * scale.clamp(1.0, 2.0)).round() as u32;
     PENDING.set(Some(tag));
+    crate::perf::mark("thumb-job", 1.);
     Some(gpu::Job {
         view_key: b.view_key(),
         key: 0x5448_5542_0000_0000 | u64::from(tag),
