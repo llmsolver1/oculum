@@ -346,6 +346,7 @@ fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
     let labels = if s.view_labels() { "On" } else { "Off" };
     let locator = if s.ui.show_locator { "On" } else { "Off" };
     let live = if s.ui.show_live { "On" } else { "Off" };
+    let frame = if s.ui.show_frame { "On" } else { "Off" };
     let listen = if s.sound { "On" } else { "Off" };
     let body_hint = if s.body.active {
         if s.body.variant == 1 { "BodyParts3D · Female reference" } else { "BodyParts3D · Male reference" }
@@ -374,6 +375,9 @@ fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
         }))
         .child(menu_row(&PULSE, "Live values", None, Some(live.to_string()), |s| {
             s.ui.show_live = !s.ui.show_live;
+        }))
+        .child(menu_row(&SPARK, "Frame view", Some("Live FPS, frame time, CPU, GPU and worker diagnostics (bottom-right overlay)".into()), Some(frame.to_string()), |s| {
+            s.ui.show_frame = !s.ui.show_frame;
         }))
         .child(menu_row(&SOUND, "Listen to the model", Some("Synthesised cues follow the body clock.".into()), Some(listen.to_string()), |s| {
             s.sound = !s.sound;

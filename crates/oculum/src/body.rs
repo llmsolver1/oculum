@@ -100,6 +100,16 @@ pub fn catalog() -> &'static Catalog {
     DATA.get_or_init(|| serde_json::from_str(oculum_mesh::CATALOG).expect("build-validated catalogue"))
 }
 /// Atlas zoom limits (half-height in metres): organ detail to whole body.
+/// Adapter label, shared-worker state (0 none/1 starting/2 ready/3 fallback) and software flag.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn backend_info() -> (String, u8, bool) {
+    (gpu::adapter_info(), gpu::worker_state(), gpu::software())
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn backend_info() -> (String, u8, bool) {
+    (String::new(), 0, false)
+}
+
 const ATLAS_ZOOM: (f32, f32) = (0.02, 2.2);
 /// Composite overview visible layers: arteries, veins, heart, central nervous system, lungs,
 /// digestive, urinary, endocrine, lymphatic, skin shell and peripheral nerves. Skeleton,
@@ -2836,6 +2846,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         }
         if s.ui.show_live {
             root = root.child(crate::shell::chrome::live_chip(s, w, h));
+        }
+        if s.ui.show_frame {
+            root = root.child(crate::shell::chrome::frame_view(s, w, h));
         }
         if s.ui.show_locator {
             root = root.child(crate::shell::chrome::locator_chip(s, w));

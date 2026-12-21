@@ -2073,12 +2073,17 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         };
         let surface = match shader {
             Ok(Some(shader)) => {
+                #[cfg(target_arch = "wasm32")]
+                let worker_scene = photo.is_none() && !mesh && zoom::tiles::worker_renderer();
+                #[cfg(not(target_arch = "wasm32"))]
+                let worker_scene = false;
                 #[cfg(target_arch="wasm32")]
                 let tiled=if moving || mesh || photo.is_some() {
-                    if photo.is_none() && !mesh && zoom::tiles::slow_mode() {
-                        // A software adapter cannot afford repeated live fragment
-                        // previews; hold the last complete image (or a clean stage)
-                        // while the next tiled frame is prepared.
+                    if photo.is_none() && !mesh && (zoom::tiles::slow_mode() || worker_scene) {
+                        // Never run or compile the heavy guide shader on Rune's window
+                        // device during a dive/step transition or on software: hold the
+                        // last complete worker/fallback image (or a clean stage) while the
+                        // next frame is prepared, so the UI/Back stay responsive.
                         zoom::tiles::still(w,h).or_else(|| Some(el().size(w,h)))
                     } else { None }
                 } else {
@@ -2089,11 +2094,10 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                 #[cfg(not(target_arch="wasm32"))]
                 let tiled:Option<El>=None;
                 tiled.unwrap_or_else(|| {
-                    // On a software adapter a full-resolution live fragment
-                    // preview would occupy the CPU graphics queue for minutes.
-                    // Keep a clean stage; the probe and static preview handle it.
+                    // Worker-owned guide scenes never compile on the window device;
+                    // wait for the worker frame with the loading bar visible.
                     #[cfg(target_arch = "wasm32")]
-                    if photo.is_none() && zoom::tiles::slow_mode() {
+                    if photo.is_none() && (zoom::tiles::slow_mode() || worker_scene) {
                         return el().size(w, h);
                     }
                     crate::eye::raster_layer(shader, w, h, budget)
@@ -2209,11 +2213,14 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             }
             let b = &mut s.body;
             b.moving_until = tx.unix_ms() + 150;
+            // Rune wheel dy/ticks are positive when the content moves down (wheel
+            // pushed forward / scrolled up). That must magnify, matching the whole-body
+            // studio: shrink the section half-height or camera distance (zoom.zoom).
             if let Some(cut) = &b.zoom.current().cut {
                 b.interrupt();
-                b.half = (b.half * amount.exp()).clamp(cut.half * 0.3, cut.half * 2.2);
+                b.half = (b.half * (-amount).exp()).clamp(cut.half * 0.3, cut.half * 2.2);
             } else {
-                b.zoom.zoom = (b.zoom.zoom + amount).clamp(-1.3, 0.9);
+                b.zoom.zoom = (b.zoom.zoom - amount).clamp(-1.3, 0.9);
             }
             tx.instant();
             true
@@ -2707,6 +2714,30 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forward_wheel_zooms_in_on_ladder_scenes_and_section_levels() {
+        let mut rt = desktop();
+        zoom::open_named(&mut rt.state, "heart", "left-ventricle-wall");
+        settle(&mut rt);
+        let before = rt.state.body.zoom.zoom;
+        let span_before = super::zoom::view_span(&rt.state.body.zoom);
+        rt.wheel_event(rune::WheelEvent::new(0.0, 120.0).at(640.0, 400.0));
+        settle(&mut rt);
+        assert!(rt.state.body.zoom.zoom < before, "wheel forward must magnify a procedural level");
+        assert!(super::zoom::view_span(&rt.state.body.zoom) < span_before);
+
+        let mut rt = desktop();
+        zoom::open_named(&mut rt.state, "heart", "heart-chambers");
+        settle(&mut rt);
+        rt.state.body.zoom.dive = None;
+        super::zoom::sync(&mut rt.state.body);
+        let before = rt.state.body.half;
+        rt.wheel_event(rune::WheelEvent::new(0.0, 120.0).at(640.0, 400.0));
+        settle(&mut rt);
+        // A forward notch shrinks the section height (zoom in), not enlarges it.
+        assert!(rt.state.body.half < before, "wheel forward must magnify a section level");
+    }
 
     #[test]
     fn document_scroll_stays_open_and_does_not_move_the_underlying_camera() {

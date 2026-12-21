@@ -71,6 +71,8 @@ pub struct UiState {
     pub clean: bool,
     pub show_locator: bool,
     pub show_live: bool,
+    /// Live performance / frame-view overlay (FPS, CPU, GPU, worker state).
+    pub show_frame: bool,
     pub credits_section: usize,
     pub reader_section: usize,
     pub saved: Vec<SavedMoment>,
@@ -107,6 +109,7 @@ impl UiState {
             clean: false,
             show_locator: false,
             show_live: false,
+            show_frame: false,
             credits_section: 0,
             reader_section: 0,
             saved,
@@ -258,6 +261,9 @@ pub fn hud(s: &AppState, w: f32, h: f32) -> Vec<rune::El> {
     if s.ui.show_live {
         items.push(chrome::live_chip(s, w, h));
     }
+    if s.ui.show_frame {
+        items.push(chrome::frame_view(s, w, h));
+    }
     if s.ui.show_locator {
         items.push(chrome::locator_chip(s, w));
     }
@@ -308,6 +314,32 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         assert!(rt.state.ui.clean);
+    }
+
+    #[test]
+    fn frame_view_overlay_renders_at_desktop_and_phone_sizes() {
+        for (w, h) in [(1280.0, 800.0), (390.0, 844.0)] {
+            let mut s = AppState::new();
+            s.ui.show_frame = true;
+            s.body.active = true;
+            let mut rt = Runtime::new(s, crate::view, (w, h), Env::new(true, 2.0));
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            assert!(rt.state.ui.show_frame);
+        }
+        // The More sheet exposes the toggle.
+        let mut s = AppState::new();
+        s.open_sheet(SheetKind::More);
+        assert!(s.ui.sheet == Some(SheetKind::More));
+        let mut rt = Runtime::new(s, crate::view, (1280.0, 800.0), Env::new(true, 2.0));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        let hit = rt.try_click_by_role("button", "Frame view");
+        assert!(hit.is_ok(), "Frame view toggle must be reachable in More: {hit:?}");
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(rt.state.ui.show_frame, "pressing Frame view must enable the overlay");
     }
 
     #[test]

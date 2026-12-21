@@ -24,6 +24,18 @@ fn band(p: vec3f, a: vec3f, b: vec3f, r: f32) -> f32 {
 // Everted patella: rotated 180 deg about its vertical axis so the articular
 // surface/cut faces the anterior camera during approach and preparation steps.
 fn patella_angle(stage: i32) -> f32 { return select(0.0, 3.14159265, stage >= 3 && stage <= 10); }
+// Surgical window opening: the skin, fat and muscle flaps are pulled apart
+// progressively for exposure and released again at closure. This drives the
+// visible soft-tissue displacement around the retractors.
+fn retract_open(stage: i32) -> f32 {
+    if (stage <= 2) { return 0.0; }
+    if (stage == 3) { return 0.28; }
+    if (stage >= 4 && stage <= 10) { return 1.0; }
+    if (stage == 11) { return 0.92; }
+    if (stage == 12) { return 0.84; }
+    if (stage == 13) { return 0.48; }
+    return 0.0;
+}
 fn pat_local(q: vec3f, ang: f32) -> vec3f {
     let xz = rot(-ang) * vec2f(q.x, q.z);
     return vec3f(xz.x, q.y, xz.y);
@@ -159,13 +171,16 @@ fn skin_carve(p: vec3f, stage: i32) -> f32 {
     if (stage == 1 || stage == 2) {
         return sd_ell(p - vec3f(0.0, 0.0, 0.47), vec3f(0.235, 0.31, 0.19));
     }
+    let open = retract_open(stage);
     if (stage == 3) {
-        // Midline anterior skin incision.
-        return sd_cap(p, vec3f(0.0, 0.49, 0.385), vec3f(0.0, -0.58, 0.37), 0.145);
+        // Midline anterior skin incision; the lips begin to part slightly.
+        return sd_cap(p, vec3f(0.0, 0.49, 0.385), vec3f(0.0, -0.58, 0.37), 0.075 + 0.065 * open);
     }
     if (stage >= 4 && stage <= 13) {
-        // Retracted surgical window through skin and subcutaneous fat.
-        return sd_cap(p, vec3f(0.0, 0.56, 0.36), vec3f(0.0, -0.70, 0.34), 0.245);
+        // Retracted surgical window through skin and subcutaneous fat: widen
+        // the opening as the flaps are pulled apart by the retractors.
+        let r = mix(0.155, 0.262, open);
+        return sd_cap(p, vec3f(0.0, 0.56, 0.36), vec3f(0.0, -0.70, 0.34), r);
     }
     return 1000.0;
 }
@@ -189,7 +204,7 @@ fn soft_layers(p: vec3f, stage: i32) -> vec2f {
     }
     return s;
 }
-fn muscles(p: vec3f) -> vec2f {
+fn muscles(p: vec3f, open: f32) -> vec2f {
     var d = sd_ell(p - vec3f(0.0, 0.75, 0.16), vec3f(0.145, 0.34, 0.115));
     d = smin(d, sd_ell(p - vec3f(0.225, 0.63, 0.08), vec3f(0.14, 0.30, 0.125)), 0.07);
     d = smin(d, sd_ell(p - vec3f(-0.225, 0.63, 0.08), vec3f(0.14, 0.30, 0.125)), 0.07);
@@ -197,6 +212,18 @@ fn muscles(p: vec3f) -> vec2f {
     d = smin(d, sd_ell(p - vec3f(-0.18, 0.52, -0.16), vec3f(0.145, 0.35, 0.115)), 0.07);
     d = smin(d, sd_ell(p - vec3f(0.14, -0.72, -0.15), vec3f(0.135, 0.35, 0.12)), 0.07);
     d = smin(d, sd_ell(p - vec3f(-0.14, -0.72, -0.15), vec3f(0.135, 0.35, 0.12)), 0.07);
+    // Vastus medialis / lateralis bellies framing the anterior wound. They are
+    // displaced outward as the retractors open the surgical window, so the
+    // red striated muscle moves and bulges beside the flaps.
+    let pull = 0.085 * open;
+    let sway = 0.006 * open * sin(T() * 1.4 + p.y * 3.0);
+    let vm = p - vec3f(0.315 + pull + sway, 0.36, 0.16 + 0.02 * open);
+    let vl = p - vec3f(-0.315 - pull - sway, 0.36, 0.16 + 0.02 * open);
+    d = smin(d, sd_ell(vm, vec3f(0.135, 0.42, 0.145)), 0.07);
+    d = smin(d, sd_ell(vl, vec3f(0.135, 0.42, 0.145)), 0.07);
+    // Distal muscle bellies near the tibial attachment shift slightly with the release.
+    d = smin(d, sd_ell(p - vec3f(0.155 + 0.035 * open, -0.78, -0.05), vec3f(0.115, 0.34, 0.115)), 0.08);
+    d = smin(d, sd_ell(p - vec3f(-0.155 - 0.035 * open, -0.78, -0.05), vec3f(0.115, 0.34, 0.115)), 0.08);
     return pair(d, 3);
 }
 fn vessels_and_nerves(p: vec3f) -> vec2f {
@@ -335,6 +362,7 @@ fn knee_scene(p: vec3f, stage: i32) -> vec2f {
     let pang = patella_angle(stage);
     let trial = stage == 11;
     let final_implant = stage >= 12 && stage <= 15;
+    let open = retract_open(stage);
     var s = vec2f(1e9, 0.0);
 
     // Bones with cartilage, resections and a thin kerf while a saw is cutting.
@@ -397,7 +425,7 @@ fn knee_scene(p: vec3f, stage: i32) -> vec2f {
     // Soft tissue envelope, muscles and capsule.
     s = U2(s, soft_layers(p, stage));
     if (stage <= 13) {
-        s = U2(s, muscles(p));
+        s = U2(s, muscles(p, open));
     }
     s = U2(s, extensor_and_ligaments(p, stage, patella_c));
     if (stage <= 13) {
@@ -418,6 +446,25 @@ fn knee_scene(p: vec3f, stage: i32) -> vec2f {
         let cuff = sd_torus(vec3f(p.x, p.y - 0.93, p.z), 0.305, 0.043);
         s = U2(s, pair(cuff, 24));
         s = U2(s, pair(band(p, vec3f(0.29, 0.93, 0.09), vec3f(0.36, 0.92, 0.26), 0.012), 24));
+    }
+    if (stage >= 2 && stage <= 13) {
+        // Sterile blue surgical drape over the thigh and shin, with an oval
+        // opening around the prepared knee so the operative field stays visible.
+        let shell = abs(skin_volume(p) - 0.012) - 0.006;
+        let opening = sd_ell(p - vec3f(0.0, -0.06, 0.10), vec3f(0.38, 0.50, 0.40));
+        let cloth = max(shell, -opening);
+        let band_y = min(0.62 - p.y, p.y + 1.05);
+        let drape = max(cloth, -band_y);
+        s = U2(s, pair(drape, 27));
+    }
+    if (stage == 3) {
+        // Scalpel held at the inferior end of the midline skin incision.
+        let z0 = skin_front(0.20) + 0.015;
+        let blade = sd_box(vec3f(p.x, p.y + 0.44, 0.0), vec3f(0.014, 0.085, 0.003), 0.002);
+        let flat = max(blade, abs(p.z - z0) - 0.004);
+        s = U2(s, pair(flat, 20));
+        s = U2(s, pair(band(p, vec3f(0.075, -0.33, z0 + 0.01), vec3f(0.24, 0.05, z0 + 0.07), 0.020), 20));
+        s = U2(s, pair(band(p, vec3f(0.24, 0.05, z0 + 0.07), vec3f(0.43, 0.38, z0 + 0.16), 0.028), 25));
     }
     if (stage >= 3 && stage <= 13) {
         // Retractor blades with handles extending out of the surgical window.
@@ -574,15 +621,22 @@ fn sdf(p: vec3f, scene: i32) -> vec2f {
 }
 
 fn tint(scene: i32) -> vec3f {
-    if (scene >= 3 && scene <= 13) { return vec3f(0.045, 0.055, 0.07); }
-    return vec3f(0.055, 0.045, 0.04);
+    if (scene >= 3 && scene <= 13) { return vec3f(0.032, 0.043, 0.062); }
+    return vec3f(0.052, 0.038, 0.032);
 }
 
 fn paint(id: i32, p: vec3f, n: vec3f, scene: i32) -> Mat {
     let grain = fbm(p * 9.0);
+    let fine = fbm(p * 36.0);
+    let fibres = 0.5 + 0.5 * sin(p.y * 150.0 + 4.0 * noise3(p * 7.0));
     switch id {
         case 1: {
-            var alb = vec3f(0.48, 0.28, 0.22) * (0.86 + 0.22 * grain);
+            // Warm living skin with mottling, pores and a subtle subsurface flush.
+            let mott = fbm(p * 14.0 + vec3f(2.0, 1.0, 4.0));
+            let flush = sat(1.0 - abs(p.y + 0.08) * 1.4) * 0.08;
+            var alb = mix(vec3f(0.40, 0.225, 0.17), vec3f(0.56, 0.34, 0.26), mott) * (0.9 + 0.16 * grain);
+            alb += vec3f(0.07, 0.012, 0.008) * flush;
+            alb *= 0.96 + 0.08 * fine;
             if (scene >= 14 && p.z > 0.02 && p.y < 0.50 && p.y > -0.61) {
                 let edges = sat((p.y + 0.61) / 0.05) * sat((0.50 - p.y) / 0.05);
                 let width = select(0.0085, 0.0065, scene >= 15);
@@ -590,88 +644,119 @@ fn paint(id: i32, p: vec3f, n: vec3f, scene: i32) -> Mat {
                 let scar_col = select(vec3f(0.40, 0.10, 0.08), vec3f(0.54, 0.31, 0.25), scene >= 15);
                 alb = mix(alb, scar_col, stripe * edges * 0.92);
             }
-            return matb(alb, 0.5, 0.58, 0.22, 38.0);
+            return matb(alb, 0.48, 0.62, 0.26, 42.0);
         }
         case 2: {
-            return matb(vec3f(0.62, 0.44, 0.19) * (0.82 + 0.3 * grain), 0.56, 0.66, 0.28, 34.0);
+            let lob = 0.5 + 0.5 * sin(p.x * 70.0 + 2.0 * noise3(p * 12.0)) * sin(p.y * 66.0 + p.z * 40.0);
+            var alb = mix(vec3f(0.52, 0.30, 0.08), vec3f(0.76, 0.58, 0.24), lob) * (0.88 + 0.2 * grain);
+            return matb(alb, 0.56, 0.66, 0.30, 36.0);
         }
         case 3: {
-            let fib = 0.88 + 0.18 * sin(p.x * 95.0 + p.z * 34.0 + grain * 2.0);
-            return matb(vec3f(0.36, 0.055, 0.065) * fib, 0.6, 0.58, 0.28, 42.0);
+            let strand = 0.5 + 0.5 * sin(p.x * 120.0 + p.z * 52.0 + 3.5 * noise3(p * 9.0));
+            let strand2 = 0.5 + 0.5 * sin(p.y * 34.0 + p.x * 46.0 + 2.0 * noise3(p * 15.0));
+            let fib = 0.72 + 0.34 * strand * (0.6 + 0.4 * strand2);
+            var alb = mix(vec3f(0.26, 0.025, 0.032), vec3f(0.48, 0.07, 0.075), fib);
+            alb = mix(alb, vec3f(0.62, 0.38, 0.32), pow(strand, 8.0) * 0.16);
+            return matb(alb, 0.62, 0.56, 0.34, 48.0);
         }
         case 4: {
-            return matb(vec3f(0.55, 0.49, 0.42) * (0.86 + 0.22 * grain), 0.5, 0.56, 0.24, 36.0);
+            let fib = 0.86 + 0.22 * sin(p.y * 110.0 + p.x * 22.0 + grain * 3.0);
+            return matb(vec3f(0.55, 0.49, 0.42) * fib, 0.5, 0.56, 0.28, 40.0);
         }
         case 5: {
-            return matb(vec3f(0.66, 0.58, 0.45) * (0.88 + 0.18 * grain), 0.56, 0.58, 0.26, 48.0);
+            let fib = 0.80 + 0.28 * fibres;
+            var alb = mix(vec3f(0.56, 0.46, 0.33), vec3f(0.75, 0.66, 0.51), fib) * (0.9 + 0.12 * grain);
+            return matb(alb, 0.58, 0.58, 0.30, 56.0);
         }
         case 6: {
-            return matb(vec3f(0.63, 0.55, 0.42) * (0.88 + 0.18 * grain), 0.54, 0.55, 0.24, 48.0);
+            let fib = 0.82 + 0.24 * sin(p.y * 125.0 + 2.0 * grain);
+            var alb = mix(vec3f(0.54, 0.46, 0.34), vec3f(0.74, 0.65, 0.50), fib) * (0.9 + 0.12 * fine);
+            return matb(alb, 0.56, 0.55, 0.28, 54.0);
         }
         case 7: {
-            return matb(vec3f(0.6, 0.53, 0.36) * (0.86 + 0.22 * grain), 0.56, 0.52, 0.26, 50.0);
+            let radial = 0.82 + 0.22 * sin(atan2(p.z, p.x) * 26.0 + p.x * 40.0);
+            return matb(vec3f(0.6, 0.53, 0.36) * radial * (0.88 + 0.18 * grain), 0.58, 0.52, 0.28, 52.0);
         }
         case 8: {
-            return matb(vec3f(0.61, 0.68, 0.66) * (0.9 + 0.16 * grain), 0.78, 0.66, 0.14, 30.0);
+            var alb = mix(vec3f(0.52, 0.61, 0.60), vec3f(0.72, 0.80, 0.78), 0.5 + 0.5 * grain);
+            return matb(alb, 0.82, 0.64, 0.16, 32.0);
         }
         case 9: {
-            let pores = 0.86 + 0.2 * grain;
-            return matb(vec3f(0.62, 0.52, 0.37) * pores, 0.44, 0.36, 0.34, 30.0);
+            let pores = 0.80 + 0.26 * grain + 0.10 * fine;
+            let streak = 0.9 + 0.12 * sin(p.y * 42.0 + 5.0 * noise3(p * 6.0));
+            var alb = mix(vec3f(0.50, 0.40, 0.27), vec3f(0.70, 0.60, 0.44), sat(0.4 + 0.6 * pores));
+            alb *= streak;
+            return matb(alb, 0.44, 0.34, 0.36, 34.0);
         }
         case 10: {
-            let trab = 0.8 + 0.24 * sin(p.x * 82.0 + grain * 5.0) * sin(p.z * 77.0 + p.y * 41.0);
-            return matb(mix(vec3f(0.33, 0.12, 0.08), vec3f(0.7, 0.42, 0.28), sat(trab * 0.7 + 0.3)), 0.44, 0.46, 0.42, 56.0);
+            let cell = abs(sin(p.x * 96.0 + grain * 4.0) * sin(p.z * 88.0 + p.y * 47.0));
+            let pore = smoothstep(0.12, 0.45, cell);
+            var alb = mix(vec3f(0.22, 0.065, 0.04), vec3f(0.78, 0.48, 0.30), pore);
+            alb = mix(alb, vec3f(0.64, 0.16, 0.10), smoothstep(0.86, 1.0, cell) * 0.35);
+            return matb(alb, 0.46, 0.46, 0.46, 60.0);
         }
-        case 11: { return mat(vec3f(0.56, 0.055, 0.05), 0.8, 0.5); }
-        case 12: { return mat(vec3f(0.75, 0.12, 0.09), 0.8, 0.4); }
-        case 13: { return mat(vec3f(0.20, 0.32, 0.68), 0.8, 0.4); }
-        case 14: { return matb(vec3f(0.67, 0.53, 0.24) * (0.86 + 0.22 * grain), 0.56, 0.55, 0.2, 44.0); }
+        case 11: { return matb(vec3f(0.50, 0.035, 0.03), 0.85, 0.5, 0.16, 60.0); }
+        case 12: { return matb(vec3f(0.72, 0.09, 0.07), 0.84, 0.42, 0.12, 48.0); }
+        case 13: { return matb(vec3f(0.16, 0.28, 0.62), 0.82, 0.42, 0.10, 46.0); }
+        case 14: { return matb(vec3f(0.68, 0.54, 0.24) * (0.86 + 0.22 * grain), 0.56, 0.55, 0.22, 44.0); }
         case 15: {
             if (scene == 11) {
-                return mat(vec3f(0.22, 0.30, 0.40), 0.76, 0.26);
+                return mat(vec3f(0.22, 0.32, 0.44), 0.76, 0.26);
             }
-            return mat(vec3f(0.38, 0.41, 0.45) * (0.92 + 0.14 * grain), 0.88, 0.18);
+            let brushed = 0.93 + 0.09 * sin(p.x * 150.0 + p.y * 70.0 + grain * 2.0);
+            return mat(vec3f(0.40, 0.43, 0.47) * brushed, 0.90, 0.18);
         }
         case 16: {
             if (scene == 11) {
-                return mat(vec3f(0.20, 0.28, 0.37), 0.74, 0.28);
+                return mat(vec3f(0.20, 0.28, 0.39), 0.74, 0.28);
             }
-            return matb(vec3f(0.35, 0.38, 0.42) * (0.92 + 0.14 * grain), 0.78, 0.24, 0.16, 48.0);
+            return matb(vec3f(0.36, 0.39, 0.43) * (0.9 + 0.16 * grain), 0.80, 0.24, 0.18, 50.0);
         }
         case 17: {
             if (scene == 11) {
-                return mat(vec3f(0.30, 0.42, 0.48), 0.4, 0.42);
+                return mat(vec3f(0.30, 0.44, 0.50), 0.42, 0.42);
             }
-            return matb(vec3f(0.63, 0.59, 0.48) * (0.93 + 0.12 * grain), 0.32, 0.48, 0.14, 40.0);
+            let pearl = 0.92 + 0.08 * sin(p.y * 48.0 + grain * 2.0);
+            return matb(vec3f(0.65, 0.61, 0.50) * pearl, 0.36, 0.52, 0.14, 40.0);
         }
         case 18: {
-            if (scene == 11) { return mat(vec3f(0.29, 0.40, 0.46), 0.4, 0.42); }
-            return mat(vec3f(0.62, 0.58, 0.47), 0.34, 0.48);
+            if (scene == 11) { return mat(vec3f(0.29, 0.42, 0.48), 0.4, 0.42); }
+            return matb(vec3f(0.64, 0.60, 0.49), 0.38, 0.50, 0.12, 40.0);
         }
         case 19: {
-            return matb(vec3f(0.64, 0.61, 0.55) * (0.88 + 0.18 * grain), 0.3, 0.36, 0.26, 48.0);
+            let speck = 0.84 + 0.24 * fine;
+            return matb(vec3f(0.66, 0.63, 0.56) * speck, 0.32, 0.36, 0.30, 52.0);
         }
         case 20: {
-            return mat(vec3f(0.31, 0.34, 0.38), 0.9, 0.14);
+            let brushed = 0.88 + 0.16 * sin(p.y * 170.0 + p.z * 60.0 + grain * 2.0);
+            return matb(vec3f(0.34, 0.37, 0.41) * brushed, 0.92, 0.14, 0.08, 80.0);
         }
         case 21: {
-            return matb(vec3f(0.055, 0.18, 0.36) * (0.86 + 0.22 * grain), 0.62, 0.2, 0.2, 48.0);
+            let anod = 0.86 + 0.16 * fine;
+            return matb(vec3f(0.045, 0.17, 0.36) * anod, 0.66, 0.20, 0.18, 48.0);
         }
         case 22: {
-            return Mat(vec3f(0.20, 0.78, 0.86), 0.3, 0.2, 0.58, 0.0, 2.0);
+            return Mat(vec3f(0.18, 0.80, 0.92), 0.3, 0.2, 0.62, 0.0, 2.0);
         }
         case 23: {
-            return mat(vec3f(0.055, 0.065, 0.09), 0.5, 0.16);
+            return mat(vec3f(0.045, 0.055, 0.08), 0.5, 0.16);
         }
         case 24: {
-            return matb(vec3f(0.06, 0.18, 0.4) * (0.86 + 0.2 * grain), 0.42, 0.28, 0.24, 30.0);
+            let weave = 0.85 + 0.20 * sin(p.x * 180.0) * sin(p.y * 160.0 + p.z * 40.0);
+            return matb(vec3f(0.05, 0.16, 0.38) * weave * (0.88 + 0.16 * grain), 0.42, 0.28, 0.26, 34.0);
         }
         case 25: {
-            let teef = 0.78 + 0.22 * sin(p.z * 260.0);
-            return mat(vec3f(0.36, 0.39, 0.42) * teef, 0.84, 0.14);
+            let teef = 0.76 + 0.24 * sin(p.z * 260.0);
+            return mat(vec3f(0.38, 0.41, 0.45) * teef, 0.86, 0.14);
         }
         case 26: {
             return matb(vec3f(0.48, 0.20, 0.17) * (0.88 + 0.18 * grain), 0.48, 0.5, 0.2, 50.0);
+        }
+        case 27: {
+            // Sterile woven surgical drape.
+            let weave = 0.86 + 0.18 * sin(p.x * 210.0) * sin(p.z * 190.0 + p.y * 45.0);
+            let fold = 0.88 + 0.16 * fbm(p * 5.0 + vec3f(1.0, 3.0, 2.0));
+            return matb(vec3f(0.045, 0.13, 0.27) * weave * fold, 0.34, 0.24, 0.30, 38.0);
         }
         default: { return mat(vec3f(0.6, 0.2, 0.2), 0.5, 0.5); }
     }

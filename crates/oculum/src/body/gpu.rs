@@ -190,6 +190,9 @@ thread_local! {
     static WORKER_HANDHELD: Cell<bool> = const { Cell::new(false) };
     static WORKER_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
     static MIRROR: RefCell<Mirror> = const { RefCell::new(Mirror::new()) };
+    static ADAPTER: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Worker-side body job waiting for the shared device while a guide job owns it.
+    static DEFERRED_JOB: RefCell<Option<(u32, Job)>> = const { RefCell::new(None) };
 }
 #[derive(Clone, Copy)]
 struct Mirror {
@@ -212,6 +215,17 @@ struct BodyClient {
     _error: Closure<dyn FnMut(web_sys::Event)>,
 }
 pub(super) fn software() -> bool { SOFTWARE.get() }
+/// Worker-side: a body job is currently rendering/reading back.
+pub(in crate::body) fn worker_body_busy() -> bool { worker_thread() && BUSY.get() }
+/// Worker-side: start a body job that was deferred while a guide scene job was active.
+pub(in crate::body) fn worker_resume_body() {
+    if !worker_thread() || BUSY.get() || super::zoom::tiles::worker_scene_busy() { return; }
+    if let Some((id, job)) = DEFERRED_JOB.with_borrow_mut(|d| d.take()) {
+        submit_local(job, id);
+    }
+}
+pub(in crate::body) fn adapter_info() -> String { ADAPTER.with_borrow(|s| s.clone()) }
+pub(in crate::body) fn worker_state() -> u8 { WORKER_STATE.get() }
 pub(super) fn scene_device() -> Option<(Device, Queue)> {
     if LOST.replace(false) {
         // Shared raw device was lost: forget both users and rebuild off the interaction path.
@@ -629,6 +643,12 @@ fn body_worker_message(data: JsValue) {
                 WAKE.set(true);
             }
         }
+        10 => {
+            if let Some(text) = a.get(2).as_string() {
+                ADAPTER.replace(text);
+                WAKE.set(true);
+            }
+        }
         9 => {
             let id = a.get(2).as_f64().unwrap_or(0.) as u32;
             if id == ACTIVE_JOB.get() || ACTIVE_JOB.get() == 0 {
@@ -736,6 +756,12 @@ pub fn submit(job: Job) {
     submit_local(job, 0);
 }
 fn submit_local(mut job: Job, id: u32) {
+    if worker_thread() && super::zoom::tiles::worker_scene_busy() {
+        DEFERRED_JOB.with_borrow_mut(|d| {
+            if d.is_none() { *d = Some((id, job)); }
+        });
+        return;
+    }
     if BUSY.replace(true) { return; }
     JOB_ID.set(id);
     STARTED.set(crate::perf::now());
@@ -770,6 +796,7 @@ fn submit_local(mut job: Job, id: u32) {
             if worker_thread() {
                 post_worker_release(id);
                 post_worker_status();
+                super::zoom::tiles::worker_body_done();
             }
             return;
         }
@@ -790,6 +817,7 @@ fn finish(frame: Result<Frame, String>) {
             Err(message) => post_worker_error(id, &message),
         }
         post_worker_status();
+        super::zoom::tiles::worker_body_done();
         return;
     }
     // Measure rendering and readback only. Slow frames reduce animation cadence.
@@ -1108,6 +1136,16 @@ async fn create_raw_device() -> Result<(Device, Queue), String> {
     SOFTWARE.set(was_software || software);
     if !was_software {
         crate::perf::mark("gpu-software", if SOFTWARE.get() { 1. } else { 0. });
+    }
+    let adapter_label = format!("{} · {:?} · {:?}", info.name, info.device_type, info.backend);
+    if worker_thread() {
+        let msg = js_sys::Array::new();
+        msg.push(&JsValue::from_str("body"));
+        msg.push(&JsValue::from(10u32));
+        msg.push(&JsValue::from_str(&adapter_label));
+        let _ = body_worker_port().post_message(&msg);
+    } else {
+        ADAPTER.replace(adapter_label);
     }
     let (dev, queue) = adapter
         .request_device(&DeviceDescriptor::default())

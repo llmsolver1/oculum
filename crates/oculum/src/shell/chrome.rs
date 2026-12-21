@@ -276,6 +276,98 @@ pub fn live_chip(s: &AppState, w: f32, _h: f32) -> El {
     .absolute(if w < 760.0 { 10.0 } else { 20.0 }, if w < 760.0 { 92.0 } else { 72.0 })
 }
 
+/// Live performance / frame-view overlay: FPS, frame time, long tasks, CPU/heap,
+/// render path, GPU adapter and worker/scene timings. Toggled from More options.
+pub fn frame_view(s: &AppState, w: f32, h: f32) -> El {
+    let data: serde_json::Value = serde_json::from_str(&crate::frame_perf_json())
+        .unwrap_or(serde_json::Value::Null);
+    let n = |v: &serde_json::Value| v.as_f64().unwrap_or(0.);
+    let stats = |key: &str| -> (f64, f64, f64) {
+        let a = &data[key];
+        (n(&a[0]), n(&a[1]), n(&a[2]))
+    };
+    let ms = |v: f64| {
+        if v >= 1000. { format!("{:.1}s", v / 1000.) } else if v >= 10. { format!("{:.0}ms", v) } else { format!("{:.1}ms", v) }
+    };
+    let (fps, avg, max) = (n(&data["fps"]), n(&data["avg"]), n(&data["max"]));
+    let (long_last, long_max) = (n(&data["longLast"]), n(&data["longMax"]));
+    let cores = n(&data["cores"]);
+    let dpr = n(&data["dpr"]);
+    let (vw, vh) = (n(&data["w"]), n(&data["h"]));
+    let heap = if let Some(a) = data["heap"].as_array().filter(|a| a.len() >= 2) {
+        format!("heap {:.0}/{:.0}M", n(&a[0]), n(&a[1]))
+    } else {
+        "heap n/a".to_string()
+    };
+    let body_frame = stats("bodyFrame");
+    let body_apply = stats("bodyApply");
+    let body_job = stats("bodyJob");
+    let body_fail = stats("bodyFail");
+    let body_ready = stats("bodyReady");
+    let body_release = stats("bodyRelease");
+    let software_mark = stats("software");
+    let scene_res = stats("sceneResolved");
+    let scene_job = stats("sceneJob");
+    let scene_fail = stats("sceneFail");
+    let scene_ready = stats("sceneReady");
+    let thumb = stats("thumb");
+    let (mut adapter, worker_state, software_flag) = crate::body::backend_info();
+    if adapter.is_empty() { adapter = "WebGPU".into(); }
+    if adapter.chars().count() > 34 {
+        adapter = adapter.chars().take(31).collect::<String>() + "…";
+    }
+    let software = software_flag || software_mark.1 > 0.5;
+    let path = match worker_state {
+        2 => "shared worker",
+        1 => "worker starting",
+        3 => "window fallback",
+        _ => if body_ready.0 > 0. { "shared worker" } else { "window" },
+    };
+    let mode = if s.body.active { "atlas" } else { s.mode.label() };
+    let dot = if fps >= 45. { GREEN } else if fps >= 20. { ACCENT } else { WARN };
+    let width = 296.0_f32.min((w - 16.0).max(220.0));
+    let value_w = width - 72.0;
+    let row_ = |label: &str, value: String| {
+        row().w_full().gap(6.0).center_y()
+            .child(text(label).font(style(8.6, 650.0)).color(MUTED).w(54.0).single_line())
+            .child(text(value).font(style(9.4, 500.0)).color(PANEL_TEXT).w(value_w).single_line())
+    };
+    let height = 154.0;
+    let x = (w - width - 12.0).max(8.0);
+    let y = if s.body.active {
+        // Sit just above the atlas controls in the bottom-right corner.
+        (h - 114.0 - height - 8.0).max(64.0).min((h - height - 8.0).max(8.0))
+    } else {
+        (h - height - 12.0).max(8.0)
+    };
+    col()
+        .key("frame-view")
+        .absolute(x, y)
+        .w(width)
+        .max_w(width)
+        .gap(2.0)
+        .padding(9.0)
+        .radius(11.0)
+        .clip_rounded(11.0)
+        .fill(Color::srgb(0x080b10).alpha(0.88))
+        .border(1.0, BORDER_HI)
+        .shadow(2.0, 18.0, Color::srgb(0x000000).alpha(0.45))
+        .inert()
+        .child(
+            row().w_full().gap(5.0).center_y()
+                .child(el().size(6.0, 6.0).radius(3.0).fill(dot))
+                .child(text("FRAME VIEW").font(style(8.6, 680.0).tracking(1.2)).color(ACCENT_INK).single_line())
+                .child(text(format!("· {}", path)).font(style(8.8, 550.0)).color(MUTED).grow(1.0).min_w(0.0).single_line()),
+        )
+        .child(row_("FRAME", format!("{:.0} fps · avg {} · max {}", fps, ms(avg), ms(max))))
+        .child(row_("CPU", format!("{:.0} cores · long {} / {} · {}", cores, ms(long_last), ms(long_max), heap)))
+        .child(row_("FRONTEND", format!("Rune {} · {:.2}× dpr · {:.0}×{:.0} · {} frames", mode, dpr, vw, vh, n(&data["frames"]))))
+        .child(row_("BACKEND", format!("{} jobs · frame {} max {} · apply {}", body_job.0, ms(body_frame.1), ms(body_frame.2), ms(body_apply.2))))
+        .child(row_("WORKER", format!("{} failed · {} released · {} thumbs stored", body_fail.0, body_release.0, thumb.0)))
+        .child(row_("GUIDE", format!("{} jobs · {} ready · frame {} · {} failed", scene_job.0, scene_ready.0, ms(scene_res.1), scene_fail.0)))
+        .child(row_("GPU", format!("{} · {}", adapter, if software { "software" } else { "hardware" })))
+}
+
 /// Reference-body locator chip shown when toggled from More.
 pub fn locator_chip(s: &AppState, w: f32) -> El {
     let label = if s.body.active {

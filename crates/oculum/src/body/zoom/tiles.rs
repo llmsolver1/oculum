@@ -7,7 +7,7 @@ use crate::perf;
 use rune::{El, ElementShader, Pixels, ShaderSpec, Tx, el};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     rc::Rc,
 };
 use wasm_bindgen_futures::spawn_local;
@@ -114,12 +114,23 @@ pub(in crate::body) fn animation_ok() -> bool {
         true
     } else { false }
 }
-/// Last complete tiled image, used to hold the stage during a transition on a
-/// software adapter instead of flooding the queue with live fragment previews.
+/// Last complete scene image, used to hold the stage during a camera transition
+/// instead of compiling/running the heavy scene shader on Rune's window device.
 pub(in crate::body) fn still(w: f32, h: f32) -> Option<El> {
     DISPLAY.with_borrow(|d| {
         d.shown.map(|_| el().absolute(0., 0.).size(w, h).pixels(&d.image))
     })
+}
+/// True when the shared background worker owns guide-scene rendering (including
+/// while the body worker is still starting). Only a failed worker uses window fallback.
+pub(in crate::body) fn worker_renderer() -> bool { scene_worker_mode() }
+fn send_worker_cancel(id: u32) {
+    if CLIENT_STATE.get() != 2 { return; }
+    let msg = Array::new();
+    msg.push(&JsValue::from("scene"));
+    msg.push(&JsValue::from(0u32));
+    msg.push(&JsValue::from(id));
+    let _ = gpu::shared_post(&msg);
 }
 
 pub(in crate::body) fn cancel() {
@@ -130,9 +141,15 @@ pub(in crate::body) fn cancel() {
         }
     });
 }
-/// Leaving the ladder invalidates captured anchors and any in-flight grid job.
+/// Leaving the ladder invalidates anchors and cancels any in-flight frame/probe.
 pub(in crate::body) fn clear() {
     ANCHOR_EPOCH.set(ANCHOR_EPOCH.get().wrapping_add(1));
+    if let Some(meta) = FRAME_META.with(|m| m.borrow_mut().take()) { send_worker_cancel(meta.id); }
+    if let Some(meta) = PROBE_META.with(|m| m.borrow_mut().take()) { send_worker_cancel(meta.id); }
+    FRAME_QUEUED.with(|q| *q.borrow_mut() = None);
+    PROBE_QUEUED.with(|q| *q.borrow_mut() = None);
+    ANCHOR_ACTIVE.set(false);
+    GENERATION.set(GENERATION.get().wrapping_add(1));
     DISPLAY.with_borrow_mut(|d| {
         d.anchors.clear();
         d.points.clear();
@@ -141,6 +158,14 @@ pub(in crate::body) fn clear() {
         d.anchor_busy = false;
         d.anchor_tried = None;
         d.progress = None;
+        d.progress_at = 0.;
+        d.refresh = false;
+        d.worker = false;
+        d.busy = false;
+        d.requested = None;
+        d.shown = None;
+        d.direct = None;
+        d.tiled = false;
     });
 }
 /// Cadence for waking the UI while tiles/anchors are in flight. On a software
@@ -1165,6 +1190,32 @@ thread_local! {
     static WORKER_TARGET: RefCell<Option<WorkerTarget>> = const { RefCell::new(None) };
     static WORKER_PROBE: RefCell<Option<WorkerProbeTarget>> = const { RefCell::new(None) };
     static WORKER_CANCEL: Cell<u32> = const { Cell::new(0) };
+    static WORKER_QUEUE: RefCell<VecDeque<SceneRequest>> = const { RefCell::new(VecDeque::new()) };
+    static WORKER_ACTIVE: Cell<bool> = const { Cell::new(false) };
+}
+struct SceneRequest { op: u32, id: u32, source: String, params: Vec<f32>, w: u32, h: u32 }
+/// True while a guide frame/probe owns the shared worker device.
+pub(in crate::body) fn worker_scene_busy() -> bool { WORKER_ACTIVE.get() }
+/// Called by the body worker after a body job finishes so a queued scene job can start.
+pub(in crate::body) fn worker_body_done() {
+    if WORKER_ACTIVE.get() { return; }
+    let _ = pump_scene_queue();
+}
+fn pump_scene_queue() -> bool {
+    if WORKER_ACTIVE.get() || super::super::gpu::worker_body_busy() { return false; }
+    while let Some(req) = WORKER_QUEUE.with_borrow_mut(|q| q.pop_front()) {
+        if WORKER_CANCEL.get() == req.id { continue; }
+        WORKER_ACTIVE.set(true);
+        spawn_local(async move { run_scene_job(req).await; });
+        return true;
+    }
+    false
+}
+fn scene_release() {
+    WORKER_ACTIVE.set(false);
+    if !pump_scene_queue() {
+        super::super::gpu::worker_resume_body();
+    }
 }
 
 async fn worker_pipe(source: String) -> Option<WorkerPipe> {
@@ -1248,13 +1299,18 @@ pub fn scene_job(op: u32, id: u32, source: String, params: Vec<f32>, w: u32, h: 
         worker_post_error(if op == 2 { 2 } else { 1 }, id);
         return;
     }
-    spawn_local(async move {
+    WORKER_QUEUE.with_borrow_mut(|q| q.push_back(SceneRequest { op, id, source, params, w, h }));
+    pump_scene_queue();
+}
+async fn run_scene_job(req: SceneRequest) {
+    let SceneRequest { op, id, source, params, w, h } = req;
         let started = perf::now();
         let Some(pipe) = worker_pipe(source).await else {
             worker_post_error(if op == 2 { 2 } else { 1 }, id);
+            scene_release();
             return;
         };
-        if WORKER_CANCEL.get() == id { return; }
+        if WORKER_CANCEL.get() == id { scene_release(); return; }
         let mut p = [0f32; 64];
         for (i, v) in params.iter().take(64).enumerate() { p[i] = *v; }
         p[60] = w as f32; p[61] = h as f32; p[62] = w as f32; p[63] = h as f32;
@@ -1316,11 +1372,11 @@ pub fn scene_job(op: u32, id: u32, source: String, params: Vec<f32>, w: u32, h: 
             pipe.q.submit([enc.finish()]);
             let read = target.read.clone();
             read.clone().map_async(MapMode::Read, ..read_bytes, move |res| {
-                if res.is_err() { worker_post_error(1, id); return; }
+                if res.is_err() { worker_post_error(1, id); scene_release(); return; }
                 let mut rgba = vec![0u8; (w * h * 4) as usize];
                 {
                     let Ok(data) = read.get_mapped_range(..read_bytes) else {
-                        read.unmap(); worker_post_error(1, id); return;
+                        read.unmap(); worker_post_error(1, id); scene_release(); return;
                     };
                     let row_bytes = (w * 4) as usize;
                     for y in 0..h as usize {
@@ -1343,6 +1399,7 @@ pub fn scene_job(op: u32, id: u32, source: String, params: Vec<f32>, w: u32, h: 
                 transfers.push(&pixels);
                 msg.push(&pixels);
                 let _ = port.post_message_with_transfer(&msg, &transfers);
+                scene_release();
             });
         } else {
             let probe = {
@@ -1438,12 +1495,12 @@ pub fn scene_job(op: u32, id: u32, source: String, params: Vec<f32>, w: u32, h: 
             pipe.q.submit([enc.finish()]);
             let read = target.read.clone();
             read.clone().map_async(MapMode::Read, ..read_bytes, move |res| {
-                if res.is_err() { worker_post_error(2, id); return; }
+                if res.is_err() { worker_post_error(2, id); scene_release(); return; }
                 let mut anchor_flat: Vec<f32> = Vec::new();
                 let mut point_flat: Vec<f32> = Vec::new();
                 {
                     let Ok(data) = read.get_mapped_range(..read_bytes) else {
-                        read.unmap(); worker_post_error(2, id); return;
+                        read.unmap(); worker_post_error(2, id); scene_release(); return;
                     };
                     let mut buckets: Vec<Vec<(u32, u32, [f32; 3])>> = vec![Vec::new(); 256];
                     for gy in 0..h {
@@ -1487,9 +1544,9 @@ pub fn scene_job(op: u32, id: u32, source: String, params: Vec<f32>, w: u32, h: 
                 let transfers = Array::new();
                 transfers.push(&af); transfers.push(&pf);
                 let _ = port.post_message_with_transfer(&msg, &transfers);
+                scene_release();
             });
         }
-    });
 }
 
 #[wasm_bindgen]

@@ -24,6 +24,20 @@ if (typeof window !== 'undefined') {
     window.addEventListener('pointermove', e=>{ if(e.buttons) note(); },{capture:true,passive:true});
 }
 export function ocInputAge() { return performance.now() - inputAt; }
+// Long-task observer for the optional live Frame view (never sent anywhere).
+if (typeof window !== 'undefined' && typeof PerformanceObserver !== 'undefined') {
+    try {
+        const obs = new PerformanceObserver(list => {
+            const st = window.__oculum || (window.__oculum = { frames: 0, fps: 0, firstFrameMs: 0, marks: [] });
+            for (const e of list.getEntries()) {
+                st.longLast = Math.round(e.duration);
+                st.longMax = Math.max(st.longMax || 0, st.longLast);
+                st.longCount = (st.longCount || 0) + 1;
+            }
+        });
+        obs.observe({entryTypes: ['longtask']});
+    } catch (_) {}
+}
 export function ocFrame() {
     const st = window.__oculum || (window.__oculum = { frames: 0, fps: 0, firstFrameMs: 0, marks: [] });
     const now = performance.now();
@@ -70,6 +84,47 @@ export function ocTyping(typing) {
     const st = window.__oculum || (window.__oculum = { frames: 0, fps: 0, firstFrameMs: 0, marks: [] });
     st.typing = !!typing;
 }
+export function ocPerfJson() {
+    const st = window.__oculum || {};
+    const s = st.summary || {};
+    const g = name => s[name] ? [s[name].n, s[name].last, s[name].max] : [0, 0, 0];
+    const deltas = st.deltas || [];
+    let sum = 0, mx = 0;
+    for (const d of deltas) { sum += d; if (d > mx) mx = d; }
+    let heap = null;
+    try {
+        if (performance.memory) heap = [Math.round(performance.memory.usedJSHeapSize / 1048576), Math.round(performance.memory.jsHeapSizeLimit / 1048576)];
+    } catch (_) {}
+    const active = st._prev && performance.now() - st._prev <= 1200;
+    return JSON.stringify({
+        fps: active ? (st.fps || 0) : 0,
+        frames: st.frames || 0,
+        avg: deltas.length ? Math.round(sum / deltas.length * 10) / 10 : 0,
+        max: mx,
+        longLast: st.longLast || 0,
+        longMax: st.longMax || 0,
+        longCount: st.longCount || 0,
+        cores: navigator.hardwareConcurrency || 0,
+        dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+        w: window.innerWidth || 0,
+        h: window.innerHeight || 0,
+        heap: heap,
+        bodyFrame: g('body-frame-worker'),
+        bodyApply: g('body-worker-apply'),
+        bodyJob: g('body-worker-job'),
+        bodyFail: g('body-worker-failed'),
+        bodyReady: g('body-worker-ready'),
+        bodyRelease: g('body-worker-release'),
+        software: g('gpu-software'),
+        sceneResolved: g('scene-resolved'),
+        sceneWorker: g('scene-frame-worker'),
+        sceneJob: g('scene-worker-job'),
+        sceneFail: g('scene-worker-failed'),
+        sceneReady: g('scene-worker-ready'),
+        thumb: g('thumb-store'),
+        firstBody: st.firstBodyMs || 0
+    });
+}
 export function ocMark(name, ms) {
     if (typeof window === 'undefined') return;
     const st = window.__oculum || (window.__oculum = { frames: 0, fps: 0, firstFrameMs: 0, marks: [] });
@@ -101,6 +156,20 @@ export function ocMark(name, ms) {
         pub fn typing(typing: bool);
         #[wasm_bindgen(js_name = ocMark)]
         pub fn mark(name: &str, ms: f64);
+        #[wasm_bindgen(js_name = ocPerfJson)]
+        pub fn perf_json() -> String;
+    }
+}
+
+/// Snapshot JSON for the optional live Frame view (wasm only; "{}" natively).
+pub(crate) fn frame_perf_json() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        perf::perf_json()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        "{}".to_string()
     }
 }
 
@@ -118,6 +187,32 @@ pub(crate) fn live_fps() -> f32 {
 
 /// True once the eye shader pipeline is ready or has failed (no more boot polling needed).
 static SHADER_SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static FRAME_VIEW_AT: std::cell::Cell<f64> = const { std::cell::Cell::new(-1.0) };
+}
+
+/// While the Frame view overlay is on, redraw it at ~7 Hz without forcing a
+/// full UI rebuild on every unrelated wake.
+fn frame_view_tick(s: &AppState, t: f64, tx: &mut Tx) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    if s.ui.show_frame {
+        let last = FRAME_VIEW_AT.with(|v| v.get());
+        if last < 0. || t < last || t - last >= 0.14 {
+            FRAME_VIEW_AT.with(|v| v.set(t));
+            return true;
+        }
+        tx.wake_after(Duration::from_millis((((last + 0.14 - t) * 1000.0).ceil() as u64).max(10)));
+        return false;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (s, t, tx);
+    }
+    false
+}
+
 
 pub(crate) fn shader_settled() -> bool {
     SHADER_SETTLED.load(std::sync::atomic::Ordering::Relaxed)
@@ -773,7 +868,8 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
             s.mode as u8,
         );
     }
-    let mut shell_changed = s.poll_blocks(tx) || deferred_close;
+    let frame_tick = frame_view_tick(s, t, tx);
+    let mut shell_changed = s.poll_blocks(tx) || deferred_close || frame_tick;
     #[cfg(target_arch="wasm32")]
     let eye_changed = eye::tiles::poll(s,tx);
     if s.body.active {
