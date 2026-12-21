@@ -7,7 +7,9 @@ use std::{
     cell::{Cell, RefCell},
     io::Read,
 };
+use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Worker, WorkerOptions, WorkerType};
 use wgpu::{util::DeviceExt, *};
 
 struct Layer {
@@ -104,6 +106,9 @@ struct Studio {
 }
 pub struct Frame {
     pub view_key: u64,
+    /// Hash of the visible ID geometry/motion (no style or clock phase), used
+    /// by label anchors to invalidate only when the picking plane really changes.
+    pub geometry: u64,
     pub orbit: [f32; 2],
     pub camera: [f32; 8],
     pub width: u32,
@@ -119,6 +124,7 @@ pub struct Frame {
 pub struct Job {
     pub view_key: u64,
     pub key: u64,
+    pub geometry: u64,
     pub tag: Tag,
     /// Delivered frame size in pixels.
     pub width: u32,
@@ -164,25 +170,107 @@ thread_local! {
     /// The device was lost: the next job recreates the studio and reloads meshes.
     static LOST: Cell<bool> = const { Cell::new(false) };
     static SOFTWARE: Cell<bool> = const { Cell::new(false) };
+    /// Raw WebGPU device/queue, created without compiling the studio pipelines so the
+    /// guide-scene fallback can use it even when the body mesh renderer lives in a worker.
+    static RAW: RefCell<Option<(Device, Queue)>> = const { RefCell::new(None) };
+    static RAW_PENDING: Cell<bool> = const { Cell::new(false) };
+    static WORKER_ROLE: Cell<bool> = const { Cell::new(false) };
+    static WORKER_STATE: Cell<u8> = const { Cell::new(0) };
+    static WORKER_CLIENT: RefCell<Option<BodyClient>> = const { RefCell::new(None) };
+    static WORKER_AT: Cell<f64> = const { Cell::new(0.) };
+    static WORKER_JOB_AT: Cell<f64> = const { Cell::new(0.) };
+    static NEXT_JOB: Cell<u32> = const { Cell::new(1) };
+    static JOB_ID: Cell<u32> = const { Cell::new(0) };
+    static ACTIVE_JOB: Cell<u32> = const { Cell::new(0) };
+    static QUEUED_JOB: RefCell<Option<(u32, Job)>> = const { RefCell::new(None) };
+    static LAST_REQUEST: Cell<Option<(u64, bool, bool)>> = const { Cell::new(None) };
+    static LAST_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
+    static QUEUED_RETRY: Cell<bool> = const { Cell::new(false) };
+    static MIRROR: RefCell<Mirror> = const { RefCell::new(Mirror::new()) };
+}
+#[derive(Clone, Copy)]
+struct Mirror {
+    resident: u64,
+    generation: u64,
+    failed: u64,
+    view: u64,
+    progress: f32,
+    loading: bool,
+    downloading: bool,
+}
+impl Mirror {
+    const fn new() -> Self {
+        Self { resident: 0, generation: 0, failed: 0, view: 0, progress: -1., loading: false, downloading: false }
+    }
+}
+struct BodyClient {
+    port: Worker,
+    _message: Closure<dyn FnMut(MessageEvent)>,
+    _error: Closure<dyn FnMut(web_sys::Event)>,
 }
 pub(super) fn software() -> bool { SOFTWARE.get() }
-pub(super) fn scene_device() -> Option<(Device,Queue)> {
-    if LOST.get() {return None;}
-    GPU.with_borrow(|gpu|gpu.as_ref().map(|g|(g.dev.clone(),g.queue.clone())))
+pub(super) fn scene_device() -> Option<(Device, Queue)> {
+    if LOST.replace(false) {
+        // Shared raw device was lost: forget both users and rebuild off the interaction path.
+        RAW.with_borrow_mut(|raw| *raw = None);
+        GPU.with_borrow_mut(|gpu| *gpu = None);
+        RESIDENT.set(RESIDENT.get().wrapping_add(1));
+        WAKE.set(true);
+        spawn_local(async {
+            match ensure_raw_device().await {
+                Ok(_) => invalidate(),
+                Err(e) => web_sys::console::warn_1(&format!("Raw WebGPU device unavailable: {e}").into()),
+            }
+        });
+        return None;
+    }
+    let raw = RAW.with_borrow(|raw| raw.clone());
+    if raw.is_none() {
+        spawn_local(async {
+            match ensure_raw_device().await {
+                Ok(_) => invalidate(),
+                Err(e) => web_sys::console::warn_1(&format!("Raw WebGPU device unavailable: {e}").into()),
+            }
+        });
+    }
+    raw
 }
+fn worker_thread() -> bool { WORKER_ROLE.get() }
+/// True while body frames are (or are about to be) rendered in the background worker.
+pub(super) fn worker_rendering() -> bool {
+    !worker_thread() && WORKER_STATE.get() != 3
+}
+fn worker_engaged() -> bool { !worker_thread() && matches!(WORKER_STATE.get(), 1 | 2) }
 /// Downloads at once: enough to keep the link busy, few enough that the first packs finish
 /// early instead of all of them finishing late.
 const MAX_INFLIGHT: u32 = 3;
+fn loading_local() -> bool {
+    downloading_local() || !ARRIVED.with_borrow(Vec::is_empty)
+}
+fn downloading_local() -> bool { INFLIGHT.get() != 0 }
 /// A mesh pack is downloading.
 pub(super) fn loading() -> bool {
-    downloading() || !ARRIVED.with_borrow(Vec::is_empty)
+    if worker_engaged() {
+        worker_check_timeout();
+        MIRROR.with_borrow(|m| m.loading)
+    } else { loading_local() }
 }
-pub(super) fn downloading() -> bool {INFLIGHT.get()!=0}
+pub(super) fn downloading() -> bool {
+    if worker_engaged() { MIRROR.with_borrow(|m| m.downloading) } else { downloading_local() }
+}
 pub(super) fn changed() -> bool {
-    WAKE.replace(false) || LOST.get()
+    if worker_engaged() {
+        worker_check_timeout();
+        WAKE.replace(false)
+    } else { WAKE.replace(false) || LOST.get() }
 }
 
 pub(super) fn retry() {
+    if worker_engaged() {
+        LAST_REQUEST.set(None);
+        if WORKER_STATE.get() == 2 { send_body_retry(); } else { QUEUED_RETRY.set(true); }
+        return;
+    }
     FAILED.set(FAILED.get() & !VIEW.get());
     invalidate();
 }
@@ -192,25 +280,34 @@ fn invalidate() {
     WAKE.set(true);
 }
 
-pub(super) fn failed_detail() -> Option<&'static str> {
-    let slot = (VIEW.get() & FAILED.get() & !SURVEYS).trailing_zeros() as usize;
-    if slot==RESPIRATORY_CONTEXT {return LAYERS.get(7).map(|l|l.1);}
+fn failed_detail_of(view: u64, failed: u64) -> Option<&'static str> {
+    let slot = (view & failed & !SURVEYS).trailing_zeros() as usize;
+    if slot == RESPIRATORY_CONTEXT { return LAYERS.get(7).map(|l| l.1); }
     mesh::model(slot)
         .and_then(|m| LAYERS.get(m.layer))
         .map(|l| l.1)
 }
+fn failed_detail_local() -> Option<&'static str> {
+    failed_detail_of(VIEW.get(), FAILED.get())
+}
+pub(super) fn failed_detail() -> Option<&'static str> {
+    if worker_engaged() {
+        let (view, failed) = MIRROR.with_borrow(|m| (m.view, m.failed));
+        failed_detail_of(view, failed)
+    } else { failed_detail_local() }
+}
 /// Changes whenever packs become drawable (or are lost with the device); part of the stage's
 /// frame key, so each arrival refreshes the picture.
 pub(super) fn resident_generation() -> u64 {
-    RESIDENT.get()
+    if worker_engaged() { MIRROR.with_borrow(|m| m.generation) } else { RESIDENT.get() }
 }
 
 /// Per-view progress counts bytes of complete, verified geometry. Exclude the
 /// survey, other tabs and optional surface decoration from the denominator.
-pub(super) fn progress() -> Option<f32> {
+fn progress_local() -> Option<f32> {
     let active = VIEW.get();
     let ready = resident();
-    if active & !ready == 0 || failed_detail().is_some() {
+    if active & !ready == 0 || failed_detail_local().is_some() {
         return None;
     }
     let mut total = 0usize;
@@ -222,6 +319,12 @@ pub(super) fn progress() -> Option<f32> {
         }
     }
     (total > 0).then(|| done as f32 / total as f32)
+}
+pub(super) fn progress() -> Option<f32> {
+    if worker_engaged() {
+        let p = MIRROR.with_borrow(|m| m.progress);
+        (p >= 0.).then_some(p)
+    } else { progress_local() }
 }
 /// Inflated pack contents, kept in the browser's memory when it can inflate them.
 enum Mesh {
@@ -238,16 +341,381 @@ struct Arrival {
 pub fn take() -> Option<Result<Frame, String>> {
     FRAME.take()
 }
-/// Device and queue only. Downloads run independently even during GPU readback.
-pub fn submit(job: Job) {
-    if BUSY.replace(true) {
+fn worker_check_timeout() {
+    let now = crate::perf::now();
+    if WORKER_STATE.get() == 1 && now - WORKER_AT.get() > 15_000. {
+        worker_fallback("startup timeout");
+    } else if WORKER_STATE.get() == 2 && BUSY.get() && ACTIVE_JOB.get() != 0
+        && WORKER_JOB_AT.get() > 0. && now - WORKER_JOB_AT.get() > 180_000.
+    {
+        // A lost GPU device can leave readback pending forever; recover instead
+        // of holding BUSY and polling for the rest of the session.
+        worker_fallback("job timeout");
+    }
+}
+fn worker_fallback(reason: &str) {
+    if worker_thread() || WORKER_STATE.replace(3) == 3 { return; }
+    web_sys::console::warn_1(&format!("Body worker unavailable ({reason}); rendering on the window thread.").into());
+    if let Some(client) = WORKER_CLIENT.with_borrow_mut(|c| c.take()) {
+        client.port.set_onmessage(None);
+        client.port.set_onerror(None);
+        client.port.terminate();
+    }
+    QUEUED_JOB.with_borrow_mut(|q| *q = None);
+    QUEUED_RETRY.set(false);
+    LAST_REQUEST.set(None);
+    LAST_PREVIEW.set(u64::MAX);
+    ACTIVE_JOB.set(0);
+    BUSY.set(false);
+    WAKE.set(true);
+    MIRROR.with_borrow_mut(|m| *m = Mirror::new());
+    VIEW.set(0);
+    FAILED.set(0);
+    crate::perf::mark("body-worker-failed", 1.);
+}
+fn worker_mode() -> bool {
+    if worker_thread() { return false; }
+    match WORKER_STATE.get() {
+        3 => false,
+        2 | 1 => true,
+        _ => {
+            connect_body_worker();
+            WORKER_STATE.get() != 3
+        }
+    }
+}
+fn connect_body_worker() {
+    WORKER_STATE.set(1);
+    WORKER_AT.set(crate::perf::now());
+    let options = WorkerOptions::new();
+    options.set_type(WorkerType::Module);
+    options.set_name("OCULUM body renderer");
+    let port = match Worker::new_with_options("./render.js", &options) {
+        Ok(port) => port,
+        Err(_) => { worker_fallback("worker creation failed"); return; }
+    };
+    let message = Closure::new(|event: MessageEvent| body_worker_message(event.data()));
+    let error = Closure::new(|event: web_sys::Event| {
+        event.prevent_default();
+        worker_fallback("module load failed");
+    });
+    port.set_onmessage(Some(message.as_ref().unchecked_ref()));
+    port.set_onerror(Some(error.as_ref().unchecked_ref()));
+    if port.post_message(&wasm_bindgen::module()).is_err() {
+        worker_fallback("module message failed");
         return;
     }
+    WORKER_CLIENT.with_borrow_mut(|c| {
+        *c = Some(BodyClient { port, _message: message, _error: error });
+    });
+    // Warm the shared window raw device once (deduplicated). Guide fallback and the
+    // software-adapter draft/probe use it; the whole-body worker keeps its own device.
+    spawn_local(async { let _ = ensure_raw_device().await; });
+}
+fn send_worker(msg: &js_sys::Array) -> bool {
+    WORKER_CLIENT.with_borrow(|c| c.as_ref().is_some_and(|c| c.port.post_message(msg).is_ok()))
+}
+fn send_body_request(mask: u64, home: bool, handheld: bool) {
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(3u32));
+    msg.push(&JsValue::from(mask as u32));
+    msg.push(&JsValue::from((mask >> 32) as u32));
+    msg.push(&JsValue::from(u32::from(home)));
+    msg.push(&JsValue::from(u32::from(handheld)));
+    if !send_worker(&msg) { worker_fallback("request post failed"); }
+}
+fn send_body_retry() {
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(4u32));
+    if !send_worker(&msg) { worker_fallback("retry post failed"); }
+}
+fn send_body_preview(mask: u64) {
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(5u32));
+    msg.push(&JsValue::from(mask as u32));
+    msg.push(&JsValue::from((mask >> 32) as u32));
+    if !send_worker(&msg) { worker_fallback("preview post failed"); }
+}
+fn send_body_job(id: u32, job: &Job) {
+    WORKER_JOB_AT.set(crate::perf::now());
+    crate::perf::mark("body-worker-job", 1.);
+    let mut meta = [0u32; 20];
+    meta[0] = job.width;
+    meta[1] = job.height;
+    meta[2] = job.stage[0].to_bits();
+    meta[3] = job.stage[1].to_bits();
+    meta[4] = job.scale.to_bits();
+    meta[5] = job.vignette.to_bits();
+    meta[6] = job.grain.to_bits();
+    meta[7] = u32::from(job.dither) | (u32::from(job.cutout) << 1);
+    match job.tag {
+        Tag::Main => { meta[8] = 0; meta[9] = 0; }
+        Tag::Thumb(tag) => { meta[8] = 1; meta[9] = tag; }
+    }
+    meta[10] = job.mask as u32;
+    meta[11] = (job.mask >> 32) as u32;
+    meta[12] = job.view_key as u32;
+    meta[13] = (job.view_key >> 32) as u32;
+    meta[14] = job.key as u32;
+    meta[15] = (job.key >> 32) as u32;
+    meta[16] = job.colors.len() as u32;
+    meta[17] = job.dimmed.len() as u32;
+    meta[18] = job.geometry as u32;
+    meta[19] = (job.geometry >> 32) as u32;
+    let fmeta: Vec<f32> = job.view.into_iter()
+        .chain(job.mood).chain(job.contrast).collect();
+    let dimmed: Vec<u32> = job.dimmed.iter().map(|&v| v as u32).collect();
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(1u32));
+    msg.push(&JsValue::from(id));
+    msg.push(&js_sys::Uint32Array::from(meta.as_slice()));
+    msg.push(&js_sys::Float32Array::from(fmeta.as_slice()));
+    let colors = js_sys::Uint32Array::from(job.colors.as_slice());
+    let dim = js_sys::Uint32Array::from(dimmed.as_slice());
+    let transfers = js_sys::Array::new();
+    transfers.push(&colors.buffer());
+    transfers.push(&dim.buffer());
+    msg.push(&colors);
+    msg.push(&dim);
+    let ok = WORKER_CLIENT.with_borrow(|c| c.as_ref().is_some_and(|c| {
+        c.port.post_message_with_transfer(&msg, &transfers).is_ok()
+    }));
+    if !ok { worker_fallback("job post failed"); }
+}
+fn body_worker_message(data: JsValue) {
+    if let Some(text) = data.as_string() {
+        if text == "ready" {
+            WORKER_STATE.set(2);
+            crate::perf::mark("body-worker-ready", 1.);
+            if let Some((mask, home, handheld)) = LAST_REQUEST.take() {
+                send_body_request(mask, home, handheld);
+                LAST_REQUEST.set(Some((mask, home, handheld)));
+            }
+            let preview = LAST_PREVIEW.get();
+            if preview != u64::MAX { send_body_preview(preview); }
+            if QUEUED_RETRY.replace(false) { send_body_retry(); }
+            if let Some((id, job)) = QUEUED_JOB.with_borrow_mut(|q| q.take()) {
+                send_body_job(id, &job);
+            }
+        } else if text == "incompatible" {
+            worker_fallback("incompatible module");
+        }
+        return;
+    }
+    if !js_sys::Array::is_array(&data) { return; }
+    let a = js_sys::Array::from(&data);
+    match a.get(1).as_f64().unwrap_or(0.) as u32 {
+        2 => {
+            let apply_started = crate::perf::now();
+            let id = a.get(2).as_f64().unwrap_or(0.) as u32;
+            let meta = js_sys::Uint32Array::new(&a.get(3)).to_vec();
+            let fmeta = js_sys::Float32Array::new(&a.get(4)).to_vec();
+            if meta.len() < 11 || fmeta.len() < 12 || id != ACTIVE_JOB.get() { return; }
+            let (width, height) = (meta[0], meta[1]);
+            let tag = if meta[2] == 0 { Tag::Main } else { Tag::Thumb(meta[3]) };
+            let view_key = u64::from(meta[4]) | (u64::from(meta[5]) << 32);
+            let key = u64::from(meta[6]) | (u64::from(meta[7]) << 32);
+            let geometry = u64::from(meta[9]) | (u64::from(meta[10]) << 32);
+            let draw_ms = f32::from_bits(meta[8]);
+            let rgba = js_sys::Uint8Array::new(&a.get(5)).to_vec();
+            let ids = js_sys::Uint8Array::new(&a.get(6)).to_vec();
+            if width == 0 || height == 0
+                || rgba.len() != width as usize * height as usize * 4
+                || ids.len() != width as usize * height as usize * 4
+            {
+                worker_fallback("frame size mismatch");
+                return;
+            }
+            let frame = Frame {
+                view_key,
+                geometry,
+                orbit: [fmeta[0], fmeta[1]],
+                camera: fmeta[2..10].try_into().unwrap(),
+                width,
+                height,
+                rgba,
+                ids,
+                key,
+                tag,
+                stage: [fmeta[10], fmeta[11]],
+            };
+            BUSY.set(false);
+            ACTIVE_JOB.set(0);
+            crate::perf::mark("body-frame-worker", f64::from(draw_ms));
+            crate::perf::mark("body-frame-px", f64::from(width) * 10_000. + f64::from(height));
+            if tag == Tag::Main && draw_ms > 0. {
+                quality::mesh_frame(f64::from(draw_ms));
+            }
+            FRAME.set(Some(Ok(frame)));
+            WAKE.set(true);
+            crate::perf::mark("body-worker-apply", crate::perf::now() - apply_started);
+        }
+        6 => {
+            // Status has no job id: [body, 6, meta, fmeta] (unlike frames/errors,
+            // which carry the job id at index 2).
+            let meta = js_sys::Uint32Array::new(&a.get(2)).to_vec();
+            let fmeta = js_sys::Float32Array::new(&a.get(3)).to_vec();
+            if meta.len() < 10 || fmeta.is_empty() { return; }
+            let resident = u64::from(meta[0]) | (u64::from(meta[1]) << 32);
+            let generation = u64::from(meta[2]) | (u64::from(meta[3]) << 32);
+            let failed = u64::from(meta[4]) | (u64::from(meta[5]) << 32);
+            let view = u64::from(meta[6]) | (u64::from(meta[7]) << 32);
+            let flags = meta[8];
+            let progress = fmeta[0];
+            MIRROR.with_borrow_mut(|m| {
+                let changed = m.resident != resident || m.generation != generation
+                    || m.failed != failed || m.loading != (flags & 1 != 0)
+                    || m.downloading != (flags & 2 != 0) || m.progress != progress;
+                m.resident = resident;
+                m.generation = generation;
+                m.failed = failed;
+                m.view = view;
+                m.progress = progress;
+                m.loading = flags & 1 != 0;
+                m.downloading = flags & 2 != 0;
+                if changed { WAKE.set(true); }
+            });
+            if flags & 4 != 0 && !SOFTWARE.replace(true) {
+                crate::perf::mark("gpu-software", 1.);
+            }
+        }
+        8 => {
+            let id = a.get(2).as_f64().unwrap_or(0.) as u32;
+            let message = a.get(3).as_string().unwrap_or_else(|| "Body renderer failed".into());
+            if id == ACTIVE_JOB.get() {
+                BUSY.set(false);
+                ACTIVE_JOB.set(0);
+                FRAME.set(Some(Err(message)));
+                WAKE.set(true);
+            }
+        }
+        9 => {
+            let id = a.get(2).as_f64().unwrap_or(0.) as u32;
+            if id == ACTIVE_JOB.get() || ACTIVE_JOB.get() == 0 {
+                BUSY.set(false);
+                ACTIVE_JOB.set(0);
+                WAKE.set(true);
+            }
+        }
+        _ => {}
+    }
+}
+fn body_worker_port() -> DedicatedWorkerGlobalScope {
+    js_sys::global().unchecked_into::<DedicatedWorkerGlobalScope>()
+}
+fn post_worker_status() {
+    if !worker_thread() { return; }
+    let resident = resident();
+    let generation = RESIDENT.get();
+    let failed = FAILED.get();
+    let view = VIEW.get();
+    let flags = u32::from(loading_local()) | (u32::from(downloading_local()) << 1) | (u32::from(SOFTWARE.get()) << 2);
+    let meta = [
+        resident as u32, (resident >> 32) as u32,
+        generation as u32, (generation >> 32) as u32,
+        failed as u32, (failed >> 32) as u32,
+        view as u32, (view >> 32) as u32,
+        flags, 0,
+    ];
+    let progress = progress_local().unwrap_or(-1.);
+    let fmeta = [progress];
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(6u32));
+    msg.push(&js_sys::Uint32Array::from(meta.as_slice()));
+    msg.push(&js_sys::Float32Array::from(fmeta.as_slice()));
+    let _ = body_worker_port().post_message(&msg);
+}
+fn post_worker_frame(id: u32, frame: Frame, draw_ms: f32) {
+    let mut meta = [0u32; 11];
+    meta[0] = frame.width;
+    meta[1] = frame.height;
+    match frame.tag {
+        Tag::Main => { meta[2] = 0; meta[3] = 0; }
+        Tag::Thumb(tag) => { meta[2] = 1; meta[3] = tag; }
+    }
+    meta[4] = frame.view_key as u32;
+    meta[5] = (frame.view_key >> 32) as u32;
+    meta[6] = frame.key as u32;
+    meta[7] = (frame.key >> 32) as u32;
+    meta[8] = draw_ms.to_bits();
+    meta[9] = frame.geometry as u32;
+    meta[10] = (frame.geometry >> 32) as u32;
+    let fmeta: Vec<f32> = frame.orbit.into_iter()
+        .chain(frame.camera).chain(frame.stage).collect();
+    let rgba = js_sys::Uint8Array::from(frame.rgba.as_slice());
+    let ids = js_sys::Uint8Array::from(frame.ids.as_slice());
+    let rgba_buf = rgba.buffer();
+    let ids_buf = ids.buffer();
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(2u32));
+    msg.push(&JsValue::from(id));
+    msg.push(&js_sys::Uint32Array::from(meta.as_slice()));
+    msg.push(&js_sys::Float32Array::from(fmeta.as_slice()));
+    msg.push(&rgba_buf);
+    msg.push(&ids_buf);
+    let transfers = js_sys::Array::new();
+    transfers.push(&rgba_buf);
+    transfers.push(&ids_buf);
+    let _ = body_worker_port().post_message_with_transfer(&msg, &transfers);
+}
+fn post_worker_error(id: u32, message: &str) {
+    if !worker_thread() { return; }
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(8u32));
+    msg.push(&JsValue::from(id));
+    msg.push(&JsValue::from_str(message));
+    let _ = body_worker_port().post_message(&msg);
+}
+fn post_worker_release(id: u32) {
+    if !worker_thread() { return; }
+    let msg = js_sys::Array::new();
+    msg.push(&JsValue::from_str("body"));
+    msg.push(&JsValue::from(9u32));
+    msg.push(&JsValue::from(id));
+    let _ = body_worker_port().post_message(&msg);
+}
+/// Device and queue only. Downloads run independently even during GPU readback.
+pub fn submit(job: Job) {
+    if !worker_thread() && worker_mode() {
+        if BUSY.replace(true) { return; }
+        let id = NEXT_JOB.get().max(1);
+        NEXT_JOB.set(id.wrapping_add(1).max(1));
+        ACTIVE_JOB.set(id);
+        WORKER_JOB_AT.set(crate::perf::now());
+        if WORKER_STATE.get() == 2 {
+            send_body_job(id, &job);
+        } else {
+            QUEUED_JOB.with_borrow_mut(|q| *q = Some((id, job)));
+        }
+        return;
+    }
+    submit_local(job, 0);
+}
+fn submit_local(mut job: Job, id: u32) {
+    if BUSY.replace(true) { return; }
+    JOB_ID.set(id);
     STARTED.set(crate::perf::now());
     spawn_local(async move {
         if let Err(message) = ensure_device().await {
             finish(Err(message));
             return;
+        }
+        if worker_thread() { post_worker_status(); }
+        // The first job can be planned before the adapter is known; apply the
+        // software cap here too so even that frame never shades at full size.
+        if job.tag == Tag::Main && SOFTWARE.get() {
+            let mut plan = quality::Plan { width: job.width, height: job.height, supersample: job.scale };
+            quality::cap_software(&mut plan, true);
+            job.width = plan.width;
+            job.height = plan.height;
+            job.scale = plan.supersample;
         }
         // Keep the same tier through a drag. A moving view without any geometry
         // can still accept its first upload.
@@ -255,13 +723,17 @@ pub fn submit(job: Job) {
             install_arrived();
         }
         if job.mask != 0 && !drawable(&job) {
-            if !loading()
-                && let Some(layer) = failed_detail()
+            if !loading_local()
+                && let Some(layer) = failed_detail_local()
             {
                 finish(Err(format!("Could not load {layer}.")));
                 return;
             }
             BUSY.set(false);
+            if worker_thread() {
+                post_worker_release(id);
+                post_worker_status();
+            }
             return;
         }
         DRAWN.set(crate::perf::now());
@@ -272,10 +744,20 @@ fn finish(frame: Result<Frame, String>) {
     BUSY.set(false);
     let now = crate::perf::now();
     crate::perf::mark("body-frame", now - STARTED.get());
-    // Measure rendering and readback only. Slow frames reduce animation cadence.
     let drawn = DRAWN.replace(0.);
-    if drawn>0. && matches!(&frame,Ok(f) if f.tag == Tag::Main) {
-        quality::mesh_frame(now-drawn);
+    let draw_ms = if drawn > 0. { (now - drawn) as f32 } else { 0. };
+    if worker_thread() {
+        let id = JOB_ID.get();
+        match frame {
+            Ok(f) => post_worker_frame(id, f, draw_ms),
+            Err(message) => post_worker_error(id, &message),
+        }
+        post_worker_status();
+        return;
+    }
+    // Measure rendering and readback only. Slow frames reduce animation cadence.
+    if drawn > 0. && matches!(&frame, Ok(f) if f.tag == Tag::Main) {
+        quality::mesh_frame(now - drawn);
     }
     if let Ok(ref f) = frame {
         if super::film::capture(f) {
@@ -293,6 +775,73 @@ pub(super) fn idle() -> bool {
             idle
         })
 }
+/// @wasm_bindgen worker entry point. The main thread only sends small job descriptors
+/// and receives transferable RGBA/ID buffers; GPU work stays off the Rune UI thread.
+#[wasm_bindgen]
+pub fn body_message(data: JsValue) {
+    WORKER_ROLE.set(true);
+    if !js_sys::Array::is_array(&data) { return; }
+    let a = js_sys::Array::from(&data);
+    match a.get(1).as_f64().unwrap_or(0.) as u32 {
+        1 => {
+            let id = a.get(2).as_f64().unwrap_or(0.) as u32;
+            let meta = js_sys::Uint32Array::new(&a.get(3)).to_vec();
+            let fmeta = js_sys::Float32Array::new(&a.get(4)).to_vec();
+            let colors = js_sys::Uint32Array::new(&a.get(5)).to_vec();
+            let dimmed: Vec<usize> = js_sys::Uint32Array::new(&a.get(6)).to_vec()
+                .into_iter().map(|v| v as usize).collect();
+            if meta.len() < 20 || fmeta.len() < 32 || colors.len() != meta[16] as usize {
+                post_worker_error(id, "Malformed scene job");
+                return;
+            }
+            let tag = if meta[8] == 0 { Tag::Main } else { Tag::Thumb(meta[9]) };
+            let view: [f32; 24] = fmeta[..24].try_into().unwrap();
+            let mood: [f32; 4] = fmeta[24..28].try_into().unwrap();
+            let contrast: [f32; 4] = fmeta[28..32].try_into().unwrap();
+            let job = Job {
+                view_key: u64::from(meta[12]) | (u64::from(meta[13]) << 32),
+                key: u64::from(meta[14]) | (u64::from(meta[15]) << 32),
+                geometry: u64::from(meta[18]) | (u64::from(meta[19]) << 32),
+                tag,
+                width: meta[0],
+                height: meta[1],
+                scale: f32::from_bits(meta[4]),
+                stage: [f32::from_bits(meta[2]), f32::from_bits(meta[3])],
+                vignette: f32::from_bits(meta[5]),
+                contrast,
+                dither: meta[7] & 1 != 0,
+                cutout: meta[7] & 2 != 0,
+                grain: f32::from_bits(meta[6]),
+                view,
+                mood,
+                colors,
+                dimmed,
+                mask: u64::from(meta[10]) | (u64::from(meta[11]) << 32),
+            };
+            submit_local(job, id);
+        }
+        3 => {
+            let mask = u64::from(a.get(2).as_f64().unwrap_or(0.) as u32)
+                | (u64::from(a.get(3).as_f64().unwrap_or(0.) as u32) << 32);
+            let home = a.get(4).as_f64().unwrap_or(0.) != 0.;
+            let handheld = a.get(5).as_f64().unwrap_or(0.) != 0.;
+            request_local(mask, home, handheld);
+            post_worker_status();
+        }
+        4 => {
+            FAILED.set(FAILED.get() & !VIEW.get());
+            invalidate();
+            post_worker_status();
+        }
+        5 => {
+            let mask = u64::from(a.get(2).as_f64().unwrap_or(0.) as u32)
+                | (u64::from(a.get(3).as_f64().unwrap_or(0.) as u32) << 32);
+            preview_ready_local(mask);
+            post_worker_status();
+        }
+        _ => {}
+    }
+}
 /// Packs uploaded or downloaded and waiting for upload.
 fn resident() -> u64 {
     let uploaded = GPU.with_borrow(|g| g.as_ref().map_or(0, Studio::uploaded));
@@ -308,7 +857,9 @@ fn show(id: usize, slot: usize, ready: u64, job: &Job) -> bool {
         return job.colors[id]!=0 && job.mask & (1<<source)==0;
     }
     if job.mask & (1<<source)==0 {return false;}
-    if job.tag==Tag::Main && job.view[14]==0. && job.view[8]==0.
+    // A genuine software adapter keeps the coarse survey even for a settled view:
+    // the full layered geometry at 200k pixels still costs many seconds on SwiftShader.
+    if job.tag==Tag::Main && (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0.
         && job.view[3]>0.135 && part.primary() && !cfg!(feature="review")
     {
         let tier=if super::OVERVIEW_MASK & (1<<part.layer)!=0 {HOME}else{SYSTEMS};
@@ -349,15 +900,20 @@ fn start(i: usize) {
                 web_sys::console::warn_1(&message.into());
             }
         }
+        if worker_thread() && GPU.with_borrow(Option::is_some) {
+            install_arrived();
+        }
         invalidate();
+        if worker_thread() { post_worker_status(); }
     });
 }
 
 /// Recompute the queue from the current view, never from an old navigation.
 /// Only one mobile detail upload at a time bounds peak decompression memory.
-pub(super) fn request(mask: u64, home: bool, handheld: bool) -> bool {
+fn request_local(mask: u64, home: bool, handheld: bool) -> bool {
     if idle() && LOST.replace(false) {
         GPU.set(None);
+        RAW.with_borrow_mut(|r| *r = None);
         invalidate();
     }
     let prev = VIEW.replace(mask);
@@ -401,6 +957,23 @@ pub(super) fn request(mask: u64, home: bool, handheld: bool) -> bool {
     false
 }
 
+/// Update the requested pack set. On the window thread this forwards the request to
+/// the background body renderer and reports its last known complete state.
+pub(super) fn request(mask: u64, home: bool, handheld: bool) -> bool {
+    if worker_thread() { return request_local(mask, home, handheld); }
+    if worker_mode() {
+        MIRROR.with_borrow_mut(|m| m.view = mask);
+        let wanted = (mask, home, handheld);
+        if LAST_REQUEST.get() != Some(wanted) {
+            LAST_REQUEST.set(Some(wanted));
+            if WORKER_STATE.get() == 2 { send_body_request(mask, home, handheld); }
+        }
+        let ready = MIRROR.with_borrow(|m| m.resident);
+        return mask & !ready == 0;
+    }
+    request_local(mask, home, handheld)
+}
+
 /// Survey membership follows the exact home layers. No view asks for base-only geometry
 /// through this tier.
 fn system_mask() -> u64 {
@@ -410,12 +983,12 @@ fn system_mask() -> u64 {
         .fold(0, |mask, m| mask | (1 << m.slot))
 }
 
-pub(super) fn preview_ready(mask: u64) -> bool {
+fn preview_ready_local(mask: u64) -> bool {
     let ready = resident();
     if mask & !ready == 0 {
         return true;
     }
-    if !loading() {
+    if !loading_local() {
         if mask & !(ready | FAILED.get()) & (1<<RESPIRATORY_CONTEXT)!=0 {
             start(RESPIRATORY_CONTEXT);
             return false;
@@ -426,32 +999,74 @@ pub(super) fn preview_ready(mask: u64) -> bool {
     }
     false
 }
-async fn ensure_device() -> Result<(), String> {
-    if GPU.with_borrow(Option::is_some) {
-        return Ok(());
+pub(super) fn preview_ready(mask: u64) -> bool {
+    if worker_thread() { return preview_ready_local(mask); }
+    if worker_mode() {
+        let ready = MIRROR.with_borrow(|m| m.resident);
+        if mask & !ready == 0 { return true; }
+        if LAST_PREVIEW.get() != mask {
+            LAST_PREVIEW.set(mask);
+            if WORKER_STATE.get() == 2 { send_body_preview(mask); }
+        }
+        return false;
     }
+    preview_ready_local(mask)
+}
+async fn ensure_raw_device() -> Result<(Device, Queue), String> {
+    // One creation at a time: startup, the guide fallback and a lost-device
+    // rebuild can all ask for this device before the first request resolves.
+    loop {
+        if let Some(device) = RAW.with_borrow(|raw| raw.clone()) {
+            return Ok(device);
+        }
+        if RAW_PENDING.replace(true) { crate::web::sleep(10).await; continue; }
+        break;
+    }
+    let result = create_raw_device().await;
+    RAW_PENDING.set(false);
+    let device = result?;
+    RAW.with_borrow_mut(|raw| *raw = Some(device.clone()));
+    Ok(device)
+}
+async fn create_raw_device() -> Result<(Device, Queue), String> {
     let mut desc = InstanceDescriptor::new_without_display_handle();
     desc.backends = Backends::BROWSER_WEBGPU;
     let adapter = Instance::new(desc)
         .request_adapter(&Default::default())
         .await
         .map_err(|e| e.to_string())?;
-    let info=adapter.get_info();
-    let name=info.name.to_ascii_lowercase();
+    let info = adapter.get_info();
+    let name = info.name.to_ascii_lowercase();
     // Only real software adapters use the compact static fallback. Never infer
     // software from masked description or an 8192 texture limit: many hardware
     // GPUs report those and must keep the sharp full-resolution path.
-    let software = info.device_type==DeviceType::Cpu
+    let software = info.device_type == DeviceType::Cpu
         || name.contains("swiftshader") || name.contains("llvmpipe")
         || name.contains("software") || name.contains("subzero");
-    SOFTWARE.set(software);
-    crate::perf::mark("gpu-software", if software { 1. } else { 0. });
+    let was_software = SOFTWARE.get();
+    SOFTWARE.set(was_software || software);
+    if !was_software {
+        crate::perf::mark("gpu-software", if SOFTWARE.get() { 1. } else { 0. });
+    }
     let (dev, queue) = adapter
         .request_device(&DeviceDescriptor::default())
         .await
         .map_err(|e| e.to_string())?;
     // A lost device (driver reset, memory pressure) is rebuilt on the next frame.
     dev.set_device_lost_callback(|_, _| LOST.set(true));
+    Ok((dev, queue))
+}
+async fn ensure_device() -> Result<(), String> {
+    if LOST.replace(false) {
+        GPU.set(None);
+        RAW.with_borrow_mut(|raw| *raw = None);
+        RESIDENT.set(RESIDENT.get().wrapping_add(1));
+        WAKE.set(true);
+    }
+    if GPU.with_borrow(Option::is_some) {
+        return Ok(());
+    }
+    let (dev, queue) = ensure_raw_device().await?;
     // Another task may have finished first while this one awaited the device.
     if GPU.with_borrow(Option::is_none) {
         GPU.set(Some(Studio::new(dev, queue)));
@@ -1191,6 +1806,7 @@ impl Studio {
             let (rgba, ids) = data.split_at(bytes as usize);
             let frame = Frame {
                 view_key:job.view_key,
+                geometry:job.geometry,
                 orbit: [job.view[4],job.view[5]],
                 camera: [job.view[0],job.view[1],job.view[2],job.view[3],job.view[4],job.view[5],job.view[12],job.view[13]],
                 width,

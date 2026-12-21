@@ -1072,9 +1072,9 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
         let moving_camera = z.moving() || z.dive.is_some();
         let wait = if !moving_camera && live && !animating {
             #[cfg(target_arch="wasm32")]
-            { if super::gpu::software() { 2000 } else { 1200 } }
+            { if super::gpu::software() { 250 } else { 600 } }
             #[cfg(not(target_arch="wasm32"))]
-            { 1200 }
+            { 600 }
         } else { interval };
         tx.wake_after(std::time::Duration::from_millis(wait));
     }

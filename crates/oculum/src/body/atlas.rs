@@ -323,22 +323,27 @@ fn entries_for(key: &str, variant: u8) -> Vec<(String, Vec<usize>)> {
     out
 }
 
-fn system_cache() -> &'static [Vec<Vec<(String, Vec<usize>)>>; 2] {
-    oculum_content::derive(|_| {
-        let build = |variant: u8| {
-            ATLAS_SYSTEMS
-                .iter()
-                .map(|s| related::extend(s.key,variant,entries_for(s.key, variant)))
-                .collect::<Vec<_>>()
-        };
-        [build(0), build(1)]
-    })
-}
-
 /// Curated rail entries (title, parts) of atlas system `system` for a body variant.
+/// Built lazily per system: prebuilding all systems for both variants made the first
+/// click on a body system do avoidable main-thread work.
 pub(super) fn system_entries(variant: u8, system: usize) -> &'static [(String, Vec<usize>)] {
-    let cache = &system_cache()[usize::from(variant.min(1))];
-    cache.get(system).map_or(&[], Vec::as_slice)
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static CACHE: RefCell<HashMap<(u8, usize), &'static [(String, Vec<usize>)]>> =
+            RefCell::new(HashMap::new());
+    }
+    let variant = variant.min(1);
+    if let Some(rows) = CACHE.with_borrow(|c| c.get(&(variant, system)).copied()) {
+        return rows;
+    }
+    let Some(sys) = ATLAS_SYSTEMS.get(system) else { return &[] };
+    let rows = related::extend(sys.key, variant, entries_for(sys.key, variant));
+    let rows: &'static [(String, Vec<usize>)] = Box::leak(rows.into_boxed_slice());
+    CACHE.with_borrow_mut(|c| {
+        c.insert((variant, system), rows);
+    });
+    rows
 }
 
 /// A structure row of a system rail or tray: rendered preview, title, opens the structure.

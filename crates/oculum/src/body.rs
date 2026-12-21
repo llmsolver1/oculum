@@ -111,6 +111,8 @@ const OVERVIEW_MASK: u32 = (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
 pub struct Body {
     /// Identity of the geometry in the current RGBA/pick pair, independent of animation time.
     presented_view: u64,
+    /// Hash of the visible picking geometry/pose of the delivered frame (no style or clock).
+    presented_geometry: u64,
     /// Camera of the delivered colour frame, including screen-size corrections.
     presented_camera: Option<[f32; 8]>,
     /// Alternate rail jobs with animated frames. A static view can drain its queue.
@@ -272,6 +274,7 @@ impl Body {
             pixels: Pixels::new(),
             ids: vec![],
             presented_view: 0,
+            presented_geometry: 0,
             presented_camera: None,
             preview_was_last: false,
             size: [0, 0],
@@ -1145,7 +1148,10 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         cx.wake_at_unix(now+16);
         return;
     }
+    // Pre-rendered movement films stay on the window fallback path; the background
+    // renderer handles live frames without blocking Rune's UI thread.
     let eligible = !cfg!(feature = "review")
+        && !gpu::worker_rendering()
         && b.muscle.motion.is_some()
         && !b.live_motion
         && !moving
@@ -1172,6 +1178,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     if !b.ids.is_empty() && !movie && !cfg!(feature="review") {
         pace.cap_mesh(&mut plan,moving);
     }
+    quality::cap_software(&mut plan, gpu::software());
     let preview = b.preview();
     let mut visible = preview.map_or_else(||b.visible(),|(group,_)|group.to_vec());
     if b.compare_mode {
@@ -1361,6 +1368,16 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
             }
         }
     }
+    let geometry = {
+        let mut g = std::collections::hash_map::DefaultHasher::new();
+        mask.hash(&mut g);
+        (if movie && complete { 0 } else { gpu::resident_generation() }).hash(&mut g);
+        (&visible, b.compare_mode, b.compare, b.selected, b.variant).hash(&mut g);
+        (b.atlas_hidden_layers, b.exposed_eye).hash(&mut g);
+        (view[7].to_bits(), view[8].to_bits()).hash(&mut g);
+        view[16..20].iter().map(|v| v.to_bits()).collect::<Vec<_>>().hash(&mut g);
+        g.finish()
+    };
     for i in visible {
         let p = &catalog().parts[i];
         colors[stride + i + 1] = if lungs && material::group("lung:lobes").binary_search(&i).is_ok() {
@@ -1428,6 +1445,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let job = gpu::Job {
         tag: gpu::Tag::Main,
         view_key:b.view_key(),
+        geometry,
         width: plan.width,
         height: plan.height,
         scale: plan.supersample,
@@ -1475,13 +1493,26 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     if b.zoom.active {
         let changed = zoom::advance(b, t, tx,reading);
         if !zoom::uses_mesh(&b.zoom) {
+            #[cfg(target_arch = "wasm32")]
+            {
+                // Drain a body frame that landed as the procedural ladder opened,
+                // and honour invalidation wakes (e.g. lazy raw-device creation for a
+                // software guide) even though the mesh stage is hidden underneath.
+                let _ = gpu::take();
+                if gpu::changed() {
+                    tx.wake_after(std::time::Duration::from_millis(16));
+                    return true;
+                }
+            }
             return changed;
         }
         // A section level: the body stage below keeps its own frames and flights.
         idle_changed = changed;
     }
     // Poll has seconds, not wall time: the clock part of the mode does not depend on it.
-    if !reading && b.mode(0).clock && b.error.is_none() && !b.ids.is_empty() {
+    // On a genuine software adapter keep the last sharp frame instead of keeping
+    // the worker busy with multi-second breathing frames between user actions.
+    if !reading && b.mode(0).clock && quality::animation_ok() && b.error.is_none() && !b.ids.is_empty() {
         let dt = if b.last_frame > 0.0 {
             (t - b.last_frame).clamp(0.0, 0.25)
         } else {
@@ -1495,7 +1526,13 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
             b.anim_t += b.pending_tissue;
             b.resp_phase = (b.resp_phase + b.pending_tissue as f32 * 12.0 / 60.0).rem_euclid(1.0);
             b.pending_tissue=0.;
-            idle_changed = true;
+            // A frame already in flight will wake the UI when it lands; do not
+            // rebuild the Rune tree for clock ticks the stage cannot show yet.
+            #[cfg(target_arch = "wasm32")]
+            let stage_idle = gpu::idle();
+            #[cfg(not(target_arch = "wasm32"))]
+            let stage_idle = true;
+            if stage_idle { idle_changed = true; }
         }
         tx.wake_after(std::time::Duration::from_millis(interval));
     } else {
@@ -1532,8 +1569,10 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
         }
         if f.elapsed >= FLIGHT_SECONDS {
             b.flight = None;
+            changed = true;
         }
-        changed = true;
+        // Advance the pose without forcing a full Rune UI redraw on every poll:
+        // the frame-completion path returns true once a rendered frame is ready.
         tx.wake_after(std::time::Duration::from_millis(16));
     }
     b.last_frame = t;
@@ -1541,9 +1580,13 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     // was dropped, and nothing else would ask again: keep coming back until it is free, so
     // the stage always catches up with the latest pose.
     #[cfg(target_arch = "wasm32")]
-    if gpu::changed() || gpu::loading() || !gpu::idle() {
+    if gpu::changed() {
         changed = true;
-        tx.wake_after(std::time::Duration::from_millis(60));
+        tx.wake_after(std::time::Duration::from_millis(30));
+    } else if gpu::loading() || !gpu::idle() {
+        // Rendering/downloading is in flight: wake to collect the result without
+        // forcing a full Rune view rebuild every poll while the worker is busy.
+        tx.wake_after(std::time::Duration::from_millis(40));
     }
     #[cfg(target_arch = "wasm32")]
     if let Some(result) = gpu::take() {
@@ -1584,6 +1627,7 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
                 }
                 b.key = frame.key;
                 b.presented_view = frame.view_key;
+                b.presented_geometry = frame.geometry;
                 b.presented_camera = Some(frame.camera);
                 b.preview_was_last = false;
                 b.ids = frame.ids;

@@ -164,13 +164,18 @@ impl Pace {
     }
 
     fn presented(&mut self, elapsed: f64, scheduled: f64) {
-        // A throttled background tab commonly ticks at exactly 1 Hz. Also
-        // exclude the intentional delay between animation ticks, otherwise
-        // a slow tier can never recover even on an idle GPU.
-        if (945.0..=1080.).contains(&elapsed) || elapsed >= 5000. {
+        if !elapsed.is_finite() || elapsed < 4. {
             return;
         }
-        self.observe((elapsed - (scheduled - 16.).max(0.)).max(4.));
+        // A long gap is an idle or on-demand redraw (closed sheet, paused view,
+        // background tab, first click after inactivity), not a slow render frame.
+        // Observe only consecutive frames while an animation/motion stream is due.
+        if elapsed >= 500. || (scheduled <= 0. && elapsed > 120.) {
+            self.fast = 0;
+            return;
+        }
+        let expected = if scheduled > 0. { scheduled } else { 16. };
+        self.observe((elapsed - (expected - 16.).max(0.)).max(4.));
     }
 }
 
@@ -201,11 +206,17 @@ mod measured {
         DISPLAY.get().tier >= 3 || MESH.get().tier >= 4 || super::super::gpu::software()
     }
 
-    /// Whether automatic physiology/guide animation should keep advancing time.
-    /// Seems-good frames keep playing; sustained slow frames or a genuine
-    /// software adapter freeze animation while the sharp frame stays visible.
+    /// Whether automatic animation may run at all. Guide scenes use their own
+    /// worker frame observer (`zoom::tiles::animation_ok`); do not freeze them
+    /// from a stale body presentation tier.
     pub(crate) fn animation_ok() -> bool {
-        !super::super::gpu::software() && DISPLAY.get().tier < 3
+        !super::super::gpu::software()
+    }
+
+    /// Slow presentation measured by the window fallback, used to pause guide
+    /// animation when no scene worker observer is available.
+    pub(crate) fn presentation_slow() -> bool {
+        DISPLAY.get().tier >= 3
     }
 
     pub(in crate::body) fn interval_ms(mesh: bool) -> u64 {
@@ -214,11 +225,11 @@ mod measured {
         } else {
             DISPLAY.get().tier
         };
-        // Software WebGPU shares the CPU with the whole UI: a 6 fps animation
-        // cadence keeps strips, labels and input responsive instead of queueing
-        // redraws behind every frame.
+        // Software WebGPU shares the CPU with the whole UI: cap animation at a
+        // ~6 fps cadence (the slowest tier) rather than a 2 s freeze, while
+        // coalescing jobs so a slow frame never floods the queue.
         let mut ms = [16, 20, 33, 50, 83, 166][tier as usize];
-        if super::super::gpu::software() { ms = ms.max(2000); }
+        if super::super::gpu::software() { ms = ms.max(166); }
         SCHEDULED.set(ms as f64);
         ms
     }
@@ -248,6 +259,8 @@ pub(crate) use measured::presented;
 pub(super) use measured::{congested, cost, interval_ms, mesh_frame};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use measured::animation_ok;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use measured::presentation_slow;
 /// Blur needs intermediate textures for every translucent control. Under
 /// pressure use the opaque panel colour and leave room for the next input.
 pub(crate) fn blur(radius: f32) -> f32 {
@@ -271,6 +284,27 @@ pub(super) fn interval_ms(_: bool) -> u64 {
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn animation_ok() -> bool { true }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn presentation_slow() -> bool { false }
+
+/// Delivered pixel ceiling for a genuine software WebGPU adapter (SwiftShader,
+/// llvmpipe/WARP fallback). Hardware GPUs never take this path.
+pub(crate) const SOFTWARE_PIXELS: f32 = 120_000.;
+
+/// Keep software-adapter body frames usable without ever lowering hardware quality.
+pub(crate) fn cap_software(plan: &mut Plan, software: bool) {
+    if !software {
+        return;
+    }
+    plan.supersample = 1.0;
+    let pixels = (plan.width * plan.height) as f32;
+    if pixels > SOFTWARE_PIXELS {
+        let factor = (SOFTWARE_PIXELS / pixels).sqrt();
+        plan.width = (plan.width as f32 * factor).round().max(1.) as u32;
+        plan.height = (plan.height as f32 * factor).round().max(1.) as u32;
+    }
+}
 
 /// Plans the frame for a `w` x `h` point stage.
 pub(crate) fn plan(w: f32, h: f32, screen: Screen, activity: Activity) -> Plan {
@@ -384,6 +418,38 @@ mod tests {
         );
         pace.presented(1000., 16.);
         assert_eq!(pace.tier, 4, "ignore background timer throttling");
+    }
+
+    #[test]
+    fn idle_gaps_do_not_poison_the_frame_observer() {
+        let mut pace = Pace::default();
+        // A click after reading or pausing for seconds must not look like a 2 s frame.
+        pace.presented(120., 33.);
+        let after_slow = pace.tier;
+        assert!(after_slow > 0, "a genuinely late scheduled frame still lowers quality");
+        let mut idle = Pace::default();
+        for gap in [600., 1200., 2000., 4000.] {
+            idle.presented(gap, 33.);
+        }
+        idle.presented(300., 0.);
+        assert_eq!(idle.tier, 0, "idle/on-demand gaps are not slow animation frames");
+    }
+
+    #[test]
+    fn software_cap_is_bounded_and_never_touches_hardware() {
+        for activity in [Activity::Moving, Activity::Settled] {
+            let normal = plan(900., 650., DESKTOP, activity);
+            let mut hardware = normal;
+            cap_software(&mut hardware, false);
+            assert_eq!(hardware, normal, "hardware plans stay unchanged");
+            let mut software = plan(900., 650., DESKTOP, activity);
+            cap_software(&mut software, true);
+            assert_eq!(software.supersample, 1.0);
+            assert!(software.width * software.height <= SOFTWARE_PIXELS as u32 + 1024);
+            let aspect_in = 900. / 650.;
+            let aspect_out = software.width as f32 / software.height as f32;
+            assert!((aspect_in - aspect_out).abs() < 0.02, "aspect preserved");
+        }
     }
 
     #[test]

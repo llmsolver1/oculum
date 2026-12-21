@@ -118,6 +118,7 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
     Some(gpu::Job {
         view_key: b.view_key(),
         key: 0x5448_5542_0000_0000 | u64::from(tag),
+        geometry: 0,
         tag: gpu::Tag::Thumb(tag),
         width: side,
         height: side,

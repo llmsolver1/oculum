@@ -77,7 +77,8 @@ export function ocMark(name, ms) {
     if (name === 'first-body' && !st.firstBodyMs) st.firstBodyMs = Math.round(ms - (window.__oculumStart || 0));
     if (st.marks.length > 64) st.marks.shift();
     const agg = st.summary || (st.summary = {});
-    const cur = agg[name] || (agg[name] = { n: 0, last: 0, max: 0 });
+    const cur = agg[name] || (agg[name] = { n: 0, last: 0, max: 0, first: 0 });
+    if (cur.n === 0) cur.first = Math.round(performance.now() * 10) / 10;
     cur.n += 1;
     cur.last = Math.round(ms * 100) / 100;
     cur.max = Math.max(cur.max, cur.last);

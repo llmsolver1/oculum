@@ -35,9 +35,11 @@ pub fn prefetch(path: &str) -> Option<()> {
 /// The boot overlay has started to fade (`index.html` sets `__oculumRevealed`), so what the
 /// app draws is now actually seen. Startup animations wait for this.
 pub fn page_revealed() -> bool {
-    web_sys::window()
-        .and_then(|window| get(&window, "__oculumRevealed"))
-        .is_some_and(|v| v.is_truthy())
+    match web_sys::window() {
+        Some(window) => get(&window, "__oculumRevealed").is_some_and(|v| v.is_truthy()),
+        // A dedicated worker has no window; its first render already targets revealed UI.
+        None => true,
+    }
 }
 /// Adopt a rotation made while the survey was on screen. Keep the requested
 /// pose until the studio has actually delivered a matching frame.

@@ -91,6 +91,12 @@ pub(in crate::body) fn slow_mode() -> bool { slow_adapter() }
 /// so performance can recover automatically.
 pub(in crate::body) fn animation_ok() -> bool {
     if gpu::software() { return false; }
+    // Window fallback has no worker frame observer: use the measured slow
+    // adapter/strip flags and presentation pace to hold the sharp frame instead
+    // of letting the guide clock keep advancing on slow hardware.
+    if CLIENT_STATE.get() == 3 && (SLOW.get() || super::super::quality::presentation_slow()) {
+        return false;
+    }
     if !WORK_SLOW.get() { return true; }
     let now = perf::now();
     if now >= WORK_PROBE_AT.get() {
@@ -258,6 +264,7 @@ pub(in crate::body) fn surface(
     // scene frame into a transferable buffer. Real GPUs render at full stage
     // resolution; only a genuine software adapter uses the compact draft.
     let use_worker = scene_worker_mode();
+    let software_fallback = !use_worker && software_adapter();
     if use_worker {
         if software_adapter() {
             let mut s = (6_000. / (w * h).max(1.)).sqrt();
@@ -297,7 +304,6 @@ pub(in crate::body) fn surface(
     // A compact low-resolution ID grid supplies label anchors and world
     // surface points without waiting for a full-resolution tiled frame.
     let mut anchor_start: Option<(Device, Queue)> = None;
-    let mut anchor_failed = false;
     let mut frame_start: Option<(Device, Queue, Shot, u64)> = None;
     let mut worker_frame: Option<(Shot, u64, String)> = None;
     let mut worker_probe: Option<(Params, u32, u32)> = None;
@@ -331,14 +337,18 @@ pub(in crate::body) fn surface(
                 d.anchor_busy = true;
                 d.progress = Some(0.08);
                 worker_probe = Some((params, probe_gw, probe_gh));
-            } else {
+            } else if !(software_fallback && (d.busy || !d.shown.is_some_and(|old| old.same_camera(shot)))) {
+                // On the software draft pipeline, serialize the probe after the draft
+                // frame: two map_async submissions in flight on one raw device stalled
+                // under SwiftShader. The frame-completion dirty wake retries this branch.
                 match gpu::scene_device() {
                     Some((dev, q)) => {
                         d.anchor_busy = true;
                         d.progress = Some(0.08);
                         anchor_start = Some((dev, q));
                     }
-                    None => anchor_failed = true,
+                    // A lazy window device may still be warming; its invalidate wake retries us.
+                    None => {}
                 }
             }
         }
@@ -364,7 +374,7 @@ pub(in crate::body) fn surface(
             if d.shown.is_some_and(|old| old.same_camera(shot)) {
                 return Some(el().absolute(0., 0.).size(w, h).pixels(&d.image));
             }
-            if !d.busy && d.failed != Some(shot.shader) {
+            if !d.busy && !d.anchor_busy && d.failed != Some(shot.shader) {
                 if let Some((dev, q)) = gpu::scene_device() {
                     d.busy = true;
                     d.progress = Some(0.18);
@@ -447,8 +457,6 @@ pub(in crate::body) fn surface(
     });
     if let Some((dev, q)) = anchor_start {
         start_anchor(dev, q, shader.spec().clone(), params, chain, scene);
-    } else if anchor_failed {
-        finish_anchor_failed(chain, scene);
     }
     if let Some((shot, generation, source)) = worker_frame {
         start_worker_frame(shot, generation, source);
@@ -1436,6 +1444,10 @@ fn connect_scene_worker() {
 }
 
 fn scene_worker_mode() -> bool {
+    // On a genuine software adapter, running a second worker GPU device next to
+    // the whole-body worker starves the guide job (SwiftShader multi-device
+    // contention). Use the window raw-device static draft/probe fallback instead.
+    if gpu::software() { return false; }
     match CLIENT_STATE.get() {
         3 => false,
         2 => true,
@@ -1468,6 +1480,7 @@ fn scene_worker_message(data: JsValue) {
 }
 
 fn send_frame_job(job: &FrameJob) {
+    perf::mark("scene-worker-job", 1.);
     let msg = Array::new();
     msg.push(&JsValue::from("scene"));
     msg.push(&JsValue::from(1u32));
@@ -1557,6 +1570,7 @@ fn handle_frame_result(a: &Array) {
 }
 
 fn send_probe_job(job: &ProbeJob) {
+    perf::mark("scene-worker-probe", 1.);
     let msg = Array::new();
     msg.push(&JsValue::from("scene"));
     msg.push(&JsValue::from(2u32));

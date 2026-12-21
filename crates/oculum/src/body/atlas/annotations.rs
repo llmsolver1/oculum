@@ -200,23 +200,115 @@ thread_local! {
     static PLAN: RefCell<Plan> = RefCell::new(Plan { count: 0, slots: Vec::new() });
 }
 
+/// Identity of the displayed picking frame ignoring animation time, breathing
+/// phase and delivered resolution. Normalized anchors stay valid across those
+/// changes, so re-scanning the ID plane wasted main-thread time and made leaders
+/// hop between equally long runs.
+fn mesh_frame_key(b: &Body) -> u64 {
+    let mut hash = DefaultHasher::new();
+    b.view_key().hash(&mut hash);
+    b.stage.map(f32::to_bits).hash(&mut hash);
+    b.plane.hash(&mut hash);
+    b.cut.to_bits().hash(&mut hash);
+    b.selected.hash(&mut hash);
+    b.presented_camera
+        .map(|camera| camera.map(f32::to_bits))
+        .hash(&mut hash);
+    // Geometry/pose of the delivered pick pair: detailed pack arrivals, hiding,
+    // cut changes or muscle motion invalidate; style, breathing phase and
+    // delivered resolution do not.
+    b.presented_geometry.hash(&mut hash);
+    hash.finish()
+}
+
+fn camera_key(b: &Body) -> u64 {
+    let mut hash = DefaultHasher::new();
+    b.presented_camera
+        .map(|camera| camera.map(f32::to_bits))
+        .hash(&mut hash);
+    hash.finish()
+}
+
+fn pixel_id(b: &Body, x: i32, y: i32) -> usize {
+    let (w, h) = (b.size[0] as i32, b.size[1] as i32);
+    if x < 0 || y < 0 || x >= w || y >= h {
+        return 0;
+    }
+    let pos = ((y as usize) * b.size[0] as usize + x as usize) * 4;
+    b.ids
+        .get(pos..pos + 4)
+        .and_then(|p| p.try_into().ok())
+        .map_or(0, |p| u32::from_le_bytes(p) as usize)
+}
+
+/// Keep a leader on the same visible surface patch when a new ID frame only
+/// changes which horizontal run is longest. Returns whether the previous point
+/// should replace the freshly detected one.
+fn hold_previous(previous: [f32; 2], fresh: [f32; 2], same_patch: bool) -> bool {
+    if !same_patch {
+        return false;
+    }
+    let jump = (fresh[0] - previous[0]).hypot(fresh[1] - previous[1]);
+    jump < 0.004 || jump > 0.12
+}
+
+thread_local! {
+    static MESH_CACHE: RefCell<Option<(u64, Vec<Anchor>)>> = const { RefCell::new(None) };
+    /// Previous anchors for the same view *and camera*, so hysteresis only absorbs
+    /// re-render/run flips while a moving camera still follows fresh projections.
+    static ANCHOR_TRACK: RefCell<Option<(u64, u64, HashMap<usize, [f32; 2]>)>> = const { RefCell::new(None) };
+}
+
 fn mesh(b: &Body) -> Vec<Anchor> {
     if !b.current_frame() {
         return vec![];
     }
-    thread_local! {
-        static CACHE:RefCell<Option<(u64,Vec<Anchor>)>>=const{RefCell::new(None)};
-    }
-    CACHE.with_borrow_mut(|cache| {
-        if let Some((key, data)) = cache
-            && *key == b.key
+    let key = mesh_frame_key(b);
+    let mut data = MESH_CACHE.with_borrow_mut(|cache| {
+        if let Some((cached, data)) = cache
+            && *cached == key
         {
-            return data.clone();
+            return Some(data.clone());
         }
-        let data = anchors(&b.ids, b.size[0], b.size[1], false);
-        *cache = Some((b.key, data.clone()));
-        data
-    })
+        None
+    });
+    if let Some(data) = data.take() {
+        return data;
+    }
+    #[cfg(target_arch = "wasm32")]
+    let anchor_started = crate::perf::now();
+    let mut fresh = anchors(&b.ids, b.size[0], b.size[1], false);
+    #[cfg(target_arch = "wasm32")]
+    crate::perf::mark("label-anchors", crate::perf::now() - anchor_started);
+    let view = b.view_key();
+    let camera = camera_key(b);
+    ANCHOR_TRACK.with_borrow_mut(|track| {
+        let previous = match track.as_ref() {
+            Some((tracked, tracked_camera, points))
+                if *tracked == view && *tracked_camera == camera => Some(points),
+            _ => None,
+        };
+        if let Some(previous) = previous {
+            for anchor in &mut fresh {
+                let Some(&point) = previous.get(&anchor.id) else {
+                    continue;
+                };
+                // Keep the leader glued to the same visible surface patch instead of
+                // hopping to whichever horizontal run happens to be longest this frame.
+                let px = (point[0] * b.size[0] as f32).floor() as i32;
+                let py = (point[1] * b.size[1] as f32).floor() as i32;
+                let same_patch = pixel_id(b, px, py) == anchor.id;
+                if hold_previous(point, anchor.point, same_patch) {
+                    anchor.point = point;
+                }
+            }
+        }
+        let points: HashMap<usize, [f32; 2]> =
+            fresh.iter().map(|a| (a.id, a.point)).collect();
+        *track = Some((view, camera, points));
+    });
+    MESH_CACHE.with_borrow_mut(|cache| *cache = Some((key, fresh.clone())));
+    fresh
 }
 
 fn items(
@@ -542,6 +634,37 @@ pub(super) fn overlay(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mesh_anchor_cache_key_ignores_resolution_but_tracks_geometry_and_stage() {
+        let mut b = Body::new();
+        b.stage = [900., 650.];
+        b.size = [408, 294];
+        b.presented_view = b.view_key();
+        b.presented_camera = Some([0.1, 0.2, 0.3, 1., 0.2, -0.1, 0., 0.]);
+        b.presented_geometry = 7;
+        let base = mesh_frame_key(&b);
+        b.size = [816, 588];
+        assert_eq!(mesh_frame_key(&b), base, "delivered resolution must reuse normalized anchors");
+        b.stage = [1000., 700.];
+        assert_ne!(mesh_frame_key(&b), base, "a new stage aspect must rescan");
+        b.stage = [900., 650.];
+        b.presented_geometry = 8;
+        assert_ne!(mesh_frame_key(&b), base, "new picking geometry must rescan");
+    }
+
+    #[test]
+    fn leader_hysteresis_holds_still_under_jitter_and_run_flips() {
+        let previous = [0.50, 0.40];
+        // Sub-pixel jitter snaps back to the established point.
+        assert!(hold_previous(previous, [0.501, 0.4005], true));
+        // A long horizontal run flip elsewhere on the same part must not teleport the leader.
+        assert!(hold_previous(previous, [0.80, 0.65], true));
+        // A genuine camera move (small, smooth) follows the fresh anchor.
+        assert!(!hold_previous(previous, [0.54, 0.43], true));
+        // If the old patch is no longer visible, release immediately.
+        assert!(!hold_previous(previous, [0.80, 0.65], false));
+    }
+
     #[test]
     fn hollow_surface_and_dense_layout() {
         let mut pixels = vec![0; 4 * 15 * 15];
