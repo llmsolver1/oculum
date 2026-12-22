@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 import { fastGpu, launch } from './browser.ts';
-import { serve } from './pages.ts';
+import { forget, serve } from './pages.ts';
 
 const [dir, option] = process.argv.slice(2);
 const stub = option === '--stub';
@@ -115,6 +115,7 @@ try {
   const before = sha(await Bun.file(join(site, changed)).bytes());
   server.stop(true);
   await publish('newbuild00000000', changed);
+  forget();
   server = serve(site, PORT, 'none');
   await a.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
   await a.locator('#update').waitFor({ timeout: 60000 });

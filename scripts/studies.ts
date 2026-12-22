@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fastGpu, launch } from './browser.ts';
-import { serve } from './pages.ts';
+import { prepare, serve } from './pages.ts';
 
 const { values: opt, positionals: [dir] } = parseArgs({ allowPositionals: true, options: {
   limit: { type: 'string', default: '0' }, only: { type: 'string' }, shots: { type: 'string' }, port: { type: 'string', default: '5483' },
@@ -21,6 +21,7 @@ const xray = all(await source('radiograph/collection'), /region:\s*"([^"]+)",\s*
 const sections = all(await source('sections/plates'), /region:\s*"([^"]+)"/g).map(([region]) => region);
 const plates = all(await source('archive/catalog'), /plate!\(\s*(\d+)/g).map(([number]) => number);
 
+await prepare(dir);
 const server = serve(dir, Number(opt.port), 'none');
 const browser = await launch();
 const view = { width: 1200, height: 840 };
