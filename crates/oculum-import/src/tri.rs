@@ -740,8 +740,10 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
         around(a, &fan, &tris, &mut ra);
         heap.extend(ra.iter().filter_map(|v| plan(a, *v, &pos, &q, &stamp)));
     }
-    let mut out = Tri::default();
-    out.pos = pos;
+    let mut out = Tri {
+        pos,
+        ..Default::default()
+    };
     for (i, t) in tris.iter().enumerate() {
         if !dead[i] {
             out.tris.push(*t);

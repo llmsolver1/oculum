@@ -33,7 +33,7 @@ const USAGE: &str = "usage:
   oculum-import exchange <Startup.blend> <bp3d.zip> <isa_element_parts.txt> <out folder>
   oculum-import compare <Startup.blend> <anatomy folder> <out.tsv>
   oculum-import build <Startup.blend> <bp3d.zip> <hra-female.glb> <apps/web> <report.tsv>
-  oculum-import try <Startup.blend> <bp3d.zip> <hra-female.glb> <id,id,...>
+  oculum-import try <Startup.blend> <bp3d.zip> <hra-female.glb> <id,id,...> [<x,y,z,half> <yaw,pitch> <out.png>]
   oculum-import check <apps/web>
   oculum-import survey <apps/web>
   oculum-import voxels <apps/web>
@@ -44,12 +44,6 @@ const USAGE: &str = "usage:
 
 /// Render the objects whose name contains one of the terms. Look-up is case sensitive.
 fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> {
-    let nums = |s: &str| -> Result<Vec<f64>> {
-        Ok(s.split(',')
-            .map(str::parse)
-            .collect::<std::result::Result<_, _>>()?)
-    };
-    let (at, turn) = (nums(at)?, nums(turn)?);
     let tubes = curve::Detail {
         error: 0.000_05,
         min_sides: 8,
@@ -127,6 +121,12 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
             }
         })
         .collect();
+    solids.extend(self::solids(packed));
+    draw(solids, at, turn, out)
+}
+
+fn solids(packed: Vec<(shipped::Part, shipped::Geometry)>) -> Vec<render::Solid> {
+    let mut solids = vec![];
     const LAYERS: [V3; 16] = [
         [0.90, 0.86, 0.76],
         [0.72, 0.30, 0.26],
@@ -159,6 +159,17 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
             colour: pale,
         });
     }
+    solids
+}
+
+fn numbers(s: &str) -> Result<Vec<f64>> {
+    Ok(s.split(',')
+        .map(str::parse)
+        .collect::<std::result::Result<_, _>>()?)
+}
+
+fn draw(solids: Vec<render::Solid>, at: &str, turn: &str, out: &str) -> Result<()> {
+    let (at, turn) = (numbers(at)?, numbers(turn)?);
     println!(
         "{} parts, {} triangles",
         solids.len(),
@@ -205,9 +216,13 @@ fn main() -> Result<()> {
             pack::run(&sources(blend, bp3d, hra), &table(), web, Path::new(report))?;
             manifest::run(web)
         }
-        ["try", blend, bp3d, hra, ids] => {
+        ["try", blend, bp3d, hra, ids, ref picture @ ..] => {
             let from = sources(blend, bp3d, hra);
-            pack::try_parts(&from, &table(), &ids.split(',').collect::<Vec<_>>())
+            let parts = pack::try_parts(&from, &table(), &ids.split(',').collect::<Vec<_>>())?;
+            match picture {
+                [at, turn, out] => draw(solids(parts), at, turn, out),
+                _ => Ok(()),
+            }
         }
         ["check", web] => check::run(Path::new(web)),
         ["survey", web] => {

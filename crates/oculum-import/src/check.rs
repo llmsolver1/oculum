@@ -21,19 +21,60 @@ struct Report {
     failures: Vec<String>,
 }
 
+/// What the originals lack, by check and part, with the reason. Everything else is a failure.
+const KNOWN: &[(&str, &str, &str)] = &[
+    (
+        "mirror",
+        "vagus nerve",
+        "the right one goes on as the posterior vagal trunk, the left one ends at the lung root",
+    ),
+    (
+        "mirror",
+        "posterior sternoclavicular ligament",
+        "the original differs by side",
+    ),
+    (
+        "mirror",
+        "sacrospinous ligament",
+        "the original differs by side",
+    ),
+    (
+        "Named side",
+        "Right vagus nerve",
+        "the posterior vagal trunk lies left of the midline on the stomach",
+    ),
+    (
+        "Attachment",
+        "hyoid muscle",
+        "the atlas shows no hyoid bone or thyroid cartilage",
+    ),
+    (
+        "Veins",
+        "Right superior phrenic vein",
+        "the original ends on the diaphragm",
+    ),
+];
+
 impl Report {
-    fn say(&mut self, title: &str, checked: usize, mut bad: Vec<String>, allowed: usize) {
+    fn say(&mut self, title: &str, checked: usize, mut bad: Vec<String>) {
+        let known = |b: &String| {
+            KNOWN
+                .iter()
+                .find(|(check, part, _)| title.contains(check) && b.contains(part))
+        };
+        let expected: Vec<_> = bad.iter().filter_map(known).map(|k| k.2).collect();
+        bad.retain(|b| known(b).is_none());
         println!(
-            "{title}: {checked} checked, {} outside the limit",
-            bad.len()
+            "{title}: {checked} checked, {} wrong, {} known gaps in the originals",
+            bad.len(),
+            expected.len()
         );
         bad.sort();
         for b in bad.iter().take(40) {
             println!("  {b}");
         }
-        if bad.len() > allowed {
-            self.failures
-                .push(format!("{title}: {} (allowed {allowed})", bad.len()));
+        if !bad.is_empty() {
+            self.failures.push(format!("{title}: {}", bad.len()));
         }
     }
 }
@@ -121,34 +162,26 @@ fn sides(body: &Body, out: &mut Report) {
             (off > 0.004).then(|| format!("{}: {:.1} mm", l.part.name, off * 1000.0))
         })
         .collect();
-    out.say(
-        "Left and right mirror each other (4 mm)",
-        pairs.len(),
-        bad,
-        12,
-    );
+    out.say("Left and right mirror each other (4 mm)", pairs.len(), bad);
     let wrong: Vec<String> = body
         .detail()
         .filter_map(|i| {
             let x = (i.part.bounds[0][0] + i.part.bounds[1][0]) / 2.0;
-            let side = if i.part.name.starts_with("Left ") {
+            // Attachments are called "Origin · Left ...".
+            let name = i.part.name.rsplit("· ").next().unwrap_or_default();
+            let side = if name.starts_with("Left ") {
                 1.0
-            } else if i.part.name.starts_with("Right ") {
+            } else if name.starts_with("Right ") {
                 -1.0
             } else {
                 return None;
             };
             // Chambers and vessels named after a side may cross the midline.
-            let own = [0, 1, 2, 15].contains(&i.part.layer);
+            let own = [0, 1, 2, 6, 12, 14, 15].contains(&i.part.layer);
             (own && x * side < -0.002).then(|| format!("{}: x = {:.0} mm", i.part.name, x * 1000.0))
         })
         .collect();
-    out.say(
-        "Named side is the real side",
-        body.detail().count(),
-        wrong,
-        0,
-    );
+    out.say("Named side is the real side", body.detail().count(), wrong);
 }
 
 fn orientation(body: &Body, out: &mut Report) {
@@ -175,7 +208,7 @@ fn orientation(body: &Body, out: &mut Report) {
         .flatten()
         .filter(|s| !s.is_empty())
         .collect();
-    out.say("Closed parts face outwards", closed, bad, 0);
+    out.say("Closed parts face outwards", closed, bad);
     let flipped = all
         .par_iter()
         .filter_map(|i| {
@@ -195,7 +228,7 @@ fn orientation(body: &Body, out: &mut Report) {
                 .then(|| format!("{}: {wrong} of {} triangles", i.part.name, g.tris.len()))
         })
         .collect();
-    out.say("Normals agree with the triangles", all.len(), flipped, 0);
+    out.say("Normals agree with the triangles", all.len(), flipped);
 }
 
 fn attachments(body: &Body, out: &mut Report) {
@@ -231,16 +264,12 @@ fn attachments(body: &Body, out: &mut Report) {
             (near > 0.001).then(|| format!("{}: {:.1} mm", i.part.name, near * 1000.0))
         })
         .collect();
-    out.say(
-        "Attachment patches lie on bone (1 mm)",
-        patches.len(),
-        bad,
-        24,
-    );
+    out.say("Attachment patches lie on bone (1 mm)", patches.len(), bad);
 }
 
 /// Pairs a textbook shows in contact: (layer, part), (layer, part), limit in mm.
-const TOUCH: &[((usize, &str), (usize, &str), f64)] = &[
+type Place = (usize, &'static str);
+const TOUCH: &[(Place, Place, f64)] = &[
     ((1, "Right calcaneal tendon"), (0, "Right calcaneus"), 1.0),
     ((1, "Right patellar tendon"), (0, "Right patella"), 1.0),
     ((1, "Right patellar tendon"), (0, "Right tibia"), 1.0),
@@ -292,6 +321,68 @@ const TOUCH: &[((usize, &str), (usize, &str), f64)] = &[
         1.0,
     ),
     ((2, "Right medial meniscus"), (0, "Right tibia"), 1.0),
+    (
+        (1, "Right superior fibular retinaculum"),
+        (0, "Right fibula"),
+        0.5,
+    ),
+    (
+        (1, "Right superior fibular retinaculum"),
+        (0, "Right calcaneus"),
+        0.5,
+    ),
+    (
+        (1, "Right inferior fibular retinaculum"),
+        (0, "Right calcaneus"),
+        0.5,
+    ),
+    (
+        (1, "Right inferior extensor retinaculum of ankle"),
+        (0, "Right calcaneus"),
+        2.0,
+    ),
+    (
+        (1, "Right articularis genus muscle"),
+        (0, "Right femur"),
+        0.5,
+    ),
+    (
+        (1, "Right palmar interossei muscles"),
+        (0, "Right second metacarpal bone"),
+        1.0,
+    ),
+    (
+        (1, "Right palmar interossei muscles"),
+        (0, "Right proximal phalanx of fifth finger of hand"),
+        1.0,
+    ),
+    (
+        (1, "Left palmar interossei muscles"),
+        (0, "Left proximal phalanx of second finger of hand"),
+        1.0,
+    ),
+    (
+        (1, "Right first lumbrical muscle of foot"),
+        (1, "Right flexor digitorum longus"),
+        3.0,
+    ),
+    (
+        (3, "Right short posterior ciliary arteries"),
+        (12, "Right sclera"),
+        0.5,
+    ),
+    (
+        (3, "Left long posterior ciliary arteries"),
+        (12, "Left sclera"),
+        0.5,
+    ),
+    ((12, "Right zonular fibres"), (6, "Right lens"), 1.0),
+    ((12, "Left zonular fibres"), (6, "Left lens"), 1.0),
+    (
+        (7, "Right vocal fold"),
+        (1, "Right external part of thyro-arytenoid muscle"),
+        3.0,
+    ),
     ((2, "Right lateral meniscus"), (0, "Right femur"), 1.0),
     (
         (5, "Anterior leaflet of left atrioventricular valve"),
@@ -322,6 +413,11 @@ const TOUCH: &[((usize, &str), (usize, &str), f64)] = &[
         (5, "Anterior leaflet of left atrioventricular valve"),
         (5, "Inferior papillary muscle of left ventricle"),
         1.5,
+    ),
+    (
+        (5, "Posterior leaflet of left atrioventricular valve"),
+        (5, "Inferior papillary muscle of left ventricle"),
+        0.5,
     ),
     (
         (5, "Inferior papillary muscle of left ventricle"),
@@ -359,12 +455,7 @@ fn contacts(body: &Body, out: &mut Report) -> Result<()> {
             bad.push(format!("{a} to {b}: {gap:.2} mm (limit {limit})"));
         }
     }
-    out.say(
-        "Tendons, joints, valves and bowel meet",
-        TOUCH.len(),
-        bad,
-        0,
-    );
+    out.say("Tendons, joints, valves and bowel meet", TOUCH.len(), bad);
     Ok(())
 }
 
@@ -410,8 +501,7 @@ fn continuity(body: &Body, out: &mut Report) {
             })
             .collect();
         let count = own.iter().filter(|i| i.part.layer == layers[0]).count();
-        let allowed = if layers[0] == 15 { 40 } else { 25 };
-        out.say(title, count, bad, allowed);
+        out.say(title, count, bad);
     }
 }
 
@@ -450,7 +540,6 @@ fn inside(body: &Body, out: &mut Report) {
         "Bones and organs lie inside the skin (2 mm)",
         deep.len(),
         bad,
-        12,
     );
 }
 
@@ -478,7 +567,7 @@ fn sizes(body: &Body, out: &mut Report) -> Result<()> {
             bad.push(format!("{name}: {value:.1}, expected {low} to {high}"));
         }
     }
-    out.say("Known sizes", 4, bad, 0);
+    out.say("Known sizes", 4, bad);
     Ok(())
 }
 

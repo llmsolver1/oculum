@@ -1,33 +1,115 @@
 //! Builds one part from its line in `data/parts.tsv`.
 //!
 //! A recipe is a source and optional steps, separated by `; `:
-//! - `object <name> + ...`: Z-Anatomy objects. `bp3d <id> + ...`: BodyParts3D parts.
+//! - `object <name> + ...`: Z-Anatomy objects. `bp3d <id> + ...`: BodyParts3D parts,
+//!   `<id>@<region>` moves it with the parts named in `REGIONS`: most of the body has another pose
+//!   there.
 //! - `hra <node> + ...`: parts of the HuBMAP female, registered on our pelvis.
 //! - `segment <lobe>; <material>[; <own bronchus>; <other bronchus>]`: a lung segment.
-//! - `strip <bone>; <x> <y> <width>; <x> <y> <width>; <thickness>`: a flat muscle on the front of a
-//!   bone between two places. For a muscle no source has, from its textbook course.
+//! - For parts no source has, from their textbook course:
+//!   - `strip <bone>; <x> <y> <width>; <x> <y> <width>; <thickness>`: a flat muscle on the front of a
+//!     bone between two places.
+//!   - `drape <object> + ...; <x> <y> <z> <width>; <x> <y> <z> <width>; <x> <y> <z>; <thickness>`: a
+//!     band pulled tight over those objects from one place to another, laid on along a direction.
+//!   - `tube <x> <y> <z> <radius>; ...`: a vessel through these points, between two known ones.
 //! - `skin <name>`: an area of the dermatome or nerve territory map.
-//! - `contact <bone>; <muscle>`: the bone surface a muscle touches.
+//! - `contact <bone>; <muscle>[; only x|y|z <from> <to>]`: the bone surface a muscle touches. The
+//!   muscle is an object, `bp3d <id>` or `part <id>`: another line of the table.
 //! - steps: `tag muscle|tendon` (keep those faces), `all tendon` (paint everything), `above|below <y>`, `over|under <a> <b> <c> <d>` (plane
 //!   ax+by+cz against d), `left`, `right`, `mirror`, `span <from> <to>` (share of a curve's length),
 //!   `coat <r>` (closed skin around the source), `seat <object>` (join the nearer open rim to
-//!   that object), `lift <object> + ...` (raise a vessel that dips into those walls).
+//!   that object), `lift <object> + ...` (raise a vessel that dips into those walls), `reach
+//!   [each] <object>` (lead the nearest end, or the nearer end of each line, on to that object).
 //!   Units are metres in the app's frame.
 use crate::{
     atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, hra, poly, skin,
     tri::Tri,
 };
-use std::{collections::HashMap, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+};
 
 pub const TENDON: u8 = 1;
 /// Faces more than this apart form a real edge.
 pub const CREASE: f64 = 1.0;
+
+/// What BodyParts3D and Z-Anatomy both have, to carry other parts from one to the other. With
+/// `.l` and `.r` the names on the right get that ending.
+const REGIONS: [(&str, &[(u32, &str)]); 7] = [
+    (
+        "hand.l",
+        &[
+            (3243, "Second metacarpal bone"),
+            (3246, "Third metacarpal bone"),
+            (3249, "Fourth metacarpal bone"),
+            (3252, "Fifth metacarpal bone"),
+        ],
+    ),
+    (
+        "hand.r",
+        &[
+            (3352, "Second metacarpal bone"),
+            (3354, "Third metacarpal bone"),
+            (3356, "Fourth metacarpal bone"),
+            (3358, "Fifth metacarpal bone"),
+        ],
+    ),
+    (
+        "foot.l",
+        &[
+            (3241, "First metatarsal bone"),
+            (3244, "Second metatarsal bone"),
+            (3247, "Third metatarsal bone"),
+            (3250, "Fourth metatarsal bone"),
+            (3253, "Fifth metatarsal bone"),
+        ],
+    ),
+    (
+        "foot.r",
+        &[
+            (3351, "First metatarsal bone"),
+            (3353, "Second metatarsal bone"),
+            (3355, "Third metatarsal bone"),
+            (3357, "Fourth metatarsal bone"),
+            (3359, "Fifth metatarsal bone"),
+        ],
+    ),
+    (
+        "heart",
+        &[
+            (2432, "Posterior leaflet of left atrioventricular valve"),
+            (2433, "Inferior leaflet of right atrioventricular valve"),
+            (2436, "Septal leaflet of right atrioventricular valve"),
+            (2437, "Septal papillary muscle of right ventricle"),
+            (2430, "Inferior papillary muscle of right ventricle"),
+            (2419, "Anterior papillary muscle of right ventricle"),
+            (2429, "Inferior papillary muscle of left ventricle"),
+        ],
+    ),
+    (
+        "brain",
+        &[(1730, "Third ventricle"), (1731, "Fourth ventricle")],
+    ),
+    (
+        "larynx",
+        &[
+            (2808, "Thyroid cartilage"),
+            (2775, "Arytenoid cartilage.l"),
+            (2792, "Arytenoid cartilage.r"),
+        ],
+    ),
+];
 
 pub struct Library<'a> {
     objects: HashMap<&'a str, &'a Object<'a>>,
     bp3d: &'a Archive,
     hra: hra::Atlas,
     maps: OnceLock<std::result::Result<skin::Maps, String>>,
+    /// From BodyParts3D to our pose, by region.
+    places: Mutex<HashMap<String, M4>>,
+    /// Recipes by part id.
+    parts: HashMap<String, String>,
 }
 
 pub struct Made {
@@ -37,17 +119,33 @@ pub struct Made {
     pub lines: Vec<curve::Line>,
 }
 
+fn numbers<const N: usize>(s: Option<&str>) -> Result<[f64; N]> {
+    let v: Vec<f64> = s
+        .ok_or("missing numbers")?
+        .split(' ')
+        .map(str::parse)
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(v.try_into().map_err(|_| format!("expected {N} numbers"))?)
+}
+
 fn number(s: Option<&str>) -> Result<f64> {
     Ok(s.ok_or("missing number")?.parse()?)
 }
 
 impl<'a> Library<'a> {
-    pub fn new(objects: &'a [Object<'a>], bp3d: &'a Archive, hra: hra::Atlas) -> Result<Self> {
+    pub fn new(
+        objects: &'a [Object<'a>],
+        bp3d: &'a Archive,
+        hra: hra::Atlas,
+        parts: HashMap<String, String>,
+    ) -> Result<Self> {
         let mut library = Self {
             objects: objects.iter().map(|o| (o.name.as_str(), o)).collect(),
             bp3d,
             hra,
             maps: OnceLock::new(),
+            places: Mutex::default(),
+            parts,
         };
         // Bone on bone: the female organs then sit in our pelvis.
         let mut ours = library.mesh("Hip bone.l")?;
@@ -57,7 +155,7 @@ impl<'a> Library<'a> {
         for bone in ["ilium", "ischium", "pubis"] {
             theirs.append(&library.hra.mesh(&format!("VH_F_{bone}_compact_bone"))?);
         }
-        let (place, rms) = hra::register(&theirs, &ours);
+        let (place, rms) = hra::register(&theirs, &ours, false);
         println!(
             "female pelvis registered: {:.1} mm rms on the nearer four fifths",
             rms * 1000.0
@@ -66,11 +164,17 @@ impl<'a> Library<'a> {
         Ok(library)
     }
 
+    /// The recipe of another part that this one refers to.
+    pub fn refers(&self, recipe: &str) -> Option<&str> {
+        let id = recipe.split("; ").find_map(|s| s.strip_prefix("part "))?;
+        self.parts.get(id).map(String::as_str)
+    }
+
     /// Marks the geometry code behind an object, for the cache. Raise a number when it changes.
     pub fn version(&self, name: &str) -> &'static str {
         match self.objects.get(name) {
-            Some(o) if o.kind == Kind::Curve => "|3",
-            Some(o) if o.is_array() => "|array 2",
+            // Vessels and nerves are tessellated again at the end.
+            Some(o) if o.kind == Kind::Curve => "|1",
             _ => "",
         }
     }
@@ -94,10 +198,43 @@ impl<'a> Library<'a> {
         }))
     }
 
+    /// From BodyParts3D to our pose, for one region.
+    fn place(&self, region: &str) -> Result<M4> {
+        if let Some(m) = self.places.lock().unwrap().get(region) {
+            return Ok(*m);
+        }
+        let (_, pairs) = REGIONS
+            .iter()
+            .find(|r| r.0 == region)
+            .ok_or_else(|| format!("no region {region}"))?;
+        let side = region.find('.').map_or("", |i| &region[i..]);
+        let (mut theirs, mut ours) = (Tri::default(), Tri::default());
+        for (id, name) in *pairs {
+            theirs.append(&self.bones(&format!("FJ{id}"))?);
+            ours.append(&self.mesh(&format!("{name}{side}"))?);
+        }
+        let (m, rms) = hra::register(&theirs, &ours, true);
+        println!(
+            "{region}: {:.2} mm rms, size {:.3}",
+            rms * 1000.0,
+            m.det().cbrt()
+        );
+        if rms > 0.0015 {
+            return Err(format!("{region}: the two models do not fit").into());
+        }
+        self.places.lock().unwrap().insert(region.into(), m);
+        Ok(m)
+    }
+
     fn bones(&self, ids: &str) -> Result<Tri> {
         let mut t = Tri::default();
         for id in ids.split(" + ") {
-            t.append(&to_tri(&self.bp3d.mesh(id)?, |_| 0));
+            let (id, region) = id.split_once('@').map_or((id, None), |(i, r)| (i, Some(r)));
+            let mut p = self.bp3d.mesh(id)?;
+            if let Some(region) = region {
+                p.transform(&self.place(region)?);
+            }
+            t.append(&to_tri(&p, |_| 0));
         }
         t.clean();
         Ok(t)
@@ -144,28 +281,54 @@ impl<'a> Library<'a> {
                 self.segment(name, &rest)?
             }
             "strip" => {
-                let mut end = || -> Result<[f64; 3]> {
-                    let v: Vec<f64> = steps
-                        .next()
-                        .ok_or("strip needs two places")?
-                        .split(' ')
-                        .map(str::parse)
-                        .collect::<std::result::Result<_, _>>()?;
-                    Ok(v.try_into().map_err(|_| "x, y and width")?)
-                };
-                let (from, to) = (end()?, end()?);
+                let (from, to) = (numbers(steps.next())?, numbers(steps.next())?);
                 strip(&self.mesh(name)?, from, to, number(steps.next())?)?
+            }
+            "drape" => {
+                let mut under = Tri::default();
+                for n in name.split(" + ") {
+                    under.append(&self.mesh(n)?);
+                }
+                let (from, to) = (numbers(steps.next())?, numbers(steps.next())?);
+                drape(
+                    &under,
+                    from,
+                    to,
+                    numbers(steps.next())?,
+                    number(steps.next())?,
+                )?
+            }
+            "tube" => {
+                let mut points = vec![];
+                for s in std::iter::once(name).chain(steps.by_ref()) {
+                    let [x, y, z, radius] = numbers(Some(s))?;
+                    points.push(curve::Point {
+                        at: [x, y, z],
+                        radius,
+                    });
+                }
+                let line = curve::Line {
+                    points,
+                    cyclic: false,
+                    mat: 0,
+                };
+                lines.push(line.smooth(8));
+                Tri::default()
             }
             "contact" => {
                 let muscle = steps.next().ok_or("contact needs a muscle")?;
-                self.contact(name, muscle)?
+                let only = steps.clone().next().and_then(|s| s.strip_prefix("only "));
+                if only.is_some() {
+                    steps.next();
+                }
+                self.contact(name, muscle, only)?
             }
             _ => return Err(format!("unknown source {kind}").into()),
         };
         for step in steps {
             let mut w = step.split(' ');
             let op = w.next().unwrap_or_default();
-            if !lines.is_empty() && !matches!(op, "span" | "lift" | "mirror") {
+            if !lines.is_empty() && !matches!(op, "span" | "lift" | "mirror" | "reach") {
                 return Err(format!("{op} does not work on a curve").into());
             }
             match op {
@@ -211,6 +374,14 @@ impl<'a> Library<'a> {
                     let tree = Bvh::new(&walls.pos, &walls.tris);
                     lines.iter_mut().for_each(|l| lift(l, &walls, &tree));
                 }
+                "reach" => {
+                    let (each, name) = match step[6..].strip_prefix("each ") {
+                        Some(n) => (true, n),
+                        None => (false, &step[6..]),
+                    };
+                    let goal = self.mesh(name)?;
+                    reach(&mut lines, &Bvh::new(&goal.pos, &goal.tris), each)?;
+                }
                 "coat" => mesh = coat(&mesh, number(w.next())?),
                 _ => return Err(format!("unknown step {op}").into()),
             }
@@ -231,6 +402,10 @@ impl<'a> Library<'a> {
         }
         if mesh.tris.is_empty() {
             return Err("empty result".into());
+        }
+        // A few closed originals are inside out.
+        if mesh.open_edges() == 0 && mesh.volume() < 0.0 {
+            mesh.tris.iter_mut().for_each(|t| t.swap(1, 2));
         }
         Ok(Made { mesh, lines })
     }
@@ -295,13 +470,24 @@ impl<'a> Library<'a> {
     }
 
     /// The bone surface next to a muscle, as a thin closed patch on the bone.
-    fn contact(&self, bone: &str, muscle: &str) -> Result<Tri> {
+    fn contact(&self, bone: &str, muscle: &str, only: Option<&str>) -> Result<Tri> {
         let mut b = self.mesh(bone)?;
-        let muscle = match muscle.strip_prefix("bp3d ") {
-            Some(ids) => self.bones(ids)?,
-            None => self.mesh(muscle)?,
+        let muscle = match muscle.split_once(' ') {
+            Some(("bp3d", ids)) => self.bones(ids)?,
+            Some(("part", id)) => {
+                let recipe = self.parts.get(id).ok_or_else(|| format!("no part {id}"))?;
+                self.make(recipe)?.mesh
+            }
+            _ => self.mesh(muscle)?,
         };
-        let near = Bounds::of(&muscle.pos);
+        let mut near = Bounds::of(&muscle.pos);
+        if let Some(only) = only {
+            let (axis, range) = only.split_once(' ').ok_or("only needs an axis")?;
+            let k = "xyz".find(axis).ok_or("only needs x, y or z")?;
+            let [from, to] = numbers(Some(range))?;
+            // Undo the margin that is added below.
+            (near.lo[k], near.hi[k]) = (from + 0.006, to - 0.006);
+        }
         let keep: Vec<u32> = (0..b.tris.len() as u32)
             .filter(|&i| {
                 let c = Bounds::of(&b.corners(b.tris[i as usize]));
@@ -314,18 +500,15 @@ impl<'a> Library<'a> {
         }
         let tree = Bvh::new(&muscle.pos, &muscle.tris);
         let gap: Vec<f64> = b
-            .tris
+            .pos
             .iter()
-            .map(|t| {
-                tree.closest(mean(b.corners(*t)), 0.004)
-                    .map_or(1.0, |h| h.distance)
-            })
+            .map(|p| tree.closest(*p, 0.004).map_or(0.004, |h| h.distance))
             .collect();
         for reach in [0.001, 0.0015, 0.002, 0.003] {
-            let keep: Vec<u32> = (0..b.tris.len() as u32)
-                .filter(|&i| gap[i as usize] < reach)
-                .collect();
-            let patch = b.subset(&keep);
+            // Cut along the line of equal distance, for a smooth border.
+            let inside: Vec<f64> = gap.iter().map(|g| reach - g).collect();
+            let (mut patch, _) = split(&b, &inside);
+            patch.drop_unused();
             let largest = patch
                 .pieces()
                 .into_iter()
@@ -466,6 +649,132 @@ fn close(out: &mut Tri, mut open: HashMap<u32, u32>, n: V3) {
         poly::triangulate(&out.pos, &ring, &mut out.tris);
         out.tag.extend(vec![0; out.tris.len() - before]);
     }
+}
+
+/// A band over uneven ground, from `from` to `to` with a width at each end. It lies on the ground
+/// where that bulges and bridges the hollows, as a retinaculum does over tendons.
+fn drape(under: &Tri, from: [f64; 4], to: [f64; 4], down: V3, thick: f64) -> Result<Tri> {
+    const ACROSS: usize = 10;
+    const ALONG: usize = 40;
+    let down = unit(down);
+    let (a, b): (V3, V3) = ([from[0], from[1], from[2]], [to[0], to[1], to[2]]);
+    let side = unit(cross(down, sub(b, a)));
+    let tree = Bvh::new(&under.pos, &under.tris);
+    let mut p = poly::Poly::default();
+    for i in 0..=ACROSS {
+        let u = i as f64 / ACROSS as f64 - 0.5;
+        let place = |j: usize| {
+            let v = j as f64 / ALONG as f64;
+            mad(lerp(a, b, v), side, u * (from[3] + (to[3] - from[3]) * v))
+        };
+        let height: Vec<f64> = (0..=ALONG)
+            .map(|j| {
+                tree.ray(mad(place(j), down, -0.04), down, 0.08)
+                    .map_or(f64::NEG_INFINITY, |h| 0.04 - h)
+            })
+            .collect();
+        if !height[0].is_finite() || !height[ALONG].is_finite() {
+            return Err("an end of the band misses the ground".into());
+        }
+        // Pulled tight: the upper hull of the ground.
+        let mut hull: Vec<usize> = vec![];
+        for j in (0..=ALONG).filter(|j| height[*j].is_finite()) {
+            while let [.., x, y] = hull[..]
+                && (height[y] - height[x]) * (j - x) as f64
+                    <= (height[j] - height[x]) * (y - x) as f64
+            {
+                hull.pop();
+            }
+            hull.push(j);
+        }
+        let mut k = 0;
+        for j in 0..=ALONG {
+            while hull[k + 1] < j {
+                k += 1;
+            }
+            let (x, y) = (hull[k], hull[k + 1]);
+            let t = (j - x) as f64 / (y - x) as f64;
+            let h = height[x] + (height[y] - height[x]) * t;
+            p.pos.push(mad(place(j), down, -h - 0.0002));
+        }
+    }
+    let row = (ALONG + 1) as u32;
+    for i in 0..ACROSS as u32 {
+        for j in 0..ALONG as u32 {
+            let v = i * row + j;
+            p.faces.push(vec![v, v + 1, v + row + 1, v + row]);
+        }
+    }
+    p.smooth = vec![true; p.faces.len()];
+    p.mat = vec![0; p.faces.len()];
+    // Thicken towards the outside.
+    let outward = p.normals().iter().map(|n| dot(*n, down)).sum::<f64>() < 0.0;
+    p.solidify(thick, if outward { 1.0 } else { -1.0 }, false, true, true);
+    let mut t = to_tri(&p, |_| TENDON);
+    if t.volume() < 0.0 {
+        t.tris.iter_mut().for_each(|t| t.swap(1, 2));
+    }
+    Ok(t)
+}
+
+/// Lead vessels on to the one they come from, where the original stops short of it.
+fn reach(lines: &mut [curve::Line], goal: &Bvh, each: bool) -> Result<()> {
+    const FAR: f64 = 0.02;
+    let gap = |p: V3| goal.closest(p, FAR).map_or(f64::INFINITY, |h| h.distance);
+    // (line, whether it is the last point) of the ends to extend.
+    let ends = |i: usize, l: &curve::Line| {
+        let (a, b) = (gap(l.points[0].at), gap(l.points[l.points.len() - 1].at));
+        (a.min(b), i, b < a)
+    };
+    let mut all: Vec<_> = lines.iter().enumerate().map(|(i, l)| ends(i, l)).collect();
+    all.retain(|e| e.0.is_finite());
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if all.is_empty() {
+        return Err("the vessel is more than 20 mm away".into());
+    }
+    if !each {
+        all.truncate(1);
+    }
+    for (distance, i, last) in all {
+        let points = &mut lines[i].points;
+        if !last {
+            points.reverse();
+        }
+        let [.., before, end] = points[..] else {
+            continue;
+        };
+        // Already inside.
+        if distance > end.radius * 0.5 {
+            let to = goal.closest(end.at, FAR).ok_or("lost the vessel")?.point;
+            let way = unit(sub(to, end.at));
+            let to = mad(to, way, end.radius * 0.5);
+            // Leave in the direction of the vessel and turn towards the goal.
+            let on = mul(unit(sub(end.at, before.at)), distance);
+            let into = mul(way, distance);
+            for k in 1..=8 {
+                let t = f64::from(k) / 8.0;
+                let (t2, t3) = (t * t, t * t * t);
+                let w = [
+                    2.0 * t3 - 3.0 * t2 + 1.0,
+                    t3 - 2.0 * t2 + t,
+                    3.0 * t2 - 2.0 * t3,
+                    t3 - t2,
+                ];
+                let at = add(
+                    add(mul(end.at, w[0]), mul(on, w[1])),
+                    add(mul(to, w[2]), mul(into, w[3])),
+                );
+                points.push(curve::Point {
+                    at,
+                    radius: end.radius,
+                });
+            }
+        }
+        if !last {
+            points.reverse();
+        }
+    }
+    Ok(())
 }
 
 /// A flat belly on the front of a bone, thin at its edges.
@@ -682,6 +991,53 @@ mod tests {
         };
         t.clean();
         t
+    }
+
+    #[test]
+    fn a_band_bridges_hollows() {
+        // Two ridges 20 mm apart on a floor, seen from above.
+        let mut ground = slab(0.0);
+        for x in [-0.01, 0.01] {
+            let mut ridge = slab(0.004);
+            ridge.pos.iter_mut().for_each(|p| p[0] = p[0] * 0.02 + x);
+            ground.append(&ridge);
+        }
+        let t = drape(
+            &ground,
+            [-0.018, 0.0, 0.0, 0.008],
+            [0.018, 0.0, 0.0, 0.008],
+            [0.0, -1.0, 0.0],
+            0.001,
+        )
+        .unwrap();
+        assert_eq!(t.open_edges(), 0);
+        assert!(t.volume() > 0.0);
+        let middle: Vec<f64> = t
+            .pos
+            .iter()
+            .filter(|p| p[0].abs() < 0.005)
+            .map(|p| p[1])
+            .collect();
+        assert!(!middle.is_empty() && middle.iter().all(|y| *y > 0.004));
+    }
+
+    #[test]
+    fn a_vessel_is_led_to_its_origin() {
+        let wall = slab(0.0);
+        let points = (0..5).map(|i| curve::Point {
+            at: [0.0, 0.006 + 0.001 * f64::from(i), 0.0],
+            radius: 0.0005,
+        });
+        let mut lines = vec![curve::Line {
+            points: points.collect(),
+            cyclic: false,
+            mat: 0,
+        }];
+        reach(&mut lines, &Bvh::new(&wall.pos, &wall.tris), false).unwrap();
+        let p = &lines[0].points;
+        assert_eq!(p.len(), 13);
+        assert!(p[0].at[1] < 0.0 && p[0].at[1] > -0.0005);
+        assert!(p.windows(2).all(|w| w[0].at[1] < w[1].at[1]));
     }
 
     #[test]
