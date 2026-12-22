@@ -43,7 +43,8 @@ materials. The browser worker and the native preview tool use the same code and 
   `Step::camera` for drawing.
 - **Fades.** `Step::fades` dissolves shown parts and brings them back, eased between `(time, opacity)` keys.
   Give the parts of one layer the same keys: pieces of one material with one opacity are drawn as a single
-  layer. A fading part takes its shadow and occlusion with it.
+  layer. A fading part takes its shadow and occlusion with it, and keeps its own colour on the way. Only the parts in
+  `Step::ghost` look like clear glass; `Frame::glass` tells the two apart.
 - **Sprays.** `Step::sprays` throws `bone-dust` or `drops` from a point on a joint, `rate` pieces a second between
   `from` and `to`. Each piece follows from the time alone. They are lit but throw no shadow; at most 512 at once.
   For a saw, throw from the bone at the mouth of the cut: pieces from the tip of the blade stay inside the bone.

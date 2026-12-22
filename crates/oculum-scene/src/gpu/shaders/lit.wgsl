@@ -372,8 +372,9 @@ fn light(in: Varying, front: bool) -> Lit {
     part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
     vec3f(part.axis_x, part.axis_y, part.axis_z), baked.x, baked.y * 20., baked.z, baked.w, part.flow);
   var look = detail(rest, m);
-  // A faint part is smooth glass: fine relief on it would only be noise over what is inside.
-  let body = smoothstep(.45, 1., part.opacity);
+  // Faint context is smooth glass: fine relief on it would only be noise over what is inside.
+  // A part that dissolves keeps its own colour, or it would turn pale on the way.
+  let body = mix(1., smoothstep(.45, 1., part.opacity), part.glass);
   look.slope *= mix(.12, 1., body);
   look.cavity = mix(1., look.cavity, body);
   if (!front) {
@@ -492,23 +493,24 @@ struct Target {
 @fragment fn solid(in: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   return vec4f(light(in, front).color, 0.);
 }
-// See-through parts are denser where the surface is seen edge-on, like a real shell, and keep
-// their highlights. Colour is multiplied by the opacity.
+// Glass is denser where the surface is seen edge-on, like a real shell, and keeps its highlights.
+// A dissolving part is a plain mix with what lies behind. Colour is multiplied by the opacity.
 fn film(in: Varying, front: bool) -> vec4f {
   let lit = light(in, front);
   let v = normalize(frame.eye.xyz - in.world.xyz);
   let slant = saturate(abs(dot(normalize(in.normal.xyz), v)));
   let opacity = min(parts[in.part].opacity, .9999);
+  let glass = parts[in.part].glass;
   // Highlights and dense edges of a clear shell stay until the last tenth, then go too.
   let there = smoothstep(0., .1, opacity);
-  let alpha = 1. - pow(1. - opacity, mix(1., 1. / max(slant, .14), there));
-  let shine = lit.color * (1. - lit.share) * there;
+  let alpha = 1. - pow(1. - opacity, mix(1., 1. / max(slant, .14), there * glass));
+  let shine = lit.color * (1. - lit.share);
   if (lit.veil > 0.) {
     let cover = lit.veil * opacity;
-    return vec4f(lit.color * lit.share * cover + shine * opacity, cover);
+    return vec4f(lit.color * lit.share * cover + shine * there * opacity, cover);
   }
-  let edge = pow(1. - slant, 3.) * (1. - opacity) * .22 * there;
-  return vec4f(lit.color * lit.share * alpha + shine * mix(.45, 1., opacity) + vec3f(.80, .86, 1.) * edge, alpha);
+  let edge = pow(1. - slant, 3.) * (1. - opacity) * .22 * there * glass;
+  return vec4f(lit.color * lit.share * alpha + shine * mix(alpha, there * mix(.45, 1., opacity), glass) + vec3f(.80, .86, 1.) * edge, alpha);
 }
 @fragment fn ghost_soft(in: Varying, @builtin(front_facing) front: bool) -> Target {
   return Target(film(in, front), vec4f(0.));

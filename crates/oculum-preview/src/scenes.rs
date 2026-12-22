@@ -1,7 +1,7 @@
 //! Test scenes for judging the renderer by eye.
 use crate::shape::*;
 use oculum_scene::spray::{Spray, SprayKind};
-use oculum_scene::script::{Camera, Cut, Flow, Ghost, Key, Label, Script, Step, Track};
+use oculum_scene::script::{Camera, Cut, Fade, Flow, Ghost, Key, Label, Script, Step, Track};
 use oculum_scene::{Joint, Scene, V3, math::v3, presets};
 
 fn camera(eye: V3, target: V3, fov: f32) -> Camera {
@@ -550,4 +550,23 @@ pub fn sheet(material: oculum_scene::Material) -> (Scene, Script) {
     stage.scene.push("sheet", id, "modelled", &vertices, &indices);
     let s = step("sheet", &["sheet"], camera(v3(0., 0., 200.), V3::ZERO, 24.));
     (stage.scene, script(vec![s]))
+}
+
+/// A dark ball of blood close around a bright one: each alone, then the dark one dissolving.
+pub fn dissolve() -> (Scene, Script) {
+    let mut stage = Stage::new("dissolve");
+    for (key, preset, radius) in [("dark", "blood-venous", 8.6), ("bright", "blood-arterial", 8.45)] {
+        let id = stage.preset(preset);
+        let ball = move |p: V3| sphere(p, V3::ZERO, radius);
+        let half = v3(10., 10., 10.);
+        let around = |p: V3| p.cross(v3(0.15, 0.1, 1.)).unit_or(V3::X);
+        let build = Build { field: &ball, min: -half, max: half, cell: 0.6, tangent: &around, wear: &no_wear, skin: &still };
+        stage.add(key, id, &build);
+    }
+    let view = camera(v3(0., 6., 80.), V3::ZERO, 18.);
+    let mut both = step("both", &["dark", "bright"], view);
+    both.seconds = 1.;
+    both.once = true;
+    both.fades = vec![Fade { parts: vec!["dark".into()], keys: vec![[0., 1.], [1., 0.]] }];
+    (stage.scene, script(vec![step("dark", &["dark"], view), step("bright", &["bright"], view), both]))
 }
