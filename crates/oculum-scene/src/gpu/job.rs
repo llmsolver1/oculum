@@ -447,7 +447,7 @@ impl Job {
                 let [w, h] = t.shape.size;
                 pass.set_viewport(0., 0., w as f32 * 0.5, h as f32 * 0.5, 0., 1.);
                 for d in draws {
-                    pass.set_pipeline(&self.pipe(Key::Normals { holes: d.cut || d.fading }));
+                    pass.set_pipeline(&self.pipe(Key::Normals { holes: d.cut }));
                     Self::draw(&mut pass, d);
                 }
             }

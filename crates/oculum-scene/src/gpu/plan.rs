@@ -11,9 +11,12 @@ pub const OVERLAY: u32 = Surface::Overlay as u32;
 /// A part this solid is drawn without blending.
 pub const SOLID: f32 = 0.997;
 pub const HIDDEN: f32 = 0.004;
-/// Fainter parts throw no shadow and do not darken what is behind them. The passes for that can
-/// only draw a part whole or in dots.
+/// Fainter parts throw no shadow. Above it the shadow grows with the opacity: `covered` in
+/// `depth.wgsl` starts at the same value.
 pub const FAINT: f32 = 0.5;
+/// Parts from this opacity on take part in ambient occlusion, which cannot draw a part by halves.
+/// Their own share of it grows from zero here: see `near` in `lit.wgsl`.
+pub const FIRM: f32 = 0.9;
 
 pub type Rect = [u32; 4];
 #[derive(Clone, Debug)]
@@ -169,17 +172,18 @@ impl Order<'_> {
         // A full-screen filter costs far less per pixel than lighting a surface.
         let light_pixels = pixels.map(|p| p.saturating_mul(4));
         let mut work = vec![];
-        let casts = |d: &&Draw| d.opacity >= FAINT && d.kind != OVERLAY;
-        let all = || self.solid.iter().chain(self.ghosts).filter(casts);
+        let all = |from: f32| {
+            self.solid.iter().chain(self.ghosts).filter(move |d| d.opacity >= from && d.kind != OVERLAY)
+        };
         if self.shadow {
-            let casters: Vec<Draw> = all().filter(|d| d.in_light).cloned().collect();
+            let casters: Vec<Draw> = all(FAINT).filter(|d| d.in_light).cloned().collect();
             let parts = batches(&casters, triangles);
             let last = parts.len() - 1;
             work.extend(
                 parts.into_iter().enumerate().map(|(i, draws)| Work::Shadow { draws, first: i == 0, last: i == last }),
             );
         }
-        let seen: Vec<Draw> = all().filter(|d| d.in_view).cloned().collect();
+        let seen: Vec<Draw> = all(FIRM).filter(|d| d.in_view).cloned().collect();
         for (i, draws) in batches(&seen, triangles).into_iter().enumerate() {
             work.push(Work::Normals { draws, first: i == 0 });
         }

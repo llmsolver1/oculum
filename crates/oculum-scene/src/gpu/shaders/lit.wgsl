@@ -390,7 +390,7 @@ fn light(in: Varying, front: bool) -> Lit {
   var sun = shade(in.world.xyz, n0, dot(n0, l), noise);
   // Shadows of what is inside would only soil the glass.
   sun = Shade(mix(1., sun.open, body), sun.depth * body, sun.gap * body);
-  let near = mix(1., contacts(in.at.xy, depth), step(.5, part.opacity));
+  let near = mix(1., contacts(in.at.xy, depth), smoothstep(.9, 1., part.opacity));
   let ao = min(rest.open, near) * mix(1., max(rest.open, near), .5) * look.cavity;
 
   let base = mix(look.albedo * .5 + .35, look.albedo, body) * (1. - look.metal);
@@ -483,8 +483,10 @@ fn film(in: Varying, front: bool) -> vec4f {
   let slant = saturate(abs(dot(normalize(in.normal.xyz), v)));
   let opacity = min(parts[in.part].opacity, .9999);
   let alpha = 1. - pow(1. - opacity, 1. / max(slant, .14));
-  let shine = lit.color * (1. - lit.share);
-  let edge = pow(1. - slant, 3.) * (1. - opacity) * .22;
+  // Highlights of a clear shell stay strong until the last tenth, then go too.
+  let there = smoothstep(0., .1, opacity);
+  let shine = lit.color * (1. - lit.share) * there;
+  let edge = pow(1. - slant, 3.) * (1. - opacity) * .22 * there;
   return vec4f(lit.color * lit.share * alpha + shine * mix(.45, 1., opacity) + vec3f(.80, .86, 1.) * edge, alpha);
 }
 @fragment fn ghost_soft(in: Varying, @builtin(front_facing) front: bool) -> Target {

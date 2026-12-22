@@ -27,10 +27,13 @@ fn place(v: VertexIn, light: bool) -> Varying {
 @vertex fn vs(v: VertexIn) -> Varying { return place(v, false); }
 @vertex fn vs_light(v: VertexIn) -> Varying { return place(v, true); }
 
+// Shadow of a fading part: dots, which the soft filter of the shadow blends to a half shadow.
+// None below half opacity, whole when solid.
+fn covered(part: Part, at: vec2f) -> bool { return part.opacity * 2. - 1. >= dither(at); }
 // Parts with an open cut, and parts that are fading.
 @fragment fn holes(in: Varying) {
   let part = parts[in.part];
-  if (removed(in.rest, part.cut) || part.opacity < dither(in.at.xy)) { discard; }
+  if (removed(in.rest, part.cut) || !covered(part, in.at.xy)) { discard; }
 }
 // Depth of see-through and cut parts in the main picture: cuts only.
 @fragment fn cut_only(in: Varying) {
@@ -48,7 +51,7 @@ fn pack_normal(n: vec3f, front: bool) -> vec4f {
 }
 @fragment fn normals_holes(in: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let part = parts[in.part];
-  if (removed(in.rest, part.cut) || part.opacity < dither(in.at.xy)) { discard; }
+  if (removed(in.rest, part.cut)) { discard; }
   return pack_normal(in.normal, front);
 }
 @fragment fn ids(in: Varying) -> @location(0) vec2u {
