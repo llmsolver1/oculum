@@ -60,11 +60,20 @@ impl Bones {
         };
         let turns = [-24., -12., 0., 12., 24.];
         let pf = points(&femur, -40., 52.);
-        let (thigh, e1) = import::align(&pf, &long[0].1, start(&pf, v3(-80., 455., -22.)), &turns);
+        let kept = |name: &str, find: &dyn Fn() -> (Similar, f32)| -> (Similar, f32) {
+            let v = cache::numbers(name, || {
+                let (s, e) = find();
+                let (q, p): ([f32; 4], [f32; 3]) = (s.r.q.into(), s.r.p.into());
+                [q[0], q[1], q[2], q[3], p[0], p[1], p[2], s.scale, e]
+            });
+            let r = Rigid { q: [v[0], v[1], v[2], v[3]].into(), p: v3(v[4], v[5], v[6]) };
+            (Similar { r, scale: v[7] }, v[8])
+        };
+        let (thigh, e1) = kept("align-thigh-1", &|| import::align(&pf, &long[0].1, start(&pf, v3(-80., 455., -22.)), &turns));
         let mut pt = points(&tibia, -52., 0.);
         pt.extend(points(&fibula, -52., 0.));
         let shin = Field::from_fn(long[1].1.bounds().union(long[2].1.bounds()), 1.5, |p| long[1].1.at(p).min(long[2].1.at(p)));
-        let (leg, e2) = import::align(&pt, &shin, start(&pt, v3(-82., 402., -28.)), &turns);
+        let (leg, e2) = kept("align-leg-1", &|| import::align(&pt, &shin, start(&pt, v3(-82., 402., -28.)), &turns));
         println!("femur fit: median {e1:.2} mm, scale {:.3}; leg fit: median {e2:.2} mm, scale {:.3}", thigh.scale, leg.scale);
         // Mean radius and centre of a section.
         let section = |f: &dyn Fn(V3) -> f32, y: f32| -> (V3, f32) {

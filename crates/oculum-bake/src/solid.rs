@@ -61,6 +61,20 @@ impl Solid {
         v3(d(V3::X), d(V3::Y), d(V3::Z))
     }
 
+    /// First point of the surface met from `from` along `dir`, within `reach` mm.
+    pub fn hit(&self, from: V3, dir: V3, reach: f32) -> Option<V3> {
+        let dir = dir.unit();
+        let mut t = 0.;
+        while t < reach {
+            let d = self.at(from + dir * t);
+            if d < 0.03 {
+                return Some(from + dir * t);
+            }
+            t += (d * 0.7).clamp(0.03, 4.);
+        }
+        None
+    }
+
     // ---- primitives, centred on the origin unless stated
     pub fn ball(at: V3, r: f32) -> Solid {
         Solid::new(Bounds::new(at, at).grow(r), move |p| (p - at).len() - r)
@@ -193,7 +207,7 @@ impl Solid {
     /// Closed triangle surface with cell size `h`, simplified within `error` mm.
     pub fn mesh(&self, h: f32, error: f32) -> Mesh {
         let mut m = self.dual(h);
-        m.simplify(error, |_| 1.);
+        m.simplify(error, f32::MAX, |_| 1.);
         m
     }
     /// Dual contouring: each vertex is placed where the tangent planes around it meet, so flat

@@ -169,7 +169,8 @@ impl Mesh {
 
     /// Collapses edges while the surface stays within `error` mm (quadric error). Closed meshes
     /// stay closed. `keep` returns a multiplier for the error at a point: below 1 keeps detail.
-    pub fn simplify(&mut self, error: f32, keep: impl Fn(V3) -> f32) {
+    /// No edge grows beyond `longest` mm, so tissue that bends keeps enough vertices.
+    pub fn simplify(&mut self, error: f32, longest: f32, keep: impl Fn(V3) -> f32) {
         #[derive(Clone, Copy, Default)]
         struct Q([f64; 10]);
         impl Q {
@@ -300,7 +301,7 @@ impl Mesh {
                 continue;
             }
             // Refuse flips and slivers.
-            let bad = [a, b].into_iter().any(|v| {
+            let bad = ra.iter().chain(&rb).any(|&r| r as usize != a && r as usize != b && (self.v[r as usize] - e.p).len() > longest) || [a, b].into_iter().any(|v| {
                 faces[v].iter().any(|&i| {
                     let f = self.f[i as usize];
                     if f.contains(&(a as u32)) && f.contains(&(b as u32)) {
@@ -369,7 +370,7 @@ mod tests {
     fn simplifying_respects_the_error_limit() {
         let mut m = Mesh::extract(&ball(), |p| p.len() - 9.);
         let before = m.f.len();
-        m.simplify(0.05, |_| 1.);
+        m.simplify(0.05, 1e9, |_| 1.);
         assert!(m.f.len() * 4 < before, "{} of {before}", m.f.len());
         assert_eq!(m.open_edges(), 0);
         assert!(m.v.iter().all(|p| (p.len() - 9.).abs() < 0.12));

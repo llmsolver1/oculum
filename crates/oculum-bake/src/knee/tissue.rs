@@ -165,7 +165,7 @@ fn cartilage(a: &Atlas, name: &str, bone: &Solid, labels: &[i16], wear: impl Fn(
 }
 
 /// Medial wear, as in primary osteoarthritis with varus: 1 is bare bone.
-pub fn medial_wear(centre: V3, half: V3, edge: f32) -> impl Fn(V3) -> f32 + Sync + Clone {
+pub fn medial_wear(centre: V3, half: V3, edge: f32) -> impl Fn(V3) -> f32 + Send + Sync + Clone {
     move |p: V3| {
         let d = p - centre;
         let r = v3(d.x / half.x, d.y / half.y, d.z / half.z).len();
