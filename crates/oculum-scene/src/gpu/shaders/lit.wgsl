@@ -1,0 +1,386 @@
+// Lights one surface. A `surface/*.wgsl` file supplies `detail`.
+@group(1) @binding(0) var flow_map: texture_3d<f32>;
+@group(1) @binding(1) var cell_map: texture_3d<f32>;
+@group(1) @binding(2) var blob_map: texture_3d<f32>;
+@group(1) @binding(3) var wrap: sampler;
+@group(1) @binding(4) var studio: texture_cube<f32>;
+@group(1) @binding(5) var glow: texture_cube<f32>;
+@group(1) @binding(6) var smooth_clamp: sampler;
+@group(1) @binding(7) var shadow_map: texture_depth_2d;
+@group(1) @binding(8) var shadow_test: sampler_comparison;
+@group(1) @binding(9) var contact: texture_2d<f32>;
+@group(1) @binding(10) var contact_depth: texture_depth_2d;
+
+struct Varying {
+  @builtin(position) @invariant at: vec4f,
+  @location(0) rest: vec4f,      // w: open
+  @location(1) world: vec4f,     // w: thick
+  @location(2) normal: vec4f,    // w: curve
+  @location(3) tangent: vec4f,   // w: wear
+  @location(4) rest_normal: vec3f,
+  @location(5) rest_tangent: vec3f,
+  @location(6) @interpolate(flat, either) part: u32,
+};
+@vertex fn vs(v: VertexIn) -> Varying {
+  let part = parts[v.part];
+  let pose = pose_of(v.joints, v.weights);
+  let n = octahedral(v.normal);
+  let t = octahedral(v.tangent);
+  let rest = opened(part.lo + part.size * v.place.xyz, n, part.cut);
+  let world = turn(pose.turn, rest) + pose.shift;
+  var out: Varying;
+  out.at = frame.view_proj * vec4f(world, 1.);
+  out.rest = vec4f(rest, v.place.w);
+  out.world = vec4f(world, v.baked.x);
+  out.normal = vec4f(turn(pose.turn, n), v.baked.y);
+  out.tangent = vec4f(turn(pose.turn, t), v.baked.z);
+  out.rest_normal = n;
+  out.rest_tangent = t;
+  out.part = v.part;
+  return out;
+}
+
+// What a detail function knows about the point. All vectors are in rest space.
+struct Rest {
+  p: vec3f,
+  home: vec3f,         // middle of the part
+  n: vec3f,
+  t: vec3f,            // along the fibres
+  b: vec3f,            // across the fibres
+  view: vec3f,         // towards the eye
+  px: f32,             // size of a pixel on the surface in mm
+  open: f32,
+  thick: f32,          // mm
+  curve: f32,
+  wear: f32,
+};
+// What it decides.
+struct Look {
+  albedo: vec3f,
+  rough: f32,
+  metal: f32,
+  wet: f32,
+  slope: vec3f,        // rise of the relief in mm per mm
+  film: f32,           // how much of the relief shows through the fluid
+  scatter: vec3f,      // mm
+  cavity: f32,         // light reaching into the relief, 1 open
+  aniso: f32,          // highlight stretched across the fibres
+  glow: f32,           // unlit brightness
+  sheen: vec3f,
+};
+
+const PI = 3.14159265;
+fn square(v: f32) -> f32 { return v * v; }
+fn luma(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); }
+fn level(px: f32) -> f32 { return log2(max(px * 8., 1e-4)); }
+// Smooth noise in x (-1 to 1) and its slope. `p` in features, `px` in features per pixel.
+fn flow(p: vec3f, px: f32) -> vec4f {
+  let s = textureSampleLevel(flow_map, wrap, p / 8., level(px)) * 2. - 1.;
+  return vec4f(s.x, s.yzw * 3.);
+}
+// Distance to the nearest cell wall and its slope.
+fn cells(p: vec3f, px: f32) -> vec4f {
+  let s = textureSampleLevel(cell_map, wrap, p / 8., level(px));
+  return vec4f(s.x, (s.yzw * 2. - 1.) * 3.);
+}
+// Distance to the cell centre, two random numbers, distance to round voids.
+fn blobs(p: vec3f, px: f32) -> vec4f {
+  let s = textureSampleLevel(blob_map, wrap, p / 8., level(px));
+  return vec4f(s.xyz, s.w * 2. - 1.);
+}
+// Noise drawn out along `t` into fibres `long` features long. Plain stretched coordinates shear
+// wherever `t` turns, because they depend on the distance to the origin. Here each point slides
+// back along its own fibre by a sawtooth, so the position across the fibre stays exact; two
+// teeth cross-fade to hide the jumps.
+fn fibres(r: Rest, t: vec3f, feature: f32, long: f32, seed: f32) -> vec4f {
+  let q = r.p / feature + seed;
+  let px = r.px / feature;
+  let tooth = long * 1.6;
+  let along = dot(r.p - r.home, t) / (feature * tooth);
+  let keep = 1. - 1. / long;
+  let f1 = fract(along);
+  let f2 = fract(along + .5);
+  let w1 = 1. - abs(f1 * 2. - 1.);
+  let w2 = 1. - w1;
+  let s = (flow(q - t * (f1 * tooth * keep), px) * w1 + flow(q - t * (f2 * tooth * keep) + 3.7, px) * w2)
+    / sqrt(w1 * w1 + w2 * w2);
+  return vec4f(s.x, s.yzw - t * (dot(s.yzw, t) * keep));
+}
+// How much of a pattern of this size is still visible.
+fn seen(feature: f32, px: f32) -> f32 { return 1. - smoothstep(.22, .75, px / feature); }
+// A thin line where `v` crosses zero, `width` in features, never thinner than a pixel.
+fn line(v: vec4f, width: f32, px: f32) -> f32 {
+  let d = abs(v.x) / max(length(v.yzw), .45);
+  let w = max(width, px * .8);
+  return (1. - smoothstep(w * .4, w, d)) * min(width / w * 1.3, 1.);
+}
+fn from_material(m: Material) -> Look {
+  return Look(m.albedo, m.roughness, m.metal, m.wet, vec3f(0.), .45, m.scatter, 1., 0., 0., vec3f(0.));
+}
+// Blood on a surface.
+fn stain(look: ptr<function, Look>, amount: f32) {
+  let a = saturate(amount);
+  (*look).albedo = mix((*look).albedo, vec3f(.24, .012, .010), a * .85);
+  (*look).wet = mix((*look).wet, 1., a);
+  (*look).slope *= 1. - .5 * a;
+}
+
+// ---- light
+
+fn studio_dir(d: vec3f) -> vec3f {
+  return vec3f(dot(d, frame.env_x.xyz), dot(d, frame.env_y.xyz), dot(d, frame.env_z.xyz));
+}
+fn reflection(d: vec3f, rough: f32) -> vec3f {
+  return textureSampleLevel(studio, smooth_clamp, studio_dir(d), rough * STUDIO_LEVELS).rgb * frame.env_z.w;
+}
+fn ambient(d: vec3f) -> vec3f {
+  return textureSampleLevel(glow, smooth_clamp, studio_dir(d), 0.).rgb * frame.env_z.w;
+}
+fn spiral(i: i32, count: i32, turn: f32) -> vec2f {
+  let a = f32(i) * 2.39996323 + turn;
+  return vec2f(cos(a), sin(a)) * sqrt((f32(i) + .5) / f32(count));
+}
+struct Shade { open: f32, depth: f32 };
+// Soft shadow of the key light. `depth`: mm of material between the light and the point.
+fn shade(world: vec3f, n: vec3f, ndl: f32, noise: f32) -> Shade {
+  let texel = frame.shadow.w;
+  let base = frame.shadow_proj * vec4f(world, 1.);
+  let lifted = frame.shadow_proj * vec4f(world + n * texel * (1.2 + 1.8 * (1. - saturate(ndl))), 1.);
+  let uv = vec2f(lifted.x, -lifted.y) * .5 + .5;
+  if (any(uv <= vec2f(0.)) || any(uv >= vec2f(1.))) { return Shade(1., 0.); }
+  let to_uv = .5 / frame.shadow.x;
+  let turn = noise * 6.2831853;
+  let slope = min(sqrt(max(1. - ndl * ndl, 0.)) / max(ndl, .2), 3.);
+  let search = clamp(frame.key.w * 30., texel * 2., 9.);
+  var nearer = 0.;
+  var count = 0.;
+  var through = 0.;
+  for (var i = 0; i < BLOCKER_TAPS; i++) {
+    let o = spiral(i, BLOCKER_TAPS, turn) * search;
+    let q = vec2i((uv + o * to_uv) * frame.shadow.z);
+    let d = textureLoad(shadow_map, clamp(q, vec2i(0), vec2i(i32(frame.shadow.z) - 1)), 0);
+    through += max(base.z - d, 0.);
+    let gap = (lifted.z - d) * frame.shadow.y;
+    if (gap > length(o) * slope * .6 + texel) { nearer += gap; count += 1.; }
+  }
+  let depth = through / f32(BLOCKER_TAPS) * frame.shadow.y;
+  if (ndl <= 0.) { return Shade(0., depth); }
+  if (count == 0.) { return Shade(1., depth); }
+  let radius = clamp(nearer / count * frame.key.w, texel * 1.1, search);
+  var sum = 0.;
+  for (var i = 0; i < SHADOW_TAPS; i++) {
+    let o = spiral(i, SHADOW_TAPS, turn + 1.1) * radius;
+    let bias = (length(o) * slope * .5 + texel * .4) / frame.shadow.y;
+    sum += textureSampleCompareLevel(shadow_map, shadow_test, uv + o * to_uv, lifted.z - bias);
+  }
+  return Shade(sum / f32(SHADOW_TAPS), depth);
+}
+// Occlusion between parts, from the half-size picture, without bleeding over edges.
+fn contacts(at: vec2f, depth: f32) -> f32 {
+  let p = at * .5 - .5;
+  let base = floor(p);
+  let f = p - base;
+  let last = vec2i(textureDimensions(contact)) - 1;
+  var sum = 0.;
+  var weight = 0.;
+  for (var i = 0; i < 4; i++) {
+    let o = vec2f(f32(i & 1), f32(i >> 1));
+    let q = clamp(vec2i(base + o), vec2i(0), last);
+    let z = frame.back.w / max(textureLoad(contact_depth, q, 0), 1e-7);
+    let k = mix(1. - f, f, o);
+    let w = (k.x * k.y + .02) / (1. + square((z - depth) * 60. / depth) * 40.);
+    sum += textureLoad(contact, q, 0).x * w;
+    weight += w;
+  }
+  return sum / max(weight, 1e-4);
+}
+fn visibility(ndv: f32, ndl: f32, a: f32) -> f32 {
+  return .5 / max(mix(2. * ndl * ndv, ndl + ndv, a), 1e-4);
+}
+// Highlight of a round lamp: the mirror direction moves to the nearest point of the disc.
+fn lamp(n: vec3f, v: vec3f, l: vec3f, rough: f32, f0: vec3f) -> vec3f {
+  let size = frame.key.w;
+  let r = reflect(-v, n);
+  let off = r - dot(l, r) * l;
+  let reach = length(off) / max(dot(l, r), 1e-3);
+  let d = normalize(l + normalize(off + vec3f(1e-6)) * min(size, select(reach, size, dot(l, r) <= 0.)));
+  let h = normalize(v + d);
+  let ndl = saturate(dot(n, d));
+  let ndv = clamp(dot(n, v), 1e-3, 1.);
+  let a = max(rough * rough, .002);
+  let wide = saturate(a + size * .5);
+  let ndh = saturate(dot(n, h));
+  let k = (ndh * a * a - ndh) * ndh + 1.;
+  let ggx = a * a / (PI * k * k) * square(a / wide);
+  let f = f0 + (1. - f0) * pow(1. - saturate(dot(v, h)), 5.);
+  return f * (ggx * visibility(ndv, ndl, a) * ndl * PI);
+}
+// The same for brushed metal, stretched across the grain.
+fn lamp_brushed(n: vec3f, v: vec3f, l: vec3f, t: vec3f, b: vec3f, rough: f32, aniso: f32, f0: vec3f) -> vec3f {
+  let h = normalize(v + l);
+  let a = max(rough * rough, .002);
+  let at = max(a * (1. - aniso * .85), .002);
+  let ab = min(a * (1. + aniso * 2.2) + frame.key.w * .5, 1.);
+  let ndl = saturate(dot(n, l));
+  let q = vec3f(ab * dot(t, h), at * dot(b, h), at * ab * saturate(dot(n, h)));
+  let w = at * ab / max(dot(q, q), 1e-7);
+  let ggx = at * ab * w * w / PI;
+  let f = f0 + (1. - f0) * pow(1. - saturate(dot(v, h)), 5.);
+  return f * (ggx * visibility(max(dot(n, v), 1e-3), ndl, a) * ndl * PI);
+}
+// Share of studio light a rough surface sends to the eye: scale and offset for f0.
+fn studio_share(rough: f32, ndv: f32) -> vec2f {
+  let r = rough * vec4f(-1., -.0275, -.572, .022) + vec4f(1., .0425, 1.04, -.04);
+  let a = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+  return vec2f(-1.04, 1.04) * a + r.zw;
+}
+fn reach_of(ao: f32, ndv: f32, rough: f32) -> f32 {
+  return saturate(pow(ndv + ao, exp2(-16. * rough - 1.)) - 1. + ao);
+}
+
+struct Lit { color: vec3f, soft: vec3f, spread: f32, share: f32 };
+fn light(in: Varying, front: bool) -> Lit {
+  let part = parts[in.part];
+  let m = materials[part.material];
+  let v = normalize(frame.eye.xyz - in.world.xyz);
+  let depth = dot(frame.eye.xyz - in.world.xyz, frame.back.xyz);
+  let face = select(-1., 1., front);
+  var n0 = normalize(in.normal.xyz) * face;
+  let t0 = normalize(in.tangent.xyz - n0 * dot(n0, in.tangent.xyz) + vec3f(1e-6, 0., 0.));
+  let b0 = cross(n0, t0);
+  let rn = normalize(in.rest_normal) * face;
+  let rt = normalize(in.rest_tangent - rn * dot(rn, in.rest_tangent) + vec3f(1e-6, 0., 0.));
+  let rb = cross(rn, rt);
+  let dx = dpdx(in.rest.xyz);
+  let dy = dpdy(in.rest.xyz);
+  let la = length(dx);
+  let lb = length(dy);
+  let px = max(sqrt(la * lb), max(la, lb) * .4);
+  let local = vec3f(dot(v, t0), dot(v, b0), dot(v, n0));
+  let rest = Rest(in.rest.xyz, part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
+    saturate(in.rest.w), in.world.w * 20., in.normal.w, in.tangent.w);
+  var look = detail(rest, m);
+  if (!front) {
+    // Seen through an open cut: the raw inside of the part.
+    look = from_material(m);
+    look.albedo = vec3f(.22, .03, .02);
+    look.metal = 0.;
+  }
+  if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., 0.); }
+
+  let slope = vec2f(dot(look.slope, rt), dot(look.slope, rb));
+  let n = normalize(n0 - t0 * slope.x - b0 * slope.y);
+  let film_slope = slope * look.film;
+  let nc = normalize(n0 - t0 * film_slope.x - b0 * film_slope.y);
+  // Fast changes of direction inside a pixel make the highlight wider instead of noisy.
+  let ddx = dpdx(n);
+  let ddy = dpdy(n);
+  let spread = min(.5 * (dot(ddx, ddx) + dot(ddy, ddy)), .18);
+  let rough = sqrt(sqrt(saturate(square(look.rough * look.rough) + spread)));
+  let cdx = dpdx(nc);
+  let cdy = dpdy(nc);
+  let film_rough = sqrt(sqrt(square(square(mix(.30, .10, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
+
+  let ndv = clamp(dot(n, v), .02, 1.);
+  let l = frame.key.xyz;
+  let noise = dither(in.at.xy);
+  let sun = shade(in.world.xyz, n0, dot(n0, l), noise);
+  let near = contacts(in.at.xy, depth);
+  let ao = min(rest.open, near) * mix(1., max(rest.open, near), .5) * look.cavity;
+
+  let base = look.albedo * (1. - look.metal);
+  let f0 = mix(vec3f(.04), look.albedo, look.metal);
+  let wrapped = max(dot(n, l), 0.);
+  var direct = vec3f(wrapped * sun.open * look.cavity);
+  let radius = max(look.scatter, vec3f(1e-3));
+  let soft = max(look.scatter.r, max(look.scatter.g, look.scatter.b));
+  if (soft > 0.) {
+    // Light that enters on the far side of a thin part.
+    let deep = max(min(rest.thick, 20.), sun.depth * .8);
+    let across = saturate(.35 - dot(n0, l) * .9);
+    direct += exp(-deep / (radius * 2.4)) * across * .55;
+    if (!SCATTER) {
+      // Without the diffusion pass, soften the edge of the light per colour instead.
+      let w = saturate(radius * .16);
+      let wide = saturate((dot(n, l) + w) / (1. + w));
+      direct = max(direct, wide * mix(vec3f(sun.open), sqrt(vec3f(sun.open)), w) * look.cavity);
+    }
+  }
+  // Light bounced inside a crevice takes the colour of the tissue.
+  let a = 2.0404 * base - .3324;
+  let b = -4.7951 * base + .6417;
+  let c = 2.7552 * base + .6903;
+  let bounce = max(vec3f(ao), ((ao * a + b) * ao + c) * ao);
+  let received = direct * frame.key_color.rgb + ambient(n) * bounce;
+
+  // Metal and wet film see the studio, and the tissue around them where that is hidden.
+  let around = vec3f(.30, .085, .06) * (ambient(n) * .8 + frame.key_color.rgb * .10);
+  let below = saturate(1. + dot(reflect(-v, n), n0) * 1.6);
+  let share = studio_share(rough, ndv);
+  let energy = 1. + f0 * (1. / max(share.x + share.y, .1) - 1.);
+  var bent = n;
+  if (look.aniso > 0.) {
+    let across_grain = cross(cross(t0, v), t0);
+    bent = normalize(mix(n, normalize(across_grain), look.aniso * .5 * saturate(5. * rough)));
+  }
+  let open_spec = reach_of(ao, ndv, rough) * below * below;
+  let mirror = mix(around, reflection(reflect(-v, bent), rough), open_spec);
+  var shine = mirror * (f0 * share.x + share.y) * energy;
+  if (look.aniso > 0.) {
+    shine += lamp_brushed(n, v, l, t0, b0, rough, look.aniso, f0) * energy * frame.key_color.rgb * sun.open;
+  } else {
+    shine += lamp(n, v, l, rough, f0) * energy * frame.key_color.rgb * sun.open;
+  }
+  var diffuse = base * received * (1. - f0 * .5);
+  diffuse += look.sheen * pow(1. - ndv, 3.) * (ambient(n) * ao + frame.key_color.rgb * wrapped * sun.open * .5);
+  if (look.wet > 0.) {
+    let cv = clamp(dot(nc, v), .02, 1.);
+    let fresnel = (.04 + .96 * pow(1. - cv, 5.)) * look.wet;
+    let film_open = reach_of(ao, cv, film_rough) * square(saturate(1. + dot(reflect(-v, nc), n0) * 1.6));
+    let film_share = studio_share(film_rough, cv);
+    var sky = reflection(reflect(-v, nc), film_rough);
+    // The lamps are far brighter than the room; the film is where that shows.
+    sky *= 1. + 1.5 * smoothstep(.6, 3., luma(sky));
+    sky = mix(around, sky, film_open);
+    let film = sky * (.04 * film_share.x + film_share.y) * look.wet
+      + lamp(nc, v, l, film_rough, vec3f(.04)) * look.wet * frame.key_color.rgb * sun.open;
+    diffuse *= 1. - fresnel;
+    shine = shine * (1. - fresnel) + film;
+  }
+  // Part under the pointer or label: a little brighter with a light edge.
+  let mark = part.highlight * frame.mark.w;
+  let rim = pow(1. - saturate(dot(n0, v)), 2.5);
+  diffuse *= 1. + .16 * mark;
+  shine += frame.mark.rgb * rim * mark * .7;
+  let total = clamp(diffuse + shine, vec3f(0.), vec3f(14.));
+  let part_soft = saturate(luma(diffuse) / max(luma(total), 1e-5));
+  // Neutral plastics and cartilage diffuse all colours alike; the sign tells the blur which.
+  let neutral = look.scatter.b > look.scatter.r * .6;
+  return Lit(total, received, select(soft, -soft, neutral), part_soft);
+}
+
+struct Target {
+  @location(0) color: vec4f,     // w: share that is diffuse, for the diffusion pass
+  @location(1) soft: vec4f,      // light received, w: diffusion distance in mm
+};
+@fragment fn solid_soft(in: Varying, @builtin(front_facing) front: bool) -> Target {
+  let lit = light(in, front);
+  return Target(vec4f(lit.color, lit.share), vec4f(select(vec3f(0.), lit.soft, lit.spread != 0.), lit.spread));
+}
+@fragment fn solid(in: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  return vec4f(light(in, front).color, 0.);
+}
+// See-through parts are denser where the surface is seen edge-on, like a real shell.
+fn film(in: Varying, front: bool) -> vec4f {
+  let lit = light(in, front);
+  let v = normalize(frame.eye.xyz - in.world.xyz);
+  let slant = max(abs(dot(normalize(in.normal.xyz), v)), .16);
+  let opacity = parts[in.part].opacity;
+  return vec4f(lit.color, 1. - pow(1. - min(opacity, .9999), 1. / slant));
+}
+@fragment fn ghost_soft(in: Varying, @builtin(front_facing) front: bool) -> Target {
+  return Target(film(in, front), vec4f(0.));
+}
+@fragment fn ghost(in: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  return film(in, front);
+}

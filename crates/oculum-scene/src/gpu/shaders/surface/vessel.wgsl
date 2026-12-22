@@ -1,0 +1,13 @@
+// Smooth wall with fine rings and its own small vessels.
+fn detail(r: Rest, m: Material) -> Look {
+  var look = from_material(m);
+  let broad = flow(r.p / 6., r.px / 6.);
+  let ring = fibres(r, r.b, m.feature, 5., 0.);
+  let web = flow(r.p / 2.4 + broad.yzw * .35, r.px / 2.4);
+  look.albedo = m.albedo * (1. + .16 * broad.x + .06 * ring.x * seen(m.feature, r.px));
+  look.albedo = mix(look.albedo, m.accent, saturate(.18 + .3 * broad.x));
+  look.albedo = mix(look.albedo, m.albedo * vec3f(1., .35, .4), line(web, .05, r.px / 2.4) * .45 * seen(1.2, r.px));
+  look.slope = ring.yzw * .03 * seen(m.feature, r.px) + web.yzw * .02;
+  look.film = .8;
+  return look;
+}

@@ -258,6 +258,17 @@ impl Device {
         RenderPipeline { inner: pipeline }
     }
 
+    /// OCULUM patch: creates a [`RenderPipeline`] without blocking the GPU process.
+    /// `None` when this device is not on the WebGPU backend.
+    #[cfg(webgpu)]
+    pub fn create_render_pipeline_async(
+        &self,
+        desc: &RenderPipelineDescriptor<'_>,
+    ) -> Option<impl Future<Output = Result<RenderPipeline, String>> + 'static> {
+        let pipeline = self.inner.as_webgpu_opt()?.create_render_pipeline_async(desc);
+        Some(async move { pipeline.await.map(|inner| RenderPipeline { inner }) })
+    }
+
     /// Creates a mesh shader based [`RenderPipeline`].
     #[must_use]
     pub fn create_mesh_pipeline(&self, desc: &MeshPipelineDescriptor<'_>) -> RenderPipeline {
