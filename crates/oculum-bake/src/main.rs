@@ -272,6 +272,30 @@ fn main() {
             }
             fs::write(format!("{out}/guide.json"), serde_json::to_string(&script).unwrap()).unwrap();
         }
+        ["check", scan, body, out] => {
+            let k = knee::parts::Knee::build(scan, body);
+            let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
+            let r = knee::check::run(&k, &scene);
+            for l in &r.lines {
+                println!("{l}");
+            }
+            println!("{} checks, {} failed", r.lines.len(), r.failed);
+            std::process::exit(i32::from(r.failed > 0));
+        }
+        ["leg", body] => {
+            // Where the body atlas skin lies relative to its own right femur.
+            let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
+            let f = import::obj(format!("{body}/right-leg/bone--femur.r.obj"));
+            for (n, m) in [("skin", &m), ("femur", &f)] {
+                let b = m.v.iter().fold(field::Bounds::new(m.v[0], m.v[0]), |b, &p| b.union(field::Bounds::new(p, p)));
+                println!("{n}: {} vertices, {:?} to {:?}, open edges {}", m.v.len(), b.min, b.max, m.open_edges());
+            }
+            let region = field::Bounds::new(v3(-260., -5., -170.), v3(8., 800., 190.));
+            let far = import::field(&m, Some(region), 2.);
+            for p in [v3(-85., 600., -10.), v3(-85., 300., -30.), v3(-85., 450., -20.), v3(-250., 600., 0.)] {
+                println!("{p:?} {:.1}", far.at(p));
+            }
+        }
         ["plan", scan, body] => plan(scan, body),
         ["zoom", scan, out, ref cuts @ ..] => zoom(scan, out, cuts),
         ["look", scan, body, out] => look(scan, body, out),

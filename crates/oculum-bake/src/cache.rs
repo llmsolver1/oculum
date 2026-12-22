@@ -3,7 +3,7 @@ use crate::field::Field;
 use oculum_scene::math::v3;
 use std::{fs, path::PathBuf};
 
-fn dir() -> PathBuf {
+pub fn dir() -> PathBuf {
     let d = std::env::var_os("OCULUM_BAKE_CACHE").map_or_else(|| std::env::temp_dir().join("oculum-bake"), PathBuf::from);
     fs::create_dir_all(&d).expect("cache folder");
     d

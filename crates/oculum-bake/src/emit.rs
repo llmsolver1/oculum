@@ -103,8 +103,55 @@ fn corners(m: &Mesh, s: &Solid, e: f32) -> (Vec<(V3, V3)>, Vec<u32>) {
     (out, idx)
 }
 
-/// Meshes a recipe and adds it to the scene. `material` finds a material's index.
-pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
+/// The parts of a vertex that do not depend on how it moves.
+#[derive(Clone, Copy)]
+struct Baked {
+    p: V3,
+    n: V3,
+    open: f32,
+    thick: f32,
+    curve: f32,
+}
+/// Identifies a shape by its settings and by its value at many points.
+fn fingerprint(r: &Recipe) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let s = &r.solid;
+    for v in [r.h, r.error, r.longest, s.b.min.x, s.b.min.y, s.b.min.z, s.b.max.x, s.b.max.y, s.b.max.z] {
+        v.to_bits().hash(&mut h);
+    }
+    let size = s.b.max - s.b.min;
+    let values: Vec<u32> = (0..6000u32).into_par_iter().map(|i| {
+        let f = |k: f32| (0.5 + i as f32 * k).fract();
+        let q = s.b.min + V3 { x: size.x * f(0.819_172_5), y: size.y * f(0.671_043_6), z: size.z * f(0.549_700_5) };
+        (s.at(q) * 512.).round().to_bits()
+    }).collect();
+    values.hash(&mut h);
+    h.finish()
+}
+fn bake(r: &Recipe) -> (Vec<Baked>, Vec<u32>) {
+    let path = crate::cache::dir().join(format!("mesh-{}-{:016x}.bin", r.key, fingerprint(r)));
+    if let Ok(b) = std::fs::read(&path) {
+        let w: Vec<u32> = b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        let n = w[0] as usize;
+        let f = |i: usize| f32::from_bits(w[i]);
+        let v = (0..n).map(|i| {
+            let o = 1 + i * 9;
+            Baked { p: V3 { x: f(o), y: f(o + 1), z: f(o + 2) }, n: V3 { x: f(o + 3), y: f(o + 4), z: f(o + 5) }, open: f(o + 6), thick: f(o + 7), curve: f(o + 8) }
+        }).collect();
+        return (v, w[1 + n * 9..].to_vec());
+    }
+    let made = surface(r);
+    let mut w = vec![made.0.len() as u32];
+    for v in &made.0 {
+        w.extend([v.p.x, v.p.y, v.p.z, v.n.x, v.n.y, v.n.z, v.open, v.thick, v.curve].map(f32::to_bits));
+    }
+    w.extend(&made.1);
+    std::fs::write(path, w.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()).expect("write cache");
+    made
+}
+
+fn surface(r: &Recipe) -> (Vec<Baked>, Vec<u32>) {
     let size = r.solid.b.max - r.solid.b.min;
     assert!(size.x > 0. && size.y > 0. && size.z > 0. && size.len() < 2000., "{}: bounds {:?}", r.key, r.solid.b);
     let mut m = r.solid.dual(r.h);
@@ -116,7 +163,7 @@ pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
     }
     let (points, idx) = corners(&m, &r.solid, r.h * 0.3);
     let s = &r.solid;
-    let vertices: Vec<Vertex> = points.par_iter().map(|&(p, n)| {
+    let baked = points.par_iter().map(|&(p, n)| {
         // Directions over the hemisphere for ambient visibility within 9 mm.
         let side = n.cross(if n.y.abs() < 0.9 { V3::Y } else { V3::X }).unit();
         let up = n.cross(side);
@@ -143,18 +190,28 @@ pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
         let e = 1.2;
         let around: f32 = [V3::X, V3::Y, V3::Z].iter().map(|&a| s.at(p + a * e) + s.at(p - a * e)).sum();
         let bend = (around - 6. * s.at(p)) / (e * e);
-        let g = (r.tangent)(p);
-        let (joints, weights) = (r.tie)(p);
+        Baked { p, n, open, thick: thick / 20., curve: 0.5 + 0.5 * (bend * 1.6).clamp(-1., 1.) }
+    }).collect();
+    (baked, idx)
+}
+
+/// Meshes a recipe and adds it to the scene. `material` finds a material's index.
+pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
+    let (baked, idx) = bake(r);
+    let vertices: Vec<Vertex> = baked.par_iter().map(|b| {
+        let g = (r.tangent)(b.p);
+        let side = b.n.cross(if b.n.y.abs() < 0.9 { V3::Y } else { V3::X }).unit();
+        let (joints, weights) = (r.tie)(b.p);
         Vertex {
-            pos: p,
-            normal: n,
-            tangent: (g - n * g.dot(n)).unit_or(side),
+            pos: b.p,
+            normal: b.n,
+            tangent: (g - b.n * g.dot(b.n)).unit_or(side),
             joints,
             weights,
-            open,
-            thick: thick / 20.,
-            curve: 0.5 + 0.5 * (bend * 1.6).clamp(-1., 1.),
-            wear: (r.wear)(p).clamp(0., 1.),
+            open: b.open,
+            thick: b.thick,
+            curve: b.curve,
+            wear: (r.wear)(b.p).clamp(0., 1.),
         }
     }).collect();
     let mut add = |key: &str, mat: &str, tris: &[[u32; 3]], wear: Option<&(dyn Fn(V3) -> f32 + Sync)>| {
@@ -177,7 +234,7 @@ pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
     match &r.whole {
         None => add(&r.key, r.material, &tris, None),
         Some(w) => {
-            let centre = |t: &[u32; 3]| t.iter().fold(V3::ZERO, |s, &k| s + points[k as usize].0) * (1. / 3.);
+            let centre = |t: &[u32; 3]| t.iter().fold(V3::ZERO, |s, &k| s + baked[k as usize].p) * (1. / 3.);
             let (cut, skin): (Vec<_>, Vec<_>) = tris.into_iter().partition(|t| w.at(centre(t)) < -0.22);
             add(&r.key, r.material, &skin, None);
             // The dense rim of a sawn surface.
