@@ -1,6 +1,6 @@
 //! The small id picture: which part and label is visible where, and how deep. Pure functions on
 //! the pixels that came back from the GPU.
-use crate::math::{Rigid, V3};
+use crate::math::{Affine, V3};
 use crate::script::Camera;
 
 /// Row 0 is the top of the picture.
@@ -190,12 +190,12 @@ pub struct Anchor {
 }
 impl Anchor {
     /// `joint` is the part's main joint, `joints` the pose the id picture was drawn with.
-    pub fn new(spot: &Spot, camera: &Camera, aspect: f32, joint: usize, joints: &[Rigid]) -> Anchor {
+    pub fn new(spot: &Spot, camera: &Camera, aspect: f32, joint: usize, joints: &[Affine]) -> Anchor {
         let world = unproject(camera, aspect, spot.anchor, spot.depth);
-        Anchor { joint, rest: joints[joint].inverse().apply(world) }
+        Anchor { joint, rest: joints[joint].undo(world) }
     }
     /// Picture position now, and the distance along the view direction. `None` behind the camera.
-    pub fn place(&self, camera: &Camera, aspect: f32, joints: &[Rigid]) -> Option<([f32; 2], f32)> {
+    pub fn place(&self, camera: &Camera, aspect: f32, joints: &[Affine]) -> Option<([f32; 2], f32)> {
         project(camera, aspect, joints[self.joint].apply(self.rest))
     }
 }
@@ -227,7 +227,7 @@ pub fn project(camera: &Camera, aspect: f32, p: V3) -> Option<([f32; 2], f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::math::{Quat, v3};
+    use crate::math::{Quat, Rigid, v3};
     fn map(w: u32, h: u32, f: impl Fn(f32, f32) -> (u32, u32)) -> IdMap {
         let ids: Vec<u32> = (0..w * h)
             .map(|i| {
@@ -287,10 +287,10 @@ mod tests {
         let (at, depth) = project(&camera, aspect, p).unwrap();
         assert!((unproject(&camera, aspect, at, depth) - p).len() < 1e-2);
         let spot = Spot { label: 1, pixels: 9, share: 0., anchor: at, room: 0., bounds: [0.; 4], depth, part: 0 };
-        let pose = |deg| [Rigid::about(v3(0., 10., 0.), Quat::axis_deg(V3::X, deg), V3::ZERO)];
+        let pose = |deg| [Affine::from(Rigid::about(v3(0., 10., 0.), Quat::axis_deg(V3::X, deg), V3::ZERO))];
         let anchor = Anchor::new(&spot, &camera, aspect, 0, &pose(20.));
         assert!((anchor.place(&camera, aspect, &pose(20.)).unwrap().0[0] - at[0]).abs() < 1e-4);
-        let moved = pose(70.)[0].apply(pose(20.)[0].inverse().apply(p));
+        let moved = pose(70.)[0].apply(pose(20.)[0].undo(p));
         let (want, got) = (project(&camera, aspect, moved).unwrap(), anchor.place(&camera, aspect, &pose(70.)).unwrap());
         assert!((want.0[0] - got.0[0]).abs() < 1e-4 && (want.0[1] - got.0[1]).abs() < 1e-4);
     }

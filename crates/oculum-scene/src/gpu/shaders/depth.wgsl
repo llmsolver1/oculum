@@ -11,7 +11,7 @@ fn place(v: VertexIn, light: bool) -> Varying {
   let pose = pose_of(v.joints, v.weights);
   let n = octahedral(v.normal);
   let rest = opened(part.lo + part.size * v.place.xyz, n, part.cut);
-  let world = turn(pose.turn, rest) + pose.shift;
+  let world = move_point(pose, rest);
   var out: Varying;
   if (light) {
     out.at = frame.shadow_proj * vec4f(world, 1.);
@@ -19,7 +19,7 @@ fn place(v: VertexIn, light: bool) -> Varying {
     out.at = frame.view_proj * vec4f(world, 1.);
   }
   out.rest = rest;
-  out.normal = turn(pose.turn, n);
+  out.normal = move_normal(pose, n);
   out.depth = dot(frame.eye.xyz - world, frame.back.xyz);
   out.part = v.part;
   return out;

@@ -8,5 +8,5 @@ pub mod presets;
 pub mod script;
 
 pub use format::{Joint, Material, Part, Scene, Surface, Vertex};
-pub use math::{Quat, Rigid, V3};
+pub use math::{Affine, Quat, Rigid, Stretch, V3};
 pub use script::{Camera, Frame, Script, Step};

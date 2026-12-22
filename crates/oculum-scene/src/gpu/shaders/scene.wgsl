@@ -19,7 +19,12 @@ struct Frame {
   sample: vec4f,       // index, noise turn, weight of this sample, bloom
   mark: vec4f,         // highlight colour, w: strength
 };
-struct Joint { real: vec4f, dual: vec4f };
+struct Joint {
+  real: vec4f,
+  dual: vec4f,
+  diagonal: vec4f,     // stretch xx, yy, zz; w: 1 when there is any
+  off: vec4f,          // xy, xz, yz
+};
 struct Part {
   lo: vec3f,
   material: u32,
@@ -29,6 +34,10 @@ struct Part {
   highlight: f32,
   cut: u32,            // index into cuts, or 0xffffffff
   top: u32,            // its four main joints, one per byte
+  flow: f32,           // mm its pattern has travelled, below one period
+  spare_a: f32,
+  spare_b: f32,
+  spare_c: f32,
 };
 struct Material {
   albedo: vec3f,
@@ -48,7 +57,7 @@ struct Cut {
   width: vec4f,
 };
 @group(0) @binding(0) var<uniform> frame: Frame;
-@group(0) @binding(1) var<uniform> joints: array<Joint, 32>;
+@group(0) @binding(1) var<uniform> joints: array<Joint, 64>;
 @group(0) @binding(2) var<storage, read> parts: array<Part>;
 @group(0) @binding(3) var<storage, read> materials: array<Material>;
 @group(0) @binding(4) var<uniform> cuts: array<Cut, 16>;
@@ -69,30 +78,60 @@ fn octahedral(e: vec2f) -> vec3f {
   }
   return normalize(n);
 }
-struct Pose { turn: vec4f, shift: vec3f };
+// Stretch, then rotation, then movement, as in `math::Affine`.
+struct Pose { turn: vec4f, shift: vec3f, stretched: bool, a: vec3f, b: vec3f, c: vec3f };
+fn stretch_of(p: ptr<function, Pose>, d: vec4f, o: vec4f) {
+  (*p).stretched = d.w > 0.;
+  (*p).a = vec3f(d.x, o.x, o.y);
+  (*p).b = vec3f(o.x, d.y, o.z);
+  (*p).c = vec3f(o.y, o.z, d.z);
+}
 // The same sum as `pose::blend`.
 fn pose_of(j: vec4u, w: vec4f) -> Pose {
   let lead = joints[j.x];
+  var out: Pose;
   if (w.x > 0.999) {
     let l = lead.real; let d = lead.dual;
-    return Pose(l, 2. * (d.xyz * l.w - l.xyz * d.w + cross(l.xyz, d.xyz)));
+    out.turn = l;
+    out.shift = 2. * (d.xyz * l.w - l.xyz * d.w + cross(l.xyz, d.xyz));
+    stretch_of(&out, lead.diagonal, lead.off);
+    return out;
   }
   var real = lead.real * w.x;
   var dual = lead.dual * w.x;
+  var diagonal = lead.diagonal * w.x;
+  var off = lead.off * w.x;
   for (var k = 1; k < 4; k++) {
     let q = joints[j[k]];
     let s = select(w[k], -w[k], dot(q.real, lead.real) < 0.);
     real += q.real * s;
     dual += q.dual * s;
+    diagonal += q.diagonal * w[k];
+    off += q.off * w[k];
   }
   let l = 1. / max(length(real), 1e-6);
   real *= l;
   dual *= l;
-  return Pose(real, 2. * (dual.xyz * real.w - real.xyz * dual.w + cross(real.xyz, dual.xyz)));
+  out.turn = real;
+  out.shift = 2. * (dual.xyz * real.w - real.xyz * dual.w + cross(real.xyz, dual.xyz));
+  stretch_of(&out, diagonal, off);
+  return out;
 }
 fn turn(q: vec4f, v: vec3f) -> vec3f {
   let t = 2. * cross(q.xyz, v);
   return v + q.w * t + cross(q.xyz, t);
+}
+fn move_point(p: Pose, v: vec3f) -> vec3f {
+  let s = select(v, p.a * v.x + p.b * v.y + p.c * v.z, p.stretched);
+  return turn(p.turn, s) + p.shift;
+}
+fn move_direction(p: Pose, v: vec3f) -> vec3f {
+  return turn(p.turn, select(v, p.a * v.x + p.b * v.y + p.c * v.z, p.stretched));
+}
+// Normals take the inverse of the stretch.
+fn move_normal(p: Pose, n: vec3f) -> vec3f {
+  if (!p.stretched) { return turn(p.turn, n); }
+  return turn(p.turn, normalize(cross(p.b, p.c) * n.x + cross(p.c, p.a) * n.y + cross(p.a, p.b) * n.z));
 }
 // Opens the gap of a saw cut: faces next to the plane move to the walls of the kerf once the
 // blade has passed.

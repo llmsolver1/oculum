@@ -105,11 +105,13 @@ fn alike(a: &Frame, b: &Frame) -> bool {
     let joints = a.joints.iter().zip(&b.joints).all(|(a, b)| {
         // 200 mm from the origin is as far as anything visible gets.
         let turn = (a.q.v - b.q.v).len().min((a.q.v + b.q.v).len());
-        (a.p - b.p).len() < 0.05 && turn * 200. < 0.05
+        let stretch = (a.s.diagonal - b.s.diagonal).len().max((a.s.off - b.s.off).len());
+        (a.p - b.p).len() < 0.05 && turn * 200. < 0.05 && stretch * 200. < 0.05
     });
     let cuts = a.cuts.len() == b.cuts.len()
         && a.cuts.iter().zip(&b.cuts).all(|(a, b)| (a.position - b.position).abs() < 0.05 && a.width == b.width);
-    joints && cuts && a.opacity == b.opacity
+    let flow = a.flow.iter().zip(&b.flow).all(|(a, b)| (a - b).abs() < 0.05);
+    joints && cuts && flow && a.opacity == b.opacity
 }
 /// For each frame, the first one that looks the same. Loops that go out and back need half the
 /// pictures.

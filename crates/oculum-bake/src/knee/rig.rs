@@ -42,7 +42,7 @@ pub fn joint(name: &str) -> u8 {
     JOINTS.iter().position(|j| j.0 == name).unwrap_or_else(|| panic!("joint {name}")) as u8
 }
 pub fn joints() -> Vec<Joint> {
-    JOINTS.iter().map(|(k, p)| Joint { key: (*k).into(), parent: p.map(joint), pivot: V3::ZERO }).collect()
+    JOINTS.iter().map(|(k, p)| Joint { key: (*k).into(), parent: p.map(joint), pivot: V3::ZERO, ..Default::default() }).collect()
 }
 
 /// Joints and weights of one vertex.
