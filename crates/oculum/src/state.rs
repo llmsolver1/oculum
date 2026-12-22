@@ -894,7 +894,7 @@ impl AppState {
 
     pub fn toggle_cell_play(&mut self){
         if self.cell_sev>=1.{self.cell_sev=0.;}
-        self.cell_playing=!self.cell_playing;
+        self.cell_playing = !self.cell_playing;
     }
 
     pub fn set_cell_sev(&mut self, v: f32) {

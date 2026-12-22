@@ -1,4 +1,5 @@
 use super::*;
+use std::f32::consts::FRAC_PI_3;
 
 type Pt = [f32; 2];
 const AIR: u32 = 0xffedcd;
@@ -68,11 +69,11 @@ fn lobules(d: &mut Diagram) {
             let c = [x, y];
             let mut rim = [[0.; 2]; 7];
             for (i, p) in rim.iter_mut().enumerate() {
-                *p = polar(c, 74., 0.524 + i as f32 * 1.0472);
+                *p = polar(c, 74., (i as f32 + 0.5) * FRAC_PI_3);
             }
             disc(d, c, 64., ROSE);
             for j in 0..6 {
-                let a = j as f32 * 1.0472;
+                let a = j as f32 * FRAC_PI_3;
                 let end = polar(c, 41., a);
                 for k in 0..5 {
                     let p = polar(end, 12., k as f32 * 1.257 + a);
