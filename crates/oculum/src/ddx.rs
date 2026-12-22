@@ -2,7 +2,9 @@
 //! mechanistic domain areas (autoimmune, blood/vascular, viral, cancer-associated antibody,
 //! bacterial, genetic, cortical/mechanical) with discriminating questions and tests.
 
-use oculum_core::{DdxCategory, DdxDomain, ddx_categories, ddx_category, ddx_lanes};
+use oculum_core::{
+    Answers, DdxCategory, DdxDomain, DdxMatch, SeenBy, ddx_categories, ddx_category, ddx_lanes, ddx_match,
+};
 use oculum_vision::{AuraMode, ScenarioId};
 use rune::{Color, Cx, El, ScrollSpec, col, el, row};
 
@@ -36,14 +38,17 @@ fn tri_btn(label: &'static str, active: bool, on_press: impl Fn(&mut AppState) +
         .on_press(move |s: &mut AppState| on_press(s))
 }
 
-/// Which lane of the visual tree the current triage answers point to.
-pub fn current_lane(eye: u8, time: u8, _sign: u8) -> Option<usize> {
-    match (eye, time) {
-        (0, 0) => Some(0),
-        (0, 1) => Some(1),
-        (1, _) => Some(2),
-        _ => None,
-    }
+/// What the reader's three answers point to.
+fn reading(s: &AppState) -> Option<DdxMatch> {
+    ddx_match(Answers {
+        seen_by: match s.ddx_eye {
+            0 => SeenBy::OneEye,
+            1 => SeenBy::SameSide,
+            _ => SeenBy::Unsure,
+        },
+        brief: s.ddx_time == 0,
+        positive: s.ddx_sign == 0,
+    })
 }
 
 fn eye_label(v: u8) -> &'static str {
@@ -76,7 +81,6 @@ fn ddx_left(s: &AppState, m: &Metrics) -> El {
     if !m.left_open {
         return panel_rail(m.left_rail_x(), 8.0, "Open triage questions", true);
     }
-    let lane = current_lane(s.ddx_eye, s.ddx_time, s.ddx_sign);
     let question_block = |step: &'static str, q: &'static str, choices: El, current: &'static str| {
         col()
             .w_full()
@@ -114,7 +118,7 @@ fn ddx_left(s: &AppState, m: &Metrics) -> El {
                 .child(section_title("Start with the episode")),
         )
         .child(para(
-            "Answer three simple questions about ONE episode or visual symptom. The tree highlights the matching pattern and the mechanistic areas that deserve attention.",
+            "Answer three simple questions about ONE episode or visual symptom. Below them you see what the pattern suggests, and the tree highlights the branch that fits.",
             9.4,
             MUTED,
         ))
@@ -155,19 +159,24 @@ fn ddx_left(s: &AppState, m: &Metrics) -> El {
                 .w_full()
                 .gap(4.0)
                 .child(block_title("MATCHING PATTERN"))
-                .child(match lane.and_then(|i| ddx_lanes().get(i)) {
-                    Some(l) => {
+                .child(match reading(s) {
+                    Some(m) => {
+                        let c = if m.urgent { RED } else { ACCENT_INK };
                         col()
                             .w_full()
                             .gap(3.0)
                             .padding(7.0)
                             .radius(2.0)
-                            .fill(hexc(l.color, ACCENT).alpha(0.10))
-                            .border(1.0, hexc(l.color, ACCENT).alpha(0.45))
-                            .child(txt(format!("{}  {}", l.step, l.title), 11.0, 650.0, hexc(l.color, ACCENT)).w_full().wrap())
-                            .child(para(l.summary, 11.0, PANEL_TEXT))
+                            .fill(c.alpha(0.08))
+                            .border(1.0, c.alpha(0.45))
+                            .child(txt(m.title, 11.0, 650.0, c).w_full().wrap())
+                            .child(para(m.text, 11.0, PANEL_TEXT))
+                            .child(txt(match m.lane.and_then(|i| ddx_lanes().get(i)) {
+                                Some(l) => format!("Branch {} of the tree", l.step),
+                                None => "Outside the three branches of this case".to_string(),
+                            }, 10.5, 600.0, MUTED).w_full().wrap())
                     }
-                    None => note("Pick the eye pattern that fits the episode — or compare all three lanes in the tree.", MUTED),
+                    None => note("No reading for these answers.", MUTED),
                 }),
         )
         .child(
@@ -327,7 +336,7 @@ fn category_card(cat: &'static DdxCategory, active: bool) -> El {
 
 fn ddx_stage(s: &AppState, m: &Metrics) -> El {
     let cw = m.center_w;
-    let lane = current_lane(s.ddx_eye, s.ddx_time, s.ddx_sign);
+    let lane = reading(s).and_then(|m| m.lane);
     let wide = cw >= 620.0;
     let mut root = col()
         .w_full()
@@ -371,7 +380,7 @@ fn ddx_stage(s: &AppState, m: &Metrics) -> El {
                 Some(0) => "lane A · episodic monocular",
                 Some(1) => "lane B · fixed monocular",
                 Some(2) => "lane C · homonymous",
-                _ => "choose eye pattern",
+                _ => "none of the three",
             },
             ACCENT_INK,
         )),

@@ -21,8 +21,8 @@ pub use case::{
     RedFlag, TimelineCategory, TimelineEvent, dossier,
 };
 pub use ddx::{
-    DdxCategory, DdxDomain, DdxLane, FlashMechanism, ddx_categories, ddx_category, ddx_lanes,
-    flash_mechanism, flash_mechanisms,
+    Answers, DdxCategory, DdxDomain, DdxLane, DdxMatch, FlashMechanism, SeenBy, ddx_categories, ddx_category,
+    ddx_lanes, ddx_match, flash_mechanism, flash_mechanisms,
 };
 pub use dimensions::{
     AXIAL_LENGTH, CORNEA_APEX_Y, CORNEA_HALF_ANGLE, CORNEA_SAGITTA, D, LIMBUS_THETA, LIMBUS_Y,
