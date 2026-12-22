@@ -14,7 +14,7 @@ The beating heart of the blood-flow guide is built from BodyParts3D 4.0 (The Dat
 - Opening speed of the aortic cusps 21 cm/s. Leyh RG, et al. *Circulation.* 1999;100:2153. doi:10.1161/01.cir.100.21.2153
 - Direction of twist: seen from the apex, the tip turns anticlockwise and the base clockwise. *Circ Cardiovasc Imaging.* 2015. doi:10.1161/circimaging.115.003029
 - Untwisting: about 37% before the mitral valve opens. *Am J Physiol Heart Circ Physiol.* 2010. doi:10.1152/ajpheart.00131.2010
-- The whole heart changes its volume by about 8% during a beat, because the atria fill while the ventricles empty. *Am J Physiol Heart Circ Physiol.* 2004. doi:10.1152/ajpheart.01125.2003
+- The whole heart changes its volume by only about 8% during a beat, because the atria fill while the ventricles empty. *Am J Physiol Heart Circ Physiol.* 2004. doi:10.1152/ajpheart.01125.2003
 - Oxygen saturation of mixed venous blood about 75%. Collins JA, et al. *Breathe.* 2015;11:194. PMC4666443
 - Red cells spend about 0.75 s in a lung capillary and are saturated after about 0.25 s. Wagner PD. *Respirology.* 2007. doi:10.1111/j.1440-1843.2007.01068.x
 - Course of the pulmonary trunk and its branches. *Anatomy, Thorax, Pulmonary Arteries*, StatPearls, NCBI Bookshelf NBK534812.
