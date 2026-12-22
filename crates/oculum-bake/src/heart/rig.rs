@@ -227,13 +227,15 @@ impl Rig {
         let (left, right) = (s.wall(HeartSide::Left), s.wall(HeartSide::Right));
         let (_, a, _) = self.axis[0];
         let (_, b, _) = self.axis[1];
-        let (dl, dr) = (left.base_descent_mm as f32, right.base_descent_mm as f32);
+        // This heart is a little shorter than the one the cycle was measured on.
+        let descent = |side: usize, long: f64| self.axis[side].2 * (1. - long as f32);
+        let (dl, dr) = (descent(0, left.ventricle.long), descent(1, right.ventricle.long));
         let c = s.contraction() as f32;
         let mut out = vec![("base-left", key(a * dl, None, None)), ("base-right", key(b * dr, None, None))];
         // Wall thickness at rest gives the outer radius; both change with the beat.
         let thin = 10f32;
         let rest = self.inner_radius + thin;
-        let grown = left.wall_mm as f32 / 9.5 * thin;
+        let grown = left.wall_mm as f32 / 8. * thin;
         for level in 0..3 {
             let fixed = level as f32 * 0.5;
             // The ring of the valve narrows little, the middle most.

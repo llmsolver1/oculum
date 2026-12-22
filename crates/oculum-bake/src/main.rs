@@ -31,13 +31,11 @@ fn colour(label: i16) -> Option<[u8; 3]> {
 }
 
 fn heart(body: &str, out: &str, only: Option<&str>) {
-    use oculum_scene::script::{Camera, Script, Step};
     let h = heart::parts::Heart::build(body);
-    let joints = vec![oculum_scene::Joint { key: "body".into(), parent: None, pivot: V3::ZERO }];
-    let camera = Camera { eye: v3(30., 10., 420.), target: v3(6., 6., 0.), fov: 26., up: V3::Y };
-    let step = Step { key: "blood-cycle".into(), show: vec!["*".into()], camera, ..Default::default() };
-    let script = Script { schema: 1, scene: "heart.osc".into(), steps: vec![step] };
-    write(["heart", "heart", "beat"], joints, h.recipes(), vec![], &script, out, only);
+    let cycle = oculum_physiology::CardiacCycle::RESTING;
+    let rig = std::sync::Arc::new(heart::rig::Rig::build(&h, &cycle));
+    let (joints, script) = heart::steps::script(&h, &rig, &cycle);
+    write(["heart", "heart", "beat"], joints, h.recipes(&rig), vec![], &script, out, only);
 }
 
 /// Slices through every closed solid of the heart, to see how they fit.

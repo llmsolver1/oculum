@@ -1,9 +1,11 @@
 //! Every part of the opened heart.
+use super::rig::Rig;
 use super::source::Source;
 use crate::cache;
 use crate::emit::{Recipe, Tie};
 use crate::field::{Bounds, Field, smax, smin};
 use crate::solid::Solid;
+use oculum_physiology::Valve;
 use oculum_scene::math::{V3, smooth, v3};
 use std::sync::Arc;
 
@@ -32,6 +34,17 @@ pub struct Heart {
     pub source: Source,
 }
 
+/// Name of a leaflet or cusp in the atlas.
+pub fn atlas_name(key: &str) -> &'static str {
+    LEAFLETS.iter().find(|l| l.0 == key).unwrap_or_else(|| panic!("{key}")).1
+}
+const LEAFLETS: [(&str, &str); 11] = [
+    ("mitral-anterior", "anterior-leaflet-of-mitral-valve"), ("mitral-posterior", "posterior-leaflet-of-mitral-valve"),
+    ("tricuspid-anterior", "anterior-leaflet-of-tricuspid-valve"), ("tricuspid-posterior", "posterior-leaflet-of-tricuspid-valve"), ("tricuspid-septal", "septal-leaflet-of-tricuspid-valve"),
+    ("aortic-front", "anterior-cusp-of-aortic-valve"), ("aortic-left", "left-posterior-cusp-of-aortic-valve"), ("aortic-right", "right-posterior-cusp-of-aortic-valve"),
+    ("pulmonary-left", "left-anterior-cusp-of-pulmonary-valve"), ("pulmonary-right", "right-anterior-cusp-of-pulmonary-valve"), ("pulmonary-back", "posterior-cusp-of-pulmonary-valve"),
+];
+
 fn solid(f: Field) -> Solid {
     Solid::from(f)
 }
@@ -45,6 +58,35 @@ pub fn window(p: V3) -> f32 {
     let z = 15. - 19. * left - 10. * smooth((p.y - 6.) / 14.) * smooth((p.x - 8.) / 14.);
     // The great vessels stay whole above their roots.
     z + 60. * smooth((p.y - 58.) / 10.)
+}
+
+/// A smooth curve through points with radii.
+fn smoothed(way: &[(V3, f32)]) -> Vec<(V3, f32)> {
+    let at = |i: isize| way[i.clamp(0, way.len() as isize - 1) as usize];
+    let mut out = vec![];
+    for i in 0..way.len() as isize - 1 {
+        let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        for k in 0..12 {
+            let t = k as f32 / 12.;
+            let f = |a: f32, b: f32, c: f32, d: f32| 0.5 * (2. * b + (c - a) * t + (2. * a - 5. * b + 4. * c - d) * t * t + (3. * b - a - 3. * c + d) * t * t * t);
+            out.push((v3(f(a.0.x, b.0.x, c.0.x, d.0.x), f(a.0.y, b.0.y, c.0.y, d.0.y), f(a.0.z, b.0.z, c.0.z, d.0.z)), f(a.1, b.1, c.1, d.1)));
+        }
+    }
+    out.push(way[way.len() - 1]);
+    out
+}
+/// Distance to the body around a way, and the direction of the way there.
+fn along(way: &[(V3, f32)], p: V3) -> (f32, V3) {
+    let mut best = (f32::MAX, V3::Y);
+    for w in way.windows(2) {
+        let ab = w[1].0 - w[0].0;
+        let t = ((p - w[0].0).dot(ab) / ab.dot(ab).max(1e-6)).clamp(0., 1.);
+        let d = (p - w[0].0 - ab * t).len() - (w[0].1 + (w[1].1 - w[0].1) * t);
+        if d < best.0 {
+            best = (d, ab.unit());
+        }
+    }
+    best
 }
 
 /// Folds of muscle that line the ventricles: height 0 to 1 at a point.
@@ -120,8 +162,55 @@ impl Heart {
         Heart { wall, lv, rv, la, ra, mitral, tricuspid, aortic, pulmonary, apex, source: s }
     }
 
-    pub fn recipes(&self) -> Vec<Recipe> {
-        let still = |_: V3| -> Tie { ([0; 4], [1., 0., 0., 0.]) };
+    /// The stream of blood through each side: a body along the way it takes, thinner than the
+    /// chambers so that walls and valves stay in view.
+    fn blood(&self, rig: &Arc<Rig>) -> Vec<Recipe> {
+        let middle = |s: &Solid| (s.b.min + s.b.max) * 0.5;
+        let get = |n: &str| solid(self.source.field(n, 0.6, 0.7));
+        let (ao, pt, svc, ivc) = (get("ascending-aorta"), get("pulmonary-trunk"), get("superior-vena-cava"), get("inferior-vena-cava"));
+        // Middle of a tube at a height.
+        let centre = |s: &Solid, y: f32| -> V3 {
+            let (mut c, mut n) = (V3::ZERO, 0.);
+            for i in 0..=(s.b.max.x - s.b.min.x) as usize {
+                for k in 0..=(s.b.max.z - s.b.min.z) as usize {
+                    let p = v3(s.b.min.x + i as f32, y, s.b.min.z + k as f32);
+                    if s.at(p) < 0. {
+                        c = c + p;
+                        n += 1.;
+                    }
+                }
+            }
+            assert!(n > 0., "the tube has no section at {y}");
+            c * (1. / n)
+        };
+        let (m, t, a, p) = (self.mitral, self.tricuspid, self.aortic, self.pulmonary);
+        let (lv, rv) = (m.at.lerp(self.apex[0], 0.62), t.at.lerp(self.apex[1], 0.58));
+        let (la, ra) = (middle(&self.la), middle(&self.ra));
+        let svc_top = centre(&svc, svc.b.min.y + 24.);
+        let ivc_low = centre(&ivc, -62.);
+        // Key, side, material, way with radii.
+        let ways: Vec<(&str, usize, &'static str, Vec<(V3, f32)>)> = vec![
+            ("blood-right-in", 1, "blood-venous", vec![(svc_top, 7.), (centre(&svc, svc.b.min.y + 3.), 7.5), (ra, 12.), (t.at - t.out * 3., 10.), (t.at + t.out * 14., 8.5), (rv, 11.)]),
+            ("blood-right-cava", 1, "blood-venous", vec![(ivc_low, 8.), (centre(&ivc, ivc.b.max.y - 3.), 8.5), (ra, 11.)]),
+            ("blood-right-out", 1, "blood-venous", vec![(rv, 10.5), (p.at - p.out * 26., 9.), (p.at - p.out * 6., 9.), (p.at + p.out * 8., 10.), (centre(&pt, p.at.y + 20.), 10.), (centre(&pt, pt.b.max.y - 9.), 7.5)]),
+            ("blood-left-in", 0, "blood-arterial", vec![(la + V3::X * 16., 7.), (la, 11.), (m.at - m.out * 3., 9.5), (m.at + m.out * 14., 8.), (lv, 11.)]),
+            ("blood-left-out", 0, "blood-arterial", vec![(lv, 10.5), (a.at - a.out * 22., 8.5), (a.at - a.out * 5., 8.5), (a.at + a.out * 9., 9.5), (centre(&ao, a.at.y + 24.), 10.), (centre(&ao, ao.b.max.y - 4.), 10.)]),
+        ];
+        let rooms = [Solid::all([&self.la, &self.lv, &ao].map(Clone::clone)), Solid::all([&self.ra, &self.rv, &pt, &svc, &ivc].map(Clone::clone))];
+        ways.into_iter().map(|(key, side, material, way)| {
+            let way = Arc::new(smoothed(&way));
+            let b = way.iter().fold(Bounds::new(way[0].0, way[0].0), |b, w| b.union(Bounds::new(w.0, w.0))).grow(15.);
+            let (path, room) = (way.clone(), rooms[side].clone());
+            // Away from the wall by 2 mm; inside a valve ring the necks narrow it further.
+            let body = Solid::new(b, move |q| smax(along(&path, q).0, room.at(q) + 2., 2.5)).baked(0.7);
+            let (path, r) = (way, rig.clone());
+            Recipe::new(key, material, body, move |q| r.blood(side, q)).fine(0.8, 0.05).bends(4.).along(move |q| along(&path, q).1)
+        }).collect()
+    }
+
+    pub fn recipes(&self, rig: &Arc<Rig>) -> Vec<Recipe> {
+        let muscle_tie = || { let r = rig.clone(); move |p: V3| r.ventricle(p) };
+        let vessel_tie = |v: Valve| { let r = rig.clone(); move |p: V3| r.vessel(v, p) };
         let get = |n: &str, h: f32, soft: f32| solid(self.source.field(n, h, soft));
         let opened = |s: Solid| { let f = s.clone(); Solid::new(s.b, move |p| f.at(p).max(p.z - window(p))) };
         let mut out: Vec<Recipe> = vec![];
@@ -152,43 +241,45 @@ impl Heart {
         let (l, r) = (self.lv.clone(), self.rv.clone());
         // Papillary muscles are never cut: the cords that hold the leaflets end in them.
         let kept = { let (m, pap) = (opened(muscle), papillary); Solid::new(m.b, move |p| m.at(p).min(pap.at(p))) };
-        out.push(Recipe::new("ventricles", "epicardium", kept, still).fine(0.8, 0.05).bends(5.).from(BP3D)
+        out.push(Recipe::new("ventricles", "epicardium", kept, muscle_tie()).fine(0.8, 0.05).bends(5.).from(BP3D)
             .split("cut", "myocardium", move |p| whole.at(p) < -0.25 && (p.z - window(p)).abs() < 0.8)
             .split("inside", "endocardium", move |p| l.at(p).min(r.at(p)) < 1.4));
 
         // ---- atria
-        for (key, name, cavity) in [("left-atrium", "wall-of-left-atrium", &self.la), ("right-atrium", "wall-of-right-atrium", &self.ra)] {
+        for (side, key, name, cavity) in [(0, "left-atrium", "wall-of-left-atrium", &self.la), (1, "right-atrium", "wall-of-right-atrium", &self.ra)] {
+            let r = rig.clone();
             let w = get(name, 0.6, 0.5);
             let (whole, c) = (w.clone(), cavity.clone());
-            out.push(Recipe::new(key, "epicardium", opened(w), still).fine(0.7, 0.05).bends(5.).from(BP3D)
+            out.push(Recipe::new(key, "epicardium", opened(w), move |p| r.atrium(side, p)).fine(0.7, 0.05).bends(5.).from(BP3D)
                 .split("cut", "myocardium", move |p| whole.at(p) < -0.22)
                 .split("inside", "endocardium", move |p| c.at(p) < 1.3));
         }
 
         // ---- great vessels: the atlas gives solid tubes, so their walls are made here
-        for (key, name, material, wall) in [
-            ("aorta", "ascending-aorta", "aorta-wall", 2.2), ("aortic-arch", "arch-of-aorta", "aorta-wall", 2.2),
-            ("pulmonary-trunk", "pulmonary-trunk", "aorta-wall", 1.8),
-            ("superior-vena-cava", "superior-vena-cava", "vein", 1.4), ("inferior-vena-cava", "inferior-vena-cava", "vein", 1.4),
+        for (key, name, material, wall, valve) in [
+            ("aorta", "ascending-aorta", "aorta-wall", 2.2, Valve::Aortic), ("aortic-arch", "arch-of-aorta", "aorta-wall", 2.2, Valve::Aortic),
+            ("pulmonary-trunk", "pulmonary-trunk", "aorta-wall", 1.8, Valve::Pulmonary),
+            
         ] {
             let tube = get(name, 0.6, 0.7);
             let t = tube.clone();
             // Open at both ends: the lumen of the tube goes on through its caps.
             let hollow = Solid::new(tube.b, move |q| smax(t.at(q), -(t.at(q) + wall), 0.3).max(-78. - q.y).max(q.y - 104.));
-            out.push(Recipe::new(key, material, opened(hollow), still).fine(0.7, 0.04).bends(5.).from(BP3D));
+            out.push(Recipe::new(key, material, opened(hollow), vessel_tie(valve)).fine(0.7, 0.04).bends(5.).from(BP3D));
+        }
+
+        for (key, name) in [("superior-vena-cava", "superior-vena-cava"), ("inferior-vena-cava", "inferior-vena-cava")] {
+            let tube = get(name, 0.6, 0.7);
+            let hollow = Solid::new(tube.b, { let t = tube.clone(); move |q| smax(t.at(q), -(t.at(q) + 1.4), 0.3).max(-78. - q.y).max(q.y - 104.) });
+            out.push(Recipe::new(key, "vein", opened(hollow), |_| ([0; 4], [1., 0., 0., 0.])).fine(0.7, 0.04).bends(5.).from(BP3D));
         }
 
         // ---- valves
-        for (key, name) in [
-            ("mitral-anterior", "anterior-leaflet-of-mitral-valve"), ("mitral-posterior", "posterior-leaflet-of-mitral-valve"),
-            ("tricuspid-anterior", "anterior-leaflet-of-tricuspid-valve"), ("tricuspid-posterior", "posterior-leaflet-of-tricuspid-valve"), ("tricuspid-septal", "septal-leaflet-of-tricuspid-valve"),
-            ("aortic-front", "anterior-cusp-of-aortic-valve"), ("aortic-left", "left-posterior-cusp-of-aortic-valve"), ("aortic-right", "right-posterior-cusp-of-aortic-valve"),
-            ("pulmonary-left", "left-anterior-cusp-of-pulmonary-valve"), ("pulmonary-right", "right-anterior-cusp-of-pulmonary-valve"), ("pulmonary-back", "posterior-cusp-of-pulmonary-valve"),
-        ] {
+        for (key, name) in LEAFLETS {
             // Some cords are thinner than a cell; 0.18 mm more keeps them whole.
             let f = solid(self.source.field_of(&format!("{name}-fine"), name, 0.24, 0.1));
-            let b = f.b.grow(0.3);
-            out.push(Recipe::new(key, "valve-leaflet", Solid::new(b, move |p| f.at(p) - 0.18), still).fine(0.26, 0.03).bends(2.5).from(BP3D));
+            let (b, r) = (f.b.grow(0.3), rig.clone());
+            out.push(Recipe::new(key, "valve-leaflet", Solid::new(b, move |p| f.at(p) - 0.18), move |p| r.flap(key, p)).fine(0.26, 0.03).bends(2.5).from(BP3D));
         }
 
         // ---- coronary vessels, cut where the wall is cut
@@ -210,11 +301,10 @@ impl Heart {
             solid(f)
         };
         let whole = fat.clone();
-        out.push(Recipe::new("epicardial-fat", "epicardial-fat", opened(fat), still).fine(0.9, 0.07).bends(6.).from(BP3D).split("cut", "epicardial-fat", move |p| whole.at(p) < -0.3));
-        out.push(Recipe::new("coronary-arteries", "artery", opened(arteries), still).fine(0.45, 0.04).bends(5.).from(BP3D));
-        out.push(Recipe::new("coronary-veins", "vein", opened(veins), still).fine(0.5, 0.05).bends(5.).from(BP3D));
-        let _ = Bounds::new;
-        let _: Option<Arc<Field>> = None;
+        out.push(Recipe::new("epicardial-fat", "epicardial-fat", opened(fat), muscle_tie()).fine(0.9, 0.07).bends(6.).from(BP3D).split("cut", "epicardial-fat", move |p| whole.at(p) < -0.3));
+        out.push(Recipe::new("coronary-arteries", "artery", opened(arteries), muscle_tie()).fine(0.45, 0.04).bends(5.).from(BP3D));
+        out.push(Recipe::new("coronary-veins", "vein", opened(veins), muscle_tie()).fine(0.5, 0.05).bends(5.).from(BP3D));
+        out.extend(self.blood(rig));
         out
     }
 }
