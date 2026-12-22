@@ -33,18 +33,15 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub source: String,
+    pub layer: usize,
+    /// Replaces the name of the dataset in the catalogue.
+    pub concept: Option<String>,
 }
 
-impl Row {
-    fn extra(&self) -> bool {
-        self.id.starts_with("ZA-X-")
-    }
-
-    fn layer(&self) -> Result<usize> {
-        // ZA-<layer>-<n>, or ZA-X-<layer>-<n> for the extras.
-        let at = if self.extra() { 2 } else { 1 };
-        Ok(self.id.split('-').nth(at).ok_or("bad part id")?.parse()?)
-    }
+/// ZA-<layer>-<n>, or ZA-X-<layer>-<n> for the extras.
+fn layer_of(id: &str) -> Result<usize> {
+    let at = if id.starts_with("ZA-X-") { 2 } else { 1 };
+    Ok(id.split('-').nth(at).ok_or("bad part id")?.parse()?)
 }
 
 pub fn table(path: &Path) -> Result<Vec<Row>> {
@@ -60,6 +57,8 @@ pub fn table(path: &Path) -> Result<Vec<Row>> {
                 id: id.into(),
                 name: name.into(),
                 source: source.into(),
+                layer: layer_of(id)?,
+                concept: None,
             })
         })
         .collect()
@@ -79,8 +78,8 @@ fn body(made: &Made, lit: bool) -> (Tri, Tri) {
         for l in &made.lines {
             let widest = l.points.iter().map(|p| p.radius).fold(0.0, f64::max);
             let detail = curve::Detail {
-                // Small vessels need a tighter limit to stay round.
-                error: error.min(widest * 0.07),
+                // Small vessels need a tighter limit to stay round, down to 20 micrometres.
+                error: error.min((widest * 0.12).max(0.000_02)),
                 min_sides: 6,
                 max_sides: 28,
             };
@@ -212,7 +211,7 @@ fn grid(x: f64) -> f64 {
 }
 
 pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
-    let layer = row.layer()?;
+    let layer = row.layer;
     let (coarse, fine) = body(&made, crate::heart::drawn(&row.id));
     let mut mesh = shade(&coarse, &fine, CREASE);
     let off = {
@@ -236,7 +235,7 @@ pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
         part: Part {
             id: row.id.clone(),
             name: row.name.clone(),
-            concept_id: concept.into(),
+            concept_id: row.concept.clone().unwrap_or_else(|| concept.into()),
             bounds: [b.lo, b.hi],
             layer,
             vertex_count: mesh.pos.len(),
@@ -315,14 +314,19 @@ fn renumber(path: &Path, vertices: usize, first: usize) -> Result<()> {
 
 /// Part of the cache key. Raise it when the geometry code changes.
 const VERSION: u32 = 1;
+/// The same for vessels, nerves and ducts, which are tessellated from their centre lines.
+const TUBES: u32 = 2;
 
 /// Finished parts by recipe, so a rebuild only repeats what changed. The folder is optional.
 struct Cache(Option<std::path::PathBuf>);
 
 impl Cache {
-    fn path(&self, row: &Row, heart: bool) -> Option<std::path::PathBuf> {
+    fn path(&self, row: &Row, heart: bool, tube: bool) -> Option<std::path::PathBuf> {
         use sha2::{Digest, Sha256};
-        let key = format!("{VERSION}|{}|{}|{}|{heart}", row.id, row.name, row.source);
+        let mut key = format!("{VERSION}|{}|{}|{}|{heart}", row.id, row.name, row.source);
+        if tube {
+            key.push_str(&format!("|{TUBES}"));
+        }
         let hash: String = Sha256::digest(key)[..10]
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -330,13 +334,13 @@ impl Cache {
         Some(self.0.as_ref()?.join(format!("{hash}.json.gz")))
     }
 
-    fn get(&self, row: &Row, heart: bool) -> Option<Ready> {
-        let data = fs::read(self.path(row, heart)?).ok()?;
+    fn get(&self, row: &Row, heart: bool, tube: bool) -> Option<Ready> {
+        let data = fs::read(self.path(row, heart, tube)?).ok()?;
         serde_json::from_slice(&gunzip(&data).ok()?).ok()
     }
 
-    fn put(&self, row: &Row, heart: bool, ready: &Ready) -> Result<()> {
-        if let Some(path) = self.path(row, heart) {
+    fn put(&self, row: &Row, heart: bool, tube: bool, ready: &Ready) -> Result<()> {
+        if let Some(path) = self.path(row, heart, tube) {
             let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
             e.write_all(&serde_json::to_vec(ready)?)?;
             fs::write(path, e.finish()?)?;
@@ -403,11 +407,12 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
         let name = r.source.strip_prefix("object ").unwrap_or("");
         let heart =
             hearts.contains(name.split("; ").next().unwrap_or("")) || r.id.starts_with("ZA-5-");
-        if let Some(done) = cache.get(r, heart) {
+        let tube = library.is_curve(name.split("; ").next().unwrap_or(""));
+        if let Some(done) = cache.get(r, heart, tube) {
             return Ok(done);
         }
         let ready = finish(r, library.make(&r.source)?, heart)?;
-        cache.put(r, heart, &ready)?;
+        cache.put(r, heart, tube, &ready)?;
         Ok(ready)
     };
     let results: Vec<(&Row, Result<Ready>)> = rows
@@ -427,12 +432,33 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
 
 pub fn run(from: &Sources, parts: &Path, web: &Path, report: &Path) -> Result<()> {
     let rows = table(parts)?;
-    let (mut ready, failed) = make_all(from, &rows)?;
     let anatomy = web.join("anatomy");
-    let base = shipped::catalogue(&anatomy.join("catalog.json"))?.len();
+    // The base layers are BodyParts3D as published. Their catalogue keeps its names and systems.
+    let mut whole: Value = serde_json::from_slice(&fs::read(anatomy.join("catalog.json"))?)?;
+    let old: Vec<Part> = serde_json::from_value(whole["parts"].take())?;
+    let base = old.len();
+    let mut all: Vec<Row> = old
+        .iter()
+        .map(|p| Row {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            source: format!("bp3d {}", p.id),
+            layer: p.layer,
+            concept: Some(p.concept_id.clone()),
+        })
+        .collect();
+    all.extend(rows);
+    let (mut plain, failed) = make_all(from, &all)?;
+    let mut ready = plain.split_off(plain.partition_point(|r| !r.part.id.starts_with("ZA-")));
+    if plain.len() != base {
+        return Err(format!("a base part failed:\n{failed}").into());
+    }
     let light = crate::heart::bake(&ready);
     // The table lists the detail parts first, then the extras.
     let mut extras = ready.split_off(ready.partition_point(|r| !r.part.id.starts_with("ZA-X-")));
+    write_layers(&mut plain, &light, 0, 0, web)?;
+    whole["parts"] = serde_json::to_value(plain.iter().map(|r| &r.part).collect::<Vec<_>>())?;
+    fs::write(anatomy.join("catalog.json"), serde_json::to_vec(&whole)?)?;
     write_layers(&mut ready, &light, base, 1, web)?;
     crate::fibres::write(&ready, base, &anatomy.join("detail/fibres.bin"))?;
     let eye = shipped::catalogue(&anatomy.join("mr-eye.json"))?;
@@ -478,13 +504,13 @@ fn write_layers(
     source: usize,
     web: &Path,
 ) -> Result<()> {
-    let folder = if source == 1 { "detail" } else { "extras" };
+    let folder = ["", "detail/", "", "extras/"][source];
     let detail = &web.join("anatomy").join(folder);
     let manifest = web.join("packs/geometry/models.json");
     let mut doc: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     let models = doc["sources"][source]["models"]
         .as_array_mut()
-        .ok_or("the detail source is the second one, the extras are the fourth")?;
+        .ok_or("sources: base, detail, MR eye, extras")?;
     for m in models.iter_mut() {
         let layer = m["layer"].as_u64().ok_or("no layer")? as usize;
         let name = layer_name(layer);
@@ -514,7 +540,8 @@ fn write_layers(
         for f in fs::read_dir(detail)? {
             let path = f?.path();
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            let ours = stem == name || stem.strip_prefix(name).is_some_and(|r| r.starts_with('-'));
+            let ours = stem == name
+                || source == 1 && stem.strip_prefix(name).is_some_and(|r| r.starts_with('-'));
             if ours
                 && matches!(
                     path.extension().and_then(|e| e.to_str()),
@@ -548,7 +575,7 @@ fn write_layers(
             );
             fs::write(detail.join(&file), data)?;
             let mut entry = json!({
-                "file": format!("{folder}/{file}"),
+                "file": format!("{folder}{file}"),
                 "region": region,
                 "priority": priority(layer, region),
             });
@@ -563,7 +590,7 @@ fn write_layers(
                     .collect();
                 let file = file.replace(".mesh", ".surface");
                 fs::write(detail.join(&file), gzip(&data)?)?;
-                entry["surface"] = format!("{folder}/{file}").into();
+                entry["surface"] = format!("{folder}{file}").into();
             }
             files.push(entry);
         }

@@ -38,7 +38,7 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// Cosine-weighted directions around +Z (Fibonacci spiral).
-fn hemisphere(n: usize) -> Vec<V3> {
+pub fn hemisphere(n: usize) -> Vec<V3> {
     let turn = std::f64::consts::PI * (3.0 - 5f64.sqrt());
     (0..n)
         .map(|i| {
@@ -49,7 +49,7 @@ fn hemisphere(n: usize) -> Vec<V3> {
         .collect()
 }
 
-fn around(n: V3, d: V3) -> V3 {
+pub fn around(n: V3, d: V3) -> V3 {
     let s = if n[2] >= 0.0 { 1.0 } else { -1.0 };
     let a = -1.0 / (s + n[2]);
     let b = n[0] * n[1] * a;

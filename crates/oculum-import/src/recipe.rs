@@ -4,6 +4,7 @@
 //! - `object <name> + ...`: Z-Anatomy objects. `bp3d <id> + ...`: BodyParts3D parts.
 //! - `hra <node> + ...`: parts of the HuBMAP female, registered on our pelvis.
 //! - `segment <lobe>; <material>[; <own bronchus>; <other bronchus>]`: a lung segment.
+//! - `skin <name>`: an area of the dermatome or nerve territory map.
 //! - `contact <bone>; <muscle>`: the bone surface a muscle touches.
 //! - steps: `tag muscle|tendon`, `above|below <y>`, `over|under <a> <b> <c> <d>` (plane
 //!   ax+by+cz against d), `left`, `right`, `mirror`, `span <from> <to>` (share of a curve's length),
@@ -11,9 +12,10 @@
 //!   that object), `lift <object> + ...` (raise a vessel that dips into those walls).
 //!   Units are metres in the app's frame.
 use crate::{
-    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, hra, poly, tri::Tri,
+    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, hra, poly, skin,
+    tri::Tri,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::OnceLock};
 
 pub const TENDON: u8 = 1;
 /// Faces more than this apart form a real edge.
@@ -23,6 +25,7 @@ pub struct Library<'a> {
     objects: HashMap<&'a str, &'a Object<'a>>,
     bp3d: &'a Archive,
     hra: hra::Atlas,
+    maps: OnceLock<std::result::Result<skin::Maps, String>>,
 }
 
 pub struct Made {
@@ -42,6 +45,7 @@ impl<'a> Library<'a> {
             objects: objects.iter().map(|o| (o.name.as_str(), o)).collect(),
             bp3d,
             hra,
+            maps: OnceLock::new(),
         };
         // Bone on bone: the female organs then sit in our pelvis.
         let mut ours = library.mesh("Hip bone.l")?;
@@ -58,6 +62,12 @@ impl<'a> Library<'a> {
         );
         library.hra.place = place;
         Ok(library)
+    }
+
+    pub fn is_curve(&self, name: &str) -> bool {
+        self.objects
+            .get(name)
+            .is_some_and(|o| o.kind == Kind::Curve)
     }
 
     fn object(&self, name: &str) -> Result<&Object<'a>> {
@@ -109,6 +119,13 @@ impl<'a> Library<'a> {
                 solid
             }
             "bp3d" => self.bones(name)?,
+            "skin" => {
+                let maps = self.maps.get_or_init(|| {
+                    let skin = self.bones("FJ2810").map_err(|e| e.to_string())?;
+                    skin::Maps::new(&skin).map_err(|e| e.to_string())
+                });
+                maps.as_ref().map_err(Clone::clone)?.area(name)?
+            }
             "hra" => {
                 let mut t = Tri::default();
                 for n in name.split(" + ") {
@@ -325,14 +342,26 @@ pub fn to_tri(p: &poly::Poly, tag: impl Fn(u16) -> u8) -> Tri {
 
 /// Keep the side where n·p > d and close the cut.
 fn cut(mesh: &Tri, n: V3, d: f64) -> Tri {
-    let side: Vec<f64> = mesh
-        .pos
+    let side: Vec<f64> = mesh.pos.iter().map(|p| dot(*p, n) - d).collect();
+    let (mut out, open) = split(mesh, &side);
+    close(&mut out, open, n);
+    out.drop_unused();
+    out
+}
+
+/// Keep the part where the value per vertex is positive. The new border stays open.
+pub fn clip(mesh: &Tri, side: &[f64]) -> Tri {
+    let (mut out, _) = split(mesh, side);
+    out.drop_unused();
+    out
+}
+
+/// The kept triangles, and the new border as next vertex by vertex, against the faces.
+fn split(mesh: &Tri, side: &[f64]) -> (Tri, HashMap<u32, u32>) {
+    // Never exactly on the border, so every crossing is a clean edge.
+    let side: Vec<f64> = side
         .iter()
-        .map(|p| {
-            let s = dot(*p, n) - d;
-            // Never exactly on the plane, so every crossing is a clean edge.
-            if s.abs() < 1e-9 { 1e-9 } else { s }
-        })
+        .map(|s| if s.abs() < 1e-9 { 1e-9 } else { *s })
         .collect();
     let mut out = Tri {
         pos: mesh.pos.clone(),
@@ -371,6 +400,10 @@ fn cut(mesh: &Tri, n: V3, d: f64) -> Tri {
             open.insert(b, a); // The cap runs against the face.
         }
     }
+    (out, open)
+}
+
+fn close(out: &mut Tri, mut open: HashMap<u32, u32>, n: V3) {
     // Nested outlines are the two sides of a wall: leave those open.
     let mut loops = vec![];
     while let Some(&start) = open.keys().min() {
@@ -411,8 +444,6 @@ fn cut(mesh: &Tri, n: V3, d: f64) -> Tri {
         poly::triangulate(&out.pos, &ring, &mut out.tris);
         out.tag.extend(vec![0; out.tris.len() - before]);
     }
-    out.drop_unused();
-    out
 }
 
 /// Pull the open rim nearest to `target` onto it, slightly inside, and spread the shift over

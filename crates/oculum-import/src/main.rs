@@ -1,6 +1,7 @@
 //! Builds the shipped body meshes from the original open datasets.
 mod atlas;
 mod blend;
+mod blocks;
 mod bp3d;
 mod bvh;
 mod check;
@@ -12,14 +13,17 @@ mod field;
 mod geom;
 mod heart;
 mod hra;
+mod landmarks;
 mod manifest;
 mod pack;
 mod poly;
 mod recipe;
 mod render;
 mod shipped;
+mod skin;
 mod survey;
 mod tri;
+mod voxels;
 
 use blend::{Blend, Result};
 use geom::{V3, lerp};
@@ -32,6 +36,9 @@ const USAGE: &str = "usage:
   oculum-import try <Startup.blend> <bp3d.zip> <hra-female.glb> <id,id,...>
   oculum-import check <apps/web>
   oculum-import survey <apps/web>
+  oculum-import voxels <apps/web>
+  oculum-import landmarks <apps/web> <anchors.rs>
+  oculum-import blocks <apps/web> <manifest.rs>
   oculum-import manifest <apps/web>
   oculum-import view <Startup.blend|bp3d.zip|apps/web> <a|b|c> <x,y,z,half> <yaw,pitch> <out.png>";
 
@@ -58,7 +65,21 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
     let mut found = vec![];
     let mut packed = vec![];
     // In a packed folder a term can also be `layer:<n>`.
-    if Path::new(file).is_dir() {
+    if file.ends_with(".zip") && ["dermatome", "territory"].contains(&terms[0]) {
+        let a = bp3d::Archive::open(Path::new(file))?;
+        let skin = recipe::to_tri(&a.mesh("FJ2810")?, |_| 0);
+        for (name, t) in skin::Maps::new(&skin)?.all(terms[0])? {
+            let faces: Vec<Vec<u32>> = t.tris.iter().map(|t| t.to_vec()).collect();
+            let p = poly::Poly {
+                smooth: vec![true; faces.len()],
+                mat: vec![0; faces.len()],
+                faces,
+                pos: t.pos,
+                ..Default::default()
+            };
+            found.push((name, String::new(), p));
+        }
+    } else if Path::new(file).is_dir() {
         for i in survey::parts(Path::new(file), true)? {
             let layer = format!("layer:{}", i.layer);
             if i.part.id.starts_with("ZA-X") || !i.part.id.starts_with("ZA-") {
@@ -193,6 +214,9 @@ fn main() -> Result<()> {
             survey::run(Path::new(web))?;
             manifest::run(Path::new(web))
         }
+        ["voxels", web] => voxels::run(Path::new(web)),
+        ["landmarks", web, table] => landmarks::run(Path::new(web), Path::new(table)),
+        ["blocks", web, out] => blocks::run(Path::new(web), Path::new(out)),
         ["manifest", web] => manifest::run(Path::new(web)),
         ["view", file, terms, at, turn, out] => view(file, terms, at, turn, out),
         _ => Err(USAGE.into()),
