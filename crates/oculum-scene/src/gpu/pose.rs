@@ -1,6 +1,6 @@
 //! Skinning, bounds, camera and light set-up on the CPU. `scene.wgsl` repeats `blend` exactly.
 use crate::format::{Scene, VERTEX_BYTES};
-use crate::math::{Affine, Quat, Rigid, Stretch, V3, v3};
+use crate::math::{Affine, Quat, Rigid, Stretch, V3, oct_decode, v3};
 
 /// Rotation, then the dual part that carries the translation: `[x, y, z, w]` each.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +86,8 @@ pub struct Reach {
     /// The four joints with the most weight in the part, heaviest first. Repeats when there are
     /// fewer.
     pub top: [u8; 4],
+    /// The direction most fibres of the part share; zero when they turn too much to have one.
+    pub axis: V3,
 }
 pub fn reach(scene: &Scene, part: usize) -> Reach {
     let part = &scene.parts[part];
@@ -108,7 +110,28 @@ pub fn reach(scene: &Scene, part: usize) -> Reach {
     order.sort_by_key(|&j| std::cmp::Reverse(weight[j]));
     let top = std::array::from_fn(|i| order.get(i).or(order.first()).copied().unwrap_or(0) as u8);
     let joints = (0..boxes.len()).filter(|&j| weight[j] > 0).map(|j| (j as u8, boxes[j].0, boxes[j].1)).collect();
-    Reach { joints, top }
+    Reach { joints, top, axis: fibre_axis(bytes) }
+}
+/// Main direction of the tangents, whichever way each one points: the strongest eigenvector of the
+/// sum of their squares.
+fn fibre_axis(bytes: &[u8]) -> V3 {
+    let mut sum = [V3::ZERO; 3];
+    let vertices = bytes.as_chunks::<VERTEX_BYTES>().0;
+    for v in vertices {
+        let at = |o: usize| i16::from_le_bytes([v[o], v[o + 1]]);
+        let t = oct_decode([at(12), at(14)]);
+        for (row, c) in sum.iter_mut().zip(t.arr()) {
+            *row = *row + t * c;
+        }
+    }
+    let through = |a: V3| v3(sum[0].dot(a), sum[1].dot(a), sum[2].dot(a));
+    let mut axis = sum.into_iter().max_by(|a, b| a.len().total_cmp(&b.len())).unwrap_or(V3::Y).unit();
+    for _ in 0..24 {
+        axis = through(axis).unit();
+    }
+    // Mean squared cosine between fibre and axis.
+    let shared = through(axis).dot(axis) / vertices.len().max(1) as f32;
+    if shared > 0.72 { axis } else { V3::ZERO }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -313,6 +336,26 @@ mod tests {
         assert!(close.half < all.half * 0.3, "zooming in sharpens the shadow");
         let nearer = apply(close.matrix, toward * 20.)[2];
         assert!(nearer < apply(close.matrix, V3::ZERO)[2], "depth grows away from the light");
+    }
+    #[test]
+    fn a_part_knows_the_way_its_fibres_run() {
+        let with = |tangent: &dyn Fn(f32) -> V3| {
+            let mut s = Scene::new("t");
+            s.joints.push(Joint::default());
+            let v: Vec<Vertex> = (0..90)
+                .map(|i| Vertex { pos: v3(i as f32, 0., 0.), tangent: tangent(i as f32 / 90.), ..Default::default() })
+                .collect();
+            s.push("p", 0, "modelled", &v, &(0..90).collect::<Vec<u32>>());
+            reach(&s, 0).axis
+        };
+        // A fan of 60° around y, with every other fibre pointing the other way.
+        let fan = with(&|u| {
+            let a = (u - 0.5) * 60f32.to_radians();
+            v3(a.sin(), a.cos(), 0.) * if (u * 90.) as i32 % 2 == 0 { 1. } else { -1. }
+        });
+        assert!(fan.dot(V3::Y).abs() > 0.999, "{fan:?}");
+        let ring = with(&|u| v3((u * 6.283).cos(), (u * 6.283).sin(), 0.));
+        assert_eq!(ring, V3::ZERO);
     }
     #[test]
     fn a_part_knows_which_joints_move_it() {

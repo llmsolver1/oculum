@@ -16,7 +16,7 @@ pub const HIDDEN: f32 = 0.004;
 pub const FAINT: f32 = 0.5;
 /// Parts from this opacity on take part in ambient occlusion, which cannot draw a part by halves.
 /// Their own share of it grows from zero here: see `near` in `lit.wgsl`.
-pub const FIRM: f32 = 0.9;
+pub const FIRM: f32 = 0.8;
 
 pub type Rect = [u32; 4];
 #[derive(Clone, Debug)]

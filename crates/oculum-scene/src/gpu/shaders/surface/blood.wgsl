@@ -7,7 +7,7 @@ struct Slide { a: f32, b: f32, wa: f32, wb: f32 };
 fn slide(r: Rest) -> Slide {
   // Neighbouring places jump back at different moments; the offset varies slowly, or it would
   // bend the pattern.
-  let phase = r.flow / FLOW_PERIOD + .22 * r.stagger;
+  let phase = r.flow / FLOW_PERIOD + .22 * dot(sin(r.p.zxy * vec3f(.021, .017, .026) + vec3f(0., 1.7, 4.1)), vec3f(.5));
   let a = fract(phase);
   let b = fract(phase + .5);
   let wa = 1. - abs(a * 2. - 1.);
