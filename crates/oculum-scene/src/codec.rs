@@ -39,7 +39,7 @@ fn word(v: &[u8], i: usize) -> u16 {
 /// Rounds packed vertices to what the file can hold, so that a scene survives a round trip.
 pub fn round(p: &Part, vertices: &mut [u8]) {
     let s = scale(p);
-    for v in vertices.chunks_exact_mut(VERTEX_BYTES) {
+    for v in vertices.as_chunks_mut::<VERTEX_BYTES>().0 {
         for (i, &s) in s.iter().enumerate() {
             let w = value(i, level(i, word(v, i), s), s);
             v[i * 2..i * 2 + 2].copy_from_slice(&w.to_le_bytes());
@@ -81,12 +81,12 @@ pub fn decode_vertices(parts: &[Part], rows: &[u8]) -> Option<Vec<u8>> {
     for p in parts {
         let s = scale(p);
         let range = p.first_vertex as usize..(p.first_vertex + p.vertices) as usize;
-        let part = &mut out[range.start * VERTEX_BYTES..range.end * VERTEX_BYTES];
+        let part = &mut out.as_chunks_mut::<VERTEX_BYTES>().0[range.clone()];
         // Row by row: this reads memory in order.
         for i in 0..8 {
             let (low, high) = (&rows[i * 2 * n..][range.clone()], &rows[(i * 2 + 1) * n..][range.clone()]);
             let mut last = 0u16;
-            for (v, (&l, &h)) in part.chunks_exact_mut(VERTEX_BYTES).zip(low.iter().zip(high)) {
+            for (v, (&l, &h)) in part.iter_mut().zip(low.iter().zip(high)) {
                 let z = u16::from_le_bytes([l, h]);
                 last = last.wrapping_add((z >> 1) ^ (z & 1).wrapping_neg());
                 v[i * 2..i * 2 + 2].copy_from_slice(&value(i, last, s[i]).to_le_bytes());
@@ -94,7 +94,7 @@ pub fn decode_vertices(parts: &[Part], rows: &[u8]) -> Option<Vec<u8>> {
         }
         for i in 0..11 {
             let mut last = 0u8;
-            for (v, &d) in part.chunks_exact_mut(VERTEX_BYTES).zip(&rows[(16 + i) * n..][range.clone()]) {
+            for (v, &d) in part.iter_mut().zip(&rows[(16 + i) * n..][range.clone()]) {
                 last = last.wrapping_add(d);
                 v[16 + i] = last;
             }
@@ -243,7 +243,7 @@ mod tests {
         }
         (((n + 1) * (n + 1)) as usize, t.concat())
     }
-    fn turned(t: &[u32]) -> [u32; 3] {
+    fn turned(t: &[u32; 3]) -> [u32; 3] {
         let k = (0..3).min_by_key(|&k| t[k]).unwrap();
         [t[k], t[(k + 1) % 3], t[(k + 2) % 3]]
     }
@@ -252,8 +252,8 @@ mod tests {
         let (n, t) = grid(20);
         let (new, old) = tidy(n, &t);
         assert_eq!(old.len(), n);
-        let mut a: Vec<_> = t.chunks_exact(3).map(turned).collect();
-        let mut b: Vec<_> = new.chunks_exact(3).map(|c| turned(&[old[c[0] as usize], old[c[1] as usize], old[c[2] as usize]])).collect();
+        let mut a: Vec<_> = t.as_chunks::<3>().0.iter().map(turned).collect();
+        let mut b: Vec<_> = new.as_chunks::<3>().0.iter().map(|c| turned(&c.map(|i| old[i as usize]))).collect();
         a.sort();
         b.sort();
         assert_eq!(a, b);
