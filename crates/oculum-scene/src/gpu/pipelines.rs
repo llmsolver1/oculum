@@ -13,6 +13,7 @@ pub const NORMAL: TextureFormat = TextureFormat::Rgb10a2Unorm;
 pub const CONTACT: TextureFormat = TextureFormat::R8Unorm;
 pub const IDS: TextureFormat = TextureFormat::Rg32Uint;
 pub const OUTPUT: TextureFormat = TextureFormat::Rgba8Unorm;
+pub const DISTANCE: TextureFormat = TextureFormat::R32Float;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Post {
@@ -26,6 +27,7 @@ pub enum Post {
     Gather,
     Present,
     PresentGathered,
+    Distances,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Studio {
@@ -47,12 +49,14 @@ pub enum Key {
     Post(Post, Counts),
     Studio(Studio),
     Copy(TextureFormat),
+    Warp(TextureFormat),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Module {
     Depth,
     Studio,
+    Warp,
     Post(Counts),
     Surface(u32, Counts),
 }
@@ -70,11 +74,13 @@ pub struct Layouts {
     pub post: BindGroupLayout,
     pub studio: BindGroupLayout,
     pub empty: BindGroupLayout,
+    pub warp: BindGroupLayout,
     depth_pipe: PipelineLayout,
     lit_pipe: PipelineLayout,
     post_pipe: PipelineLayout,
     studio_pipe: PipelineLayout,
     copy_pipe: PipelineLayout,
+    warp_pipe: PipelineLayout,
 }
 
 pub struct Pipelines {
@@ -150,6 +156,8 @@ impl Layouts {
             &[entry(0, fs, buffer(BufferBindingType::Uniform, true)), entry(1, fs, cube), entry(2, fs, linear)],
         );
         let empty = group("empty", &[]);
+        let exact = texture(TextureSampleType::Float { filterable: false }, TextureViewDimension::D2);
+        let warp = group("warp", &[entry(0, fs, uniform), entry(1, fs, flat), entry(2, fs, exact), entry(3, fs, linear)]);
         let pipe = |label, groups: &[Option<&BindGroupLayout>]| {
             dev.create_pipeline_layout(&PipelineLayoutDescriptor {
                 label: Some(label),
@@ -163,6 +171,8 @@ impl Layouts {
             post_pipe: pipe("post", &[Some(&scene), Some(&post)]),
             studio_pipe: pipe("studio", &[Some(&studio)]),
             copy_pipe: pipe("copy", &[Some(&empty), Some(&post)]),
+            warp_pipe: pipe("warp", &[Some(&warp)]),
+            warp,
             scene,
             lit,
             post,
@@ -187,6 +197,7 @@ impl Pipelines {
             let source = match which {
                 Module::Depth => shaders::depth(),
                 Module::Studio => shaders::studio(),
+                Module::Warp => shaders::warp(),
                 Module::Post(c) => shaders::post(c),
                 Module::Surface(kind, c) => shaders::surface(kind as usize, c),
             };
@@ -392,6 +403,7 @@ impl Pipelines {
                     Post::Gather => ("gather", HDR),
                     Post::Present => ("present", OUTPUT),
                     Post::PresentGathered => ("present_gathered", OUTPUT),
+                    Post::Distances => ("distances", DISTANCE),
                 };
                 let mut plan = screen(Module::Post(counts), &l.post_pipe, name, format);
                 if pass == Post::Gather {
@@ -408,6 +420,7 @@ impl Pipelines {
                 };
                 screen(Module::Studio, &l.studio_pipe, name, HDR)
             }
+            Key::Warp(format) => screen(Module::Warp, &l.warp_pipe, "warp", format),
             Key::Copy(format) => screen(Module::Post(Counts::LOW), &l.copy_pipe, "copy", format),
         };
         let module = self.module(dev, plan.module);

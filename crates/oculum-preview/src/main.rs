@@ -30,7 +30,7 @@ oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step,
 oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
 oculum-preview materials OUT.png [options]
 oculum-preview shaders DIR                                           every shader module as text
-options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --slices --ids";
+options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --slices --ids --times --warp DEG";
 
     struct Args {
         plain: Vec<String>,
@@ -42,7 +42,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             let mut args = std::env::args().skip(1).peekable();
             while let Some(a) = args.next() {
                 match a.strip_prefix("--") {
-                    Some(flag @ ("phone" | "light" | "slices" | "ids")) => {
+                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times")) => {
                         named.insert(flag.to_string(), String::new());
                     }
                     Some(key) => {
@@ -73,7 +73,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         }
         Ok((scene, script))
     }
-    fn view(args: &Args, script: &Script, step: usize, (width, height): (u32, u32)) -> Result<View, String> {
+    fn view(args: &Args, script: &Script, step: usize) -> Result<View, String> {
         let s = &script.steps[step];
         let camera = s.camera.orbit(
             args.number("yaw", 0.)?.to_radians(),
@@ -88,8 +88,6 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             None => 0,
         };
         Ok(View {
-            width,
-            height,
             camera,
             highlight,
             exposure: args.number("exposure", 0.)?,
@@ -116,12 +114,24 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         let single = |scene: &Scene, script: &Script, name: &str, time: &str, wh: &str, out: &str| {
             let i = step(script, name)?;
             let time: f32 = if time == "still" { script.steps[i].still } else { time.parse().map_err(|_| "bad time")? };
-            let view = view(&args, script, i, size(wh)?)?;
+            let (width, height) = size(wh)?;
+            let view = view(&args, script, i)?;
             let studio = draw::Studio::new();
             let gpu = studio.upload(scene, &view);
-            let (pixels, ids) = studio.draw(&gpu, &script.frame(scene, i, time, None), &view, samples);
+            let canvas = studio.canvas(width, height);
+            let ids = studio.draw(&gpu, &script.frame(scene, i, time, None), &view, &canvas, samples);
+            let turn = args.number("warp", 0.)?.to_radians();
+            let pixels = match turn {
+                0. => studio.read(canvas.color()),
+                _ => studio.warp(&canvas, &view.camera.orbit(turn, turn * 0.5, 0., [0.; 2])),
+            };
             eprintln!("{} triangles", scene.indices.len() / 3);
-            draw::save(out, view.width, view.height, &pixels);
+            draw::save(out, width, height, &pixels);
+            if args.named.contains_key("times") {
+                for (piece, ms) in studio.times.borrow().iter() {
+                    println!("{ms:9.1} ms  {:<15}{:>9} px {:>8} tri", piece.pass, piece.pixels, piece.triangles);
+                }
+            }
             for spot in ids.map(|m| m.spots(&[])).unwrap_or_default() {
                 println!("{}: {spot:?}", script.steps[i].labels[spot.label as usize - 1].key);
             }
@@ -168,11 +178,13 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         let rows = count.div_ceil(columns);
         let mut all = vec![0u8; (w * columns * h * rows * 4) as usize];
         let studio = draw::Studio::new();
-        let gpu = studio.upload(scene, &view(args, script, 0, (w, h))?);
+        let gpu = studio.upload(scene, &view(args, script, 0)?);
+        let canvas = studio.canvas(w, h);
         for i in 0..count {
             let still = script.steps[i as usize].still;
-            let view = view(args, script, i as usize, (w, h))?;
-            let (pixels, _) = studio.draw(&gpu, &script.frame(scene, i as usize, still, None), &view, samples);
+            let view = view(args, script, i as usize)?;
+            studio.draw(&gpu, &script.frame(scene, i as usize, still, None), &view, &canvas, samples);
+            let pixels = studio.read(canvas.color());
             let (x, y) = (i % columns * w, i / columns * h);
             for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
                 let at = (((y + row as u32) * w * columns + x) * 4) as usize;

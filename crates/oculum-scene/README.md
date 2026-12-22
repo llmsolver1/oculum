@@ -31,26 +31,40 @@ materials. The browser worker and the native preview tool use the same code and 
 let renderer = Renderer::new(&device, &queue);          // returns at once
 let mut gpu = renderer.upload(&device, &queue, &scene, &quality);
 while gpu.feed(&queue, &scene, 1 << 20) < 1. {}         // a piece per call; spread it over frames
+let canvas = Canvas::new(&device, width, height);       // yours: picture, depth, running average
 
 // Each tick:
 renderer.poll(&device, &queue);                         // one piece of start-up or compiling
 let frame = script.frame(&scene, step, time, None);
-let view = View { camera: frame.camera.orbit(yaw, pitch, zoom, pan), ..view };
-if let Some(mut job) = renderer.begin(&device, &gpu, &frame, &view) {
-    while !job.step(&device, &queue).finished() {}      // or one step per tick
-    let picture = job.output();
+let view = View { camera: frame.camera.orbit(yaw, pitch, zoom, pan), slice, ..view };
+if let Some(mut job) = renderer.begin(&device, &gpu, &frame, &view, &canvas) {
+    while !job.step(&device, &queue).finished() {}      // or a few steps per tick
 }
+renderer.warp(&device, &queue, &canvas, &camera_now, &surface_view, format);
 ```
 - **Nothing blocks.** `begin` returns `None` until the scene is uploaded and the shaders this
   picture needs are compiled. In the browser all pipelines use the asynchronous constructor.
-- **`View::slice`** splits the work: `triangles` limits passes that only draw depth, `pixels` limits
-  shaded tiles. Drop the job to cancel. `None` draws everything in one submission, which is
-  cheaper in total. Both give the same picture.
-- **One job at a time.** A new job stops the one before it (`Progress::stopped`). Its output texture
-  is a different one, so the last finished picture stays valid until the next `begin`.
-- **Still pictures.** When the pose, camera and size stay the same, pass `sample: 1, 2, 3 …`. Each
-  adds a picture with other sub-pixel, shadow and occlusion offsets to an average. About 16 are enough.
-  A changed view starts again by itself. `sample: 0` skips this work.
+- **A canvas changes only in the last step of a job.** Drop a job at any time; the canvas still
+  shows the whole picture before it. One job runs at a time: a new one stops the old one
+  (`Progress::stopped`).
+- **`View::slice`** limits each step: `triangles` for passes that only draw depth, `pixels` for
+  shaded tiles (filters take four times as many, because they are cheap). `None` does everything
+  in one step, which costs less in total. Both give the same picture.
+- **Cost of a step.** `job.pieces()` lists what is left, the next step first: pass, pixels,
+  triangles, samples. Each pass has its own rate per pixel and per triangle. Learn it from
+  `Queue::on_submitted_work_done`, or from `job.take_times()` on a device with
+  `Features::TIMESTAMP_QUERY`, then choose `slice` to fit the time you have.
+- **Refining.** With `refine: true` a job adds one sample with other sub-pixel, shadow and
+  occlusion offsets to the average in its canvas. `Canvas::SAMPLES` (16) counts as finished. The
+  average starts over by itself when pose, camera, highlight or size changes, so keep one canvas
+  for each phase of a repeating movement and refine them in turn. `settle()` then frees two
+  thirds of the memory; `bytes()` tells how much is used. The shadow map is not drawn again while
+  nothing moves.
+- **Warping.** `warp` shows a canvas from another camera in one pass: rays follow the stored depth, so
+  near parts move more than far ones. Places that were hidden take the colour beside them. It suits
+  the turn between two pictures, up to about 10°. Movement of the anatomy itself is not followed.
+- **Depth.** `canvas.depth()` is the distance in mm along the view, at half size. See-through parts and
+  overlay lines are not in it.
 - **Labels.** With `ids: true`, `job.take_ids()` gives the id picture a little later.
   `IdMap::spots` finds an anchor per label, `Anchor` follows it while the scene moves, and
   `IdMap::pick` answers taps. See-through parts are ignored there.
@@ -59,9 +73,10 @@ if let Some(mut job) = renderer.begin(&device, &gpu, &frame, &view) {
 
 ## How a picture is made
 1. Shadow map from the key light, fitted to what the camera sees.
-2. Normals and depth at half size, then horizon-based ambient occlusion.
+2. Normals and depth at half size, then horizon-based ambient occlusion. Parts under half opacity
+   are left out of steps 1 and 2.
 3. Depth, then shading with 4 samples per pixel, then the backdrop, then see-through parts from
-   back to front (each writes its depth first, so only its nearest surface shows).
+   back to front. Pieces of one material form one layer that shows only its nearest surface.
 4. Diffusion of received light through tissue, at half size.
 5. Glow, tone curve, grain, display encoding.
 

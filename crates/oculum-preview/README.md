@@ -22,4 +22,6 @@ oculum-preview shaders DIR                                      every shader mod
 | `--samples N` | Average N pictures, as the app does at rest |
 | `--phone`, `--light` | Lower quality levels |
 | `--slices` | Draw in bounded steps; the picture must not change |
+| `--warp DEG` | Show the picture warped to a camera turned by this much |
 | `--ids` | Print where each label can point |
+| `--times` | Print the GPU time of each pass. On a software driver only the proportions mean anything |

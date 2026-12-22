@@ -24,6 +24,7 @@ impl Counts {
 /// Mip level of the studio picture for the roughest surface.
 pub const STUDIO_LEVELS: u32 = 5;
 
+const TONE: &str = include_str!("shaders/tone.wgsl");
 const SCENE: &str = include_str!("shaders/scene.wgsl");
 /// One detail function per `Surface`, by its number.
 pub const SURFACES: [(&str, &str); 18] = [
@@ -62,7 +63,10 @@ pub fn depth() -> String {
     [SCENE, include_str!("shaders/depth.wgsl")].join("\n")
 }
 pub fn post(counts: Counts) -> String {
-    [&constants(counts), SCENE, include_str!("shaders/post.wgsl")].join("\n")
+    [&constants(counts), SCENE, TONE, include_str!("shaders/post.wgsl")].join("\n")
+}
+pub fn warp() -> String {
+    [TONE, include_str!("shaders/warp.wgsl")].join("\n")
 }
 pub fn studio() -> String {
     include_str!("shaders/studio.wgsl").into()
@@ -70,7 +74,7 @@ pub fn studio() -> String {
 /// Every module at every quality, for checking.
 #[allow(dead_code)]
 pub fn all() -> Vec<(String, String)> {
-    let mut out = vec![("depth".into(), depth()), ("studio".into(), studio())];
+    let mut out = vec![("depth".into(), depth()), ("studio".into(), studio()), ("warp".into(), warp())];
     for (name, counts) in [("high", Counts::HIGH), ("medium", Counts::MEDIUM), ("low", Counts::LOW)] {
         out.push((format!("post {name}"), post(counts)));
         out.extend((0..SURFACES.len()).map(|k| (format!("{} {name}", SURFACES[k].0), surface(k, counts))));

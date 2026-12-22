@@ -47,8 +47,8 @@ impl Readback {
     }
 }
 
-/// Passes of one job that can be timed.
-const MARKS: u32 = 64;
+/// Pieces of one job that can be timed.
+const MARKS: u32 = 256;
 /// GPU clock, on devices made with `Features::TIMESTAMP_QUERY`.
 pub struct Clock {
     set: QuerySet,
@@ -72,11 +72,12 @@ impl Clock {
             period: queue.get_timestamp_period(),
         })
     }
-    pub fn mark(&self, pass: u32) -> Option<RenderPassTimestampWrites<'_>> {
-        (pass < MARKS).then(|| RenderPassTimestampWrites {
+    /// Times piece `number`, from its `first` render pass to its `last`.
+    pub fn mark(&self, number: u32, first: bool, last: bool) -> Option<RenderPassTimestampWrites<'_>> {
+        (number < MARKS && (first || last)).then(|| RenderPassTimestampWrites {
             query_set: &self.set,
-            beginning_of_pass_write_index: Some(pass * 2),
-            end_of_pass_write_index: Some(pass * 2 + 1),
+            beginning_of_pass_write_index: first.then_some(number * 2),
+            end_of_pass_write_index: last.then_some(number * 2 + 1),
         })
     }
     pub fn read(&self, dev: &Device, encoder: &mut CommandEncoder, names: &[&'static str]) -> TimeRead {
@@ -88,14 +89,15 @@ impl Clock {
         TimeRead { read: Readback::new(buffer), names: names[..count as usize].to_vec(), period: self.period }
     }
 }
-/// GPU time of each pass of a job, on its way back.
+/// GPU time of each piece of a job, on its way back.
 pub struct TimeRead {
     pub(super) read: Readback,
     names: Vec<&'static str>,
     period: f32,
 }
 impl TimeRead {
-    /// Name and milliseconds of every pass, in order. `None` while it is on its way.
+    /// Pass name and milliseconds of every piece, in the order of [`super::Job::pieces`]. `None`
+    /// while it is on its way.
     pub fn get(&self) -> Option<Result<Vec<(&'static str, f32)>, String>> {
         self.read.get(|bytes| {
             let tick = |i: usize| u64::from_le_bytes(bytes[i * 8..][..8].try_into().unwrap());
