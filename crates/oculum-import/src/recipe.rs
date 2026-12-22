@@ -13,7 +13,8 @@
 //!     bone between two places.
 //!   - `drape <object> + ...; <x> <y> <z> <width>; <x> <y> <z> <width>; <x> <y> <z>; <thickness>`: a
 //!     band pulled tight over those objects from one place to another, laid on along a direction.
-//!   - `tube <x> <y> <z> <radius>; ...`: a vessel through these points, between two known ones.
+//!   - `tube <x> <y> <z> <radius>; ...`: a vessel through these points, between two known ones. `/` starts
+//!     another one.
 //! - `skin <name>`: an area of the dermatome or nerve territory map.
 //! - `contact <bone>; <muscle>[; only x|y|z <from> <to>]`: the bone surface a muscle touches. The
 //!   muscle is an object, `bp3d <id>` or `part <id>`: another line of the table.
@@ -303,20 +304,28 @@ impl<'a> Library<'a> {
                 patch(&b, &inside).ok_or_else(|| format!("{name} is not at this spot"))?
             }
             "tube" => {
-                let mut points = vec![];
-                for s in std::iter::once(name).chain(steps.by_ref()) {
-                    let [x, y, z, radius] = numbers(Some(s))?;
-                    points.push(curve::Point {
-                        at: [x, y, z],
-                        radius,
-                    });
+                let all: Vec<&str> = std::iter::once(name).chain(steps.by_ref()).collect();
+                for one in all.split(|s| *s == "/") {
+                    let points = one
+                        .iter()
+                        .map(|s| {
+                            let [x, y, z, radius] = numbers(Some(s))?;
+                            Ok(curve::Point {
+                                at: [x, y, z],
+                                radius,
+                            })
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    if points.len() < 2 {
+                        return Err("a tube needs two points".into());
+                    }
+                    let line = curve::Line {
+                        points,
+                        cyclic: false,
+                        mat: 0,
+                    };
+                    lines.push(line.smooth(8));
                 }
-                let line = curve::Line {
-                    points,
-                    cyclic: false,
-                    mat: 0,
-                };
-                lines.push(line.smooth(8));
                 Tri::default()
             }
             "contact" => {
