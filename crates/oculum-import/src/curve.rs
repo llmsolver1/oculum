@@ -104,6 +104,71 @@ impl Line {
         }
     }
 
+    /// Pass a smooth curve through the points, with `n` samples per segment.
+    pub fn smooth(self, n: usize) -> Self {
+        let p = &self.points;
+        let mut points = vec![];
+        for i in 0..p.len() - 1 {
+            let (b, c) = (p[i], p[i + 1]);
+            let a = if i > 0 { p[i - 1].at } else { b.at };
+            let d = p.get(i + 2).map_or(c.at, |q| q.at);
+            // Catmull-Rom tangents as Bezier handles.
+            let from = Knot {
+                left: b.at,
+                at: b.at,
+                right: mad(b.at, sub(c.at, a), 1.0 / 6.0),
+                radius: b.radius,
+            };
+            let to = Knot {
+                left: mad(c.at, sub(d, b.at), -1.0 / 6.0),
+                at: c.at,
+                right: c.at,
+                radius: c.radius,
+            };
+            points.extend((0..n).map(|s| {
+                let t = s as f64 / n as f64;
+                Point {
+                    at: bezier(&from, &to, t),
+                    radius: b.radius + (c.radius - b.radius) * t,
+                }
+            }));
+        }
+        points.push(p[p.len() - 1]);
+        Self { points, ..self }
+    }
+
+    /// The part between two shares of the length, 0 to 1.
+    pub fn span(&self, from: f64, to: f64) -> Self {
+        let p = &self.points;
+        let mut at = vec![0.0];
+        for w in p.windows(2) {
+            at.push(at.last().unwrap() + dist(w[0].at, w[1].at));
+        }
+        let total = at[at.len() - 1];
+        let point = |d: f64| {
+            let i = at.partition_point(|x| *x <= d).clamp(1, p.len() - 1);
+            let t = ((d - at[i - 1]) / (at[i] - at[i - 1]).max(1e-300)).clamp(0.0, 1.0);
+            Point {
+                at: lerp(p[i - 1].at, p[i].at, t),
+                radius: p[i - 1].radius + (p[i].radius - p[i - 1].radius) * t,
+            }
+        };
+        let (a, b) = (from * total, to * total);
+        let mut points = vec![point(a)];
+        points.extend(
+            p.iter()
+                .zip(&at)
+                .filter(|(_, d)| **d > a && **d < b)
+                .map(|x| *x.0),
+        );
+        points.push(point(b));
+        Self {
+            points,
+            cyclic: false,
+            mat: self.mat,
+        }
+    }
+
     /// Drop samples that change neither the path nor the radius by more than `error`.
     pub fn simplify(&mut self, error: f64) {
         let p = &self.points;

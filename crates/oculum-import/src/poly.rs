@@ -495,7 +495,7 @@ impl Poly {
 }
 
 /// Quads split along the better diagonal, larger polygons by ear clipping.
-fn triangulate(pos: &[V3], f: &[u32], out: &mut Vec<[u32; 3]>) {
+pub fn triangulate(pos: &[V3], f: &[u32], out: &mut Vec<[u32; 3]>) {
     let p = |i: u32| pos[i as usize];
     if f.len() == 3 {
         out.push([f[0], f[1], f[2]]);

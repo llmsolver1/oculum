@@ -158,6 +158,133 @@ pub fn mesh(m: &Rec) -> Poly {
     p
 }
 
+/// Edge chains with a skin radius per vertex: how the source models tendon sheaths.
+fn skin_lines(m: &Rec) -> Vec<curve::Line> {
+    let layers = m.sub("vdata").array("layers");
+    let Some(skin) = layers.iter().find(|l| l.int("type") == 36) else {
+        return vec![];
+    };
+    // MVertSkin: radius[3], flag. The square cage smooths to 0.93 of its half width.
+    let radius: Vec<f64> = skin
+        .bytes("data")
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .map(|v| floats(&v[..8]).map(f64::from).sum::<f64>() * 0.5 * 0.93)
+        .collect();
+    let pos = mesh(m).pos;
+    let mut next: Vec<Vec<usize>> = vec![vec![]; pos.len()];
+    for e in m
+        .sub("edata")
+        .array("layers")
+        .iter()
+        .filter(|l| l.int("type") == 3)
+    {
+        let data = e.bytes("data");
+        for e in data.chunks_exact(data.len() / m.int("totedge").max(1) as usize) {
+            let (a, b) = (int(e, 0) as usize, int(e, 4) as usize);
+            next[a].push(b);
+            next[b].push(a);
+        }
+    }
+    let mut used = std::collections::HashSet::new();
+    let mut out = vec![];
+    // Start at ends and forks, so every chain is walked once.
+    let mut starts: Vec<usize> = (0..pos.len()).filter(|&i| next[i].len() != 2).collect();
+    starts.extend(0..pos.len());
+    for s in starts {
+        for &n in &next[s] {
+            let (mut chain, mut a, mut b) = (vec![s], s, n);
+            while used.insert(key(a as u32, b as u32)) {
+                chain.push(b);
+                if next[b].len() != 2 {
+                    break;
+                }
+                let c = next[b][usize::from(next[b][0] == a)];
+                (a, b) = (b, c);
+            }
+            if chain.len() < 2 {
+                continue;
+            }
+            let points: Vec<curve::Point> = chain
+                .iter()
+                .map(|&i| curve::Point {
+                    at: pos[i],
+                    radius: radius.get(i).copied().unwrap_or(0.0),
+                })
+                .collect();
+            out.push(
+                curve::Line {
+                    points,
+                    cyclic: false,
+                    mat: 0,
+                }
+                .smooth(6),
+            );
+        }
+    }
+    out
+}
+
+/// Array modifier with a relative offset, repeated to a fixed length.
+fn array(p: &mut Poly, m: &Rec) {
+    let size = {
+        let b = Bounds::of(&p.pos);
+        sub(b.hi, b.lo)
+    };
+    let scale = m.nums("scale");
+    let step: V3 = std::array::from_fn(|i| size[i] * scale[i]);
+    let l = len(step);
+    if l < 1e-9 {
+        return;
+    }
+    let count = match m.int("fit_type") {
+        0 => m.int("count") as usize,
+        _ => (m.num("length") / l + 1e-6) as usize + 1,
+    };
+    let one = p.clone();
+    for i in 1..count.min(4000) {
+        let mut copy = one.clone();
+        copy.pos
+            .iter_mut()
+            .for_each(|q| *q = mad(*q, step, i as f64));
+        p.append(copy);
+    }
+}
+
+/// Curve modifier along +Z. The only curve used this way lies in the median plane, so its frame
+/// is fixed by the left-right axis. The path runs down the cord, which turns the cross-section
+/// by half a turn: checked by the anterior and posterior horns.
+fn bend(p: &mut Poly, object: &Rec, path: &Rec) -> bool {
+    let Some(data) = path.follow("data") else {
+        return false;
+    };
+    let lines = curve::lines(&data, 24);
+    let Some(line) = lines.first() else {
+        return false;
+    };
+    let to_curve = M4::from(&path.nums("obmat"))
+        .inverse()
+        .times(&M4::from(&object.nums("obmat")));
+    let back = to_curve.inverse();
+    let pts = &line.points;
+    let mut at = vec![0.0];
+    for w in pts.windows(2) {
+        at.push(at.last().unwrap() + dist(w[0].at, w[1].at));
+    }
+    for q in &mut p.pos {
+        let v = to_curve.point(*q);
+        let i = at.partition_point(|d| *d <= v[2]).clamp(1, pts.len() - 1);
+        let (a, b) = (pts[i - 1].at, pts[i].at);
+        let along = unit(sub(b, a));
+        let centre = mad(a, along, v[2] - at[i - 1]);
+        let side = unit(sub([-1.0, 0.0, 0.0], mul(along, -along[0])));
+        let front = cross(along, side);
+        *q = back.point(mad(mad(centre, side, v[0]), front, v[1]));
+    }
+    true
+}
+
 const REALTIME: i64 = 1;
 const RENDER: i64 = 2;
 
@@ -207,7 +334,18 @@ impl Object<'_> {
             .rec
             .follow("data")
             .map_or_else(Poly::default, |d| mesh(&d));
-        for m in self.rec.list("modifiers") {
+        let modifiers = self.rec.list("modifiers");
+        if modifiers.iter().any(|m| m.kind() == "SkinModifierData") {
+            let m = self.matrix();
+            for mut l in self.rec.follow("data").map_or(vec![], |d| skin_lines(&d)) {
+                l.transform(&m);
+                l.simplify(tubes.error);
+                p.append(l.tube(tubes));
+            }
+            p.compact();
+            return (p, skipped);
+        }
+        for m in modifiers {
             let mode = m.sub("modifier").int("mode");
             if mode & (REALTIME | RENDER) == 0 {
                 continue;
@@ -240,6 +378,10 @@ impl Object<'_> {
                         }),
                     );
                 }
+                "ArrayModifierData" => array(&mut p, &m),
+                "CurveModifierData"
+                    if m.follow("object")
+                        .is_some_and(|c| bend(&mut p, &self.rec, &c)) => {}
                 "HookModifierData" => {}
                 other => skipped.push(other.trim_end_matches("ModifierData").to_string()),
             }

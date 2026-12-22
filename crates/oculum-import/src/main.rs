@@ -2,21 +2,37 @@
 mod atlas;
 mod blend;
 mod bp3d;
+mod bvh;
+mod check;
+mod compare;
 mod curve;
 mod exchange;
+mod fibres;
+mod field;
 mod geom;
+mod heart;
 mod manifest;
+mod pack;
 mod poly;
+mod recipe;
 mod render;
+mod shipped;
+mod survey;
+mod tri;
 
 use blend::{Blend, Result};
-use geom::V3;
+use geom::{V3, lerp};
 use std::path::Path;
 
 const USAGE: &str = "usage:
   oculum-import exchange <Startup.blend> <bp3d.zip> <isa_element_parts.txt> <out folder>
+  oculum-import compare <Startup.blend> <anatomy folder> <out.tsv>
+  oculum-import build <Startup.blend> <bp3d.zip> <apps/web> <report.tsv>
+  oculum-import try <Startup.blend> <bp3d.zip> <id,id,...>
+  oculum-import check <apps/web>
+  oculum-import survey <apps/web>
   oculum-import manifest <apps/web>
-  oculum-import view <Startup.blend|bp3d.zip> <a|b|c> <x,y,z,half> <yaw,pitch> <out.png>";
+  oculum-import view <Startup.blend|bp3d.zip|apps/web> <a|b|c> <x,y,z,half> <yaw,pitch> <out.png>";
 
 /// Render the objects whose name contains one of the terms. Look-up is case sensitive.
 fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> {
@@ -39,7 +55,19 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
         })
     };
     let mut found = vec![];
-    if file.ends_with(".zip") {
+    let mut packed = vec![];
+    // In a packed folder a term can also be `layer:<n>`.
+    if Path::new(file).is_dir() {
+        for i in survey::parts(Path::new(file), true)? {
+            let layer = format!("layer:{}", i.layer);
+            if i.part.id.starts_with("ZA-X") || !i.part.id.starts_with("ZA-") {
+                continue;
+            }
+            if terms.contains(&layer.as_str()) || wanted(&i.part.name) || wanted(&i.part.id) {
+                packed.push((i.part, i.geometry));
+            }
+        }
+    } else if file.ends_with(".zip") {
         let a = bp3d::Archive::open(Path::new(file))?;
         for id in a.ids().filter(|i| wanted(i)) {
             found.push((id.to_string(), String::new(), a.mesh(id)?));
@@ -59,7 +87,7 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
         [0.70, 0.52, 0.72],
         [0.85, 0.80, 0.70],
     ];
-    let solids: Vec<_> = found
+    let mut solids: Vec<_> = found
         .iter()
         .enumerate()
         .map(|(i, (name, kind, p))| {
@@ -77,6 +105,43 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
             }
         })
         .collect();
+    const LAYERS: [V3; 16] = [
+        [0.90, 0.86, 0.76],
+        [0.72, 0.30, 0.26],
+        [0.80, 0.82, 0.80],
+        [0.80, 0.22, 0.18],
+        [0.30, 0.42, 0.72],
+        [0.74, 0.36, 0.32],
+        [0.88, 0.76, 0.66],
+        [0.84, 0.62, 0.62],
+        [0.82, 0.58, 0.46],
+        [0.70, 0.45, 0.40],
+        [0.80, 0.66, 0.42],
+        [0.52, 0.70, 0.46],
+        [0.80, 0.80, 0.84],
+        [0.78, 0.55, 0.55],
+        [0.30, 0.62, 0.70],
+        [0.88, 0.78, 0.36],
+    ];
+    for (part, g) in packed {
+        let tendon: f32 = g.tendon.iter().sum::<f32>() / g.tendon.len().max(1) as f32;
+        let pale = lerp(
+            LAYERS[part.layer.min(15)],
+            [0.90, 0.86, 0.80],
+            f64::from(tendon),
+        );
+        solids.push(render::Solid {
+            pos: g.pos,
+            normal: g.normal,
+            tris: g.tris,
+            colour: pale,
+        });
+    }
+    println!(
+        "{} parts, {} triangles",
+        solids.len(),
+        solids.iter().map(|s| s.tris.len()).sum::<usize>()
+    );
     let cam = render::Camera {
         centre: [at[0], at[1], at[2]],
         half: at[3],
@@ -96,6 +161,32 @@ fn main() -> Result<()> {
             exchange::run(&atlas::objects(&file), Path::new(out))?;
             let zip = bp3d::Archive::open(Path::new(zip))?;
             exchange::bodyparts(&zip, Path::new(names), Path::new(out))
+        }
+        ["compare", file, base, out] => {
+            let file = Blend::open(Path::new(file))?;
+            compare::run(&atlas::objects(&file), Path::new(base), Path::new(out))
+        }
+        ["build", file, zip, web, report] => {
+            let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv");
+            let web = Path::new(web);
+            pack::run(
+                Path::new(file),
+                Path::new(zip),
+                &table,
+                web,
+                Path::new(report),
+            )?;
+            manifest::run(web)
+        }
+        ["try", file, zip, ids] => {
+            let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv");
+            let ids: Vec<&str> = ids.split(',').collect();
+            pack::try_parts(Path::new(file), Path::new(zip), &table, &ids)
+        }
+        ["check", web] => check::run(Path::new(web)),
+        ["survey", web] => {
+            survey::run(Path::new(web))?;
+            manifest::run(Path::new(web))
         }
         ["manifest", web] => manifest::run(Path::new(web)),
         ["view", file, terms, at, turn, out] => view(file, terms, at, turn, out),
