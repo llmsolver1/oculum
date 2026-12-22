@@ -44,7 +44,7 @@ pub(super) fn layer(stage: El) -> El {
 
 /// Ask for the current view. Called with the stage size.
 pub(super) fn draw(b: &Body, w: f32, h: f32, scale: f32, moving: bool, visible: &[usize]) {
-    if OVER.get() || link::any_picture() || w < 1. || h < 1. {
+    if OVER.get() || link::painted() || w < 1. || h < 1. {
         return;
     }
     let mut layers = 0u32;
@@ -67,7 +67,7 @@ pub(super) fn poll(b: &mut Body, tx: &mut Tx) -> bool {
     if OVER.get() {
         return false;
     }
-    if link::any_picture() {
+    if link::painted() {
         OVER.set(true);
         FRAME.set(None);
         crate::web::first_stop();

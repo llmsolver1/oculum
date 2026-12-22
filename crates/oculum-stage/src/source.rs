@@ -5,11 +5,10 @@
 //! - **Film**: they were made at build time by the same renderer. They need no GPU at all.
 //!
 //! The choice follows measurements, never the name of a device.
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use std::rc::Rc;
 
 /// A source of pictures. Everything it does is short; loading and drawing go on beside it.
-pub(crate) trait PictureSource<V> {
+pub trait PictureSource<V> {
     /// The stage shows `view` from now on. `active`: this source is the chosen one.
     fn show(&mut self, view: &Rc<V>, active: bool, now: f64);
     /// It has a picture of the open view.
@@ -20,13 +19,13 @@ pub(crate) trait PictureSource<V> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Live,
     Film,
 }
 /// What the browser offers for drawing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Adapter {
+pub enum Adapter {
     /// Not asked yet.
     #[default]
     Unknown,
@@ -49,7 +48,7 @@ const PROVEN: f64 = 20_000.;
 
 /// Chooses the source of the stage.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Chooser {
+pub struct Chooser {
     pub adapter: Adapter,
     /// Since when the live source is late, and since when it is not.
     late: Option<f64>,
@@ -68,7 +67,7 @@ impl Default for Chooser {
 impl Chooser {
     /// The live source has drawn something. `late`: it took longer than its smallest budget
     /// allows, at its smallest size.
-    pub(crate) fn measured(&mut self, late: bool, now: f64) {
+    pub fn measured(&mut self, late: bool, now: f64) {
         if !late {
             self.late = None;
             let since = *self.good.get_or_insert(now);
@@ -89,11 +88,11 @@ impl Chooser {
     }
     /// Whether the live pictures may be seen. After giving up, a new try stays behind the film
     /// until it has kept up for a moment, so that a failed one is not noticed.
-    pub(crate) fn shows_live(&self, live_ready: bool, film_ready: bool) -> bool {
+    pub fn shows_live(&self, live_ready: bool, film_ready: bool) -> bool {
         live_ready && (!self.trial || !film_ready)
     }
     /// The source for a view. `film`: there are pictures of it.
-    pub(crate) fn choose(&self, film: bool, now: f64) -> Kind {
+    pub fn choose(&self, film: bool, now: f64) -> Kind {
         let live = match self.adapter {
             Adapter::None => false,
             Adapter::Software => !film,
@@ -106,7 +105,7 @@ impl Chooser {
 /// How much of a film to load while the live source prepares its first picture of a view: its
 /// models can still be downloading. A device that is ready soon never needs any.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Bridge {
+pub struct Bridge {
     /// The live source has had nothing to show since then.
     since: Option<f64>,
 }
@@ -115,7 +114,7 @@ impl Bridge {
     const FIRST: f64 = 250.;
     const ALL: f64 = 1_500.;
     /// The number of pictures to have at `now`.
-    pub(crate) fn step(&mut self, live_shown: bool, now: f64) -> usize {
+    pub fn step(&mut self, live_shown: bool, now: f64) -> usize {
         if live_shown {
             self.since = None;
             return 0;
@@ -130,7 +129,7 @@ impl Bridge {
 
 /// Which layers are on the stage. The upper one is the film.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Cover {
+pub struct Cover {
     /// Share of the film that covers the live picture below.
     opacity: f32,
     at: f64,
@@ -140,7 +139,7 @@ const FADE: f64 = 200.;
 impl Cover {
     /// The film's opacity at `now`. A source comes on only when it has a picture; the other one
     /// stays until then.
-    pub(crate) fn step(&mut self, chosen: Kind, live_ready: bool, film_ready: bool, now: f64) -> f32 {
+    pub fn step(&mut self, chosen: Kind, live_ready: bool, film_ready: bool, now: f64) -> f32 {
         let passed = ((now - self.at) / FADE).clamp(0., 1.) as f32;
         self.at = now;
         let goal = match chosen {
@@ -154,11 +153,58 @@ impl Cover {
         self.opacity
     }
     /// Something of the film is seen.
-    pub(crate) fn visible(&self) -> bool {
+    pub fn visible(&self) -> bool {
         self.opacity > 0.
     }
-    pub(crate) fn changing(&self) -> bool {
+    pub fn changing(&self) -> bool {
         self.opacity > 0. && self.opacity < 1.
+    }
+}
+
+/// What one display frame shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shown {
+    pub chosen: Kind,
+    /// Share of the film that covers the live picture below.
+    pub film: f32,
+    /// How many pictures of the film to have from now on.
+    pub load: usize,
+    /// The live picture has the stage and the film's memory can go.
+    pub forget: bool,
+    /// The next frame will look different by itself.
+    pub changing: bool,
+}
+/// Joins the rules above: which source has the stage, and what a display frame shows of both.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Director {
+    pub chooser: Chooser,
+    chosen: Option<Kind>,
+    bridge: Bridge,
+    cover: Cover,
+}
+impl Director {
+    pub fn chosen(&self) -> Option<Kind> {
+        self.chosen
+    }
+    /// Chooses the source for the open view, and says whether that is another one than before.
+    /// `film`: there are pictures of the view. `None`: not known yet.
+    pub fn choose(&mut self, film: Option<bool>, now: f64) -> (Kind, bool) {
+        // A weak device waits for the answer.
+        let weak = matches!(self.chooser.adapter, Adapter::None | Adapter::Software);
+        let chosen = self.chooser.choose(film.unwrap_or(weak), now);
+        (chosen, self.chosen.replace(chosen) != Some(chosen))
+    }
+    /// For each display frame. `ready`: the live source and the film have a picture of the view;
+    /// `film`: there are pictures of it, loaded or not.
+    pub fn frame(&mut self, ready: [bool; 2], film: bool, now: f64) -> Option<Shown> {
+        let chosen = self.chosen?;
+        let live = self.chooser.shows_live(ready[0], ready[1]);
+        let load = if chosen == Kind::Film { usize::MAX } else { self.bridge.step(live, now) };
+        // A film that is not needed any more stays until the live picture is there.
+        let ready = ready[1] && (load > 0 || !live && self.cover.visible());
+        let opacity = self.cover.step(chosen, live, ready, now);
+        let waits = chosen == Kind::Live && !live && film;
+        Some(Shown { chosen, film: opacity, load, forget: opacity <= 0. && load == 0, changing: waits || self.cover.changing() })
     }
 }
 

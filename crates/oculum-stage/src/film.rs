@@ -9,18 +9,17 @@
 //! The atlas has steps too: "home" and the keys of its systems. It is drawn without
 //! perspective, so such a step says what it shows instead of a camera:
 //! `"view": { "centre": [0, 0.9, 0], "half": 0.95 }` (metres).
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Motion,
     Orbit,
 }
 /// One picture, with what is needed to choose it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Picture {
+pub struct Picture {
     pub step: String,
     pub kind: Kind,
     pub t: f32,
@@ -30,12 +29,12 @@ pub(crate) struct Picture {
 }
 /// What a picture of the atlas shows: its middle in metres, and half its height.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-pub(crate) struct View {
+pub struct View {
     pub centre: [f32; 3],
     pub half: f32,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Manifest {
+pub struct Manifest {
     /// Of every picture, in pixels.
     pub size: [u32; 2],
     /// Colour around the pictures (CSS).
@@ -80,7 +79,7 @@ struct Cell {
 }
 
 impl Manifest {
-    pub(crate) fn parse(json: &str) -> Result<Self, String> {
+    pub fn parse(json: &str) -> Result<Self, String> {
         let sheet: Sheet = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if sheet.schema != 1 {
             return Err(format!("unsupported schema {}", sheet.schema));
@@ -105,14 +104,14 @@ impl Manifest {
         }
         Ok(m)
     }
-    pub(crate) fn has(&self, step: &str) -> bool {
+    pub fn has(&self, step: &str) -> bool {
         self.pictures.iter().any(|p| p.step == step)
     }
 }
 
 /// What the stage should show, as far as a film can.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Look {
+pub struct Look {
     /// URL of the manifest.
     pub set: String,
     pub step: String,
@@ -135,7 +134,7 @@ fn turn(p: &Picture, yaw: f32, pitch: f32) -> f32 {
 
 /// The picture nearest to `look` at `t` seconds, among those that `has` accepts. `moves`: the
 /// step is not at its resting moment.
-pub(crate) fn nearest(m: &Manifest, look: &Look, t: f32, moves: bool, has: impl Fn(usize) -> bool) -> Option<usize> {
+pub fn nearest(m: &Manifest, look: &Look, t: f32, moves: bool, has: impl Fn(usize) -> bool) -> Option<usize> {
     let has = &has;
     let of = |kind: Kind| m.pictures.iter().enumerate().filter(move |(i, p)| p.kind == kind && p.step == look.step && has(*i));
     let motion = of(Kind::Motion).min_by(|a, b| (a.1.t - t).abs().total_cmp(&(b.1.t - t).abs())).map(|(i, _)| i);
@@ -150,7 +149,7 @@ pub(crate) fn nearest(m: &Manifest, look: &Look, t: f32, moves: bool, has: impl 
 }
 /// The pictures to have, most useful first: what should be on the stage now, the step's motion
 /// from there on, its other sides, and the first pictures of the steps that may follow.
-pub(crate) fn wanted(m: &Manifest, look: &Look, t: f32, moves: bool) -> Vec<usize> {
+pub fn wanted(m: &Manifest, look: &Look, t: f32, moves: bool) -> Vec<usize> {
     let mut order: Vec<usize> = nearest(m, look, t, moves, |_| true).into_iter().collect();
     // Something of this step soon, even if the exact picture is large.
     order.extend(nearest(m, look, t, !moves, |_| true));
@@ -171,17 +170,17 @@ pub(crate) fn wanted(m: &Manifest, look: &Look, t: f32, moves: bool) -> Vec<usiz
     order
 }
 /// How many of `wanted` fit into `memory` bytes. At least one.
-pub(crate) fn affordable(m: &Manifest, wanted: &[usize], memory: f32) -> usize {
+pub fn affordable(m: &Manifest, wanted: &[usize], memory: f32) -> usize {
     let one = (m.size[0] * m.size[1] * 4) as f32;
     let fits = wanted.iter().enumerate().take_while(|(i, _)| (i + 1) as f32 * one <= memory);
     fits.count().max(1).min(wanted.len())
 }
 
 /// A part of a picture and where it goes: `[x, y, width, height]` in pixels of each.
-pub(crate) type Piece = ([f32; 4], [f32; 4]);
+pub type Piece = ([f32; 4], [f32; 4]);
 /// Places a picture on a stage of `w` x `h` pixels. Its edges are stretched to the edges of the
 /// stage, so there is no hard frame around it.
-pub(crate) fn place(look: &Look, size: [u32; 2], [w, h]: [f32; 2]) -> Vec<Piece> {
+pub fn place(look: &Look, size: [u32; 2], [w, h]: [f32; 2]) -> Vec<Piece> {
     let [pw, ph] = size.map(|v| v as f32);
     let height = look.height.clamp(0.02, 50.) * h;
     let width = height * pw / ph;

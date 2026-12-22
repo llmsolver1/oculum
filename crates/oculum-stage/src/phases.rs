@@ -3,19 +3,18 @@
 //! showing it costs nothing. A still view is a period with one moment.
 //!
 //! This module only keeps the books. It does not know what a picture is.
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
 /// A motion that looks the same again after `period` seconds. Two moments `1 / rate` seconds
 /// apart are so alike that a blend of both shows the time between them.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Cycle {
+pub struct Cycle {
     pub period: f32,
     pub rate: f32,
 }
 impl Cycle {
     /// How many moments to keep, and how many pixels each may have, so that all of them fit
     /// into `memory` bytes. `None`: they would have to be much smaller than `full`.
-    pub(crate) fn plan(self, full: f32, memory: f32) -> Option<(usize, f32)> {
+    pub fn plan(self, full: f32, memory: f32) -> Option<(usize, f32)> {
         if !(self.period > 0. && self.period.is_finite() && self.rate > 0.) {
             return None;
         }
@@ -35,7 +34,7 @@ struct Slot<T> {
 
 /// The next picture to draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Task {
+pub struct Task {
     pub slot: usize,
     pub pixels: f32,
     /// 1 starts a new picture, 2 and more add to the one that is there.
@@ -46,23 +45,23 @@ pub(crate) struct Task {
 
 /// What to show for a moment: a picture, and the next one with its share.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Blend<'a, T> {
+pub struct Blend<'a, T> {
     pub picture: &'a T,
     pub next: Option<(&'a T, f32)>,
 }
 
-pub(crate) struct Phases<T> {
+pub struct Phases<T> {
     slots: Vec<Slot<T>>,
 }
 impl<T> Phases<T> {
-    pub(crate) fn new(count: usize) -> Self {
+    pub fn new(count: usize) -> Self {
         Self { slots: (0..count.max(1)).map(|_| Slot { picture: None, pixels: 0., samples: 0 }).collect() }
     }
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.slots.len()
     }
     /// The moment of a slot, 0..1 of the period.
-    pub(crate) fn moment(&self, slot: usize) -> f64 {
+    pub fn moment(&self, slot: usize) -> f64 {
         slot as f64 / self.len() as f64
     }
     fn place(&self, phase: f64) -> f64 {
@@ -70,7 +69,7 @@ impl<T> Phases<T> {
     }
     /// The picture to show at `phase` (0..1 of the period). Until a moment has its own, the
     /// last one before it stays.
-    pub(crate) fn at(&self, phase: f64) -> Option<Blend<'_, T>> {
+    pub fn at(&self, phase: f64) -> Option<Blend<'_, T>> {
         let (n, place) = (self.len(), self.place(phase));
         let here = place as usize;
         if n > 1
@@ -83,7 +82,7 @@ impl<T> Phases<T> {
     /// What to draw next: moments without a picture, then larger pictures, then more samples,
     /// each time the nearest one after `phase`. `larger` gives the size that should replace a
     /// picture of the given size.
-    pub(crate) fn next(&self, phase: f64, goal: u32, larger: impl Fn(f32) -> Option<f32>) -> Option<Task> {
+    pub fn next(&self, phase: f64, goal: u32, larger: impl Fn(f32) -> Option<f32>) -> Option<Task> {
         let (n, place) = (self.len(), self.place(phase).ceil() as usize);
         (0..n)
             .filter_map(|ahead| {
@@ -101,17 +100,17 @@ impl<T> Phases<T> {
             .map(|(.., task)| task)
     }
     /// The picture that a task with `sample > 1` adds to.
-    pub(crate) fn picture(&self, slot: usize) -> Option<&T> {
+    pub fn picture(&self, slot: usize) -> Option<&T> {
         self.slots.get(slot)?.picture.as_ref()
     }
-    pub(crate) fn store(&mut self, task: Task, picture: T) {
+    pub fn store(&mut self, task: Task, picture: T) {
         if let Some(s) = self.slots.get_mut(task.slot) {
             *s = Slot { picture: Some(picture), pixels: task.pixels, samples: task.sample };
         }
     }
     /// The fewest samples and the smallest size of any moment.
     #[cfg(test)]
-    pub(crate) fn worst(&self) -> (u32, f32) {
+    pub fn worst(&self) -> (u32, f32) {
         let samples = self.slots.iter().map(|s| s.samples).min().unwrap_or(0);
         (samples, self.slots.iter().map(|s| s.pixels).fold(f32::INFINITY, f32::min))
     }

@@ -6,7 +6,7 @@ use crate::body::{
     screen::Painted,
     source::Adapter,
     stage,
-    tiles::Pieces,
+    tiles::{Load, Pieces},
     wire::*,
     worker::{self, Clock, Fault, Readback, STEP_MS, Slice, compile, sampled_pass, texture, whole_pass},
 };
@@ -104,7 +104,7 @@ thread_local! {
     /// The device was lost: the next step starts over on a new one.
     static LOST: Cell<bool> = const { Cell::new(false) };
     static SOFTWARE: Cell<bool> = const { Cell::new(false) };
-    static PIECES: Cell<Pieces> = Cell::default();
+    static PIECES: RefCell<Pieces> = RefCell::default();
     static RAW: RefCell<Option<(Device, Queue)>> = const { RefCell::new(None) };
     /// Devices made so far.
     static MADE: Cell<u32> = const { Cell::new(0) };
@@ -293,6 +293,18 @@ enum Piece {
     Present([u32; 4], bool),
     Copies,
 }
+impl Piece {
+    fn load(&self) -> Load {
+        let (pass, triangles, pixels) = match self {
+            Self::Geometry { draws, .. } => ("geometry", draws.iter().map(|d| d.1.len() as u32 / 3).sum(), 0),
+            Self::Contacts([_, _, w, h], _) => ("contacts", 0, w * h),
+            Self::Lighting([_, _, w, h], _) => ("lighting", 0, w * h),
+            Self::Present([_, _, w, h], _) => ("present", 0, w * h),
+            Self::Copies => ("copies", 0, 0),
+        };
+        Load { pass, triangles, pixels }
+    }
+}
 /// A picture of the atlas being drawn, in pieces that each take a short time.
 pub(super) struct Painting {
     camera: Vec<u8>,
@@ -335,7 +347,8 @@ impl Painting {
     pub(super) async fn step(&mut self, dev: &Device, queue: &Queue) -> Result<Slice, Fault> {
         let clock = Clock::get(dev);
         let mut enc = dev.create_command_encoder(&Default::default());
-        let count = (PIECES.get().batch() as usize).min(self.pieces.len());
+        let count = PIECES.with_borrow(|p| p.batch(self.pieces.iter().map(Piece::load), STEP_MS)).min(self.pieces.len());
+        let loads: Vec<Load> = self.pieces.iter().take(count).map(Piece::load).collect();
         GPU.with_borrow_mut(|gpu| {
             let Some(gpu) = gpu.as_mut() else { return };
             gpu.load(self);
@@ -346,9 +359,7 @@ impl Painting {
         });
         let ms = worker::finish(queue, enc, clock.as_ref()).await?;
         if self.timed {
-            let mut pieces = PIECES.get();
-            pieces.observe(ms, STEP_MS);
-            PIECES.set(pieces);
+            PIECES.with_borrow_mut(|p| p.observe(&loads, ms));
         }
         Ok(if self.pieces.is_empty() { Slice::Done(ms) } else { Slice::More(ms, 1. - self.pieces.len() as f32 / self.total as f32) })
     }
@@ -1185,7 +1196,7 @@ impl Studio {
         .flat_map(f32::to_le_bytes)
         .collect();
         let targets = self.targets(inner, (width, height));
-        let [triangles, pixels] = PIECES.get().limits();
+        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(STEP_MS));
         let mut pieces = std::collections::VecDeque::new();
         // Skip hidden meshes and join adjacent visible ranges, then cut them into pieces.
         let (mut draws, mut room) = (Vec::new(), triangles * 3);

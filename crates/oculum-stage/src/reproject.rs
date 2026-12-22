@@ -3,12 +3,22 @@
 //!
 //! All matrices give `clip.z / clip.w` between 0 and 1, larger for what is nearer. 0 is the
 //! backdrop, which belongs to the screen and does not move.
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-use super::{atlas::rotate_vec, wire::Params};
+/// Uniforms of a scene shader (see the slot table in `zoom/common.wgsl`), 16 vec4.
+pub type Params = [[f32; 4]; 16];
+
+/// Mirrors `rotate()` in `body/model.wgsl` so labels track the rendered model.
+pub fn rotate_vec(v: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
+    let c = yaw.cos();
+    let s = yaw.sin();
+    let p = pitch.cos();
+    let q = pitch.sin();
+    let z = v[0] * s + v[2] * c;
+    [c * v[0] - s * v[2], p * v[1] - q * z, q * v[1] + p * z]
+}
 
 /// Columns first, as in WGSL.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Mat4(pub [[f32; 4]; 4]);
+pub struct Mat4(pub [[f32; 4]; 4]);
 type V3 = [f32; 3];
 
 fn dot(a: V3, b: V3) -> f32 {
@@ -23,19 +33,19 @@ fn unit(v: V3) -> V3 {
 }
 
 impl Mat4 {
-    pub(crate) const ID: Self = Self([[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]]);
+    pub const ID: Self = Self([[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]]);
     /// From four rows, each a direction and a constant.
     fn rows(r: [([f32; 3], f32); 4]) -> Self {
         Self(std::array::from_fn(|c| std::array::from_fn(|i| if c < 3 { r[i].0[c] } else { r[i].1 })))
     }
-    pub(crate) fn apply(&self, p: [f32; 4]) -> [f32; 4] {
+    pub fn apply(&self, p: [f32; 4]) -> [f32; 4] {
         std::array::from_fn(|i| (0..4).map(|c| self.0[c][i] * p[c]).sum())
     }
-    pub(crate) fn mul(&self, o: &Self) -> Self {
+    pub fn mul(&self, o: &Self) -> Self {
         Self(o.0.map(|column| self.apply(column)))
     }
     /// By elimination with row pivots, in double precision.
-    pub(crate) fn inverse(&self) -> Option<Self> {
+    pub fn inverse(&self) -> Option<Self> {
         let mut m: [[f64; 8]; 4] = std::array::from_fn(|r| {
             std::array::from_fn(|c| if c < 4 { f64::from(self.0[c][r]) } else { f64::from(u8::from(c - 4 == r)) })
         });
@@ -69,7 +79,7 @@ const PARALLAX: f32 = 0.4;
 
 /// A camera, where on the screen it looks, and the depths between which its subject lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Eye {
+pub struct Eye {
     pub matrix: Mat4,
     pub middle: [f32; 2],
     pub depths: [f32; 2],
@@ -86,7 +96,7 @@ impl Eye {
     }
     /// The change from the picture of `self` to the camera `now`, or as much of it as a picture
     /// can bear. `None` when nothing on the screen would move by more than a small part of a pixel.
-    pub(crate) fn to(&self, now: &Self, [w, h]: [f32; 2]) -> Option<Mat4> {
+    pub fn to(&self, now: &Self, [w, h]: [f32; 2]) -> Option<Mat4> {
         let back = self.matrix.inverse()?;
         let at = |share: f32| self.matrix.mix(&now.matrix, share).mul(&back);
         let mut change = at(1.);
@@ -114,7 +124,7 @@ impl Eye {
 /// `DEPTH_CENTRE` and `DEPTH_SCALE` of `model.wgsl`; the picture's depth is `1 - z`.
 const BODY_DEPTH: [f32; 2] = [0.75, 0.11];
 /// The atlas camera (see `Body::camera`): orthographic.
-pub(crate) fn body([x, y, z, half, yaw, pitch, px, py]: [f32; 8], aspect: f32) -> Eye {
+pub fn body([x, y, z, half, yaw, pitch, px, py]: [f32; 8], aspect: f32) -> Eye {
     let turned = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|axis| rotate_vec(axis, yaw, pitch));
     let row = |i: usize, scale: f32, at: f32| {
         let v = [turned[0][i], turned[1][i], turned[2][i]].map(|v| v * scale);
@@ -135,7 +145,7 @@ pub(crate) fn body([x, y, z, half, yaw, pitch, px, py]: [f32; 8], aspect: f32) -
 /// A pinhole camera. `scale`: what one unit sideways at distance one covers, in half screens;
 /// `shift`: where the middle of the view is on the screen. Depth is `near / distance`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Lens {
+pub struct Lens {
     pub eye: V3,
     pub right: V3,
     pub up: V3,
@@ -147,7 +157,7 @@ pub(crate) struct Lens {
     pub distance: f32,
 }
 impl Lens {
-    pub(crate) fn eye(&self) -> Eye {
+    pub fn eye(&self) -> Eye {
         let middle = self.near / self.distance.max(self.near);
         Eye { matrix: self.matrix(), middle: self.shift, depths: [middle / 1.25, (middle / 0.75).min(1.)] }
     }
@@ -165,9 +175,9 @@ impl Lens {
     }
 }
 /// Nothing in an explore scene is nearer to the eye.
-pub(crate) const MARCH_NEAR: f32 = 0.01;
+pub const MARCH_NEAR: f32 = 0.01;
 /// The camera of an explore scene, from its uniforms (slots in `zoom/common.wgsl`).
-pub(crate) fn march(p: &Params) -> Eye {
+pub fn march(p: &Params) -> Eye {
     let u = |i: usize| p[i / 4][i % 4];
     let aspect = u(0).max(0.2);
     let height = if u(31) > 0. { u(31) } else { aspect.min(1.) };
@@ -190,7 +200,7 @@ pub(crate) fn march(p: &Params) -> Eye {
 
 /// Sub-pixel offset of sample `n` (from 1), in pixels from the centre. Any number of samples
 /// covers the pixel evenly.
-pub(crate) fn jitter(n: u32) -> [f32; 2] {
+pub fn jitter(n: u32) -> [f32; 2] {
     if n <= 1 {
         return [0.; 2];
     }

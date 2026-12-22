@@ -17,7 +17,6 @@ mod content;
 #[cfg(test)]
 mod controls;
 mod exams;
-mod film;
 #[cfg(target_arch = "wasm32")]
 mod first;
 #[cfg(target_arch = "wasm32")]
@@ -25,8 +24,6 @@ mod gpu;
 #[cfg(target_arch = "wasm32")]
 mod guides;
 mod imaging;
-mod jobs;
-mod cost;
 mod landmarks;
 mod material;
 mod learning;
@@ -45,9 +42,7 @@ mod muscles;
 mod notes;
 pub(crate) mod offline;
 mod organs;
-mod phases;
 mod phone;
-mod plan;
 mod plates;
 mod practice;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -56,13 +51,11 @@ pub(crate) mod quality;
 mod radiograph;
 #[cfg(all(feature = "review", target_arch = "wasm32"))]
 mod review;
-mod reproject;
 mod scans;
 #[cfg(target_arch = "wasm32")]
 mod screen;
 #[cfg(target_arch = "wasm32")]
 mod reel;
-mod source;
 #[cfg(target_arch = "wasm32")]
 mod stage;
 mod sections;
@@ -70,12 +63,13 @@ mod slice;
 mod station;
 mod systems;
 mod thumbs;
-mod tiles;
 pub(crate) mod tree;
 mod volumes;
 mod voxels;
 mod wheel;
 mod wire;
+#[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
+use oculum_stage::{film, jobs, phases, plan, reproject, source, tiles};
 #[cfg(target_arch = "wasm32")]
 mod worker;
 #[cfg(target_arch = "wasm32")]

@@ -43,7 +43,7 @@ jobs:
           cargo --version
 
       - name: Native domain tests
-        run: cargo test -p oculum-content -p oculum-mesh -p oculum-first -p oculum-core -p oculum-optics -p oculum-vision
+        run: cargo test -p oculum-stage -p oculum-content -p oculum-mesh -p oculum-first -p oculum-core -p oculum-optics -p oculum-vision
 
       - name: Sources and overviews of the anatomy data
         run: cargo test --release -p oculum-import
