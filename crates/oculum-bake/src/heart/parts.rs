@@ -378,14 +378,14 @@ impl Heart {
                 let r = rig.clone();
                 let ways: Vec<usize> = ways.into_iter().map(|i| n + i).collect();
                 // Down one side of a ventricle, across, and up the other, without a jump.
+                let middle = |l: &[(V3, f32)]| mean(&l.iter().map(|w| w.0).collect::<Vec<_>>());
+                let across = middle(&lines[lines.len() - 1]) - middle(&lines[0]);
                 let stream = move |q: V3| {
                     let near: Vec<(f32, V3)> = lines.iter().map(|l| along(l, q)).collect();
                     if near.len() == 1 {
                         return near[0].1;
                     }
                     let m = smooth((near[0].0 - near[1].0) / 24. + 0.5);
-                    let line = |l: &[(V3, f32)]| l.iter().map(|w| w.0).min_by(|a, b| (*a - q).len().total_cmp(&(*b - q).len())).unwrap();
-                    let across = line(&lines[1]) - line(&lines[0]);
                     let axis = near[0].1;
                     let across = (across - axis * across.dot(axis)).unit_or(axis.cross(V3::Z).unit());
                     (near[0].1 * (1. - m) + near[1].1 * m + across * (4. * m * (1. - m))).unit_or(across)
