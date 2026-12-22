@@ -107,6 +107,13 @@ pub fn surface(
             slice
         })
         .collect();
+    nets(&value, n, |p| std::array::from_fn(|k| lo[k] + p[k] * cell))
+}
+
+/// The surface between positive and other values on a grid, x fastest. `place` turns grid
+/// coordinates into positions.
+pub fn nets(value: &[f64], n: [usize; 3], place: impl Fn(V3) -> V3) -> Tri {
+    let at = |i: usize, j: usize, k: usize| place([i as f64, j as f64, k as f64]);
     let id = |i: usize, j: usize, k: usize| (k * n[1] + j) * n[0] + i;
     let mut vertex = vec![u32::MAX; value.len()];
     let mut out = Tri::default();

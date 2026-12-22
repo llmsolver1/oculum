@@ -54,7 +54,7 @@
       "catalog": "mr-eye.json",
       "credit": "ATTRIBUTION.md",
       "models": [
-        {"slot":25,"layer":9,"file":"mr-eye.mesh","bytes":293768,"sha256":"db545a131d8bd2b5ec407a7e988e999ab4f0da55c65f9d41044442a96c5e108c","inflated":"a3fc99e909380115c4c4378aab951a13a3e401a06612cbe1b2adddd33adea6d9"}
+        {"slot":25,"layer":9,"file":"mr-eye.mesh","bytes":359461,"sha256":"1cdc8dbc161af9789365c028880b8370a50d483a8a85ac39fee1c7d9d5ec5faf","inflated":"cf51250c29a247de0d69de50725873a97cc103689f0b37b03a98ff286813752f"}
       ]
     },
     {

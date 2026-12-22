@@ -40,6 +40,5 @@ CHUV / UNIL and CIBM, Switzerland. CC BY 4.0. Source file `C_eye_atlas.zip`, MD5
 `615ee47cb1b2ef328183a9f6bc0c3e9c`.
 
 Changes: T1 intensities normalised and interleaved with the maximum-probability labels. The mesh
-holds marching-cubes surfaces of 9 labels for each sex, centred on the globe. They are population
-averages and are not registered to the body. The files are kept as first built (19 December 2026);
-the script that made them is no longer part of the project.
+holds the surfaces of 9 labels for each sex, centred on the globe. They are population averages and
+are not registered to the body. Rebuild with `oculum-import mr-eye <downloads> apps/web`.

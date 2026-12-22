@@ -1,4 +1,4 @@
-//! Regional readings of public-domain Gray plates. See scripts/archive.py.
+//! Regional readings of public-domain Gray plates. See `oculum-import archive`.
 use super::*;
 use catalog::PLATES;
 use rune::LiveText;

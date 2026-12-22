@@ -8,6 +8,7 @@ mod check;
 mod compare;
 mod curve;
 mod exchange;
+mod fetch;
 mod fibres;
 mod field;
 mod geom;
@@ -16,14 +17,18 @@ mod hra;
 mod landmarks;
 mod manifest;
 mod pack;
+mod pictures;
 mod poly;
 mod recipe;
+mod regions;
 mod render;
+mod scans;
 mod shipped;
 mod skin;
 mod survey;
 mod tri;
 mod voxels;
+mod zip;
 
 use blend::{Blend, Result};
 use geom::{V3, lerp};
@@ -40,6 +45,11 @@ const USAGE: &str = "usage:
   oculum-import landmarks <apps/web> <anchors.rs>
   oculum-import blocks <apps/web> <manifest.rs>
   oculum-import manifest <apps/web>
+  oculum-import sections <downloads> <apps/web>
+  oculum-import archive <downloads> <apps/web> <sources.rs>
+  oculum-import volumes <downloads> <apps/web> <points.rs>
+  oculum-import mr-eye <downloads> <apps/web>
+  oculum-import regions <hra-regions folder> <bp3d.zip> <apps/web>
   oculum-import view <Startup.blend|bp3d.zip|apps/web> <a|b|c> <x,y,z,half> <yaw,pitch> <out.png>";
 
 /// Render the objects whose name contains one of the terms. Look-up is case sensitive.
@@ -233,6 +243,18 @@ fn main() -> Result<()> {
         ["landmarks", web, table] => landmarks::run(Path::new(web), Path::new(table)),
         ["blocks", web, out] => blocks::run(Path::new(web), Path::new(out)),
         ["manifest", web] => manifest::run(Path::new(web)),
+        ["sections", from, web] => pictures::sections(Path::new(from), Path::new(web)),
+        ["archive", from, web, code] => {
+            pictures::archive(Path::new(from), Path::new(web), Path::new(code))
+        }
+        ["volumes", from, web, code] => {
+            scans::volumes(Path::new(from), Path::new(web), Path::new(code))
+        }
+        ["mr-eye", from, web] => scans::eye(Path::new(from), Path::new(web)),
+        ["regions", hra, bp3d, web] => {
+            regions::run(Path::new(hra), Path::new(bp3d), Path::new(web))?;
+            manifest::run(Path::new(web))
+        }
         ["view", file, terms, at, turn, out] => view(file, terms, at, turn, out),
         _ => Err(USAGE.into()),
     }
