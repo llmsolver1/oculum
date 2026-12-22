@@ -40,6 +40,8 @@ pub struct Step {
     pub cuts: Vec<Cut>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flow: Vec<Flow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fades: Vec<Fade>,
     /// Named groups for labels, highlighting and picking.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
@@ -126,6 +128,15 @@ pub struct Flow {
     /// `(time, mm)`, in order of time.
     pub keys: Vec<[f32; 2]>,
 }
+/// Shown parts that dissolve and come back within a step.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fade {
+    pub parts: Vec<String>,
+    /// `(time, opacity)`, in order of time, 0 gone to 1 solid. Eased between keys. It multiplies
+    /// the opacity from `show` or `ghost`.
+    pub keys: Vec<[f32; 2]>,
+}
 /// The travelling pattern looks the same after this many mm. A loop that travels a whole number of
 /// them restarts without a jump.
 pub const FLOW_PERIOD: f32 = 20.;
@@ -180,12 +191,15 @@ fn any(patterns: &[String], key: &str) -> bool {
     patterns.iter().any(|p| matches(p, key))
 }
 fn sample(keys: &[[f32; 2]], t: f32) -> f32 {
+    sample_with(keys, t, |u| u)
+}
+fn sample_with(keys: &[[f32; 2]], t: f32, ease: fn(f32) -> f32) -> f32 {
     match keys.iter().position(|k| k[0] > t) {
         Some(0) => keys[0][1],
         None => keys.last().map_or(f32::MIN, |k| k[1]),
         Some(i) => {
             let (a, b) = (keys[i - 1], keys[i]);
-            a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]).max(1e-6)
+            a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0]).max(1e-6))
         }
     }
 }
@@ -273,7 +287,7 @@ impl Script {
                 out.push(format!("{}: a number is not finite", s.key));
             }
             let lists = s.ghost.iter().map(|g| &g.parts).chain(s.labels.iter().map(|l| &l.parts));
-            for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain(s.flow.iter().map(|f| &f.parts)).chain([&s.show, &s.hide]).flatten() {
+            for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain(s.flow.iter().map(|f| &f.parts)).chain(s.fades.iter().map(|f| &f.parts)).chain([&s.show, &s.hide]).flatten() {
                 if !scene.parts.iter().any(|q| matches(p, &q.key)) {
                     out.push(format!("{}: no part matches `{p}`", s.key));
                 }
@@ -313,6 +327,13 @@ impl Script {
                     }
                 }
             }
+            for f in &s.fades {
+                if f.keys.is_empty() || !f.keys.is_sorted_by(|a, b| a[0] < b[0]) {
+                    out.push(format!("{}: fade of `{}` is not in order", s.key, f.parts.join(" ")));
+                } else if !s.once && (sample(&f.keys, 0.) - sample(&f.keys, s.seconds)).abs() > 0.01 {
+                    out.push(format!("{}: fade of `{}` jumps when the loop restarts", s.key, f.parts.join(" ")));
+                }
+            }
             if s.still < 0. || s.still > s.seconds {
                 out.push(format!("{}: `still` is outside the loop", s.key));
             }
@@ -328,19 +349,21 @@ impl Script {
         }
         out
     }
-    fn opacities(&self, scene: &Scene, step: usize) -> Vec<f32> {
+    fn opacities(&self, scene: &Scene, step: usize, t: f32) -> Vec<f32> {
         let s = &self.steps[step];
         scene
             .parts
             .iter()
             .map(|p| {
-                if let Some(g) = s.ghost.iter().find(|g| any(&g.parts, &p.key)) {
+                let base = if let Some(g) = s.ghost.iter().find(|g| any(&g.parts, &p.key)) {
                     g.opacity
                 } else if any(&s.show, &p.key) && !any(&s.hide, &p.key) {
                     1.
                 } else {
                     0.
-                }
+                };
+                let fade = s.fades.iter().find(|f| any(&f.parts, &p.key));
+                base * fade.map_or(1., |f| sample_with(&f.keys, t, smooth).clamp(0., 1.))
             })
             .collect()
     }
@@ -360,7 +383,7 @@ impl Script {
         let s = &self.steps[step];
         let t = self.local_time(step, t);
         let mut locals = self.locals(scene, step, t);
-        let mut opacity = self.opacities(scene, step);
+        let mut opacity = self.opacities(scene, step, t);
         let mut camera = s.camera;
         if let Some((old, old_t, progress)) = from.filter(|f| f.0 < self.steps.len() && f.2 < 1.) {
             let u = smooth(progress);
@@ -368,7 +391,7 @@ impl Script {
             for (now, was) in locals.iter_mut().zip(before) {
                 *now = blend(was, *now, u);
             }
-            for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old)) {
+            for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old, self.local_time(old, old_t))) {
                 *now = was + (*now - was) * u;
             }
             camera = self.steps[old].camera.blend(camera, u);
@@ -486,6 +509,19 @@ mod tests {
         assert!(s.problems(&scene).iter().any(|p| p.contains("multiple of 20 mm")));
         s.steps[1].once = true;
         assert_eq!(s.problems(&scene), Vec::<String>::new(), "a run does not restart");
+    }
+    #[test]
+    fn a_part_dissolves_and_comes_back() {
+        let (mut s, scene) = (script(), tetrahedron());
+        s.steps[1].fades = vec![Fade { parts: vec!["tet".into()], keys: vec![[0., 1.], [1., 0.], [3., 0.], [4., 1.]] }];
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let at = |t: f32| s.frame(&scene, 1, t, None).opacity[0];
+        assert_eq!([at(0.), at(0.5), at(2.)], [1., 0.5, 0.]);
+        assert!(1. - at(0.02) < 0.002, "eased at the start");
+        // Leaving in the middle of a fade starts the next step from what is on screen.
+        assert_eq!(s.frame(&scene, 0, 0., Some((1, 2., 0.))).opacity[0], 0.);
+        s.steps[1].fades[0].keys.pop();
+        assert!(s.problems(&scene).iter().any(|p| p.contains("fade") && p.contains("jumps")));
     }
     #[test]
     fn a_transition_starts_and_ends_exactly_on_its_steps() {

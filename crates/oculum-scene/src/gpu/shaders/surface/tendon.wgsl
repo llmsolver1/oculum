@@ -20,6 +20,8 @@ fn detail(r: Rest, m: Material) -> Look {
   // Red-brown loose tissue lies in the furrows and in thin patches on top.
   look.albedo = mix(look.albedo, m.accent, gap * .42 + wide * .34);
   look.albedo = mix(look.albedo, look.albedo * vec3f(.98, .80, .73), saturate(broad.x * 1.1 + .12) * .45);
+  // A thin leaflet lets the dark blood and muscle behind it through.
+  look.albedo = mix(look.albedo, look.albedo * mix(vec3f(1.), m.accent * 1.5, .75), exp(-r.thick * 1.1) * .55 * (1. - .5 * saturate(strand.x + broad.x)));
   let rise = m.relief / f;
   look.slope = band.yzw * rise * 1.0 * s0 + strand.yzw * rise * 1.0 * s1 + fibre.yzw * rise * 1.1 * s2 + fine.yzw * rise * .5 * s3
     + crimp.yzw * rise * .28 * s4;

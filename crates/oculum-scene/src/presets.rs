@@ -42,16 +42,17 @@ pub fn all() -> Vec<Material> {
         tissue("cartilage", Cartilage, [[0.57, 0.61, 0.635], [0.68, 0.54, 0.35]], [0.17, 0.8], [2.0, 1.9, 1.75], [0.05, 0.5]),
         tissue("meniscus", Meniscus, [[0.74, 0.65, 0.51], [0.58, 0.40, 0.29]], [0.32, 0.65], [1.9, 1.3, 0.8], [0.03, 0.5]),
         tissue("artery", Vessel, [[0.42, 0.050, 0.038], [0.60, 0.24, 0.19]], [0.30, 0.7], [1.8, 0.45, 0.30], [0.02, 0.6]),
-        tissue("vein", Vessel, [[0.155, 0.10, 0.205], [0.30, 0.22, 0.34]], [0.30, 0.7], [1.0, 0.7, 0.9], [0.02, 0.6]),
+        tissue("vein", Vessel, [[0.165, 0.085, 0.155], [0.32, 0.20, 0.27]], [0.30, 0.7], [1.0, 0.7, 0.9], [0.02, 0.6]),
         tissue("nerve", Nerve, [[0.80, 0.70, 0.43], [0.62, 0.45, 0.24]], [0.36, 0.55], [1.7, 1.2, 0.6], [0.03, 0.4]),
         tissue("blood-venous", Blood, [[0.105, 0.0045, 0.0095], [0.40, 0.030, 0.045]], [0.17, 1.], [0.8, 0.14, 0.12], [2.3, 9.]),
         tissue("blood-arterial", Blood, [[0.38, 0.0095, 0.0095], [0.82, 0.075, 0.050]], [0.17, 1.], [1.0, 0.16, 0.12], [2.3, 9.]),
         tissue("myocardium", Muscle, [[0.215, 0.050, 0.064], [0.38, 0.155, 0.165]], [0.42, 0.62], [1.3, 0.45, 0.40], [0.075, 0.8]),
         tissue("endocardium", Membrane, [[0.35, 0.105, 0.108], [0.34, 0.045, 0.045]], [0.30, 0.85], [1.6, 0.6, 0.5], [0.22, 4.]),
+        tissue("epicardium", Membrane, [[0.225, 0.052, 0.050], [0.20, 0.020, 0.035]], [0.30, 0.85], [1.4, 0.45, 0.38], [0.09, 3.2]),
         tissue("epicardial-fat", Fat, [[0.82, 0.60, 0.27], [0.80, 0.66, 0.42]], [0.34, 0.85], [2.6, 1.6, 0.6], [0.42, 2.6]),
-        tissue("valve-leaflet", Tendon, [[0.76, 0.69, 0.57], [0.60, 0.41, 0.33]], [0.32, 0.75], [3.2, 2.5, 1.8], [0.020, 0.32]),
-        tissue("chorda", Tendon, [[0.78, 0.755, 0.70], [0.60, 0.50, 0.42]], [0.27, 0.7], [1.6, 1.4, 1.1], [0.015, 0.30]),
-        tissue("aorta-wall", Vessel, [[0.68, 0.39, 0.345], [0.76, 0.52, 0.455]], [0.36, 0.5], [2.8, 1.2, 0.9], [0.005, 0.7]),
+        tissue("valve-leaflet", Tendon, [[0.62, 0.535, 0.43], [0.46, 0.20, 0.155]], [0.32, 0.85], [3.2, 2.3, 1.6], [0.030, 0.32]),
+        tissue("chorda", Tendon, [[0.70, 0.66, 0.595], [0.56, 0.42, 0.34]], [0.27, 0.7], [1.6, 1.4, 1.1], [0.015, 0.30]),
+        tissue("aorta-wall", Vessel, [[0.60, 0.335, 0.310], [0.70, 0.49, 0.45]], [0.36, 0.5], [2.8, 1.2, 0.9], [0.005, 0.7]),
         metal("cobalt-chrome", PolishedMetal, [0.66, 0.655, 0.645], 0.075),
         metal("titanium", BrushedMetal, [0.53, 0.495, 0.45], 0.36),
         Material { scatter: [2.6, 2.6, 2.6], ..base("polyethylene", Polymer, [0.84, 0.85, 0.83], [0.78, 0.80, 0.80], 0.30) },
@@ -95,7 +96,7 @@ mod tests {
         for key in "skin fat muscle tendon ligament capsule periosteum cortical-bone cancellous-bone cartilage \
             meniscus artery vein nerve cobalt-chrome titanium polyethylene cement instrument-steel instrument-black \
             saw-blade drape tourniquet glove-blue overlay-green overlay-blue overlay-amber staple \
-            blood-venous blood-arterial myocardium endocardium epicardial-fat valve-leaflet chorda aorta-wall"
+            blood-venous blood-arterial myocardium endocardium epicardium epicardial-fat valve-leaflet chorda aorta-wall"
             .split_whitespace()
         {
             assert!(material(key).is_some(), "{key}");

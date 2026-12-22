@@ -216,7 +216,7 @@ pub fn begin(
     }
 
     // The key light hangs over the viewer's left shoulder and turns with the camera.
-    let lamp = (right * -0.66 + up * 0.74 + back * 0.50).unit();
+    let lamp = (right * -0.60 + up * 0.70 + back * 0.68).unit();
     let half_height = tan[1] * distance;
     let focus = half_height * (1. + aspect * aspect).sqrt() * 1.15;
     let light = fit_light(lamp, everything, (camera.target, focus), q.shadow as f32);
@@ -447,7 +447,7 @@ impl Job {
                 let [w, h] = t.shape.size;
                 pass.set_viewport(0., 0., w as f32 * 0.5, h as f32 * 0.5, 0., 1.);
                 for d in draws {
-                    pass.set_pipeline(&self.pipe(Key::Normals { holes: d.cut || d.fading }));
+                    pass.set_pipeline(&self.pipe(Key::Normals { holes: d.cut }));
                     Self::draw(&mut pass, d);
                 }
             }

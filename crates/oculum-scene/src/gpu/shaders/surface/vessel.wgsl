@@ -8,6 +8,10 @@ fn detail(r: Rest, m: Material) -> Look {
   look.albedo = mix(look.albedo, m.accent, saturate(.18 + .3 * broad.x));
   look.albedo = mix(look.albedo, m.albedo * vec3f(1., .35, .4), line(web, .06 * saturate(broad.x * 2. + .3), r.px / 2.4) * .45 * seen(1.2, r.px) * saturate(m.relief * 50.));
   look.slope = ring.yzw * .010 * seen(m.feature, r.px) + web.yzw * .018;
+  // Faint long bands in the outer coat, and a slightly uneven surface.
+  let coat = fibres(r, r.t, 2.6, 14., 5.7);
+  look.albedo *= 1. + .10 * coat.x * seen(2.2, r.px);
+  look.slope += coat.yzw * .035 * seen(2.2, r.px) + broad.yzw * .05;
   look.film = .8;
   return look;
 }

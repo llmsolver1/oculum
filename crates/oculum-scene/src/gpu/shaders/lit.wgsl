@@ -168,18 +168,24 @@ fn spiral(i: i32, count: i32, turn: f32) -> vec2f {
   let a = f32(i) * 2.39996323 + turn;
   return vec2f(cos(a), sin(a)) * sqrt((f32(i) + .5) / f32(count));
 }
-struct Shade { open: f32, depth: f32 };
-// Soft shadow of the key light. `depth`: mm of material between the light and the point.
+// `open`: share of the lamp that reaches the point. `depth`: mm of material in between.
+// `gap`: mean distance in mm to what blocks it, 0 when nothing does.
+struct Shade { open: f32, depth: f32, gap: f32 };
 fn shade(world: vec3f, n: vec3f, ndl: f32, noise: f32) -> Shade {
   let texel = frame.shadow.w;
   let base = frame.shadow_proj * vec4f(world, 1.);
   let lifted = frame.shadow_proj * vec4f(world + n * texel * (1.2 + 1.8 * (1. - saturate(ndl))), 1.);
   let uv = vec2f(lifted.x, -lifted.y) * .5 + .5;
-  if (any(uv <= vec2f(0.)) || any(uv >= vec2f(1.))) { return Shade(1., 0.); }
+  if (any(uv <= vec2f(0.)) || any(uv >= vec2f(1.))) { return Shade(1., 0., 0.); }
   let to_uv = .5 / frame.shadow.x;
   let turn = noise * 6.2831853;
-  let slope = min(sqrt(max(1. - ndl * ndl, 0.)) / max(ndl, .2), 3.);
-  let search = clamp(frame.key.w * 30., texel * 2., 9.);
+  // Depth of the surface's own plane at an offset, so a wide filter does not shade a slope with
+  // itself. A curved body falls away behind its plane, which only helps.
+  let m = frame.shadow_proj;
+  let across = vec2f(dot(n, vec3f(m[0].x, m[1].x, m[2].x)), -dot(n, vec3f(m[0].y, m[1].y, m[2].y))) * frame.shadow.x;
+  let plane = across / max(ndl, .25) / frame.shadow.y;
+  // Wider in wide views, where a narrow edge would be a hard line.
+  let search = clamp(frame.ao.x * .55, texel * SHADOW_SOFT * 1.5, 12.);
   var nearer = 0.;
   var count = 0.;
   var through = 0.;
@@ -188,20 +194,34 @@ fn shade(world: vec3f, n: vec3f, ndl: f32, noise: f32) -> Shade {
     let q = vec2i((uv + o * to_uv) * frame.shadow.z);
     let d = textureLoad(shadow_map, clamp(q, vec2i(0), vec2i(i32(frame.shadow.z) - 1)), 0);
     through += max(base.z - d, 0.);
-    let gap = (lifted.z - d) * frame.shadow.y;
-    if (gap > length(o) * slope * .6 + texel) { nearer += gap; count += 1.; }
+    let gap = (lifted.z + dot(o, plane) - d) * frame.shadow.y;
+    if (gap > texel * 1.5) { nearer += gap; count += 1.; }
   }
   let depth = through / f32(BLOCKER_TAPS) * frame.shadow.y;
-  if (ndl <= 0.) { return Shade(0., depth); }
-  if (count == 0.) { return Shade(1., depth); }
-  let radius = clamp(nearer / count * frame.key.w, texel * 1.1, search);
+  let gap = nearer / max(count, 1.);
+  if (ndl <= 0.) { return Shade(0., depth, gap); }
+  if (count == 0.) { return Shade(1., depth, 0.); }
+  let radius = clamp(gap * LAMP_SIZE, texel * SHADOW_SOFT, search);
   var sum = 0.;
   for (var i = 0; i < SHADOW_TAPS; i++) {
     let o = spiral(i, SHADOW_TAPS, turn + 1.1) * radius;
-    let bias = (length(o) * slope * .5 + texel * .4) / frame.shadow.y;
-    sum += textureSampleCompareLevel(shadow_map, shadow_test, uv + o * to_uv, lifted.z - bias);
+    let level_ = lifted.z + dot(o, plane) - texel * .8 / frame.shadow.y;
+    sum += textureSampleCompareLevel(shadow_map, shadow_test, uv + o * to_uv, level_);
   }
-  return Shade(sum / f32(SHADOW_TAPS), depth);
+  return Shade(sum / f32(SHADOW_TAPS), depth, gap);
+}
+// Light on tissue, per colour. Where a surface turns away from the lamp its own body blocks the
+// light, and the angle already accounts for that. The shadow map would darken it a second time,
+// along a hard line that crawls with the mesh. So there the map only counts for blockers further
+// away than the body itself can be.
+fn tissue_light(ndl: f32, flat_ndl: f32, sun: Shade, ao: f32, radius: vec3f) -> vec3f {
+  let own = 5. + 120. * max(-flat_ndl, 0.);
+  let past_edge = ao * ao * (1. - smoothstep(own, own * 3.2, sun.gap));
+  let open = mix(past_edge, sun.open, smoothstep(0., .32, flat_ndl));
+  // Light diffuses past the edge, red furthest.
+  let w = min(.06 + radius * .09, vec3f(.32)) * saturate(radius * 4.);
+  let wide = pow(saturate((ndl + w) / (1. + w)), 1. + w);
+  return wide * mix(vec3f(open), sqrt(vec3f(open)), w);
 }
 // Occlusion between parts, from the half-size picture, without bleeding over edges.
 fn contacts(at: vec2f, depth: f32) -> f32 {
@@ -369,34 +389,31 @@ fn light(in: Varying, front: bool) -> Lit {
   let noise = dither(in.at.xy);
   var sun = shade(in.world.xyz, n0, dot(n0, l), noise);
   // Shadows of what is inside would only soil the glass.
-  sun = Shade(mix(1., sun.open, body), sun.depth * body);
-  let near = mix(1., contacts(in.at.xy, depth), step(.5, part.opacity));
+  sun = Shade(mix(1., sun.open, body), sun.depth * body, sun.gap * body);
+  let near = mix(1., contacts(in.at.xy, depth), smoothstep(.9, 1., part.opacity));
   let ao = min(rest.open, near) * mix(1., max(rest.open, near), .5) * look.cavity;
 
   let base = mix(look.albedo * .5 + .35, look.albedo, body) * (1. - look.metal);
   let f0 = mix(vec3f(.04), look.albedo, look.metal);
   let wrapped = max(dot(n, l), 0.);
-  var direct = vec3f(wrapped * sun.open * look.cavity);
   let radius = max(look.scatter, vec3f(1e-3));
+  var direct = tissue_light(dot(n, l), dot(n0, l), sun, ao, radius) * look.cavity;
   let soft = max(look.scatter.r, max(look.scatter.g, look.scatter.b));
   if (soft > 0.) {
     // Light that enters on the far side of a thin part.
     let deep = max(min(rest.thick, 20.), sun.depth * .8);
     let across = saturate(.35 - dot(n0, l) * .9);
     direct += exp(-deep / (radius * 2.4)) * across * .55;
-    if (!SCATTER) {
-      // Without the diffusion pass, soften the edge of the light per colour instead.
-      let w = saturate(radius * .16);
-      let wide = saturate((dot(n, l) + w) / (1. + w));
-      direct = max(direct, wide * mix(vec3f(sun.open), sqrt(vec3f(sun.open)), w) * look.cavity);
-    }
   }
   // Light bounced inside a crevice takes the colour of the tissue.
   let a = 2.0404 * base - .3324;
   let b = -4.7951 * base + .6417;
   let c = 2.7552 * base + .6903;
   let bounce = max(vec3f(ao), ((ao * a + b) * ao + c) * ao);
-  let received = direct * frame.key_color.rgb + ambient(n) * bounce;
+  // The cool light of the room turns warm on its way through tissue, so shade never looks like a
+  // bruise.
+  let warmth = mix(vec3f(1.), vec3f(1.13, .98, .86), saturate((look.scatter.r - look.scatter.b) * .6));
+  let received = direct * frame.key_color.rgb + ambient(n) * bounce * warmth;
 
   // Metal and wet film see the studio, and the tissue around them where that is hidden.
   let around = vec3f(.30, .085, .06) * (ambient(n) * .8 + frame.key_color.rgb * .10);
@@ -466,8 +483,10 @@ fn film(in: Varying, front: bool) -> vec4f {
   let slant = saturate(abs(dot(normalize(in.normal.xyz), v)));
   let opacity = min(parts[in.part].opacity, .9999);
   let alpha = 1. - pow(1. - opacity, 1. / max(slant, .14));
-  let shine = lit.color * (1. - lit.share);
-  let edge = pow(1. - slant, 3.) * (1. - opacity) * .22;
+  // Highlights of a clear shell stay strong until the last tenth, then go too.
+  let there = smoothstep(0., .1, opacity);
+  let shine = lit.color * (1. - lit.share) * there;
+  let edge = pow(1. - slant, 3.) * (1. - opacity) * .22 * there;
   return vec4f(lit.color * lit.share * alpha + shine * mix(.45, 1., opacity) + vec3f(.80, .86, 1.) * edge, alpha);
 }
 @fragment fn ghost_soft(in: Varying, @builtin(front_facing) front: bool) -> Target {
