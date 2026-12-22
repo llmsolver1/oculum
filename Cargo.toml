@@ -13,6 +13,7 @@ members = [
     "crates/oculum-serve",
     "crates/oculum-wgslcheck",
     "crates/oculum-scene",
+    "crates/oculum-bake",
 ]
 
 [workspace.package]
