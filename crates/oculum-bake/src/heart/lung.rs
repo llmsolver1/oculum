@@ -144,7 +144,7 @@ pub fn motion() -> (Vec<Track>, Vec<Fade>) {
         let blood = way(u) + v3(0., 0., 3.);
         let air = blood + v3(((k * 37) % 17) as f32 - 8., 44. + ((k * 23) % 13) as f32, 6.);
         let (from, to) = if gas { (air, blood) } else { (blood + v3(5., 2., 2.), air + v3(9., -6., 3.)) };
-        let start = ((k * 5 + usize::from(!gas) * 3) % 11) as f32 / 11.;
+        let start = ((k * 5 + usize::from(!gas) * 3) % 11) as f32 / 11. + 0.045;
         let place = |s: f32| {
             // Three crossings in a loop.
             let w = (3. * s + start).fract();

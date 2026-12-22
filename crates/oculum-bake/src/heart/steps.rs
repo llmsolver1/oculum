@@ -88,7 +88,7 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
         },
         step("blood-left-fill", true, axis(250., v3(8., -2., -14.)), Phase::RapidFilling, vec![arterial.clone(), long(mit.clone()), wall.clone()]),
         step("blood-left-eject", true, axis(270., v3(4., 10., -8.)), Phase::Ejection, vec![arterial.clone(), label("aortic-cusp", &["long-aortic-*"]), wall]),
-        step("blood-cycle", false, cam(v3(60., 30., 440.), v3(4., 6., 0.), 25.), Phase::RapidFilling, vec![venous, arterial, tri, mit, pul]),
+        step("blood-cycle", false, cam(v3(60., 30., 440.), v3(4., 6., 0.), 25.), Phase::IsovolumicRelaxation, vec![venous, arterial, tri, mit, pul]),
     ];
     let mut joints = joints;
     joints.extend(super::lung::joints());

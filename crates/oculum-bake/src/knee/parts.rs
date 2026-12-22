@@ -76,7 +76,7 @@ impl Knee {
     pub fn whole_skin(&self, body: &str) -> Solid {
         let (near, far) = (self.tissue.skin.clone(), self.long_skin(body));
         let area = far.b;
-        let f = cache::field("whole-skin-4", || Field::from_fn(area, 1.3, |p| {
+        let f = cache::field("whole-skin-5", || Field::from_fn(area, 1.3, |p| {
             let w = smooth((p.y.abs() - 70.) / 30.);
             near.at(p) * (1. - w) + if w > 0. { far.at(p) * w } else { 0. }
         }).largest());
@@ -88,7 +88,7 @@ impl Knee {
         let (up, down) = (self.bones.thigh, self.bones.leg);
         let near = self.tissue.skin.clone();
         let area = Bounds::new(v3(-150., -455., -140.), v3(135., 304., 175.));
-        let f = cache::field("long-skin-11", || {
+        let f = cache::field("long-skin-12", || {
             let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
             let region = Bounds::new(v3(-260., -5., -170.), v3(8., 850., 190.));
             // The atlas skin is a hollow shell.
@@ -125,7 +125,7 @@ impl Knee {
                 let body = b + (a - b) * u;
                 let w = smooth((p.y.abs() - 74.) / 36.);
                 if w < 1. { near.at(p) * (1. - w) + body * w } else { body }
-            }).blur(1.5).largest()
+            }).blur(1.5).largest().without_flaps(9.)
         });
         Solid::new(area, move |p| f.at(p))
     }
@@ -271,10 +271,10 @@ impl Knee {
         // The retinacula beside the patella: the part of that layer that stays in view when the rest has
         // been faded out. Their borders lie under the vasti, the collateral ligaments and at the shin.
         let band = {
-            let (d, e, metal) = (t.deep.clone(), ex.clone(), im.femoral.clone());
+            let (d, e, metal, tray, poly) = (t.deep.clone(), ex.clone(), im.femoral.clone(), im.tray.clone(), im.insert.clone());
             Solid::new(t.deep.b, move |q| {
                 // It also has to pass over the implant.
-                let s = smin(d.at(q) + 0.5, metal.at(q) - 2.4, 5.);
+                let s = smin(d.at(q) + 0.5, metal.at(q).min(tray.at(q)).min(poly.at(q)) - 2.4, 5.);
                 let near = ((q.y - 1.).abs() - 47.).max(-6. - q.z);
                 smax(smax(smax(s, -s - 1.3, 0.1), 1. - e.at(q), 0.5), near, 1.)
             })
