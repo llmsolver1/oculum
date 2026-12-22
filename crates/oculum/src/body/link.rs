@@ -65,6 +65,8 @@ thread_local! {
     static CLIENT: RefCell<Client<Note, Job>> = const { RefCell::new(Client::new()) };
     static PORT: RefCell<Option<Port>> = const { RefCell::new(None) };
     static READY: Cell<bool> = const { Cell::new(false) };
+    /// A worker has had a picture on the screen.
+    static PAINTED: Cell<bool> = const { Cell::new(false) };
     /// The first worker has got the page's survey model.
     static GIVEN: Cell<bool> = const { Cell::new(false) };
     /// The stage of a worker that has ended.
@@ -209,6 +211,10 @@ pub(super) fn waits() -> Option<(Phase, f64)> {
     WAITS.get().map(|(phase, since)| (phase, now() - since))
 }
 
+/// A picture of the worker is on the screen, not only announced.
+pub(super) fn painted() -> bool {
+    PAINTED.get()
+}
 /// The stage has shown something since it was opened.
 pub(super) fn any_picture() -> bool {
     SUBJECT.get().is_some()
@@ -484,6 +490,10 @@ fn receive(data: &JsValue) {
         FromWorker::Adapter { label, software } => gpu::adapter(label, software),
         FromWorker::Packs(packs) => gpu::mirror(packs),
         FromWorker::Alive => return,
+        FromWorker::Painted => {
+            PAINTED.set(true);
+            clear_old();
+        }
         FromWorker::Working { id, phase } => {
             let open = CLIENT.with_borrow(|c| c.wanted().is_some_and(|(wanted, _)| wanted == id));
             let Some((_, since)) = WAITS.get().filter(|_| open) else { return };
@@ -491,13 +501,6 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Shown { id, news } => {
             worked();
-            if OLD.with_borrow(Option::is_some) {
-                // The new picture is on the screen a frame or two after this news.
-                wasm_bindgen_futures::spawn_local(async {
-                    crate::web::sleep(120).await;
-                    clear_old();
-                });
-            }
             let Some(note) = CLIENT.with_borrow_mut(|c| c.news(id)) else { return };
             // The page only changes when labels or picking do. The picture itself is there.
             let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));

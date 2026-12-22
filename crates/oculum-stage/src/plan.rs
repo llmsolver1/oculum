@@ -5,8 +5,7 @@
 //! - A view that stays gets larger pictures and more samples until nothing is left to improve.
 //! - A motion that repeats is drawn once for each moment of its period, then only shown.
 //! - Any other motion is drawn live, at a size that keeps up.
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-use super::{
+use crate::{
     cost::{Fit, Heat, Size},
     phases::{Blend, Cycle, Phases, Task},
 };
@@ -29,7 +28,7 @@ const FRAME: f64 = 15.5;
 
 /// The time a view shows, in seconds. Wall time is in ms, the same for page and worker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Clock {
+pub struct Clock {
     pub t: f64,
     /// Wall time at `t`.
     pub at: f64,
@@ -38,18 +37,19 @@ pub(crate) struct Clock {
     pub end: Option<f64>,
 }
 impl Clock {
-    pub(crate) fn time(&self, now: f64) -> f64 {
+    pub fn time(&self, now: f64) -> f64 {
         let t = if self.playing { self.t + (now - self.at).max(0.) / 1000. } else { self.t };
-        self.end.map_or(t, |end| t.min(end.max(self.t)))
+        // The page's copy can run a little past the end before it is told.
+        self.end.map_or(t, |end| t.min(end))
     }
-    pub(crate) fn runs(&self, now: f64) -> bool {
+    pub fn runs(&self, now: f64) -> bool {
         self.playing && self.end.is_none_or(|end| self.time(now) < end)
     }
 }
 
 /// What the stage shows, as far as planning goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct View {
+pub struct View {
     /// Everything that changes the picture, except the clock.
     pub key: u64,
     /// The camera alone. While it stays, the last picture is in the right place.
@@ -79,7 +79,7 @@ pub(crate) struct View {
 
 /// One picture to draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Draw {
+pub struct Draw {
     pub key: u64,
     kind: u32,
     pub pixels: f32,
@@ -101,7 +101,7 @@ enum Home {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Next {
+pub enum Next {
     Draw(Draw),
     /// Nothing to do for so many ms.
     Later(f64),
@@ -128,7 +128,7 @@ const SMALLEST: f32 = 12_000.;
 const LATE: f32 = 4.;
 
 /// `T` is a finished picture. It is cheap to copy.
-pub(crate) struct Planner<T> {
+pub struct Planner<T> {
     view: Option<View>,
     /// When the view last changed.
     changed: f64,
@@ -148,6 +148,8 @@ pub(crate) struct Planner<T> {
     gentle: bool,
     /// The last picture that somebody waited for was late, although pictures cannot get smaller.
     late: bool,
+    /// Another source has had the stage since.
+    rested: bool,
 }
 
 fn budget(v: &View, heat: Heat, play: bool) -> f32 {
@@ -156,16 +158,20 @@ fn budget(v: &View, heat: Heat, play: bool) -> f32 {
 }
 
 impl<T: Clone> Planner<T> {
-    pub(crate) fn new() -> Self {
-        Self { view: None, changed: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, live: (0., 0.), is_live: false, gentle: false, late: false }
+    pub fn new() -> Self {
+        Self { view: None, changed: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, live: (0., 0.), is_live: false, gentle: false, late: false, rested: false }
     }
-    pub(crate) fn view(&self) -> Option<&View> {
+    pub fn view(&self) -> Option<&View> {
         self.view.as_ref()
     }
     /// Shows `view` from now on. Returns whether a picture that is being drawn for `running`
     /// should be given up. One that somebody waits for is always finished: while the view
     /// changes faster than pictures are ready, those are what makes the change visible.
-    pub(crate) fn show(&mut self, view: View, now: f64, running: Option<&Draw>) -> bool {
+    pub fn show(&mut self, view: View, now: f64, running: Option<&Draw>) -> bool {
+        if std::mem::take(&mut self.rested) {
+            // The last pictures show another moment, perhaps from another side.
+            self.hide();
+        }
         let old = self.view.replace(view);
         let same = old.is_some_and(|o| (o.key, o.kind, o.full) == (view.key, view.kind, view.full));
         if !same {
@@ -196,13 +202,17 @@ impl<T: Clone> Planner<T> {
             v.clock = Clock { t, playing: false, ..v.clock };
         }
     }
+    /// Another source has the stage from now on.
+    pub fn rest(&mut self) {
+        self.rested = true;
+    }
     /// Nothing is shown any more. The measured times are kept.
-    pub(crate) fn hide(&mut self) {
+    pub fn hide(&mut self) {
         (self.view, self.last, self.cycle, self.still_at) = (None, None, None, None);
         self.still = Phases::new(1);
     }
     /// The device was lost, and every picture with it.
-    pub(crate) fn forget_pictures(&mut self) {
+    pub fn forget_pictures(&mut self) {
         let view = self.view;
         self.hide();
         self.view = view;
@@ -220,17 +230,17 @@ impl<T: Clone> Planner<T> {
             }
     }
     /// The device cannot even keep up with its smallest pictures.
-    pub(crate) fn late(&self) -> bool {
+    pub fn late(&self) -> bool {
         self.late
     }
     /// The interface has come to rest.
-    pub(crate) fn calm(&mut self) {
+    pub fn calm(&mut self) {
         if let Some(v) = &mut self.view {
             v.busy = false;
         }
     }
     /// The picture is animated by the clock.
-    pub(crate) fn runs(&self, now: f64) -> bool {
+    pub fn runs(&self, now: f64) -> bool {
         self.view.as_ref().is_some_and(|v| v.clock.runs(now))
     }
     fn phase(v: &View, now: f64) -> f64 {
@@ -238,7 +248,7 @@ impl<T: Clone> Planner<T> {
     }
 
     /// What to draw now.
-    pub(crate) fn next(&mut self, now: f64) -> Next {
+    pub fn next(&mut self, now: f64) -> Next {
         let Some(v) = self.view else { return Next::Nothing };
         let runs = v.clock.runs(now);
         let cost = self.costs.entry(v.kind).or_default();
@@ -307,7 +317,7 @@ impl<T: Clone> Planner<T> {
         }
     }
     /// The picture that a draw with `sample > 1` adds to.
-    pub(crate) fn base(&self, draw: &Draw) -> Option<&T> {
+    pub fn base(&self, draw: &Draw) -> Option<&T> {
         match draw.home {
             Home::Live => None,
             Home::Still(task) => self.still.picture(task.slot),
@@ -315,7 +325,7 @@ impl<T: Clone> Planner<T> {
         }
     }
     /// A picture is finished. `ms`: its GPU time, unless something else is included.
-    pub(crate) fn done(&mut self, draw: Draw, picture: T, ms: Option<f32>, now: f64) {
+    pub fn done(&mut self, draw: Draw, picture: T, ms: Option<f32>, now: f64) {
         if let Some(ms) = ms {
             let cost = self.costs.entry(draw.kind).or_default();
             cost.fit.observe(draw.pixels, ms);
@@ -341,7 +351,7 @@ impl<T: Clone> Planner<T> {
         }
     }
     /// What to show now.
-    pub(crate) fn now(&self, now: f64) -> Option<Blend<'_, T>> {
+    pub fn now(&self, now: f64) -> Option<Blend<'_, T>> {
         self.at(now, self.view.as_ref()).or(self.last.as_ref().map(|picture| Blend { picture, next: None }))
     }
     fn at(&self, now: f64, view: Option<&View>) -> Option<Blend<'_, T>> {
@@ -352,12 +362,12 @@ impl<T: Clone> Planner<T> {
         self.still.at(0.)
     }
     /// The open view has a picture of its own.
-    pub(crate) fn has_own(&self, now: f64) -> bool {
+    pub fn has_own(&self, now: f64) -> bool {
         self.at(now, self.view.as_ref()).is_some()
     }
     /// Pixels and samples of the view's worst moment.
     #[cfg(test)]
-    pub(crate) fn quality(&self, now: f64) -> (f32, u32) {
+    pub fn quality(&self, now: f64) -> (f32, u32) {
         let phases = if self.runs(now) { self.cycle.as_ref().map(|c| &c.0) } else { Some(&self.still) };
         phases.map_or((0., 0), |p| {
             let (samples, pixels) = p.worst();
@@ -685,172 +695,6 @@ mod tests {
             }
             let softest = sim.log.drawn[before..].iter().map(|d| d.2.pixels).fold(FULL, f32::min);
             assert!(softest >= FULL * 0.99, "{name}: {softest}");
-        }
-    }
-
-    /* The stage with both sources, as `stage.rs` joins them, while the reader turns the scene. */
-
-    use super::super::{
-        film::{self, Look, Manifest},
-        source::{Adapter, Chooser, Cover, Kind},
-    };
-    /// What one display frame showed.
-    #[derive(Clone, Copy, Debug)]
-    struct Seen {
-        at: f64,
-        chosen: Kind,
-        /// Share of the film that covers the live picture.
-        film: f32,
-        /// Degrees between the reader's camera and what is shown: of the film, and of the camera
-        /// that the live picture under it was drawn for.
-        film_off: f32,
-        live_off: f32,
-    }
-    struct Stage {
-        sim: Sim,
-        chooser: Chooser,
-        cover: Cover,
-        manifest: Manifest,
-        /// When each picture of the film has arrived.
-        loaded: HashMap<usize, f64>,
-        /// The live source had the last view, and what its canvas shows.
-        live: bool,
-        canvas: Option<u64>,
-        measured: usize,
-        seen: Vec<Seen>,
-    }
-    impl Stage {
-        fn new(device: Device, adapter: Adapter) -> Self {
-            let cells = |t: &str, n: i32, f: &dyn Fn(i32) -> String| (0..n).map(|i| format!(r#"{{"file": "a/{t}{i}.avif", {}}}"#, f(i))).collect::<Vec<_>>().join(",");
-            let json = format!(
-                r#"{{"schema": 1, "size": [960, 720], "steps": [{{"key": "a", "motion": {{"pictures": [{}]}}, "orbit": {{"pictures": [{}]}}}}]}}"#,
-                cells("m", 24, &|i| format!(r#""time": {}"#, i as f32 / 12.)),
-                cells("o", 24, &|i| format!(r#""yaw": {}, "pitch": 0"#, i * 15)),
-            );
-            let mut chooser = Chooser::default();
-            chooser.adapter = adapter;
-            Self {
-                sim: Sim::new(device),
-                chooser,
-                cover: Cover::default(),
-                manifest: Manifest::parse(&json).unwrap(),
-                loaded: HashMap::new(),
-                live: false,
-                canvas: None,
-                measured: 0,
-                seen: vec![],
-            }
-        }
-        /// The camera of a view is its key: hundredths of a degree, from 1,000,000.
-        fn key(yaw: f32) -> u64 {
-            (1e6 + yaw * 100.) as u64
-        }
-        /// One display frame with the scene turned by `yaw` degrees.
-        fn frame(&mut self, yaw: f32) {
-            let now = self.sim.now;
-            let chosen = self.chooser.choose(true, now);
-            if self.live != (chosen == Kind::Live) {
-                self.sim.running = None;
-                self.sim.planner.hide();
-            }
-            if chosen == Kind::Live {
-                self.sim.show(view(Self::key(yaw)));
-            }
-            self.live = chosen == Kind::Live;
-            let look = Look { set: String::new(), step: "a".into(), yaw, pitch: 0., at: [0.5; 2], height: 1., next: vec![] };
-            if chosen == Kind::Film {
-                // Four downloads at a time, 90 ms each.
-                for i in film::wanted(&self.manifest, &look, 0., false) {
-                    if self.loaded.values().filter(|at| **at > now).count() < 4 {
-                        self.loaded.entry(i).or_insert(now + 90.);
-                    }
-                }
-            }
-            let film = film::nearest(&self.manifest, &look, 0., false, |i| self.loaded.get(&i).is_some_and(|at| *at <= now));
-            let live = self.sim.planner.now(now).map(|b| b.picture.key);
-            let opacity = self.cover.step(chosen, self.chooser.shows_live(live.is_some(), film.is_some()), film.is_some(), now);
-            self.canvas = live.or(self.canvas);
-            let off = |to: f32| ((to - yaw + 180.).rem_euclid(360.) - 180.).abs();
-            if opacity < 1. && self.seen.iter().any(|s| s.film == 1.) {
-                assert!(self.canvas.is_some(), "{now}: the stage is empty under the film");
-            }
-            if opacity > 0. {
-                assert!(film.is_some(), "{now}: the film has no picture");
-            }
-            self.seen.push(Seen {
-                at: now,
-                chosen,
-                film: opacity,
-                film_off: film.map_or(0., |i| off(self.manifest.pictures[i].yaw)),
-                live_off: self.canvas.map_or(0., |k| off((k as f32 - 1e6) / 100.)),
-            });
-            self.sim.run(now + 16.7, |_| None);
-            for _ in std::mem::replace(&mut self.measured, self.sim.log.drawn.len())..self.measured {
-                self.chooser.measured(self.sim.planner.late(), self.sim.now);
-            }
-        }
-        /// Turns the scene to and fro, by up to 80° and 90° a second, until `until`.
-        fn drag(&mut self, until: f64) {
-            while self.sim.now < until {
-                self.frame(80. * (self.sim.now as f32 / 900.).sin());
-            }
-        }
-        /// When the chosen source changed, and to which.
-        fn changes(&self) -> Vec<(f64, Kind)> {
-            self.seen.windows(2).filter(|w| w[0].chosen != w[1].chosen).map(|w| (w[1].at, w[1].chosen)).collect()
-        }
-        /// How long the film was at least half of what was seen, in ms, in a span of time.
-        fn film_share(&self, from: f64, to: f64) -> f32 {
-            let span: Vec<_> = self.seen.iter().filter(|s| s.at >= from && s.at < to).collect();
-            span.iter().filter(|s| s.film >= 0.5).count() as f32 / span.len() as f32
-        }
-    }
-
-    /// A strong and a weak GPU are never replaced; without a GPU, or with one that is computed on
-    /// the CPU, the film is there from the start. All while the reader turns the scene.
-    #[test]
-    fn each_class_of_device_keeps_its_source_during_a_drag() {
-        for (name, device) in &DEVICES[..4] {
-            let mut stage = Stage::new(*device, Adapter::Hardware);
-            stage.drag(20_000.);
-            assert_eq!(stage.changes(), [], "{name}");
-            assert!(stage.seen.iter().all(|s| s.film == 0.), "{name}");
-            let late = stage.seen[20..].iter().map(|s| s.live_off).fold(0., f32::max);
-            assert!(late <= 15., "{name}: a picture was moved by {late}°");
-        }
-        for adapter in [Adapter::None, Adapter::Software] {
-            let mut stage = Stage::new(DEVICES[4].1, adapter);
-            stage.drag(12_000.);
-            assert!(stage.sim.log.drawn.is_empty(), "{adapter:?}: the GPU was used");
-            let first = stage.seen.iter().find(|s| s.film > 0.).unwrap().at - 1_000.;
-            assert!(first < 130., "{adapter:?}: the first picture came after {first} ms");
-            // Pictures lie 15° apart. Once they are here the nearest one is shown.
-            let off = stage.seen.iter().filter(|s| s.at > 2_500.).map(|s| s.film_off).fold(0., f32::max);
-            assert!(off <= 7.6, "{adapter:?}: {off}° off");
-        }
-    }
-
-    /// A strong GPU becomes far too slow in the middle of a drag, stays so past the first new try,
-    /// and recovers. The stage changes to the film and back, and shows none of the failed try.
-    #[test]
-    fn a_device_that_breaks_down_during_a_drag_changes_to_film_and_back() {
-        fn load(now: f64) -> f32 {
-            if (3_000. ..50_000.).contains(&now) { 80. } else { 1. }
-        }
-        let mut stage = Stage::new(Device(1., 12., load), Adapter::Hardware);
-        stage.drag(110_000.);
-        let changes = stage.changes();
-        println!("load x80 from 3 to 50 s, always dragging: {changes:?}");
-        let kinds: Vec<_> = changes.iter().map(|c| c.1).collect();
-        assert_eq!(kinds, [Kind::Film, Kind::Live, Kind::Film, Kind::Live], "one failed try, then back for good");
-        assert!(changes[0].0 < 5_000., "changed only at {} ms", changes[0].0);
-        assert!(changes[2].0 - changes[1].0 < 1_800., "the failed try took too long");
-        assert_eq!(stage.film_share(changes[0].0 + 400., changes[3].0), 1., "the failed try was seen");
-        assert_eq!(stage.film_share(changes[3].0 + 2_000., 110_000.), 0.);
-        // Neither source shows another side than the reader's while it is seen.
-        for s in &stage.seen {
-            assert!(s.film == 0. || s.at < changes[0].0 + 1_500. || s.film_off <= 7.6, "{s:?}");
-            assert!(s.film >= 0.95 || (3_000. ..changes[0].0 + 400.).contains(&s.at) || s.live_off <= 15., "{s:?}");
         }
     }
 

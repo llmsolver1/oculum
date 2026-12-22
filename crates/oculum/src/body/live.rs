@@ -82,8 +82,6 @@ pub(super) struct Live {
     told: Id,
     /// This view failed. It waits for another one, or for Retry.
     blocked: Option<Id>,
-    /// The film has had the stage since.
-    off: bool,
 }
 
 thread_local! {
@@ -102,7 +100,6 @@ thread_local! {
         looked: (0, 0.),
         told: 0,
         blocked: None,
-        off: false,
     });
 }
 pub(super) fn with<T>(f: impl FnOnce(&mut Live) -> T) -> T {
@@ -146,12 +143,9 @@ impl PictureSource<Show> for Live {
     fn show(&mut self, show: &Rc<Show>, active: bool, now: f64) {
         self.heard = now;
         if !active {
-            (self.show, self.draw, self.running, self.off) = (None, None, None, true);
+            (self.show, self.draw, self.running) = (None, None, None);
+            self.planner.rest();
             return;
-        }
-        if std::mem::take(&mut self.off) {
-            // Its last pictures show another moment, perhaps from another side.
-            self.planner.hide();
         }
         if self.planner.show(view(show), now, self.draw.as_ref()) {
             (self.draw, self.running) = (None, None);

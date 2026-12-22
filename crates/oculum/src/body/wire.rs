@@ -131,34 +131,7 @@ impl BodyJob {
     }
 }
 
-/// Uniforms of a scene shader (see the slot table in `zoom/common.wgsl`), 16 vec4.
-pub(crate) type Params = [[f32; 4]; 16];
-
-/// The moment a guide shows, and the reader's camera.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Pose {
-    pub step: u32,
-    /// Seconds into the step.
-    pub t: f32,
-    /// The step before, the time it was left at, and how far the change has come, 0 to 1.
-    pub from: Option<(u32, f32, f32)>,
-    /// Added yaw and pitch (radians) and log distance.
-    pub orbit: [f32; 3],
-    /// Shift of the picture, right and down, in picture heights.
-    pub pan: [f32; 2],
-    /// Height of the picture divided by the height the script's camera was framed for.
-    pub fit: f32,
-    /// Label to mark: its index in the step plus one, or 0.
-    pub highlight: u32,
-}
-impl Pose {
-    /// The script's camera with the reader's changes.
-    pub(crate) fn camera(&self, script: oculum_scene::Camera) -> oculum_scene::Camera {
-        let half = (script.fov.to_radians() * 0.5).tan() * self.fit.clamp(0.2, 12.);
-        let [yaw, pitch, zoom] = self.orbit;
-        oculum_scene::Camera { fov: 2. * half.atan().to_degrees(), ..script }.orbit(yaw, pitch, zoom, self.pan)
-    }
-}
+pub(crate) use oculum_stage::{guide::Pose, reproject::Params};
 
 /// Worker to page.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -169,6 +142,8 @@ pub(crate) enum FromWorker {
     Packs(Packs),
     /// The worker is busy but not stuck.
     Alive,
+    /// The first picture of this worker is on the screen, so whatever stood in for it can go.
+    Painted,
     /// What the worker is doing for view `id`, which has no picture yet.
     Working { id: Id, phase: Phase },
     /// A picture of view `id` is on the stage. Sent for the first one, and when structures
