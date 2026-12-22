@@ -1,6 +1,7 @@
 //! Builds the shipped body meshes from the original open datasets.
 mod atlas;
 mod blend;
+mod blocks;
 mod bp3d;
 mod bvh;
 mod check;
@@ -11,14 +12,18 @@ mod fibres;
 mod field;
 mod geom;
 mod heart;
+mod hra;
+mod landmarks;
 mod manifest;
 mod pack;
 mod poly;
 mod recipe;
 mod render;
 mod shipped;
+mod skin;
 mod survey;
 mod tri;
+mod voxels;
 
 use blend::{Blend, Result};
 use geom::{V3, lerp};
@@ -27,10 +32,13 @@ use std::path::Path;
 const USAGE: &str = "usage:
   oculum-import exchange <Startup.blend> <bp3d.zip> <isa_element_parts.txt> <out folder>
   oculum-import compare <Startup.blend> <anatomy folder> <out.tsv>
-  oculum-import build <Startup.blend> <bp3d.zip> <apps/web> <report.tsv>
-  oculum-import try <Startup.blend> <bp3d.zip> <id,id,...>
+  oculum-import build <Startup.blend> <bp3d.zip> <hra-female.glb> <apps/web> <report.tsv>
+  oculum-import try <Startup.blend> <bp3d.zip> <hra-female.glb> <id,id,...>
   oculum-import check <apps/web>
   oculum-import survey <apps/web>
+  oculum-import voxels <apps/web>
+  oculum-import landmarks <apps/web> <anchors.rs>
+  oculum-import blocks <apps/web> <manifest.rs>
   oculum-import manifest <apps/web>
   oculum-import view <Startup.blend|bp3d.zip|apps/web> <a|b|c> <x,y,z,half> <yaw,pitch> <out.png>";
 
@@ -57,7 +65,21 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
     let mut found = vec![];
     let mut packed = vec![];
     // In a packed folder a term can also be `layer:<n>`.
-    if Path::new(file).is_dir() {
+    if file.ends_with(".zip") && ["dermatome", "territory"].contains(&terms[0]) {
+        let a = bp3d::Archive::open(Path::new(file))?;
+        let skin = recipe::to_tri(&a.mesh("FJ2810")?, |_| 0);
+        for (name, t) in skin::Maps::new(&skin)?.all(terms[0])? {
+            let faces: Vec<Vec<u32>> = t.tris.iter().map(|t| t.to_vec()).collect();
+            let p = poly::Poly {
+                smooth: vec![true; faces.len()],
+                mat: vec![0; faces.len()],
+                faces,
+                pos: t.pos,
+                ..Default::default()
+            };
+            found.push((name, String::new(), p));
+        }
+    } else if Path::new(file).is_dir() {
         for i in survey::parts(Path::new(file), true)? {
             let layer = format!("layer:{}", i.layer);
             if i.part.id.starts_with("ZA-X") || !i.part.id.starts_with("ZA-") {
@@ -152,6 +174,18 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
     render::png(Path::new(out), cam.size, &render::draw(&solids, &cam))
 }
 
+fn sources<'a>(blend: &'a str, bp3d: &'a str, hra: &'a str) -> pack::Sources<'a> {
+    pack::Sources {
+        blend: Path::new(blend),
+        bp3d: Path::new(bp3d),
+        hra: Path::new(hra),
+    }
+}
+
+fn table() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv")
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -166,28 +200,23 @@ fn main() -> Result<()> {
             let file = Blend::open(Path::new(file))?;
             compare::run(&atlas::objects(&file), Path::new(base), Path::new(out))
         }
-        ["build", file, zip, web, report] => {
-            let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv");
+        ["build", blend, bp3d, hra, web, report] => {
             let web = Path::new(web);
-            pack::run(
-                Path::new(file),
-                Path::new(zip),
-                &table,
-                web,
-                Path::new(report),
-            )?;
+            pack::run(&sources(blend, bp3d, hra), &table(), web, Path::new(report))?;
             manifest::run(web)
         }
-        ["try", file, zip, ids] => {
-            let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv");
-            let ids: Vec<&str> = ids.split(',').collect();
-            pack::try_parts(Path::new(file), Path::new(zip), &table, &ids)
+        ["try", blend, bp3d, hra, ids] => {
+            let from = sources(blend, bp3d, hra);
+            pack::try_parts(&from, &table(), &ids.split(',').collect::<Vec<_>>())
         }
         ["check", web] => check::run(Path::new(web)),
         ["survey", web] => {
             survey::run(Path::new(web))?;
             manifest::run(Path::new(web))
         }
+        ["voxels", web] => voxels::run(Path::new(web)),
+        ["landmarks", web, table] => landmarks::run(Path::new(web), Path::new(table)),
+        ["blocks", web, out] => blocks::run(Path::new(web), Path::new(out)),
         ["manifest", web] => manifest::run(Path::new(web)),
         ["view", file, terms, at, turn, out] => view(file, terms, at, turn, out),
         _ => Err(USAGE.into()),

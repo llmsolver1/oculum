@@ -1,35 +1,54 @@
-# Detailed anatomy geometry · CC BY-SA 4.0
+# Detailed anatomy · CC BY-SA 4.0
 
-These derived mesh files and their catalogue are distributed under the
-[Creative Commons Attribution–ShareAlike 4.0 International licence](https://creativecommons.org/licenses/by-sa/4.0/).
-This licence is separate from the application source licence.
+These meshes, their catalogue and the lighting data are distributed under the
+[Creative Commons Attribution-ShareAlike 4.0 International licence](https://creativecommons.org/licenses/by-sa/4.0/).
+It is separate from the licence of the code.
 
-* [Z-Anatomy, the libre 3D atlas of anatomy](https://www.z-anatomy.com/),
-  Gauthier Kervyn and contributors, CC BY-SA 4.0.
-* BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0
-  International, Kousaku Okubo. See also the [original attribution](../ATTRIBUTION.md).
-* Cranial Nerves and Foramina, University of Dundee · CAHID, CC BY 4.0.
-* Mesh corrections, partitioning, colours and optimisations by
-  [Easy Anat](https://easyanat.com/credits), CC BY-SA 4.0. [Source URLs and SHA-256](sources.json).
+## Sources
 
-OCULUM decoded the Draco meshes, applied node transforms, expanded reflected pairs,
-reoriented triangles, packed normals, retained a muscle vertex mask, adapted labels
-and separated selectable regions into GPU layers. Other rendering, movements and
-interpretation are OCULUM's. No endorsement by the source institutions is implied.
-The source atlas includes other components with separate licences. The kidney,
-inner ear and cerebral white matter models are not part of this import.
-To reproduce: `python3 scripts/pack-detail.py /path/to/cache` with numpy and DracoPy.
-Then run `python3 scripts/muscle-frames.py` to derive `fibres.bin` from the packed
-muscle positions. Longitudinal and fan-shaped fibre directions are illustrative
-material coordinates, not measured fascicle orientations.
+* [Z-Anatomy, the libre 3D atlas of anatomy](https://www.z-anatomy.com/), Gauthier Kervyn and
+  contributors, CC BY-SA 4.0. Built from the Blender file its authors publish on
+  [GitHub](https://github.com/Z-Anatomy/Models-of-human-anatomy/tree/6271cab1422c5b7baf7ee2a16ac21695da1bb295).
+* BodyParts3D, © The Database Center for Life Science, Kousaku Okubo, CC BY 4.0. Z-Anatomy is based on
+  it, and we take some parts from it directly. See the [main attribution](../ATTRIBUTION.md).
+* Cerebral cortex, through Z-Anatomy: [Brain for Blender](https://brainder.org/research/brain-for-blender/),
+  Anderson M. Winkler, CC BY-SA 3.0.
+* Cranial nerves, through Z-Anatomy: Cranial Nerves and Foramina, University of Dundee · CAHID, CC BY 4.0.
 
-The three `.surface` files are OCULUM derivatives of these meshes, also CC BY-SA 4.0.
-They encode estimated occlusion, epicardial fat distribution and contact at the vessel
-bed for lighting. They are illustrative, not measurements from a patient.
-OCULUM fitted the two open ends of the pulmonary trunk to the adjoining
-surfaces and adjusted short courses of the right coronary artery and great
-cardiac vein. These are illustrative corrections; anatomy varies. Starting
-with the unadjusted detail export (also available at commit `33619e4`),
-run `python3 -I scripts/heart-junctions.py --anatomy apps/web/anatomy --out .tmp/heart-junctions`
-to generate the adjusted geometry, catalogue and lighting data. To regenerate
-lighting alone run `python3 -I scripts/heart-bake.py --target za --anatomy apps/web/anatomy --out .tmp/heart-bake/za`.
+[sources.json](sources.json) has the files and their SHA-256 digests.
+
+## Left out
+
+Z-Anatomy also contains parts with other terms. None of them is used here:
+its kidney (Lissie Cowley, CC BY-NC 4.0), its inner ear (University of Dundee, CC BY-NC-SA 4.0) and
+its cerebral white matter (University of Washington, terms unclear). Kidneys, ureters and bladder
+come from BodyParts3D.
+
+## Changes
+
+`crates/oculum-import/data/parts.tsv` lists the source of every part and why it differs from the
+original, where it does. In short:
+
+* Modifiers, mirrored copies and curves of the Blender file are evaluated. Vessels and nerves are
+  tubes built from the original centre lines and radii.
+* Coarse surfaces are smoothed without shrinking them, then reduced. The allowed mean distance follows
+  the size of the part (0.025 to 0.2 mm); no original point moves more than twice as far.
+* Names are corrected where the original swaps them: parts of the trapezius, some muscle origins and
+  insertions, and the rectum, which it calls sigmoid colon.
+* The original's single meshes are divided where the atlas has separate parts: caecum and ascending colon,
+  descending and sigmoid colon, rectum and anal canal, jejunum and ileum, quadriceps and patellar tendon,
+  and the aponeurosis of the external oblique.
+* Lung segments use the areas painted on the lobes. The planes between them are the points halfway between
+  two painted areas: an approximation, since real planes follow veins and vary.
+* The anterior mitral and tricuspid leaflets, the palmar interossei, the lumbricals of the foot, the vocal folds and the
+  interventricular foramina come from BodyParts3D.
+* The articularis genus is our own simple model: no source has it.
+* 148 attachment patches without an original are the bone surface next to the original muscle.
+* The pulmonary trunk is joined to the right ventricle and to its bifurcation, and the right coronary
+  artery and great cardiac vein are raised by at most 0.6 mm where they dip into the wall.
+* Tendon shares come from the tendon faces of the original muscles, with a soft change at the junction.
+* `fibres.bin` holds one illustrative fibre direction per muscle, not measured fascicles.
+* The `.surface` files hold estimated light, epicardial fat and contact for the heart, for shading only.
+
+To rebuild: `oculum-import build <Startup.blend> <isa_BP3D_4.0_obj_99.zip> <VH_F_United.glb> apps/web report.tsv`,
+then `oculum-import survey apps/web` and `oculum-import check apps/web`.

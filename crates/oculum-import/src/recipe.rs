@@ -1,18 +1,23 @@
 //! Builds one part from its line in `data/parts.tsv`.
 //!
 //! A recipe is a source and optional steps, separated by `; `:
-//! - `object <name>`: a Z-Anatomy object. `bp3d <id> + <id>`: BodyParts3D parts.
+//! - `object <name> + ...`: Z-Anatomy objects. `bp3d <id> + ...`: BodyParts3D parts.
+//! - `hra <node> + ...`: parts of the HuBMAP female, registered on our pelvis.
 //! - `segment <lobe>; <material>[; <own bronchus>; <other bronchus>]`: a lung segment.
+//! - `strip <bone>; <x> <y> <width>; <x> <y> <width>; <thickness>`: a flat muscle on the front of a
+//!   bone between two places. For a muscle no source has, from its textbook course.
+//! - `skin <name>`: an area of the dermatome or nerve territory map.
 //! - `contact <bone>; <muscle>`: the bone surface a muscle touches.
-//! - steps: `tag muscle|tendon`, `above|below <y>`, `over|under <a> <b> <c> <d>` (plane
-//!   ax+by+cz against d), `left`, `right`, `span <from> <to>` (share of a curve's length),
+//! - steps: `tag muscle|tendon` (keep those faces), `all tendon` (paint everything), `above|below <y>`, `over|under <a> <b> <c> <d>` (plane
+//!   ax+by+cz against d), `left`, `right`, `mirror`, `span <from> <to>` (share of a curve's length),
 //!   `coat <r>` (closed skin around the source), `seat <object>` (join the nearer open rim to
 //!   that object), `lift <object> + ...` (raise a vessel that dips into those walls).
 //!   Units are metres in the app's frame.
 use crate::{
-    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, poly, tri::Tri,
+    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, hra, poly, skin,
+    tri::Tri,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::OnceLock};
 
 pub const TENDON: u8 = 1;
 /// Faces more than this apart form a real edge.
@@ -21,6 +26,8 @@ pub const CREASE: f64 = 1.0;
 pub struct Library<'a> {
     objects: HashMap<&'a str, &'a Object<'a>>,
     bp3d: &'a Archive,
+    hra: hra::Atlas,
+    maps: OnceLock<std::result::Result<skin::Maps, String>>,
 }
 
 pub struct Made {
@@ -35,10 +42,36 @@ fn number(s: Option<&str>) -> Result<f64> {
 }
 
 impl<'a> Library<'a> {
-    pub fn new(objects: &'a [Object<'a>], bp3d: &'a Archive) -> Self {
-        Self {
+    pub fn new(objects: &'a [Object<'a>], bp3d: &'a Archive, hra: hra::Atlas) -> Result<Self> {
+        let mut library = Self {
             objects: objects.iter().map(|o| (o.name.as_str(), o)).collect(),
             bp3d,
+            hra,
+            maps: OnceLock::new(),
+        };
+        // Bone on bone: the female organs then sit in our pelvis.
+        let mut ours = library.mesh("Hip bone.l")?;
+        ours.append(&library.mesh("Hip bone.r")?);
+        ours.append(&library.mesh("Sacrum")?);
+        let mut theirs = library.hra.mesh("VH_F_sacrum")?;
+        for bone in ["ilium", "ischium", "pubis"] {
+            theirs.append(&library.hra.mesh(&format!("VH_F_{bone}_compact_bone"))?);
+        }
+        let (place, rms) = hra::register(&theirs, &ours);
+        println!(
+            "female pelvis registered: {:.1} mm rms on the nearer four fifths",
+            rms * 1000.0
+        );
+        library.hra.place = place;
+        Ok(library)
+    }
+
+    /// Marks the geometry code behind an object, for the cache. Raise a number when it changes.
+    pub fn version(&self, name: &str) -> &'static str {
+        match self.objects.get(name) {
+            Some(o) if o.kind == Kind::Curve => "|3",
+            Some(o) if o.is_array() => "|array 2",
+            _ => "",
         }
     }
 
@@ -77,17 +110,51 @@ impl<'a> Library<'a> {
         let mut lines = vec![];
         let mut mesh = match kind {
             "object" => {
-                lines = self.object(name)?.lines();
-                if lines.is_empty() {
-                    self.mesh(name)?
-                } else {
-                    Tri::default()
+                let mut solid = Tri::default();
+                for n in name.split(" + ") {
+                    let l = self.object(n)?.lines();
+                    if l.is_empty() {
+                        solid.append(&self.mesh(n)?);
+                    }
+                    lines.extend(l);
                 }
+                if !lines.is_empty() && !solid.tris.is_empty() {
+                    return Err("curves and meshes do not mix".into());
+                }
+                solid
             }
             "bp3d" => self.bones(name)?,
+            "skin" => {
+                let maps = self.maps.get_or_init(|| {
+                    let skin = self.bones("FJ2810").map_err(|e| e.to_string())?;
+                    skin::Maps::new(&skin).map_err(|e| e.to_string())
+                });
+                maps.as_ref().map_err(Clone::clone)?.area(name)?
+            }
+            "hra" => {
+                let mut t = Tri::default();
+                for n in name.split(" + ") {
+                    t.append(&self.hra.mesh(n)?);
+                }
+                t.clean();
+                t
+            }
             "segment" => {
                 let rest: Vec<&str> = steps.by_ref().collect();
                 self.segment(name, &rest)?
+            }
+            "strip" => {
+                let mut end = || -> Result<[f64; 3]> {
+                    let v: Vec<f64> = steps
+                        .next()
+                        .ok_or("strip needs two places")?
+                        .split(' ')
+                        .map(str::parse)
+                        .collect::<std::result::Result<_, _>>()?;
+                    Ok(v.try_into().map_err(|_| "x, y and width")?)
+                };
+                let (from, to) = (end()?, end()?);
+                strip(&self.mesh(name)?, from, to, number(steps.next())?)?
             }
             "contact" => {
                 let muscle = steps.next().ok_or("contact needs a muscle")?;
@@ -98,7 +165,7 @@ impl<'a> Library<'a> {
         for step in steps {
             let mut w = step.split(' ');
             let op = w.next().unwrap_or_default();
-            if !lines.is_empty() && !matches!(op, "span" | "lift") {
+            if !lines.is_empty() && !matches!(op, "span" | "lift" | "mirror") {
                 return Err(format!("{op} does not work on a curve").into());
             }
             match op {
@@ -109,6 +176,7 @@ impl<'a> Library<'a> {
                         .collect();
                     mesh = mesh.subset(&keep);
                 }
+                "all" => mesh.tag.fill(TENDON),
                 "above" => mesh = cut(&mesh, [0.0, 1.0, 0.0], number(w.next())?),
                 "below" => mesh = cut(&mesh, [0.0, -1.0, 0.0], -number(w.next())?),
                 "left" => mesh = cut(&mesh, [1.0, 0.0, 0.0], 0.0),
@@ -126,6 +194,13 @@ impl<'a> Library<'a> {
                 "span" => {
                     let (a, b) = (number(w.next())?, number(w.next())?);
                     lines = lines.iter().map(|l| l.span(a, b)).collect();
+                }
+                "mirror" => {
+                    for p in lines.iter_mut().flat_map(|l| &mut l.points) {
+                        p.at[0] = -p.at[0];
+                    }
+                    mesh.pos.iter_mut().for_each(|p| p[0] = -p[0]);
+                    mesh.tris.iter_mut().for_each(|t| t.swap(1, 2));
                 }
                 "seat" => seat(&mut mesh, &self.mesh(&step[5..])?)?,
                 "lift" => {
@@ -222,7 +297,10 @@ impl<'a> Library<'a> {
     /// The bone surface next to a muscle, as a thin closed patch on the bone.
     fn contact(&self, bone: &str, muscle: &str) -> Result<Tri> {
         let mut b = self.mesh(bone)?;
-        let muscle = self.mesh(muscle)?;
+        let muscle = match muscle.strip_prefix("bp3d ") {
+            Some(ids) => self.bones(ids)?,
+            None => self.mesh(muscle)?,
+        };
         let near = Bounds::of(&muscle.pos);
         let keep: Vec<u32> = (0..b.tris.len() as u32)
             .filter(|&i| {
@@ -286,14 +364,26 @@ pub fn to_tri(p: &poly::Poly, tag: impl Fn(u16) -> u8) -> Tri {
 
 /// Keep the side where n·p > d and close the cut.
 fn cut(mesh: &Tri, n: V3, d: f64) -> Tri {
-    let side: Vec<f64> = mesh
-        .pos
+    let side: Vec<f64> = mesh.pos.iter().map(|p| dot(*p, n) - d).collect();
+    let (mut out, open) = split(mesh, &side);
+    close(&mut out, open, n);
+    out.drop_unused();
+    out
+}
+
+/// Keep the part where the value per vertex is positive. The new border stays open.
+pub fn clip(mesh: &Tri, side: &[f64]) -> Tri {
+    let (mut out, _) = split(mesh, side);
+    out.drop_unused();
+    out
+}
+
+/// The kept triangles, and the new border as next vertex by vertex, against the faces.
+fn split(mesh: &Tri, side: &[f64]) -> (Tri, HashMap<u32, u32>) {
+    // Never exactly on the border, so every crossing is a clean edge.
+    let side: Vec<f64> = side
         .iter()
-        .map(|p| {
-            let s = dot(*p, n) - d;
-            // Never exactly on the plane, so every crossing is a clean edge.
-            if s.abs() < 1e-9 { 1e-9 } else { s }
-        })
+        .map(|s| if s.abs() < 1e-9 { 1e-9 } else { *s })
         .collect();
     let mut out = Tri {
         pos: mesh.pos.clone(),
@@ -332,6 +422,10 @@ fn cut(mesh: &Tri, n: V3, d: f64) -> Tri {
             open.insert(b, a); // The cap runs against the face.
         }
     }
+    (out, open)
+}
+
+fn close(out: &mut Tri, mut open: HashMap<u32, u32>, n: V3) {
     // Nested outlines are the two sides of a wall: leave those open.
     let mut loops = vec![];
     while let Some(&start) = open.keys().min() {
@@ -372,8 +466,51 @@ fn cut(mesh: &Tri, n: V3, d: f64) -> Tri {
         poly::triangulate(&out.pos, &ring, &mut out.tris);
         out.tag.extend(vec![0; out.tris.len() - before]);
     }
-    out.drop_unused();
-    out
+}
+
+/// A flat belly on the front of a bone, thin at its edges.
+fn strip(bone: &Tri, from: [f64; 3], to: [f64; 3], thick: f64) -> Result<Tri> {
+    const ACROSS: usize = 14;
+    const ALONG: usize = 36;
+    let tree = Bvh::new(&bone.pos, &bone.tris);
+    let mut t = Tri::default();
+    for top in [true, false] {
+        for j in 0..=ALONG {
+            let v = j as f64 / ALONG as f64;
+            let [x, y, w] = lerp(from, to, v);
+            for i in 0..=ACROSS {
+                let u = i as f64 / ACROSS as f64 * 2.0 - 1.0;
+                let p = [x + u * w / 2.0, y, 0.2];
+                let hit = tree
+                    .ray(p, [0.0, 0.0, -1.0], 0.4)
+                    .ok_or("the strip leaves the bone")?;
+                let belly = (1.0 - u.powi(4)) * (1.0 - (2.0 * v - 1.0).powi(6));
+                let lift = 0.0001 + if top { belly * thick } else { 0.0 };
+                t.pos.push([p[0], y, 0.2 - hit + lift]);
+            }
+        }
+    }
+    let row = (ACROSS + 1) as u32;
+    let half = row * (ALONG as u32 + 1);
+    for j in 0..ALONG as u32 {
+        for i in 0..ACROSS as u32 {
+            let a = j * row + i;
+            // Rows run downwards: this order faces the front. In two corners the diagonal turns,
+            // or top and bottom would share a triangle that lies on the edge.
+            let turn = (i + 1 == ACROSS as u32 && j == 0) || (i == 0 && j + 1 == ALONG as u32);
+            let [p, q] = if turn {
+                [[a, a + row, a + 1], [a + 1, a + row, a + row + 1]]
+            } else {
+                [[a, a + row, a + row + 1], [a, a + row + 1, a + 1]]
+            };
+            t.tris.extend([p, q]);
+            t.tris
+                .extend([p, q].map(|[a, b, c]| [a + half, c + half, b + half]));
+        }
+    }
+    t.tag = vec![0; t.tris.len()];
+    t.clean();
+    Ok(t)
 }
 
 /// Pull the open rim nearest to `target` onto it, slightly inside, and spread the shift over
@@ -545,6 +682,27 @@ mod tests {
         };
         t.clean();
         t
+    }
+
+    #[test]
+    fn a_strip_is_closed_and_lies_on_the_bone() {
+        // A wall 4 mm behind the origin stands in for the bone.
+        let bone = Tri {
+            pos: vec![
+                [-0.1, 0.0, -0.004],
+                [0.1, 0.0, -0.004],
+                [0.1, 1.0, -0.004],
+                [-0.1, 1.0, -0.004],
+            ],
+            tris: vec![[0, 1, 2], [0, 2, 3]],
+            tag: vec![0; 2],
+        };
+        let t = strip(&bone, [0.0, 0.62, 0.014], [0.0, 0.55, 0.018], 0.002).unwrap();
+        assert_eq!(t.open_edges(), 0);
+        // Most of width x length x thickness: 16 x 70 x 2 mm.
+        assert!((1.2e-6..2.24e-6).contains(&t.volume()), "{}", t.volume());
+        let b = Bounds::of(&t.pos);
+        assert!((b.hi[2] + 0.0019).abs() < 1e-5 && (b.lo[2] + 0.0039).abs() < 1e-5);
     }
 
     #[test]

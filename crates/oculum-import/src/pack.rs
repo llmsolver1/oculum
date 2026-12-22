@@ -3,19 +3,22 @@ use crate::{
     atlas,
     blend::{Blend, Result},
     bp3d::Archive,
-    compare::LAYERS,
+    compare::layer_name,
     curve,
     geom::*,
+    hra::Atlas,
     manifest::gunzip,
     recipe::{CREASE, Library, Made, TENDON},
     shipped::{self, Part, STRIDE},
     tri::{Limit, Shaded, Tri, shade, simplify},
 };
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fmt::Write as _, fs, io::Write, path::Path};
 
 /// One part, ready to write.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Ready {
     pub part: Part,
     pub mesh: Shaded,
@@ -30,12 +33,15 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub source: String,
+    pub layer: usize,
+    /// Replaces the name of the dataset in the catalogue.
+    pub concept: Option<String>,
 }
 
-impl Row {
-    fn layer(&self) -> Result<usize> {
-        Ok(self.id.split('-').nth(1).ok_or("bad part id")?.parse()?)
-    }
+/// ZA-<layer>-<n>, or ZA-X-<layer>-<n> for the extras.
+fn layer_of(id: &str) -> Result<usize> {
+    let at = if id.starts_with("ZA-X-") { 2 } else { 1 };
+    Ok(id.split('-').nth(at).ok_or("bad part id")?.parse()?)
 }
 
 pub fn table(path: &Path) -> Result<Vec<Row>> {
@@ -51,28 +57,82 @@ pub fn table(path: &Path) -> Result<Vec<Row>> {
                 id: id.into(),
                 name: name.into(),
                 source: source.into(),
+                layer: layer_of(id)?,
+                concept: None,
             })
         })
         .collect()
 }
 
-/// Allowed distance to the detailed surface. A part fills the screen when it is opened, so the
-/// limit follows its size: about half a pixel at that zoom, within fixed bounds.
-fn allowed(size: f64) -> f64 {
-    (size * 0.0005).clamp(0.000_025, 0.000_15)
+/// How far a packed surface may lie from the detailed one, in metres.
+#[derive(Clone, Copy, PartialEq)]
+struct Fineness {
+    /// Share of the part's size. An opened part fills the screen, so 0.0005 is half a pixel.
+    share: f64,
+    least: f64,
+    most: f64,
+    /// Share of a thin piece's own thickness.
+    thin: f64,
 }
 
-fn body(made: &Made, lit: bool) -> (Tri, Tri) {
+const FINE: Fineness = Fineness {
+    share: 0.0005,
+    least: 0.000_025,
+    most: 0.000_15,
+    thin: 0.12,
+};
+
+fn fineness(row: &Row) -> Fineness {
+    let base = !row.id.starts_with("ZA-");
+    match row.layer {
+        // Reference copies, shown only in the library. Skin and urinary organs are the real ones.
+        l if base && l != 9 && l != 14 => Fineness {
+            share: 0.0014,
+            least: 0.000_06,
+            most: 0.0004,
+            thin: 0.25,
+        },
+        _ if base => FINE,
+        1 => Fineness {
+            share: 0.0006,
+            least: 0.000_04,
+            most: 0.0002,
+            thin: 0.15,
+        },
+        // Gyri and nuclei are seen together, not one by one.
+        6 => Fineness {
+            share: 0.001,
+            least: 0.000_05,
+            most: 0.000_15,
+            thin: 0.25,
+        },
+        14 => Fineness {
+            share: 0.0008,
+            least: 0.000_05,
+            most: 0.000_12,
+            thin: 0.25,
+        },
+        _ => FINE,
+    }
+}
+
+fn body(made: &Made, lit: bool, fine: Fineness) -> (Tri, Tri) {
+    let Fineness {
+        share,
+        least,
+        most,
+        thin,
+    } = fine;
     let b = Bounds::of(&made.mesh.pos);
-    let error = allowed(dist(b.lo, b.hi));
+    let error = (dist(b.lo, b.hi) * share).clamp(least, most);
     if !made.lines.is_empty() {
         let mut t = Tri::default();
         for l in &made.lines {
             let widest = l.points.iter().map(|p| p.radius).fold(0.0, f64::max);
             let detail = curve::Detail {
-                // Small vessels need a tighter limit to stay round.
-                error: error.min(widest * 0.07),
-                min_sides: 6,
+                // Small vessels need a tighter limit to stay round, down to 30 micrometres.
+                error: error.min((widest * 0.2).max(0.000_03)),
+                min_sides: if widest < 0.0003 { 5 } else { 6 },
                 max_sides: 28,
             };
             let mut l = l.clone();
@@ -95,7 +155,7 @@ fn body(made: &Made, lit: bool) -> (Tri, Tri) {
             error,
             // The heart carries its lighting per vertex.
             edge: if lit { 0.003 } else { 0.03 },
-            thin: 0.12,
+            thin,
         },
     );
     (coarse, fine)
@@ -203,8 +263,8 @@ fn grid(x: f64) -> f64 {
 }
 
 pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
-    let layer = row.layer()?;
-    let (coarse, fine) = body(&made, crate::heart::drawn(&row.id));
+    let layer = row.layer;
+    let (coarse, fine) = body(&made, crate::heart::drawn(&row.id), fineness(row));
     let mut mesh = shade(&coarse, &fine, CREASE);
     let off = {
         let tree = crate::bvh::Bvh::new(&coarse.pos, &coarse.tris);
@@ -218,16 +278,16 @@ pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
     mesh.pos.iter_mut().for_each(|p| *p = p.map(grid));
     order(&mut mesh, &mut w);
     let b = Bounds::of(&mesh.pos);
-    let concept = if row.source.starts_with("bp3d") {
-        "BodyParts3D"
-    } else {
-        "Z-Anatomy"
+    let concept = match row.source.split(' ').next() {
+        Some("bp3d" | "skin") => "BodyParts3D",
+        Some("hra") => "HuBMAP HRA",
+        _ => "Z-Anatomy",
     };
     Ok(Ready {
         part: Part {
             id: row.id.clone(),
             name: row.name.clone(),
-            concept_id: concept.into(),
+            concept_id: row.concept.clone().unwrap_or_else(|| concept.into()),
             bounds: [b.lo, b.hi],
             layer,
             vertex_count: mesh.pos.len(),
@@ -288,9 +348,14 @@ fn priority(layer: usize, region: &str) -> u8 {
     }
 }
 
-/// Rewrite the pick ids of a pack that follows the detail parts in the catalogue.
-fn renumber(path: &Path, vertices: usize, shift: i64) -> Result<()> {
+/// Give a pack that follows the detail parts in the catalogue its new pick ids.
+fn renumber(path: &Path, vertices: usize, first: usize) -> Result<()> {
     let mut data = gunzip(&fs::read(path)?)?;
+    let now = u32::from_le_bytes([data[20], data[21], data[22], data[23]]);
+    let shift = first as i64 - i64::from(now);
+    if shift == 0 {
+        return Ok(());
+    }
     for v in data[..vertices * STRIDE].as_chunks_mut::<STRIDE>().0 {
         let id = u32::from_le_bytes([v[20], v[21], v[22], v[23]]);
         let id = u32::try_from(i64::from(id) + shift)?;
@@ -299,12 +364,56 @@ fn renumber(path: &Path, vertices: usize, shift: i64) -> Result<()> {
     Ok(fs::write(path, gzip(&data)?)?)
 }
 
+/// Part of the cache key. Raise it when the geometry code changes.
+const VERSION: u32 = 1;
+
+/// Finished parts by recipe, so a rebuild only repeats what changed. The folder is optional.
+struct Cache(Option<std::path::PathBuf>);
+
+impl Cache {
+    fn path(&self, row: &Row, heart: bool, code: &str) -> Option<std::path::PathBuf> {
+        use sha2::{Digest, Sha256};
+        let mut key = format!("{VERSION}|{}|{}|{}|{heart}", row.id, row.name, row.source);
+        key.push_str(code);
+        let f = fineness(row);
+        if f != FINE {
+            key.push_str(&format!("|{},{},{},{}", f.share, f.least, f.most, f.thin));
+        }
+        let hash: String = Sha256::digest(key)[..10]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Some(self.0.as_ref()?.join(format!("{hash}.json.gz")))
+    }
+
+    fn get(&self, row: &Row, heart: bool, code: &str) -> Option<Ready> {
+        let data = fs::read(self.path(row, heart, code)?).ok()?;
+        serde_json::from_slice(&gunzip(&data).ok()?).ok()
+    }
+
+    fn put(&self, row: &Row, heart: bool, code: &str, ready: &Ready) -> Result<()> {
+        if let Some(path) = self.path(row, heart, code) {
+            let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+            e.write_all(&serde_json::to_vec(ready)?)?;
+            fs::write(path, e.finish()?)?;
+        }
+        Ok(())
+    }
+}
+
+/// The original datasets.
+pub struct Sources<'a> {
+    pub blend: &'a Path,
+    pub bp3d: &'a Path,
+    pub hra: &'a Path,
+}
+
 /// Time and result of single parts, for tuning.
-pub fn try_parts(blend: &Path, zip: &Path, parts: &Path, ids: &[&str]) -> Result<()> {
-    let file = Blend::open(blend)?;
+pub fn try_parts(from: &Sources, parts: &Path, ids: &[&str]) -> Result<()> {
+    let file = Blend::open(from.blend)?;
     let objects = atlas::objects(&file);
-    let archive = Archive::open(zip)?;
-    let library = Library::new(&objects, &archive);
+    let archive = Archive::open(from.bp3d)?;
+    let library = Library::new(&objects, &archive, Atlas::open(from.hra)?)?;
     for row in table(parts)?
         .iter()
         .filter(|r| ids.contains(&r.id.as_str()))
@@ -327,11 +436,12 @@ pub fn try_parts(blend: &Path, zip: &Path, parts: &Path, ids: &[&str]) -> Result
     Ok(())
 }
 
-pub fn run(blend: &Path, zip: &Path, parts: &Path, web: &Path, report: &Path) -> Result<()> {
-    let file = Blend::open(blend)?;
+/// Every part of the table that is not retired, and a line per part that failed.
+fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
+    let file = Blend::open(from.blend)?;
     let objects = atlas::objects(&file);
-    let archive = Archive::open(zip)?;
-    let library = Library::new(&objects, &archive);
+    let archive = Archive::open(from.bp3d)?;
+    let library = Library::new(&objects, &archive, Atlas::open(from.hra)?)?;
     let hearts: std::collections::HashSet<&str> = objects
         .iter()
         .filter(|o| {
@@ -341,70 +451,96 @@ pub fn run(blend: &Path, zip: &Path, parts: &Path, web: &Path, report: &Path) ->
         })
         .map(|o| o.name.as_str())
         .collect();
-    let rows = table(parts)?;
-    let results: Vec<(usize, Result<Ready>)> = rows
+    let cache = Cache(std::env::var_os("OCULUM_IMPORT_CACHE").map(Into::into));
+    if let Some(folder) = &cache.0 {
+        fs::create_dir_all(folder)?;
+    }
+    let one = |r: &Row| -> Result<Ready> {
+        let name = r.source.strip_prefix("object ").unwrap_or("");
+        let heart =
+            hearts.contains(name.split("; ").next().unwrap_or("")) || r.id.starts_with("ZA-5-");
+        let code = library.version(name.split("; ").next().unwrap_or(""));
+        if let Some(done) = cache.get(r, heart, code) {
+            return Ok(done);
+        }
+        let ready = finish(r, library.make(&r.source)?, heart)?;
+        cache.put(r, heart, code, &ready)?;
+        Ok(ready)
+    };
+    let results: Vec<(&Row, Result<Ready>)> = rows
         .par_iter()
-        .enumerate()
-        .filter(|(_, r)| r.source != "retired")
-        .map(|(i, r)| {
-            let name = r.source.strip_prefix("object ").unwrap_or("");
-            let heart =
-                hearts.contains(name.split("; ").next().unwrap_or("")) || r.id.starts_with("ZA-5-");
-            let made = library.make(&r.source);
-            (i, made.and_then(|m| finish(r, m, heart)))
-        })
+        .filter(|r| r.source != "retired")
+        .map(|r| (r, one(r)))
         .collect();
-    let mut ready = vec![];
-    let mut failed = String::new();
-    for (i, r) in results {
+    let (mut ready, mut failed) = (vec![], String::new());
+    for (row, r) in results {
         match r {
             Ok(r) => ready.push(r),
-            Err(e) => writeln!(
-                failed,
-                "{}\t{}\t{}\t{e}",
-                rows[i].id, rows[i].name, rows[i].source
-            )?,
+            Err(e) => writeln!(failed, "{}\t{}\t{}\t{e}", row.id, row.name, row.source)?,
         }
     }
+    Ok((ready, failed))
+}
+
+pub fn run(from: &Sources, parts: &Path, web: &Path, report: &Path) -> Result<()> {
+    let rows = table(parts)?;
     let anatomy = web.join("anatomy");
-    let detail = anatomy.join("detail");
-    let base = shipped::catalogue(&anatomy.join("catalog.json"))?.len();
-    let old = shipped::catalogue(&detail.join("catalog.json"))?.len();
-    let light = crate::heart::bake(&ready);
-    write_layers(&mut ready, &light, base, &detail, web)?;
-    crate::fibres::write(&ready, base, &detail.join("fibres.bin"))?;
-    // Packs after the detail parts store global ids.
-    let shift = ready.len() as i64 - old as i64;
-    if shift != 0 {
-        let eye = shipped::catalogue(&anatomy.join("mr-eye.json"))?;
-        let count = eye.iter().map(|p| p.vertex_count).sum();
-        renumber(&anatomy.join("mr-eye.mesh"), count, shift)?;
-        let extras = shipped::catalogue(&anatomy.join("extras/catalog.json"))?;
-        for (k, name) in crate::compare::EXTRAS.iter().enumerate() {
-            let own = extras.iter().filter(|p| p.layer == 16 + k);
-            let count = own.map(|p| p.vertex_count).sum();
-            renumber(&anatomy.join(format!("extras/{name}.mesh")), count, shift)?;
-        }
+    // The base layers are BodyParts3D as published. Their catalogue keeps its names and systems.
+    let mut whole: Value = serde_json::from_slice(&fs::read(anatomy.join("catalog.json"))?)?;
+    let old: Vec<Part> = serde_json::from_value(whole["parts"].take())?;
+    let base = old.len();
+    let mut all: Vec<Row> = old
+        .iter()
+        .map(|p| Row {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            source: format!("bp3d {}", p.id),
+            layer: p.layer,
+            concept: Some(p.concept_id.clone()),
+        })
+        .collect();
+    all.extend(rows);
+    let (mut plain, failed) = make_all(from, &all)?;
+    let mut ready = plain.split_off(plain.partition_point(|r| !r.part.id.starts_with("ZA-")));
+    if plain.len() != base {
+        return Err(format!("a base part failed:\n{failed}").into());
     }
-    let catalogue: Vec<&Part> = ready.iter().map(|r| &r.part).collect();
-    fs::write(detail.join("catalog.json"), serde_json::to_vec(&catalogue)?)?;
+    let light = crate::heart::bake(&ready);
+    // The table lists the detail parts first, then the extras.
+    let mut extras = ready.split_off(ready.partition_point(|r| !r.part.id.starts_with("ZA-X-")));
+    write_layers(&mut plain, &light, 0, 0, web)?;
+    whole["parts"] = serde_json::to_value(plain.iter().map(|r| &r.part).collect::<Vec<_>>())?;
+    fs::write(anatomy.join("catalog.json"), serde_json::to_vec(&whole)?)?;
+    write_layers(&mut ready, &light, base, 1, web)?;
+    crate::fibres::write(&ready, base, &anatomy.join("detail/fibres.bin"))?;
+    let eye = shipped::catalogue(&anatomy.join("mr-eye.json"))?;
+    let next = base + ready.len();
+    let count = eye.iter().map(|p| p.vertex_count).sum();
+    renumber(&anatomy.join("mr-eye.mesh"), count, next + 1)?;
+    write_layers(&mut extras, &light, next + eye.len(), 3, web)?;
     let mut text = String::from("id\tname\ttriangles\tdetailed\toff mm\tregion\n");
-    for r in &ready {
-        writeln!(
-            text,
-            "{}\t{}\t{}\t{}\t{:.3}\t{}",
-            r.part.id,
-            r.part.name,
-            r.mesh.tris.len(),
-            r.detailed,
-            r.off,
-            r.part.region.as_deref().unwrap_or("")
-        )?;
+    for (folder, list) in [("detail", &ready), ("extras", &extras)] {
+        let catalogue: Vec<&Part> = list.iter().map(|r| &r.part).collect();
+        let path = anatomy.join(folder).join("catalog.json");
+        fs::write(path, serde_json::to_vec(&catalogue)?)?;
+        for r in list {
+            writeln!(
+                text,
+                "{}\t{}\t{}\t{}\t{:.3}\t{}",
+                r.part.id,
+                r.part.name,
+                r.mesh.tris.len(),
+                r.detailed,
+                r.off,
+                r.part.region.as_deref().unwrap_or("body")
+            )?;
+        }
     }
     fs::write(report, text)?;
     println!(
-        "{} parts, {} failed\n{failed}",
+        "{} parts and {} extras, {} failed\n{failed}",
         ready.len(),
+        extras.len(),
         failed.lines().count()
     );
     Ok(())
@@ -417,17 +553,23 @@ fn write_layers(
     ready: &mut [Ready],
     light: &std::collections::HashMap<String, Vec<[u8; 4]>>,
     base: usize,
-    detail: &Path,
+    source: usize,
     web: &Path,
 ) -> Result<()> {
+    let folder = ["", "detail/", "", "extras/"][source];
+    let detail = &web.join("anatomy").join(folder);
     let manifest = web.join("packs/geometry/models.json");
     let mut doc: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
-    let models = doc["sources"][1]["models"]
+    let models = doc["sources"][source]["models"]
         .as_array_mut()
-        .ok_or("the detail source is the second one")?;
+        .ok_or("sources: base, detail, MR eye, extras")?;
     for m in models.iter_mut() {
         let layer = m["layer"].as_u64().ok_or("no layer")? as usize;
-        let name = LAYERS[layer];
+        // Layer 14 of the base source is the skin.
+        let name = match (source, layer) {
+            (0, 14) => "integumentary",
+            _ => layer_name(layer),
+        };
         // Join small regions first, so the file list is stable.
         let mut size: BTreeMap<String, usize> = BTreeMap::new();
         for r in ready.iter().filter(|r| r.part.layer == layer) {
@@ -445,7 +587,8 @@ fn write_layers(
             }
         }
         size.retain(|_, s| *s >= SMALL);
-        if size.len() < 2 {
+        // The extras are views of their own: one file each.
+        if size.len() < 2 || source != 1 {
             size = BTreeMap::from([(main.clone(), 0)]);
         }
         let whole = size.len() == 1;
@@ -453,7 +596,8 @@ fn write_layers(
         for f in fs::read_dir(detail)? {
             let path = f?.path();
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            let ours = stem == name || stem.strip_prefix(name).is_some_and(|r| r.starts_with('-'));
+            let ours = stem == name
+                || source == 1 && stem.strip_prefix(name).is_some_and(|r| r.starts_with('-'));
             if ours
                 && matches!(
                     path.extension().and_then(|e| e.to_str()),
@@ -468,7 +612,9 @@ fn write_layers(
             let own: Vec<(u32, &Ready)> = ready
                 .iter()
                 .enumerate()
-                .filter(|(_, r)| r.part.layer == layer && r.part.region.as_ref() == Some(region))
+                .filter(|(_, r)| {
+                    r.part.layer == layer && (whole || r.part.region.as_ref() == Some(region))
+                })
                 .map(|(i, r)| ((base + i + 1) as u32, r))
                 .collect();
             let file = if whole {
@@ -485,7 +631,7 @@ fn write_layers(
             );
             fs::write(detail.join(&file), data)?;
             let mut entry = json!({
-                "file": format!("detail/{file}"),
+                "file": format!("{folder}{file}"),
                 "region": region,
                 "priority": priority(layer, region),
             });
@@ -500,11 +646,14 @@ fn write_layers(
                     .collect();
                 let file = file.replace(".mesh", ".surface");
                 fs::write(detail.join(&file), gzip(&data)?)?;
-                entry["surface"] = format!("detail/{file}").into();
+                entry["surface"] = format!("{folder}{file}").into();
             }
             files.push(entry);
         }
         let mut row = json!({"slot": m["slot"], "layer": layer});
+        if !m["visible_as"].is_null() {
+            row["visible_as"] = m["visible_as"].clone();
+        }
         if whole {
             row["file"] = files[0]["file"].clone();
             if let Some(s) = files[0].get("surface") {

@@ -240,14 +240,26 @@ mod tests {
             assert!(dist(closest_on(p, t), got.point) < 1e-12);
         }
         assert!(tree.closest([9.0; 3], 1.0).is_none());
-        for _ in 0..200 {
-            let o = [rnd() * 3.0 - 1.0, rnd() * 3.0 - 1.0, -1.0];
-            let d = unit([rnd() - 0.5, rnd() - 0.5, 1.0]);
-            // A hit lies on a triangle, and nothing lies closer along the way.
-            if let Some(t) = tree.ray(o, d, 10.0) {
+        // Rays, also along an axis: compare with every triangle on its own.
+        let single: Vec<Bvh> = tris.iter().map(|t| Bvh::new(&pos, &[*t])).collect();
+        let mut hits = 0;
+        for i in 0..300 {
+            let o = [rnd() * 1.4 - 0.2, rnd() * 1.4 - 0.2, -1.0];
+            let d = if i % 3 == 0 {
+                [0.0, 0.0, 1.0]
+            } else {
+                unit([rnd() - 0.5, rnd() - 0.5, 1.0])
+            };
+            let want = single
+                .iter()
+                .filter_map(|t| t.ray(o, d, 10.0))
+                .reduce(f64::min);
+            assert_eq!(tree.ray(o, d, 10.0), want);
+            if let Some(t) = want {
                 assert!(tree.closest(mad(o, d, t), 1e-6).is_some());
-                assert!(tree.ray(o, d, t * 0.999_999).is_none());
+                hits += 1;
             }
         }
+        assert!(hits > 100, "{hits}");
     }
 }
