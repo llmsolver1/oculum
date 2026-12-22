@@ -275,7 +275,8 @@ fn main() {
         ["check", scan, body, out] => {
             let k = knee::parts::Knee::build(scan, body);
             let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
-            let r = knee::check::run(&k, &scene);
+            let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/guide.json")).unwrap()).unwrap();
+            let r = knee::check::run(&k, &scene, &script);
             for l in &r.lines {
                 println!("{l}");
             }
@@ -291,9 +292,11 @@ fn main() {
                 println!("{n}: {} vertices, {:?} to {:?}, open edges {}", m.v.len(), b.min, b.max, m.open_edges());
             }
             let region = field::Bounds::new(v3(-260., -5., -170.), v3(8., 800., 190.));
-            let far = import::field(&m, Some(region), 2.);
-            for p in [v3(-85., 600., -10.), v3(-85., 300., -30.), v3(-85., 450., -20.), v3(-250., 600., 0.)] {
-                println!("{p:?} {:.1}", far.at(p));
+            let raw = import::field(&m, Some(region), 2.);
+            let far = import::filled(&m, Some(region), 2., v3(-255., 700., 180.));
+            for y in [100., 200., 300., 400., 450., 500., 600., 700., 780.] {
+                let row = |f: &field::Field| (0..14).map(|i| format!("{:5.0}", f.at(v3(-240. + i as f32 * 19., y, -20.)))).collect::<String>();
+                println!("y {y}: raw {}\n      filled {}", row(&raw), row(&far));
             }
         }
         ["plan", scan, body] => plan(scan, body),

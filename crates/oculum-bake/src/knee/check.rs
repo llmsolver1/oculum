@@ -2,8 +2,10 @@
 use super::parts::Knee;
 use super::plan::size::*;
 use crate::solid::Solid;
-use oculum_scene::format::Scene;
+use oculum_scene::format::{Scene, Vertex};
 use oculum_scene::math::{V3, v3};
+use oculum_scene::script::Script;
+use std::collections::HashMap;
 
 pub struct Report {
     pub lines: Vec<String>,
@@ -23,7 +25,47 @@ fn nearest(points: &[V3], other: &Solid, place: impl Fn(V3) -> V3) -> f32 {
     points.iter().map(|&p| other.at(place(p))).fold(f32::MAX, f32::min)
 }
 
-pub fn run(k: &Knee, scene: &Scene) -> Report {
+/// Greatest height in mm by which each hidden part stands out of the closed skin at one moment.
+fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -> Vec<(String, f32, V3)> {
+    let index = script.steps.iter().position(|s| s.key == step).unwrap();
+    let frame = script.frame(scene, index, t, None);
+    let place = |v: &Vertex, dir: bool| -> V3 {
+        (0..4).fold(V3::ZERO, |s, i| {
+            let j = &frame.joints[v.joints[i] as usize];
+            s + (if dir { j.q.rotate(v.normal) } else { j.apply(v.pos) }) * v.weights[i]
+        })
+    };
+    let cell = |p: V3| [p.x, p.y, p.z].map(|v| (v / 6.).floor() as i32);
+    let mut grid: HashMap<[i32; 3], Vec<(V3, V3)>> = HashMap::new();
+    let mut hidden = vec![];
+    for (i, part) in scene.parts.iter().enumerate().filter(|(i, _)| frame.opacity[*i] > 0.) {
+        let outer = part.key.starts_with("skin-");
+        if ["drape", "wound", "staples"].iter().any(|n| part.key.starts_with(n)) {
+            continue;
+        }
+        let v: Vec<Vertex> = (0..part.vertices).map(|n| scene.vertex(&scene.parts[i], n)).filter(|v| v.pos.y.abs() < 92.).collect();
+        if outer {
+            // Only the outside of the skin, not the edges of the incision.
+            for v in v.iter().filter(|v| k.tissue.skin.at(v.pos) > -0.5 && k.tissue.skin.grad(v.pos, 1.).unit().dot(v.normal) > 0.8) {
+                let p = place(v, false);
+                grid.entry(cell(p)).or_default().push((p, place(v, true).unit()));
+            }
+        } else {
+            hidden.push((part.key.clone(), v.iter().map(|v| place(v, false)).collect::<Vec<_>>()));
+        }
+    }
+    hidden.into_iter().filter_map(|(key, points)| {
+        let worst = points.into_iter().filter_map(|p| {
+            let c = cell(p);
+            let around = (-2..=2).flat_map(|x| (-2..=2).flat_map(move |y| (-2..=2).map(move |z| [c[0] + x, c[1] + y, c[2] + z])));
+            let (at, n) = around.filter_map(|c| grid.get(&c)).flatten().min_by(|a, b| (a.0 - p).len().total_cmp(&(b.0 - p).len()))?;
+            Some(((p - *at).dot(*n), p))
+        }).fold((f32::MIN, V3::ZERO), |a, b| if b.0 > a.0 { b } else { a });
+        (worst.0 > f32::MIN).then_some((key, worst.0, worst.1))
+    }).collect()
+}
+
+pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
     let mut r = Report { lines: vec![], failed: 0 };
     let (p, im, rig, bones) = (&k.plan, &k.implants, &k.rig, &k.bones);
 
@@ -34,6 +76,11 @@ pub fn run(k: &Knee, scene: &Scene) -> Report {
         let worst = (0..part.vertices).map(|i| scene.vertex(part, i).pos).filter(|v| v.y.abs() < 110.).map(|v| skin.at(v)).fold(f32::MIN, f32::max);
         if worst > -1.2 {
             r.within(&format!("{} lies under the skin", part.key), worst, -999., -1.2);
+        }
+    }
+    for (key, worst, at) in shows_through(k, scene, script, "closure", 7.4) {
+        if worst > -0.3 {
+            r.within(&format!("{key} hidden by the closed skin at {:.0} {:.0} {:.0}", at.x, at.y, at.z), worst, -99., -0.3);
         }
     }
     r.within("tissues checked against the skin", scene.parts.len() as f32, 60., 400.);
@@ -61,6 +108,9 @@ pub fn run(k: &Knee, scene: &Scene) -> Report {
 
     // ---- cuts
     r.within("distal cut below the joint surface, mm", DISTAL_CUT, 8., 12.);
+    r.within("distal bone removed laterally, mm", note("distal bone removed, lateral"), 5., 11.);
+    r.within("distal bone removed medially, mm", note("distal bone removed, medial"), 8., 12.);
+    r.within("tibia removed medially, mm", TIBIAL_CUT - note("lateral minus medial plateau height"), 0., 6.);
     r.within("posterior bone removed medially, mm", note("posterior bone removed, medial"), 8., 13.);
     r.within("posterior bone removed laterally, mm", note("posterior bone removed, lateral"), 6., 11.);
     r.within("patellar bone left, mm", PATELLA_LEFT, 12., 16.);
@@ -111,7 +161,21 @@ pub fn run(k: &Knee, scene: &Scene) -> Report {
     let (a, b) = (p.femur.local(p.hip), p.femur.local(ankle));
     // Seen from the front, positive when the ankle lies towards the midline (varus).
     let varus = (a.x.atan2(a.y) + b.x.atan2(-b.y)).to_degrees();
+    r.lines.push(format!("     hip {:.1} mm and ankle {:.1} mm towards the midline from the centre of the metal; joint centre {:.1}; ankle {:.1} from the centre of the tray", a.x, b.x, p.femur.local(p.knee).x, p.tibia.local(p.ankle).x));
     r.within("hip-knee-ankle angle after the operation, degrees from straight", varus, -1.5, 1.5);
+    // The operation puts the leg back about where it was.
+    for flex in [6., 90.] {
+        let (a, b) = (rig.leg_native(flex, 0.), rig.leg_implanted(flex));
+        let d = p.femur.local(b.apply(p.tibia.o)) - p.femur.local(a.apply(p.tibia.o));
+        // At 90° the leg points backwards: along the leg is then -Z of the thigh, forwards is -Y.
+        let (long, ahead) = if flex > 45. { (d.z, -d.y) } else { (d.y, d.z) };
+        r.within(&format!("leg made longer at {flex}°, mm"), -long, -2., 5.);
+        r.within(&format!("shin moved forwards at {flex}°, mm"), ahead, -6., 6.);
+        r.within(&format!("shin moved to the midline at {flex}°, mm"), d.x, -5., 5.);
+        let turn = b.then_inner(a.inverse()).q;
+        r.within(&format!("shin turned by the operation at {flex}°, degrees"), 2. * turn.w.abs().min(1.).acos().to_degrees(), 0., 8.);
+    }
+    r.within("tray front to the inner third of the tubercle, degrees", note("tray turned from the inner third of the tubercle, degrees"), -10., 10.);
     // The cam works from behind the post.
     let (post, cam) = (p.tibia, p.femur);
     let bent = rig.leg_implanted(100.);

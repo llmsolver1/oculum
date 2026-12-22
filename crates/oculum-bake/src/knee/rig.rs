@@ -1,7 +1,7 @@
 //! How the knee moves: joints, their poses, and the weights that tie tissue to them.
 use super::bones::Bones;
 use super::implants::Implants;
-use super::plan::Plan;
+use super::plan::{Plan, size::*};
 use super::tissue::Tissue;
 use crate::cache;
 use crate::field::{Bounds, Field};
@@ -90,7 +90,7 @@ pub struct Rig {
 impl Rig {
     pub fn build(b: &Bones, t: &Tissue, p: &Plan, i: &Implants) -> Rig {
         let (f, ti, fi) = (b.femur.clone(), b.tibia.clone(), b.fibula.clone());
-        let leg = cache::field("leg-share-2", || {
+        let leg = cache::field("leg-share-3", || {
             let area = Bounds::new(v3(-78., -128., -76.), v3(82., 128., 76.));
             Field::from_fn(area, 2.5, |p| {
                 let df = f.at(p).max(0.6).powi(2);
@@ -111,8 +111,6 @@ impl Rig {
         // Brings the scanned leg (slightly bent) in line with the thigh.
         let turn = p.tibia.y.cross(p.femur.y);
         let align = Rigid::about(mid, Quat::axis_deg(turn, turn.len().clamp(-1., 1.).asin().to_degrees()), V3::ZERO);
-        let ap = p.anterior - p.posterior + 17.5;
-        let r = ap * 0.5 - 7.;
         Rig {
             leg,
             axis: [mid, along],
@@ -128,7 +126,7 @@ impl Rig {
             gap: i.gap,
             contact_z: i.contact_z,
             plan: [p.femur, p.tibia, p.patella],
-            metal_centre: v3(0., r - 10., p.posterior - 10. + r),
+            metal_centre: v3(0., ROUND - FEMORAL_METAL - CEMENT, p.posterior - FEMORAL_METAL - CEMENT + ROUND),
         }
     }
     /// Moves `pose` along `away` until the closest of `points` is `clearance` from `other`.
@@ -223,7 +221,7 @@ impl Rig {
 
     // ---- weights
     pub fn leg_share(&self, p: V3) -> f32 {
-        self.leg.at(p).clamp(0., 1.)
+        self.leg.value(p).clamp(0., 1.)
     }
     /// Deep tissue that only bends with the knee.
     pub fn soft(&self, p: V3) -> Tie {

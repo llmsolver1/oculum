@@ -124,11 +124,12 @@ impl<'a> Author<'a> {
                 let bend = 4. + 34. * (1. - (time / 8. * std::f32::consts::TAU).cos()) * 0.5;
                 self.at_linear(&mut m, "tibia", time, r.leg_native(bend, VARUS));
                 self.at_linear(&mut m, "patella", time, r.patella_tracking(bend, false));
+                self.at_linear(&mut m, "flap-medial", time, r.front(bend, false));
             }
             steps.push(Step {
                 key: "overview".into(),
-                show: with(&[&intact, &ligaments, &["meniscus-*"], &VESSELS]),
-                ghost: vec![Ghost { parts: list(&["skin-*"]), opacity: 0.12 }, Ghost { parts: list(&["extensor", "extensor-cuff"]), opacity: 0.3 }],
+                show: with(&[&intact, &ligaments, &["meniscus-*", "far-*"], &VESSELS]),
+                ghost: vec![Ghost { parts: list(&["long-skin"]), opacity: 0.12 }, Ghost { parts: list(&["extensor", "extensor-cuff"]), opacity: 0.3 }],
                 camera: Self::cam(v3(190., 10., 520.), v3(0., 0., 0.), up, 24.),
                 seconds: 8.,
                 still: 0.,
@@ -150,7 +151,7 @@ impl<'a> Author<'a> {
             }
             steps.push(Step {
                 key: "planning".into(),
-                show: list(&["long-femur", "long-tibia", "long-fibula", "patella", "axis-*", "centres-*", "plane-*"]),
+                show: list(&["femur", "tibia", "fibula", "far-*", "patella", "axis-*", "centres-*", "plane-*"]),
                 ghost: vec![Ghost { parts: list(&["long-skin"]), opacity: 0.13 }],
                 camera: Self::cam(v3(420., 60., 2050.), v3(-6., 4., -10.), up, 25.),
                 seconds: 7.,
@@ -158,7 +159,7 @@ impl<'a> Author<'a> {
                 motion: Self::tracks(m),
                 labels: vec![
                     Self::label("navigation-overlay", &["axis-*", "centres-*", "plane-*"]),
-                    Self::label("cortical-bone", &["long-femur", "long-tibia", "long-fibula"]),
+                    Self::label("cortical-bone", &["femur", "tibia", "fibula", "far-*"]),
                 ],
                 ..Default::default()
             });
@@ -495,11 +496,13 @@ impl<'a> Author<'a> {
         };
         steps.push(Step {
             key: "trial".into(),
-            show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "trial-femoral", "trial-tray", "trial-insert", "trial-button"], &field, &MUSCLES]),
-            camera: Self::cam(v3(200., -40., 400.), v3(2., -10., 4.), up, 26.),
+            show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "trial-femoral", "trial-tray", "trial-insert", "trial-button", "lcl", "mcl", "fibula", "far-*"]]),
+            // Skin and extensor mechanism are see-through, so that post and cam can be watched.
+            ghost: vec![Ghost { parts: list(&["long-skin"]), opacity: 0.12 }, Ghost { parts: list(&["extensor", "extensor-cuff"]), opacity: 0.35 }],
+            camera: Self::cam(v3(300., -10., 400.), v3(0., -8., 0.), up, 25.),
             seconds: 10.,
             still: 0.,
-            motion: range(105., 42., 26.),
+            motion: range(105., 0., 0.),
             labels: vec![Self::label("femoral-component", &["trial-femoral"]), Self::label("tibial-tray", &["trial-tray"]), Self::label("poly-insert", &["trial-insert"])],
             ..Default::default()
         });
@@ -539,8 +542,8 @@ impl<'a> Author<'a> {
         }
         steps.push(Step {
             key: "check".into(),
-            show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "cement-*", "lcl", "mcl", "extensor", "extensor-cuff", "fibula", "axis-*"]]),
-            ghost: vec![Ghost { parts: list(&["skin-*"]), opacity: 0.12 }],
+            show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "cement-*", "lcl", "mcl", "extensor", "extensor-cuff", "fibula", "far-*", "axis-*"]]),
+            ghost: vec![Ghost { parts: list(&["long-skin"]), opacity: 0.12 }],
             camera: Self::cam(v3(260., 0., 470.), v3(2., -6., 0.), up, 25.),
             seconds: 10.,
             still: 0.,
@@ -580,6 +583,7 @@ impl<'a> Author<'a> {
                 let time = i as f32 * 0.5;
                 let flex = 52. * (1. - (time / 8. * std::f32::consts::TAU).cos()) * 0.5;
                 self.at_linear(&mut m, "tibia", time, r.leg_implanted(flex));
+                self.at_linear(&mut m, "flap-medial", time, r.front(flex, true));
             }
             steps.push(Step {
                 key: "recovery".into(),

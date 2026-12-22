@@ -246,7 +246,7 @@
             "dist": 6.6,
             "look": [
               0,
-              0.0,
+              0,
               0
             ]
           },
@@ -313,7 +313,7 @@
           "camera": {
             "yaw": 0.16,
             "pitch": 0.06,
-            "dist": 2.0,
+            "dist": 2,
             "look": [
               0,
               -0.06,
@@ -378,9 +378,9 @@
               "note": "@knee-guide.exposure.cartilage.note"
             },
             {
-              "material": "ligament",
-              "name": "@knee-guide.exposure.ligament.name",
-              "note": "@knee-guide.exposure.ligament.note"
+              "material": "cut-bone",
+              "name": "@knee-guide.exposure.cut-bone.name",
+              "note": "@knee-guide.exposure.cut-bone.note"
             },
             {
               "material": "tendon",
@@ -407,7 +407,7 @@
           },
           "dive": [
             0,
-            0.0,
+            0,
             0
           ],
           "span_m": 0.45,
@@ -806,7 +806,7 @@
             "dist": 6.4,
             "look": [
               0,
-              0.0,
+              0,
               0
             ]
           },
@@ -821,11 +821,6 @@
               "material": "scar",
               "name": "@knee-guide.recovery.scar.name",
               "note": "@knee-guide.recovery.scar.note"
-            },
-            {
-              "material": "navigation-overlay",
-              "name": "@knee-guide.recovery.navigation-overlay.name",
-              "note": "@knee-guide.recovery.navigation-overlay.note"
             },
             {
               "material": "skin",

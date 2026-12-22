@@ -5,7 +5,7 @@ use crate::field::{Bounds, Field};
 use crate::import::{self, Similar};
 use crate::solid::Solid;
 use crate::surface::Mesh;
-use oculum_scene::math::{Rigid, V3, smooth, v3};
+use oculum_scene::math::{Quat, Rigid, V3, smooth, v3};
 
 pub struct Bones {
     pub femur: Solid,
@@ -25,6 +25,10 @@ const FADE_DOWN: [f32; 2] = [-38., -55.];
 /// Height of the working region.
 pub const TOP: f32 = 128.;
 pub const BOTTOM: f32 = -128.;
+
+/// Degrees by which the shafts of the body atlas are turned, seen from the front.
+const THIGH_TURN: f32 = 4.3;
+const LEG_TURN: f32 = 3.2;
 
 fn fade(y: f32, [a, b]: [f32; 2]) -> f32 {
     smooth((y - a) / (b - a))
@@ -74,6 +78,14 @@ impl Bones {
         pt.extend(points(&fibula, -52., 0.));
         let shin = Field::from_fn(long[1].1.bounds().union(long[2].1.bounds()), 1.5, |p| long[1].1.at(p).min(long[2].1.at(p)));
         let (leg, e2) = kept("align-leg-1", &|| import::align(&pt, &shin, start(&pt, v3(-82., 402., -28.)), &turns));
+        // Hip and ankle lie outside the scan, and the joint line of the body atlas is about 4° more
+        // oblique than usual (its femur measures 83° on the outer side, most people 87°). Turning
+        // both shafts by the same angle gives an average limb: 87° at the femur, 87° at the tibia.
+        let turned = |s: Similar, y: f32, degrees: f32| {
+            let c = v3(2., y, 0.);
+            Similar { r: Rigid::about(c, Quat::axis_deg(V3::Z, -degrees), V3::ZERO).then_inner(s.r), ..s }
+        };
+        let (thigh, leg) = (turned(thigh, 46., THIGH_TURN), turned(leg, -46., LEG_TURN));
         println!("femur fit: median {e1:.2} mm, scale {:.3}; leg fit: median {e2:.2} mm, scale {:.3}", thigh.scale, leg.scale);
         // Mean radius and centre of a section.
         let section = |f: &dyn Fn(V3) -> f32, y: f32| -> (V3, f32) {
@@ -101,7 +113,7 @@ impl Bones {
                 v3(c0.x + (p.x - c0.x) * k + shift.x, p.y, c0.z + (p.z - c0.z) * k + shift.z)
             };
             let range = clip_y(Solid::from(scan.clone()).b.union(moved(&long[i].0, s))).grow(2.);
-            let f = cache::field(&format!("bone-{name}-4"), || Field::from_fn(range, h, |p| {
+            let f = cache::field(&format!("bone-{name}-5"), || Field::from_fn(range, h, |p| {
                 let w = fade(p.y, if up { FADE_UP } else { FADE_DOWN });
                 let near = if w < 1. { scan.at(p) } else { 0. };
                 let far = if w > 0. { long[i].1.at(s.undo(fit(p))) * s.scale } else { 0. };

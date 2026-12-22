@@ -10,7 +10,7 @@ use super::tools::Tools;
 use crate::cache;
 use crate::emit::Recipe;
 use crate::field::{Bounds, Field, smax};
-use crate::import;
+use crate::import::{self, Similar};
 use crate::solid::{Plane, Solid};
 use oculum_scene::math::{V3, smooth, v3};
 use std::sync::Arc;
@@ -44,17 +44,42 @@ impl Knee {
         let (up, down) = (self.bones.thigh, self.bones.leg);
         let near = self.tissue.skin.clone();
         let area = Bounds::new(v3(-130., -455., -130.), v3(120., 300., 175.));
-        let f = cache::field("long-skin-4", || {
+        let f = cache::field("long-skin-8", || {
             let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
             let region = Bounds::new(v3(-260., -5., -170.), v3(8., 800., 190.));
             // The atlas skin is a hollow shell.
-            let far = import::field(&m, Some(region), 2.).filled(v3(-255., 700., 180.));
+            let far = import::filled(&m, Some(region), 2., v3(-255., 700., 180.));
+            // Thickness and position of the atlas limb are matched where the two meet.
+            let section = |f: &dyn Fn(V3) -> f32, y: f32| -> (V3, f32) {
+                let (mut c, mut n) = (V3::ZERO, 0f32);
+                for i in -100..=100 {
+                    for k in -100..=100 {
+                        let p = v3(i as f32 * 1.2, y, k as f32 * 1.2);
+                        if f(p) < 0. {
+                            c = c + p;
+                            n += 1.;
+                        }
+                    }
+                }
+                (c * (1. / n.max(1.)), n.sqrt())
+            };
+            let meet = |s: Similar, y: f32| {
+                let ((c0, r0), (c1, r1)) = (section(&|p| near.at(p), y), section(&|p| far.at(s.undo(p)), y));
+                println!("  leg skin at {y}: atlas {:.2} times the scan, {:.1} mm beside it", r1 / r0, (c1 - c0).len());
+                move |p: V3| {
+                    let w = 1. - smooth(((p.y - y) * y.signum() / 190.).clamp(0., 1.));
+                    let k = 1. + (r1 / r0 - 1.) * w;
+                    let c = c0 + (c1 - c0) * w;
+                    v3(c.x + (p.x - c0.x) * k, p.y, c.z + (p.z - c0.z) * k)
+                }
+            };
+            let (above, below) = (meet(up, 92.), meet(down, -92.));
             Field::from_fn(area, 2., |p| {
-                let a = far.at(up.undo(p)) * up.scale;
-                let b = far.at(down.undo(p)) * down.scale;
+                let a = far.at(up.undo(above(p))) * up.scale;
+                let b = far.at(down.undo(below(p))) * down.scale;
                 let u = smooth((p.y + 40.) / 80.);
                 let body = b + (a - b) * u;
-                let w = smooth((p.y.abs() - 62.) / 55.);
+                let w = smooth((p.y.abs() - 74.) / 36.);
                 if w < 1. { near.at(p) * (1. - w) + body * w } else { body }
             }).blur(1.5).largest()
         });
@@ -72,7 +97,7 @@ impl Knee {
         out.push(Recipe::new("femur", "cortical-bone", b.femur.clone(), |_| rigid("femur")).from(SPL_BODY).worn({
             let c = t.cartilage["femur"].solid.clone();
             let cover = t.cartilage["femur"].cover.clone();
-            move |q| smooth((cover.at(q) - 0.45) / 0.3) * smooth((c.at(q) + 0.05) / 0.6)
+            move |q| smooth((cover.value(q) - 0.45) / 0.3) * smooth((c.at(q) + 0.05) / 0.6)
         }));
         // A cut reaches only as far up as the blade goes.
         let beyond = move |pl: Plane, top: f32| {
@@ -258,9 +283,9 @@ impl Knee {
         let tie = |r: &Arc<Rig>| { let r = r.clone(); move |q: V3| r.cover(q, true) };
         out.push(Recipe::new("wound-line", "muscle", line(-0.35, 0.75), tie(rig)).fine(0.4, 0.03).bends(5.));
         let r2 = rig.clone();
-        out.push(Recipe::new("scar", "scar", line(-0.75, 1.15), move |q| r2.soft(q)).fine(0.45, 0.03).bends(5.));
+        out.push(Recipe::new("scar", "scar", line(-0.75, 1.15), move |q| r2.cover(q, true)).fine(0.45, 0.03).bends(5.));
         let r2 = rig.clone();
-        out.push(Recipe::new("ink", "ink", line(-0.3, 0.55), move |q| r2.soft(q)).fine(0.35, 0.03).bends(5.));
+        out.push(Recipe::new("ink", "ink", line(-0.3, 0.55), move |q| r2.cover(q, true)).fine(0.35, 0.03).bends(5.));
         let staples = Solid::all((0..18).map(|i| {
             let y = INCISION[0] + 5. + i as f32 * 7.9;
             let pts = vec![on_skin(y, -3.1, -1.6), on_skin(y, -3., 0.55), on_skin(y, 3., 0.55), on_skin(y, 3.1, -1.6)];
@@ -322,12 +347,17 @@ impl Knee {
         }
 
         // ---- the whole leg for planning, preparation and recovery
-        for (k, i, j) in [("long-femur", 0, "femur"), ("long-tibia", 1, "tibia"), ("long-fibula", 2, "tibia")] {
-            out.push(Recipe::new(k, "cortical-bone", b.long[i].clone(), move |_| rigid(j)).fine(1.8, 0.15).from("Z-Anatomy"));
+        // The rest of each long bone, from where the detailed end stops.
+        for (k, i, j) in [("far-femur", 0, "femur"), ("far-tibia", 1, "tibia"), ("far-fibula", 2, "tibia")] {
+            let whole = b.long[i].clone();
+            let mut area = whole.b;
+            if i == 0 { area.min.y = 125. } else { area.max.y = -125. }
+            let part = Solid::new(area, move |q| whole.at(q).max(if i == 0 { 127.4 - q.y } else { q.y + 127.4 }));
+            out.push(Recipe::new(k, "cortical-bone", part, move |_| rigid(j)).fine(1.6, 0.1).bends(8.).from("Z-Anatomy"));
         }
         let skin = self.long_skin(body);
         let r = rig.clone();
-        out.push(Recipe::new("long-skin", "skin", skin.clone(), move |q| r.soft(q)).fine(2.4, 0.12).bends(12.).from(BODY));
+        out.push(Recipe::new("long-skin", "skin", skin.clone(), move |q| r.cover(q, true)).fine(2.4, 0.12).bends(12.).from(BODY));
         let cuff = {
             let s = skin.clone();
             Solid::new(Bounds::new(v3(-140., 205., -140.), v3(130., 290., 140.)), move |q| {
