@@ -323,13 +323,27 @@ impl Heart {
         // An inlet: vein, atrium, valve, upper and lower ventricle. An outlet: lower ventricle, outflow
         // tract, valve, root and vessel. The thickness is that of the full chamber.
         let inlet = |vein: V3, atrium: V3, r: Ring, deep: V3, wide: f32| Way::halves([(vein, 8.), (atrium, wide), (r.at, r.r * 0.72), (r.at.lerp(deep, 0.52), 15.), (deep, 18.)]);
-        let outlet = |deep: V3, r: Ring, up: V3, top: V3| Way::halves([(deep, 18.), (r.at - r.out * 22., 12.), (r.at, r.r * 0.84), (up, r.r * 0.94), (top, r.r * 0.94)]);
+        // The outflow tract bends away from the line of its vessel: its middle is looked for in the cavity.
+        let tract = |room: &Solid, r: Ring| -> (V3, f32) {
+            let mut best = (V3::ZERO, f32::MAX);
+            for i in 0..29i32.pow(3) {
+                let q = v3((i % 29 - 14) as f32, (i / 29 % 29 - 14) as f32, (i / 841 - 14) as f32) * 1.5;
+                if (15. ..20.).contains(&q.len()) && q.dot(r.out) < -7. {
+                    let d = room.at(r.at + q);
+                    if d < best.1 {
+                        best = (r.at + q, d);
+                    }
+                }
+            }
+            (best.0, (-best.1).clamp(6., 12.))
+        };
+        let outlet = |room: &Solid, deep: V3, r: Ring, up: V3, top: V3| Way::halves([(deep, 18.), tract(room, r), (r.at, r.r * 0.84), (up, r.r * 0.94), (top, r.r * 0.94)]);
         let arch = centre(&ao, ao.b.max.y - 4.);
         [
             inlet(centre(&svc, svc.b.min.y + 26.), ra, t, deep[1], 20.),
-            outlet(deep[1], p, centre(&pt, p.at.y + 17.), centre(&pt, pt.b.max.y - 8.)),
+            outlet(&self.rv, deep[1], p, centre(&pt, p.at.y + 17.), centre(&pt, pt.b.max.y - 8.)),
             inlet(la + v3(18., 4., -4.), la, m, deep[0], 18.),
-            outlet(deep[0], a, centre(&ao, a.at.y + 20.), arch),
+            outlet(&self.lv, deep[0], a, centre(&ao, a.at.y + 20.), arch),
         ].into_iter().flatten().collect()
     }
     fn blood(&self, rig: &Arc<Rig>) -> Vec<Recipe> {
@@ -359,12 +373,24 @@ impl Heart {
                 let body = Solid::new(body.b, move |q| {
                     let wave = 0.7 * ((q.x * 0.33).sin() * (q.y * 0.29 + 1.).sin() * (q.z * 0.37 + 2.).sin());
                     smax(body.at(q) + wave, room.at(q) + 2., 3.)
-                }).baked(0.7);
+                }).whole(0.7);
                 let lines: Vec<_> = ways.iter().map(|i| rig.ways[n + i].line.clone()).collect();
                 let r = rig.clone();
                 let ways: Vec<usize> = ways.into_iter().map(|i| n + i).collect();
-                out.push(Recipe::new(key, material, body, move |q| r.blood(&ways, q)).fine(0.8, 0.05).bends(3.5)
-                    .along(move |q| lines.iter().map(|l| along(l, q)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1));
+                // Down one side of a ventricle, across, and up the other, without a jump.
+                let stream = move |q: V3| {
+                    let near: Vec<(f32, V3)> = lines.iter().map(|l| along(l, q)).collect();
+                    if near.len() == 1 {
+                        return near[0].1;
+                    }
+                    let m = smooth((near[0].0 - near[1].0) / 24. + 0.5);
+                    let line = |l: &[(V3, f32)]| l.iter().map(|w| w.0).min_by(|a, b| (*a - q).len().total_cmp(&(*b - q).len())).unwrap();
+                    let across = line(&lines[1]) - line(&lines[0]);
+                    let axis = near[0].1;
+                    let across = (across - axis * across.dot(axis)).unit_or(axis.cross(V3::Z).unit());
+                    (near[0].1 * (1. - m) + near[1].1 * m + across * (4. * m * (1. - m))).unit_or(across)
+                };
+                out.push(Recipe::new(key, material, body, move |q| r.blood(&ways, q)).fine(0.8, 0.05).bends(3.5).along(stream));
             }
         }
         // The lower cava only leads into the atrium.
@@ -374,7 +400,7 @@ impl Heart {
         let line = Arc::new(smoothed(&[(c(-58.), 9.), (c(ivc.b.max.y - 3.), 9.), (ra, 14.)]));
         let b = line.iter().fold(Bounds::new(line[0].0, line[0].0), |b, p| b.union(Bounds::new(p.0, p.0))).grow(18.);
         let (l, room, r) = (line.clone(), rooms[1].clone(), rig.clone());
-        out.push(Recipe::new("blood-right-cava", "blood-venous", Solid::new(b, move |q| smax(along(&l, q).0, room.at(q) + 2., 3.)).baked(0.7), move |q| r.atrium(1, q)).fine(0.8, 0.05).bends(4.).along(move |q| along(&line, q).1));
+        out.push(Recipe::new("blood-right-cava", "blood-venous", Solid::new(b, move |q| smax(along(&l, q).0, room.at(q) + 2., 3.)).whole(0.7), move |q| r.atrium(1, q)).fine(0.8, 0.05).bends(4.).along(move |q| along(&line, q).1));
         out
     }
 

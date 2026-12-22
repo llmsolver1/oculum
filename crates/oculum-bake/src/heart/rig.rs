@@ -441,7 +441,7 @@ impl Rig {
     fn gate(&self, i: usize) -> Option<(Ring, Valve, f32, f32)> {
         let [inlet, outlet] = if i < 10 { [Valve::Tricuspid, Valve::Pulmonary] } else { [Valve::Mitral, Valve::Aortic] };
         // Leaflets reach about 1 cm into the ventricle, cusps as far into the vessel.
-        let (valve, back, wide) = match i % 10 { 1 => (inlet, -8., 0.4), 2 => (inlet, 17., 0.3), 6 => (outlet, -14., 0.25), 7 => (outlet, 11., 0.45), _ => return None };
+        let (valve, back, wide) = match i % 10 { 1 => (inlet, -8., 0.75), 2 => (inlet, 17., 0.7), 6 => (outlet, -13., 0.8), 7 => (outlet, 9., 0.85), _ => return None };
         Some((ring_of(&self.rings, valve), valve, back, wide))
     }
     /// The tissue around one of the places of the blood.

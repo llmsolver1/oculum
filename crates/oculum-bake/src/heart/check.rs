@@ -160,6 +160,37 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
         r.within(&format!("{valve:?} valve closed: smallest gap in the blood, mm"), shut.map(|t| ends(&pose(t), a, b, ring, valve)).fold(f32::MAX, f32::min), 6., 40.);
         r.within(&format!("{valve:?} valve open: overlap of the blood, mm"), -ends(if valve.is_inlet() { &filling } else { &ejecting }, a, b, ring, valve), 1., 12.);
     }
+    for part in scene.parts.iter().filter(|p| p.key.starts_with("blood-")) {
+        // Pieces that hang together, by joining the ends of every edge.
+        let mut root: Vec<u32> = (0..part.vertices).collect();
+        fn top(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
+        }
+        let mut places: std::collections::HashMap<[i32; 3], u32> = Default::default();
+        for i in 0..part.vertices {
+            let p = scene.vertex(part, i).pos;
+            let first = *places.entry([p.x, p.y, p.z].map(|v| (v * 50.).round() as i32)).or_insert(i);
+            let (a, b) = (top(&mut root, i), top(&mut root, first));
+            root[a as usize] = b;
+        }
+        for t in scene.indices[part.first_index as usize..(part.first_index + part.indices) as usize].chunks_exact(3) {
+            for k in 1..3 {
+                let (a, b) = (top(&mut root, t[0]), top(&mut root, t[k]));
+                root[a as usize] = b;
+            }
+        }
+        let mut sizes: std::collections::HashMap<u32, u32> = Default::default();
+        for i in 0..part.vertices {
+            *sizes.entry(top(&mut root, i)).or_default() += 1;
+        }
+        // A small second surface is a bubble inside, which nobody sees.
+        let pieces = sizes.values().filter(|&&n| n * 20 > part.vertices).count();
+        r.within(&format!("{}: pieces", part.key), pieces as f32, 1., 1.);
+    }
     let hinge = rig.flaps.iter().find(|f| f.0 == "tricuspid-septal").unwrap().2.hinge;
     let apart = |t: f64| { let p = pose(t); (carried(&p, rig.flap("tricuspid-septal", hinge), hinge) - carried(&p, rig.ventricle(hinge), hinge)).len() };
     r.within("septal tricuspid leaflet: farthest from the septum, mm", (0..30).map(|i| apart(cycle.period_s() * f64::from(i) / 30.)).fold(0., f32::max), 0., 2.);

@@ -86,11 +86,6 @@
               "note": "@heart-flow.tricuspid.note"
             },
             {
-              "material": "mitral-leaflet",
-              "name": "@heart-flow.mitral.name",
-              "note": "@heart-flow.mitral.note"
-            },
-            {
               "material": "pulmonary-cusp",
               "name": "@heart-flow.pulmonary.name",
               "note": "@heart-flow.pulmonary.note"
@@ -247,11 +242,6 @@
               "material": "tricuspid-leaflet",
               "name": "@heart-flow.tricuspid.name",
               "note": "@heart-flow.tricuspid.note"
-            },
-            {
-              "material": "mitral-leaflet",
-              "name": "@heart-flow.mitral.name",
-              "note": "@heart-flow.mitral.note"
             },
             {
               "material": "pulmonary-cusp",

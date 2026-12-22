@@ -164,6 +164,10 @@ impl Solid {
         let f = Field::from_fn(self.b.grow(3. * h), h, |p| self.at(p));
         Solid { b: self.b, f: Arc::new(move |p| f.at(p)) }
     }
+    /// The same, without pieces that do not hang together with the largest one.
+    pub fn whole(&self, h: f32) -> Solid {
+        Field::from_fn(self.b.grow(3. * h), h, |p| self.at(p)).largest().into()
+    }
     pub fn volume(&self, h: f32) -> f32 {
         Field::from_fn(self.b.grow(h), h, |p| self.at(p)).volume()
     }
