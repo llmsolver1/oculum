@@ -19,7 +19,7 @@ fn ruga(p:vec3f)->vec2f {
     let depth=crest-p.y;
     let d=max(base,max(-depth*.43,-p.y-.62));
     let v=vec3f(x,p.y+.21+.045*sin(p.z*6.),p.z);
-    let vessel=length(v.xy)-.067-.004*sin(T()*6.);
+    let vessel=length(v.xy)-.063-.008*pulse(0.);
     return vec2f(d,select(select(2.,1.,depth<.18),3.,vessel<0.));
 }
 

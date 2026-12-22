@@ -41,8 +41,6 @@ pub(super) struct View {
     #[serde(default)]
     pub cut_slope: [f32; 2],
     #[serde(default)]
-    pub bpm: f32,
-    #[serde(default)]
     pub walk: bool,
 }
 
@@ -262,7 +260,7 @@ mod tests {
         }
         for v in catalogue::<View>() {
             assert!(v.hide.iter().all(|id| part_index(id).is_some()));
-            assert!(v.half > 0.0 && v.min_width >= 0.0 && v.bpm >= 0.0);
+            assert!(v.half > 0.0 && v.min_width >= 0.0);
             assert!(v.include.iter().all(|k| !group(k).is_empty()));
         }
         for t in catalogue::<Tissue>() {

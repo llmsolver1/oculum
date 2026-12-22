@@ -9,6 +9,7 @@ use rune::{ElementShader, ShaderSpec, ShaderUniforms};
 use serde::{Deserialize, Serialize};
 
 const COMMON: &str = concat!(include_str!("legibility.wgsl"), "\n", include_str!("zoom/common.wgsl"));
+mod physiology;
 pub(super) mod photo;
 pub(super) mod location;
 #[cfg(target_arch = "wasm32")]
@@ -132,6 +133,9 @@ pub(super) struct LevelDef {
     pub follows_field: bool,
     #[serde(default)]
     pub choose_field: bool,
+    /// Phase of the heartbeat shown without motion: "filling" or "ejection".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<String>,
     /// Height of the resting view in metres, for the scale bar.
     pub span_m: f32,
     pub parts: Vec<PartDef>,
@@ -252,6 +256,8 @@ pub(crate) struct Level {
     pub site: Option<location::Site>,
     pub follows_field: bool,
     pub choose_field: bool,
+    /// Phase of the heartbeat shown without motion.
+    pub still: oculum_physiology::Phase,
     /// Height of the resting view in metres, for the scale bar.
     pub span: f32,
     pub parts: Vec<Part>,
@@ -313,6 +319,7 @@ static EMPTY_LEVEL: Level = Level {
     site: None,
     follows_field: false,
     choose_field: false,
+    still: oculum_physiology::Phase::SlowFilling,
     span: 1.0,
     parts: Vec::new(),
     cut: None,
@@ -402,6 +409,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
             site: def.sites.get(&lv.key).copied(),
             follows_field: lv.follows_field,
             choose_field:lv.choose_field,
+            still: physiology::still_phase(lv.still.as_deref())?,
             span: lv.span_m,
             parts: lv
                 .parts
@@ -759,6 +767,9 @@ pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
         level: level.min(c.levels.len() - 1),
         saved: Some(saved),
         entering_mesh,
+        // The body's clock runs on, so the heart does not skip on the way in. An hour is a whole
+        // number of beats and breaths.
+        time: (b.anim_t % 3600.0) as f32,
         ..Default::default()
     };
     b.zoom.dive = motion.then_some(Dive {
@@ -811,7 +822,7 @@ pub(crate) fn step_up(b: &mut Body) {
                 active: true, chain: index, level,
                 entry: parent.entry.as_ref().and_then(|key| chains()[index].levels.iter().position(|l| l.key == key)).unwrap_or(0),
                 yaw: parent.camera[0], pitch: parent.camera[1], zoom: parent.camera[2],
-                paused: parent.paused, show_detail: parent.show_detail,
+                time: z.time, paused: parent.paused, show_detail: parent.show_detail,
                 field: parent.field, pan:parent.pan,
                 parent: parent.parent, saved: z.saved.take(),
                 part: parent.material.and_then(|id| chains()[index].levels[level].parts.iter().position(|p| p.bookmark() == id)),
@@ -1059,6 +1070,7 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
             z.pending_time += dt.min(0.25);
             if z.pending_time>=interval as f32 * 0.001 {
                 z.time += z.pending_time;
+                b.anim_t += f64::from(z.pending_time);
                 z.pending_time=0.;
                 changed=true;
             }
@@ -1295,6 +1307,8 @@ pub(crate) fn shader(
         let pan = z.dive.map_or(z.pan, |d|std::array::from_fn(|i|d.pan[i]+(z.pan[i]-d.pan[i])*ease(d.t)));
         let params = contrast.into_iter().chain(dive_target(z)).chain(frame).chain([if registered {1.} else {0.}])
             .chain(z.field.signs()).chain(pan)
+            // Slot 38 is set by the tiles.
+            .chain([0.]).chain(physiology::slots(z))
             .fold(uniforms(z, aspect, quality, offset), |u, v| u.f32(v));
         ElementShader::new(s).uniforms(params)
     }))

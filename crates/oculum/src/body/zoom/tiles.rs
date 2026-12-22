@@ -32,6 +32,9 @@ impl Shot {
         self.params[1][1] = other.params[1][1];
         self.params[1][2] = other.params[1][2];
         self.params[9][2] = other.params[9][2];
+        // Slots 39 to 54: heartbeat and breathing.
+        self.params[9][3] = other.params[9][3];
+        self.params[10..14].copy_from_slice(&other.params[10..14]);
         self == other
     }
     fn labels(self) -> bool {

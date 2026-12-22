@@ -1702,7 +1702,7 @@ impl Studio {
         .flatten();
         let mut section = [0.0; 4];
         if let Some(view) = heart {
-            section[3] = view.bpm / 60.0;
+            section[3] = (oculum_physiology::HEART_RATE_BPM / 60.0) as f32;
             if plane == 3 {
                 let [x, y] = view.cut_slope;
                 section[..3].copy_from_slice(&[x, y, 1.0]);
