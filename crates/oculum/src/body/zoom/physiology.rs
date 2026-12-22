@@ -147,10 +147,13 @@ mod tests {
     /// SCENES-24 and DOCS-28: without motion, both "ejects" steps showed the valves of filling.
     #[test]
     fn a_still_picture_shows_the_phase_the_step_is_about() {
-        let levels = chains()[chain_index("heart-flow").unwrap()].levels;
+        // The guide shows the same beat more slowly, one beat per step.
+        let script = include_str!("../../../../../apps/web/packs/zoom-heart-flow/beat.json");
+        let script = oculum_scene::script::Script::parse(script).unwrap();
         let mut seen = 0;
-        for level in levels {
-            let heart = CardiacCycle::RESTING.at(CardiacCycle::RESTING.still(level.still));
+        for level in chains()[chain_index("heart-flow").unwrap()].levels {
+            let step = &script.steps[script.step(level.key).unwrap()];
+            let heart = CardiacCycle::RESTING.at(f64::from(step.still / step.seconds) * CardiacCycle::RESTING.period_s());
             let (inlet, outlet) = (heart.opening(Valve::Mitral), heart.opening(Valve::Aortic));
             match level.key {
                 "blood-right-fill" | "blood-left-fill" => assert!(inlet > 0.9 && outlet == 0.0, "{}", level.key),

@@ -249,6 +249,7 @@ mod picking;
 mod raster;
 mod shell;
 mod simulation;
+mod soft;
 mod state;
 mod theme;
 mod vision;
@@ -1182,7 +1183,7 @@ pub fn start() {
         body::set_waker(move || handle.wake());
     }
     #[cfg(target_arch = "wasm32")]
-    let app = app.cpu_first(if web::no_gpu() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(|_rt| {
+    let app = app.cpu_first(if web::cpu_interface() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(|_rt| {
         perf::frame();
         body::quality::drew();
     });

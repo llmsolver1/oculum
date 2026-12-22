@@ -20,6 +20,10 @@ const START_MS: f64 = 45_000.;
 /// A busy worker reports every second. This much silence means it is dead.
 const SILENT_MS: f64 = 15_000.;
 
+/// The browser puts a canvas together with the page some frames after the worker has drawn on it.
+/// What was there before stays on top this long.
+const SETTLE_MS: i32 = 100;
+
 /// What a view was: enough to use the news about it.
 #[derive(Clone)]
 pub(super) enum Note {
@@ -82,6 +86,8 @@ thread_local! {
     static WAITS: Cell<Option<(Phase, f64)>> = const { Cell::new(None) };
     /// The subject on the stage.
     static SUBJECT: Cell<Option<u64>> = const { Cell::new(None) };
+    /// The first view of the open subject. A slow device shows one while a newer one is wanted.
+    static SINCE: Cell<Id> = const { Cell::new(0) };
     /// Shaders and guides by key, as the worker is told about them, and which it has.
     static KITS: RefCell<HashMap<u32, Rc<ToWorker>>> = RefCell::default();
     static KNOWN: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
@@ -151,6 +157,9 @@ pub(super) fn show(note: Note, mut show: Show) {
     }
     connect();
     show.id = CLIENT.with_borrow_mut(|c| c.show(note, now()));
+    if SHOW.with_borrow(|old| old.as_ref().is_none_or(|old| old.subject != show.subject)) {
+        SINCE.set(show.id);
+    }
     send_show(&show);
     SHOW.set(Some(show));
 }
@@ -491,8 +500,17 @@ fn receive(data: &JsValue) {
         FromWorker::Packs(packs) => gpu::mirror(packs),
         FromWorker::Alive => return,
         FromWorker::Painted => {
-            PAINTED.set(true);
-            clear_old();
+            wasm_bindgen_futures::spawn_local(async {
+                let port = STARTED.get();
+                crate::web::sleep(SETTLE_MS).await;
+                // Unless that worker has failed meanwhile: then its stage is the old one now.
+                if port == STARTED.get() && READY.get() {
+                    PAINTED.set(true);
+                    clear_old();
+                    wake();
+                }
+            });
+            return;
         }
         FromWorker::Working { id, phase } => {
             let open = CLIENT.with_borrow(|c| c.wanted().is_some_and(|(wanted, _)| wanted == id));
@@ -504,7 +522,7 @@ fn receive(data: &JsValue) {
             let Some(note) = CLIENT.with_borrow_mut(|c| c.news(id)) else { return };
             // The page only changes when labels or picking do. The picture itself is there.
             let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));
-            let subject = SHOW.with_borrow(|s| s.as_ref().filter(|s| s.id == id).map(|s| s.subject));
+            let subject = SHOW.with_borrow(|s| s.as_ref().filter(|_| id >= SINCE.get()).map(|s| s.subject));
             if let Some(subject) = subject {
                 SUBJECT.set(Some(subject));
                 WAITS.set(None);
