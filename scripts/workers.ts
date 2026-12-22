@@ -5,6 +5,7 @@
 //   bun scripts/workers.ts --device none|software|disguised
 //        the real worker and a small film: without WebGPU, with a software GPU, and with a
 //        software GPU that claims to be a real one, which has to give up during a drag
+//        [--film DIR]  then the same for the knee guide, with a film made by `oculum-preview film`
 //
 // The page, its UI and the message protocol are real. The render worker is simulated: it draws
 // plain colours on the page's stage after a set time, so every ordering and every failure can be
@@ -25,6 +26,7 @@ const { values: opt } = parseArgs({ options: {
   only: { type: 'string' },
   real: { type: 'boolean', default: false },
   device: { type: 'string' },
+  film: { type: 'string' },
 } });
 const simulated = !opt.real && !opt.device;
 const home = process.env.HOME;
@@ -618,9 +620,11 @@ function encode(w: number, h: number, at: (x: number, y: number) => number[]) {
   const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
-/** Serves a film of the whole body and one system: a disc whose place and colour show the angle. */
+/** Serves a film of the whole body and one system: a disc whose place and colour show the angle.
+ *  And the one of the knee guide, if there is one. */
 async function serveFilm(page: any) {
-  const steps: any[] = [], files = new Map<string, Buffer>();
+  const steps: any[] = [], files = new Map<string, Buffer>(), all = new Map<string, Buffer>();
+  if (opt.film) for await (const f of new Bun.Glob('**/*.{avif,json}').scan(opt.film)) all.set(`packs/zoom-knee-surgery/film/${f}`, Buffer.from(await Bun.file(`${opt.film}/${f}`).arrayBuffer()));
   for (const [step, hue] of [['home', 0], ['urinary', 90]] as const) {
     const pictures: any[] = [];
     steps.push({ key: step, view: { centre: [0, 0.87, 0], half: 0.95 }, orbit: { time: 0, pictures } });
@@ -631,14 +635,15 @@ async function serveFilm(page: any) {
     }
   }
   files.set('manifest.json', Buffer.from(JSON.stringify({ schema: 1, size: [360, 240], background: '#0b0d11', steps })));
-  await page.context().route('**/packs/atlas/film/**', (route: any) => {
-    const body = files.get(new URL(route.request().url()).pathname.split('/film/')[1]);
+  for (const [name, body] of files) all.set(`packs/atlas/film/${name}`, body);
+  await page.context().route('**/film/**', (route: any) => {
+    const body = all.get(new URL(route.request().url()).pathname.replace(/^.*?(?=packs\/)/, ''));
     return body ? route.fulfill({ body }) : route.fulfill({ status: 404 });
   });
   // The renderer loads only what is in the list of the build's files.
   await page.context().route('**/files.json', async (route: any) => {
     const list = await (await route.fetch()).json();
-    for (const [name, body] of files) list.files[`packs/atlas/film/${name}`] = [createHash('sha256').update(body).digest('base64'), body.length];
+    for (const [name, body] of all) list.files[name] = [createHash('sha256').update(body).digest('base64'), body.length];
     await route.fulfill({ json: list });
   });
 }
@@ -677,6 +682,30 @@ if (opt.device) {
     const first = s.frames.find(f => f.at > at && f.px.some((v, i) => Math.abs(v - before.px[i]) > 24));
     out.pressToPixelMs = first ? Math.round(first.at - at) : null;
     await s.shot(`${opt.device}-3-system`);
+    if (opt.film) {
+      // The guide: its first picture must not wait for the 3D models, steps change, and it turns.
+      const list = (await Bun.file(`${opt.film}/manifest.json`).json()).steps, script = await fetch(new URL('packs/zoom-knee-surgery/guide.json', opt.url!)).then(r => r.json()) as any;
+      await s.page.keyboard.press('/'); await sleep(600); await s.page.keyboard.type('knee replacement'); await sleep(900);
+      await s.record(true); await sleep(200);
+      const opened = await s.press(/knee replacement/i); await sleep(6000); await s.record(false);
+      const start = s.frames.filter(f => f.at <= opened).at(-1) ?? s.frames[0];
+      const seen = s.frames.filter(f => f.at > opened), shown = seen.find(f => differ(mean(f, STAGE), mean(start, STAGE)) > 12);
+      out.guide = { firstPictureMs: shown ? Math.round(shown.at - opened) : null, source: await source() };
+      await s.shot(`${opt.device}-4-guide`);
+      const steps: Record<string, unknown> = out.steps = {};
+      for (const step of list.filter((e: any) => e.key !== 'overview').slice(0, 3)) {
+        const n = script.steps.findIndex((e: any) => e.key === step.key) + 1;
+        await s.record(true); await sleep(200);
+        const at = await s.press(new RegExp(`^Step ${n} of `)); await sleep(3500); await s.record(false);
+        const before = s.frames.filter(f => f.at <= at).at(-1) ?? s.frames[0], after = s.frames.filter(f => f.at > at);
+        const change = after.find(f => differ(mean(f, STAGE), mean(before, STAGE)) > 3);
+        let moments = 0, color = [0, 0, 0]; for (const f of after) { const c = mean(f, STAGE); if (differ(c, color) > 0.4) { moments++; color = c; } }
+        steps[step.key] = { changedMs: change ? Math.round(change.at - at) : null, differentPictures: moments, empty: after.filter(f => Math.max(...mean(f, STAGE)) < 14).length };
+        await s.shot(`${opt.device}-5-${step.key}`);
+      }
+      out.guideDrag = await drag(3000); await s.shot(`${opt.device}-6-turned`); out.sourceAtEnd = await source();
+      if (opt.device !== 'disguised') check(shown, 'the guide has no picture after 6 s');
+    }
     check((out.drag as any).emptyFrames === 0, 'the stage was empty during the drag');
     check((out.drag as any).different >= 5, 'the drag was not visible');
     check(first, 'the press was not visible');
