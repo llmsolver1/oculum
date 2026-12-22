@@ -1,7 +1,7 @@
 //! Application state, actions and the guided tour for OCULUM.
 
 use oculum_core::{AnatomyStructure, DdxDomain, EvidenceTier, structures};
-use oculum_optics::{OpticsEvaluation, RayTraceResult, evaluate_reduced_eye, trace_fan};
+use oculum_optics::{EyeInput, OpticsEvaluation, RayTraceResult, SchematicEye, TraceOptions, evaluate_eye, trace_fan};
 use oculum_vision::{
     AuraMode, Eye, MonocularEye, ScenarioId, ScenarioTier, Side, format_time_label, scenario_by_id,
 };
@@ -300,6 +300,7 @@ pub struct AppState {
     pub orbit_pitch: f32,
     pub drag_yaw: f32,
     pub drag_pitch: f32,
+/// Mean amplitude at age 30 (Hofstetter), reached at the end of the accommodation slider.
     /// Optical magnification: 1.0 = preset framing, >1 zoomed in; wheel / pinch / buttons.
     pub zoom: f32,
     /// Pan offset: 3D = mm along the camera's right / up axes; 2D = screen q-units.
@@ -579,30 +580,21 @@ impl AppState {
         let t_perf = crate::perf::now();
         let trace = self.optics_trace();
         let ev = self.optics_eval();
-        raster::render_optics_diagram(&self.caches.optics_diagram, &trace);
-        raster::render_blur_preview(&self.caches.optics_blur, &self.caches.optics_snellen, &ev);
+        raster::render_optics_diagram(&trace, &ev).write_to(&self.caches.optics_diagram);
+        raster::render_blur_preview(&self.caches.optics_snellen, &ev).write_to(&self.caches.optics_blur);
         self.optics_dirty = false;
         #[cfg(target_arch = "wasm32")]
         crate::perf::mark("optics-refresh", crate::perf::now() - t_perf);
     }
 
     pub fn optics_trace(&self) -> RayTraceResult {
-        let r = pupil_radius_for_light(self.light).clamp(1.25, 4.2) as f64;
-        let mut opts = oculum_optics::TraceOptions::new(self.axial_length_mm, f64::from(self.accommodation), r);
-        opts.ray_count = Some(17);
-        trace_fan(&opts)
+        let input = self.optics_input();
+        let eye = SchematicEye::new(input.axial_length_mm, input.accommodation_d);
+        trace_fan(&TraceOptions { ray_count: 17, ..TraceOptions::new(eye, input.pupil_mm / 2.0) })
     }
 
     pub fn optics_eval(&self) -> OpticsEvaluation {
-        let r = pupil_radius_for_light(self.light).clamp(1.25, 4.2) as f64;
-        evaluate_reduced_eye(&oculum_optics::ReducedEyeInput {
-            axial_length_mm: self.axial_length_mm,
-            cornea_power_d: 43.0,
-            lens_power_d: 16.64,
-            accommodation_d: f64::from(self.accommodation) * MAX_ACCOMMODATION_D,
-            pupil_mm: 2.0 * r,
-            age: 30.0,
-        })
+        evaluate_eye(&self.optics_input())
     }
 
     /* --------------------------------- modes -------------------------------- */
@@ -623,6 +615,16 @@ impl AppState {
             self.exit_tour();
             self.left_open = true;
             self.simulation.enter();
+    /// The eye of the Optics Lab. The ray trace and the readouts both start from it.
+    fn optics_input(&self) -> EyeInput {
+        EyeInput {
+            axial_length_mm: self.axial_length_mm,
+            accommodation_d: f64::from(self.accommodation) * MAX_ACCOMMODATION_D,
+            pupil_mm: 2.0 * f64::from(pupil_radius_for_light(self.light)),
+            age: 30.0,
+        }
+    }
+
         }
         if leaving_atlas {
             self.ray_tracing = false;

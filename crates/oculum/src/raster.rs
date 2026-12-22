@@ -1,7 +1,7 @@
 //! CPU rasterizers for perimetry maps, procedural scene art, optics diagrams and blur previews.
 //! Output feeds Rune `Pixels` images and the scene compositor shader textures.
 
-use oculum_optics::{OpticsEvaluation, RayTraceResult, SurfaceName};
+use oculum_optics::{FocusSide, OpticsEvaluation, RayTraceResult, RefractionClass, SurfaceName};
 use oculum_vision::{
     Eye, FieldModel, MonocularEye, evaluate_eye, evaluate_field, sample_field_bounds,
 };
@@ -815,7 +815,21 @@ pub fn render_scene_base(scene: VisionScene) -> Vec<u8> {
 /* Optics: ray diagram and blur preview                                       */
 /* -------------------------------------------------------------------------- */
 
-pub fn render_optics_diagram(pixels: &Pixels, trace: &RayTraceResult) {
+/// Verdict drawn on the ray diagram. It uses the same dioptres as the readouts beside it.
+fn focus_caption(ev: &OpticsEvaluation) -> String {
+    let focus = match ev.focus {
+        FocusSide::InFront => "FOCUS IN FRONT OF RETINA",
+        FocusSide::OnRetina => "FOCUS ON RETINA",
+        FocusSide::Behind => "FOCUS BEHIND RETINA",
+    };
+    if ev.accommodation_d > 0.05 {
+        format!("{focus} · ACCOMMODATING {:.1} D", ev.accommodation_d)
+    } else {
+        format!("{focus} · {}", ev.classification.label().to_uppercase())
+    }
+}
+
+pub fn render_optics_diagram(trace: &RayTraceResult, ev: &OpticsEvaluation) -> Canvas {
     let w = DIAG_W as f32;
     let h = DIAG_H as f32;
     // 2x supersampled so the ray diagram stays sharp at full panel width.
@@ -914,19 +928,14 @@ pub fn render_optics_diagram(pixels: &Pixels, trace: &RayTraceResult) {
     }
 
     // retinal blur bracket
-    let max_spot = trace
-        .rays
-        .iter()
-        .filter(|r| r.error.is_none() && r.x_at_retina.is_finite())
-        .map(|r| r.x_at_retina.abs())
-        .fold(0.0_f64, f64::max);
+    let max_spot = trace.retinal_spot_mm / 2.0;
     if max_spot > 0.02 {
         let x = rx + 16.0;
         let orange = Rgb::new(255.0, 157.0, 107.0);
         cv.line(x, mapy(-max_spot), x, mapy(max_spot), orange, 2.0, 0.95);
         cv.line(x - 5.0, mapy(-max_spot), x + 5.0, mapy(-max_spot), orange, 2.0, 0.95);
         cv.line(x - 5.0, mapy(max_spot), x + 5.0, mapy(max_spot), orange, 2.0, 0.95);
-        cv.text(&format!("BLUR ±{max_spot:.2} MM"), (x + 10.0) as i32, (mapy(0.0) - 8.0) as i32, 2, Rgb::new(255.0, 180.0, 138.0), 0.95, 0);
+        cv.text(&format!("SPOT {:.2} MM", trace.retinal_spot_mm), (x + 10.0) as i32, (mapy(0.0) - 8.0) as i32, 2, Rgb::new(255.0, 180.0, 138.0), 0.95, 0);
     }
 
     // labels
@@ -935,15 +944,12 @@ pub fn render_optics_diagram(pixels: &Pixels, trace: &RayTraceResult) {
     cv.text("LENS", mapx(5.4) as i32, (mapy(5.2) - 22.0) as i32, 2, cyan, 0.92, 1);
     cv.text("RETINA", rx as i32, 12, 2, Rgb::new(255.0, 170.0, 170.0), 0.95, 1);
     cv.text(&format!("AXIAL LENGTH {:.1} MM", trace.retina_z), rx as i32, DIAG_H as i32 - 24, 1, gc, 0.62, 0);
-    let defocus = trace.defocus_mm;
-    let (verdict, col) = if defocus.abs() < 0.45 {
-        ("FOCUS ON RETINA · EMMETROPIC", Rgb::new(79.0, 209.0, 197.0))
-    } else if defocus > 0.0 {
-        ("FOCUS IN FRONT OF RETINA · MYOPIC", Rgb::new(255.0, 184.0, 107.0))
-    } else {
-        ("FOCUS BEHIND RETINA · HYPEROPIC", Rgb::new(196.0, 161.0, 255.0))
+    let col = match RefractionClass::of(ev.refraction_d) {
+        RefractionClass::Emmetropic => Rgb::new(79.0, 209.0, 197.0),
+        RefractionClass::Myopic => Rgb::new(255.0, 184.0, 107.0),
+        RefractionClass::Hyperopic => Rgb::new(196.0, 161.0, 255.0),
     };
-    cv.text(verdict, 20, 16, 2, col, 1.0, 0);
+    cv.text(&focus_caption(ev), 20, 16, 2, col, 1.0, 0);
 
     // vignette
     let (dw, dh) = (cv.w, cv.h);
@@ -960,7 +966,7 @@ pub fn render_optics_diagram(pixels: &Pixels, trace: &RayTraceResult) {
             cv.px[i + 2] = (f32::from(cv.px[i + 2]) * v) as u8;
         }
     }
-    cv.write_to(pixels);
+    cv
 }
 
 pub fn make_snellen_base() -> Vec<u8> {
@@ -981,12 +987,12 @@ pub fn make_snellen_base() -> Vec<u8> {
         cv.text(letters, BLUR_W as i32 / 2, y, scale, Rgb::new(17.0, 20.0, 26.0), 0.98, 1);
         y += 7 * scale + 13;
     }
-    cv.text("20/200 → 20/20 ILLUSTRATIVE", BLUR_W as i32 / 2, BLUR_H as i32 - 14, 1, Rgb::new(65.0, 70.0, 78.0), 0.6, 1);
+    cv.text("20/200 TO 20/40", BLUR_W as i32 / 2, BLUR_H as i32 - 14, 1, Rgb::new(65.0, 70.0, 78.0), 0.6, 1);
     cv.px
 }
 
 fn box_blur(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
-    let r = radius.min(32).min(w.min(h).saturating_sub(1) / 2);
+    let r = radius.min(w.min(h).saturating_sub(1) / 2);
     if r == 0 {
         return src.to_vec();
     }
@@ -1034,11 +1040,18 @@ fn box_blur(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
     out
 }
 
-pub fn render_blur_preview(pixels: &Pixels, base_snellen: &[u8], ev: &OpticsEvaluation) {
-    // Base chart is rasterised at 2x (see make_snellen_base); blur radii scale with it.
+/// Chart pixels per arcminute: the top letter is 70 px tall and is the 20/200 line (50′).
+const CHART_PX_PER_ARCMIN: f64 = 70.0 / 50.0;
+
+/// Radius of the first box pass (the second is ¾ of it) that spreads light as widely as a uniform
+/// disc `blur_arcmin` across: both have a variance of diameter² / 16.
+fn blur_box_radius(blur_arcmin: f64) -> f64 {
+    0.3464 * blur_arcmin * CHART_PX_PER_ARCMIN
+}
+
+pub fn render_blur_preview(base_snellen: &[u8], ev: &OpticsEvaluation) -> Canvas {
     let (bw, bh) = (BLUR_W * 2, BLUR_H * 2);
-    let sigma = (ev.blur_arcmin * 0.42).clamp(0.0, 22.0) * 2.0;
-    let r = (sigma * 1.15).round() as usize;
+    let r = blur_box_radius(ev.blur_arcmin).round() as usize;
     let blurred = if r >= 1 {
         let once = box_blur(base_snellen, bw, bh, r);
         box_blur(&once, bw, bh, (r * 3) / 4)
@@ -1059,15 +1072,8 @@ pub fn render_blur_preview(pixels: &Pixels, base_snellen: &[u8], ev: &OpticsEval
             out[i + 2] = (f32::from(out[i + 2]) * v) as u8;
         }
     }
-    pixels.set(bw as u32, bh as u32, out);
+    Canvas { w: bw as i32, h: bh as i32, px: out, s: 2 }
 }
-
-/// Helper used by tests: evaluate a single field sample in the same coordinates as the scene map.
-pub fn sample_scene_point(od: &FieldModel, os: &FieldModel, eye: Eye, x_deg: f64, y_deg: f64, t: f64) -> f64 {
-    let _ = evaluate_field(od, x_deg, y_deg, t);
-    evaluate_eye(eye, od, os, x_deg, y_deg, t).transmission
-}
-
 
 /* -------------------------------------------------------------------------- */
 /* Flash-pathophysiology simulation (Flashes tab)                             */
@@ -1494,6 +1500,9 @@ pub fn render_flash_view(pixels: &Pixels, mech: usize, t: f32) {
     }
     let footer = match info.id {
         "vasospasm" => format!("MONOCULAR · POSITIVE SHIMMER · {}", if env < 0.08 { "RESOLVED" } else { "ACTIVE" }),
+
+#[cfg(test)]
+mod tests;
         "cortical-csd" => format!("HOMONYMOUS · RIGHT FIELD · WAVE {}", if env < 0.05 { "RESOLVED" } else { "MARCHING" }),
         "vitreoretinal" => format!("MONOCULAR · PERIPHERAL ARC · {}", if env < 0.08 { "GONE" } else { "BRIEF" }),
         _ => "HOMONYMOUS · NEGATIVE · NO SHIMMER".to_string(),
