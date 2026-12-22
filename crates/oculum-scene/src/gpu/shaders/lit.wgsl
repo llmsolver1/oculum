@@ -482,9 +482,9 @@ fn film(in: Varying, front: bool) -> vec4f {
   let v = normalize(frame.eye.xyz - in.world.xyz);
   let slant = saturate(abs(dot(normalize(in.normal.xyz), v)));
   let opacity = min(parts[in.part].opacity, .9999);
-  let alpha = 1. - pow(1. - opacity, 1. / max(slant, .14));
-  // Highlights of a clear shell stay strong until the last tenth, then go too.
+  // Highlights and dense edges of a clear shell stay until the last tenth, then go too.
   let there = smoothstep(0., .1, opacity);
+  let alpha = 1. - pow(1. - opacity, mix(1., 1. / max(slant, .14), there));
   let shine = lit.color * (1. - lit.share) * there;
   let edge = pow(1. - slant, 3.) * (1. - opacity) * .22 * there;
   return vec4f(lit.color * lit.share * alpha + shine * mix(.45, 1., opacity) + vec3f(.80, .86, 1.) * edge, alpha);
