@@ -2,7 +2,7 @@
 //! collapsible inspector showing the selected structure and active pathophysiology.
 
 use oculum_core::{SystemId, structure, structures, systems};
-use oculum_vision::scenarios;
+use oculum_vision::{MonocularEye, scenarios};
 use rune::{
     Color, Cx, Drag, El, LineCap, MagnifyEvent, Phase, ScrollSpec, ShaderSpec, ShaderStatus, Shape,
     Tx, WheelEvent, canvas, col, el, row,
@@ -344,11 +344,7 @@ fn guided_caption(s: &AppState) -> String {
     }) {
         return c;
     }
-    let frame = oculum_vision::frame_for_scenario(
-        s.scenario_id,
-        s.scenario_t,
-        &oculum_vision::ScenarioFrameOptions { aura_mode: s.aura_mode, side: s.aura_side, eye: Some(s.scenario_eye) },
-    );
+    let frame = crate::eye::scenario_frame(s);
     CAPTION_CACHE.with(|c| *c.borrow_mut() = (key, frame.caption.clone()));
     frame.caption
 }
@@ -382,6 +378,16 @@ fn eye_progression_bar(s: &AppState, center_w: f32) -> El {
     }
     if playable {
         heading = heading.child(play);
+    }
+    // One retina is drawn at a time; the lesions of the two eyes differ.
+    if s.camera == CameraPreset::Fundus {
+        for (eye, label) in [(MonocularEye::OD, "OD"), (MonocularEye::OS, "OS")] {
+            heading = heading.child(
+                control(label, s.scenario_eye == eye, 10.2, move |s: &mut AppState| s.set_scenario_eye(eye))
+                    .label(eye.label())
+                    .w(34.0),
+            );
+        }
     }
     let mut c = instrument(col())
         .w(center_w)
@@ -1282,6 +1288,7 @@ fn labels_overlay(s: &AppState, w: f32, h: f32, aspect: f32) -> El {
             }
         }
         let Some((ax, ay)) = project_point(&cfg, aspect, anchor, w, h) else { continue };
+        let ax = if crate::eye::fundus_mirrored(s) { w - ax } else { ax };
         if ax < x_min || ax > x_max || ay < y_min || ay > y_max {
             continue;
         }
@@ -1637,7 +1644,8 @@ fn atlas_stage(s: &AppState, cx: &mut Cx<AppState>, m: &Metrics) -> El {
                     Phase::Move => {
                         let fundus = s.camera == CameraPreset::Fundus;
                         let sens = if fundus { 0.004 } else { 0.008 };
-                        s.orbit_yaw = s.drag_yaw - d.dx * sens;
+                        let turn = if crate::eye::fundus_mirrored(s) { -d.dx } else { d.dx };
+                        s.orbit_yaw = s.drag_yaw - turn * sens;
                         s.orbit_pitch = s.drag_pitch + d.dy * 0.006;
                         if fundus {
                             s.orbit_yaw = s.orbit_yaw.clamp(-0.75, 0.75);

@@ -62,7 +62,7 @@ moments stay in this browser and can be restored from the More menu.
 
 Every bundled asset family carries its own licence note, collected in About and credits.
 Reference anatomy: BodyParts3D © The Database Center for Life Science, CC BY 4.0. Detail atlas:
-Z-Anatomy via Easy Anat, CC BY-SA 4.0. Eye imaging: MR-Eye atlas, CC BY 4.0. Regional plates:
+Z-Anatomy, CC BY-SA 4.0. Eye imaging: MR-Eye atlas, CC BY 4.0. Regional plates:
 Gray's Anatomy (1918), public domain. Fonts: Geist, Newsreader and Source Sans 3 under SIL OFL
 1.1.
 

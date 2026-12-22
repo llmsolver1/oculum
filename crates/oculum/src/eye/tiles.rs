@@ -1,7 +1,7 @@
 //! Independent single-flight preview and model queues. Cold model compilation
 //! must not own the preview's device, readback buffer or completion mailbox.
 use crate::{
-    eye::{self, EYE_WGSL, PREVIEW_WGSL},
+    eye::{self, EYE_WGSL, PARAMS, PREVIEW_WGSL},
     state::{AppState, CameraPreset, Mode, RenderStyle},
 };
 use rune::{Cx, El, Pixels, ShaderStatus, Tx, el};
@@ -29,17 +29,18 @@ const LANES: usize = 3;
 #[derive(Clone, Copy, PartialEq)]
 struct Scene {
     camera: CameraPreset,
-    params: [f32; 36],
+    params: [f32; PARAMS],
     w: u32,
     h: u32,
 }
 impl Scene {
-    /// Only playback time, clinical phase and its envelope may advance
+    /// Only playback time, the aura's front and the retinal overlay may advance
     /// while a stationary eye is being drawn in the worker.
     fn same_shot(mut self, other: Self) -> bool {
         for i in [1, 24, 26] {
             self.params[i] = other.params[i];
         }
+        self.params[36..].copy_from_slice(&other.params[36..]);
         self == other
     }
 }
@@ -108,7 +109,7 @@ thread_local! {
     static GPU: [Cell<Option<Renderer>>;LANES] = const { [const { Cell::new(None) }; LANES] };
     static READY: [Cell<Option<Result<Option<Frame>,String>>>;LANES] = const { [const { Cell::new(None) }; LANES] };
 }
-fn params(s: &AppState, aspect: f32) -> [f32; 36] {
+fn params(s: &AppState, aspect: f32) -> [f32; PARAMS] {
     let mut p = eye::params(s, aspect, 0);
     p[16] = -1.; // Hover is composited from the completed ID plane.
     p[1] = (p[1] * 12.).floor() / 12.;
@@ -625,7 +626,7 @@ async fn begin(frame: Frame) -> Result<(), String> {
             })
         };
         let bytes = u64::from(CAPACITY) * 4;
-        let params = buffer(160, BufferUsages::STORAGE | BufferUsages::COPY_DST);
+        let params = buffer(4 * (PARAMS as u64 + 4), BufferUsages::STORAGE | BufferUsages::COPY_DST);
         let output = buffer(bytes, BufferUsages::STORAGE | BufferUsages::COPY_SRC);
         let read = buffer(bytes, BufferUsages::MAP_READ | BufferUsages::COPY_DST);
         let preview = lane == PREVIEW;

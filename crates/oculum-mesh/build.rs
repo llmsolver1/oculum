@@ -14,6 +14,57 @@ struct Manifest {
     schema: u32,
     order: u32,
     sources: Vec<Source>,
+    /// Files with their own part table (OCS1): the surveys and the respiratory bundle.
+    #[serde(default)]
+    composites: Vec<Composite>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Composite {
+    slot: usize,
+    #[serde(flatten)]
+    asset: Asset,
+}
+
+/// A shipped gzip file. `sha256` covers the file, `inflated` its unpacked content.
+#[derive(Deserialize, Clone)]
+struct Asset {
+    file: String,
+    bytes: Option<usize>,
+    sha256: Option<String>,
+    inflated: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(untagged)]
+enum Sidecar {
+    Path(String),
+    Asset(Asset),
+}
+
+impl From<&Sidecar> for Asset {
+    fn from(s: &Sidecar) -> Self {
+        match s {
+            Sidecar::Asset(a) => a.clone(),
+            Sidecar::Path(file) => Asset {
+                file: file.clone(),
+                bytes: None,
+                sha256: None,
+                inflated: None,
+            },
+        }
+    }
+}
+
+/// One piece of a model that is split by region.
+#[derive(Deserialize)]
+struct Piece {
+    #[serde(flatten)]
+    asset: Asset,
+    surface: Option<Sidecar>,
+    region: String,
+    priority: u8,
 }
 
 #[derive(Deserialize)]
@@ -32,8 +83,14 @@ struct Model {
     slot: usize,
     layer: usize,
     visible_as: Option<usize>,
-    file: String,
-    surface: Option<String>,
+    /// The whole model in one file, or `files` for one per region.
+    file: Option<String>,
+    bytes: Option<usize>,
+    sha256: Option<String>,
+    inflated: Option<String>,
+    surface: Option<Sidecar>,
+    #[serde(default)]
+    files: Vec<Piece>,
     #[serde(default)]
     primary: bool,
 }
@@ -48,6 +105,9 @@ struct Part {
     layer: usize,
     vertex_count: usize,
     index_count: usize,
+    /// Which piece of a split model holds this part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    region: Option<String>,
     #[serde(default)]
     pack: usize,
 }
@@ -68,6 +128,36 @@ fn checked(root: &Path, path: &str) -> PathBuf {
     assert!(full.is_file(), "missing model asset {}", full.display());
     println!("cargo:rerun-if-changed={}", full.display());
     full
+}
+
+fn hash(hex: &Option<String>, file: &str) -> String {
+    let Some(hex) = hex else {
+        return "None".into();
+    };
+    assert!(
+        hex.len() == 64 && hex.is_ascii(),
+        "{file}: a SHA-256 has 64 hex digits"
+    );
+    let bytes: Vec<u8> = (0..32)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("hex digest"))
+        .collect();
+    format!("Some({bytes:?})")
+}
+
+/// Rust source for an `Asset`. `raw` is the unpacked size.
+fn asset(root: &Path, prefix: &str, a: &Asset, extension: &str, raw: usize) -> String {
+    let full = checked(root, &a.file);
+    assert_eq!(full.extension().unwrap(), extension, "{}", a.file);
+    let size = fs::metadata(&full).unwrap().len() as usize;
+    if let Some(bytes) = a.bytes {
+        assert_eq!(bytes, size, "{}: size differs from models.json", a.file);
+    }
+    format!(
+        "Asset {{path:{:?},bytes:{size},raw:{raw},sha256:{},inflated:{}}}",
+        format!("{prefix}/{}", a.file),
+        hash(&a.sha256, &a.file),
+        hash(&a.inflated, &a.file)
+    )
 }
 
 fn main() {
@@ -93,7 +183,10 @@ fn main() {
     };
     let mut keys = BTreeSet::new();
     let mut slots = [false; 61]; // slots 61–63 are composite OCS1 files
-    let mut defs = String::from("pub static MODELS: &[Model] = &[\n");
+    let mut defs = String::new();
+    let mut files = String::new();
+    let mut composites = String::new();
+    let mut file_count = 0;
     for (dir, manifest) in manifests {
         let builtin = manifest.order == 0;
         let root = if builtin { web.join("anatomy") } else { dir };
@@ -103,6 +196,11 @@ fn main() {
             .to_str()
             .unwrap()
             .replace('\\', "/");
+        for c in &manifest.composites {
+            assert!(builtin && (61..64).contains(&c.slot), "composite slot");
+            let a = asset(&root, &prefix, &c.asset, "mesh", 0);
+            composites.push_str(&format!("({}, {a}),\n", c.slot));
+        }
         for source in manifest.sources {
             checked(&root, &source.credit);
             let path = checked(&root, &source.catalog);
@@ -128,24 +226,70 @@ fn main() {
                 assert!(layers.insert(model.layer), "ambiguous source layer");
                 let layer = model.visible_as.unwrap_or(model.layer);
                 assert!(layer < 19);
-                let mesh = checked(&root, &model.file);
-                assert_eq!(mesh.extension().unwrap(), "mesh");
-                let file = format!("{prefix}/{}", model.file);
-                let surface = model.surface.as_ref().map(|s| {
-                    assert_eq!(checked(&root, s).extension().unwrap(), "surface");
-                    format!("{prefix}/{s}")
+                let single = model.file.as_ref().map(|file| Piece {
+                    asset: Asset {
+                        file: file.clone(),
+                        bytes: model.bytes,
+                        sha256: model.sha256.clone(),
+                        inflated: model.inflated.clone(),
+                    },
+                    surface: model.surface.clone(),
+                    region: "body".into(),
+                    priority: 1,
                 });
-                let (vertices, indices) = parts
-                    .iter()
-                    .filter(|p| p.layer == model.layer)
-                    .fold((0, 0), |(v, i), p| (v + p.vertex_count, i + p.index_count));
                 assert!(
-                    vertices > 0 && indices > 0 && indices % 3 == 0,
-                    "empty or invalid mesh {file}"
+                    single.is_some() == model.files.is_empty(),
+                    "slot {slot}: give either file or files"
                 );
+                let pieces: Vec<&Piece> = single.iter().chain(&model.files).collect();
+                let mut regions = BTreeSet::new();
+                let (mut vertices, mut indices, mut seen) = (0, 0, 0);
+                let (mut path, mut sidecar) = (None, None);
+                for piece in &pieces {
+                    assert!(
+                        regions.insert(&piece.region),
+                        "slot {slot}: region {} twice",
+                        piece.region
+                    );
+                    let rows: Vec<_> = parts
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| p.layer == model.layer)
+                        .filter(|(_, p)| {
+                            single.is_some() || p.region.as_ref() == Some(&piece.region)
+                        })
+                        .map(|(i, p)| (catalog.parts.len() + i + 1, p.vertex_count, p.index_count))
+                        .collect();
+                    let (v, i) = rows.iter().fold((0, 0), |(v, i), r| (v + r.1, i + r.2));
+                    let name = &piece.asset.file;
+                    assert!(v > 0 && i > 0 && i % 3 == 0, "empty or invalid mesh {name}");
+                    let mesh = asset(&root, &prefix, &piece.asset, "mesh", v * 24 + i * 4);
+                    let surface = piece.surface.as_ref().map(Asset::from);
+                    path.get_or_insert_with(|| format!("{prefix}/{name}"));
+                    if single.is_some() {
+                        sidecar = surface.as_ref().map(|s| format!("{prefix}/{}", s.file));
+                    }
+                    let surface = surface.map_or("None".into(), |s| {
+                        format!("Some({})", asset(&root, &prefix, &s, "surface", v * 4))
+                    });
+                    files.push_str(&format!(
+                        "File {{slot:{slot},region:{:?},priority:{},mesh:{mesh},surface:{surface},vertices:{v},indices:{i},parts:&{rows:?}}},\n",
+                        piece.region, piece.priority
+                    ));
+                    vertices += v;
+                    indices += i;
+                    seen += rows.len();
+                }
+                assert_eq!(
+                    seen,
+                    parts.iter().filter(|p| p.layer == model.layer).count(),
+                    "slot {slot}: a part has no file for its region"
+                );
+                let first = file_count;
+                file_count += pieces.len();
                 defs.push_str(&format!(
-                    "Model {{slot:{slot},layer:{layer},file:{file:?},surface:{surface:?},vertices:{vertices},indices:{indices},primary:{},detail:{},id_base:{base}}},\n",
-                    model.primary, source.detail
+                    "Model {{slot:{slot},layer:{layer},file:{:?},surface:{sidecar:?},files:{first}..{file_count},vertices:{vertices},indices:{indices},primary:{},detail:{},id_base:{base}}},\n",
+                    path.unwrap(), model.primary, source.detail
                 ));
             }
             for p in &mut parts {
@@ -165,7 +309,9 @@ fn main() {
             catalog.parts.extend(parts);
         }
     }
-    defs.push_str("];\n");
+    let defs = format!(
+        "pub static MODELS: &[Model] = &[\n{defs}];\npub static FILES: &[File] = &[\n{files}];\npub static COMPOSITES: &[(usize, Asset)] = &[\n{composites}];\n"
+    );
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("models.rs"), defs).unwrap();
     fs::write(

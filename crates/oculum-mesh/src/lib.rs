@@ -1,4 +1,5 @@
 //! Mesh metadata, binary layouts and progressive selection shared by native tools and WebGPU.
+use sha2::{Digest, Sha256};
 use std::ops::Range;
 
 pub const STRIDE: usize = 24;
@@ -9,11 +10,78 @@ pub const SYSTEMS: usize = 63;
 pub const SURVEYS: u64 = (1 << HOME) | (1 << SYSTEMS);
 pub const CATALOG: &str = include_str!(concat!(env!("OUT_DIR"), "/catalog.json"));
 
+/// A shipped gzip file and its digests.
+pub struct Asset {
+    pub path: &'static str,
+    /// Download size.
+    pub bytes: usize,
+    /// Unpacked size. 0 for a composite, which carries its own table.
+    pub raw: usize,
+    /// SHA-256 of the file as shipped.
+    pub sha256: Option<[u8; 32]>,
+    /// SHA-256 of the unpacked content.
+    pub inflated: Option<[u8; 32]>,
+}
+
+impl Asset {
+    /// Whether a buffer is this file, either as shipped or already unpacked: some servers and
+    /// browsers unpack gzip on the way. An asset without a digest is never accepted.
+    pub fn verify(&self, data: &[u8]) -> bool {
+        let packed = data.starts_with(&[0x1f, 0x8b]);
+        let want = if packed { self.sha256 } else { self.inflated };
+        let size = if packed { self.bytes } else { self.raw };
+        (size == 0 || size == data.len())
+            && want.is_some_and(|w| Sha256::digest(data).as_slice() == w)
+    }
+}
+
+/// One download: a whole model, or its parts in one body region.
+pub struct File {
+    pub slot: usize,
+    /// `body` for an undivided model. Other names are listed in the README.
+    pub region: &'static str,
+    /// 0 loads first. Compare within a view, across all its models.
+    pub priority: u8,
+    pub mesh: Asset,
+    pub surface: Option<Asset>,
+    pub vertices: usize,
+    pub indices: usize,
+    /// (global pick id, vertices, indices) in file order. Pick id - 1 is the catalogue index.
+    pub parts: &'static [(u32, u32, u32)],
+}
+
+impl File {
+    pub fn layout(&self) -> Layout {
+        layout(
+            self.vertices,
+            self.parts
+                .iter()
+                .map(|&(id, _, n)| (id as usize, n as usize)),
+        )
+    }
+
+    pub fn holds(&self, pick: u32) -> bool {
+        self.parts.binary_search_by_key(&pick, |p| p.0).is_ok()
+    }
+}
+
+/// The file with this path, whatever its kind.
+pub fn asset(path: &str) -> Option<&'static Asset> {
+    FILES
+        .iter()
+        .flat_map(|f| std::iter::once(&f.mesh).chain(&f.surface))
+        .chain(COMPOSITES.iter().map(|c| &c.1))
+        .find(|a| a.path == path)
+}
+
 pub struct Model {
     pub slot: usize,
     pub layer: usize,
+    /// The first file. Models with several need `files()`.
     pub file: &'static str,
+    /// The sidecar of an undivided model.
     pub surface: Option<&'static str>,
+    files: Range<usize>,
     pub vertices: usize,
     pub indices: usize,
     pub primary: bool,
@@ -44,25 +112,63 @@ pub struct Layout {
     pub draws: Vec<(usize, Range<u32>)>,
 }
 
+fn layout(vertices: usize, parts: impl Iterator<Item = (usize, usize)>) -> Layout {
+    let draws: Vec<_> = parts
+        .scan(0u32, |at, (id, len)| {
+            let start = *at;
+            *at += len as u32;
+            Some((id, start..*at))
+        })
+        .collect();
+    let end = vertices * STRIDE;
+    let indices = draws.last().map_or(0, |d| d.1.end as usize);
+    Layout {
+        vertices: 0..end,
+        indices: end..end + indices * 4,
+        draws,
+    }
+}
+
 impl Model {
+    pub fn files(&self) -> &'static [File] {
+        &FILES[self.files.clone()]
+    }
+
+    /// Unpacked size of all files together.
     pub fn bytes(&self) -> usize {
         self.vertices * STRIDE + self.indices * 4
     }
 
-    pub fn layout(&self, parts: impl Iterator<Item = (usize, usize)>) -> Layout {
-        let draws = parts
-            .scan(0u32, |at, (id, len)| {
-                let start = *at;
-                *at += len as u32;
-                Some((id, start..*at))
-            })
-            .collect();
-        let end = self.vertices * STRIDE;
-        Layout {
-            vertices: 0..end,
-            indices: end..self.bytes(),
-            draws,
+    /// All unpacked files of a model as one vertex stream and one index stream.
+    /// For a loader that draws a model as a single buffer.
+    pub fn join(&self, pieces: &[Vec<u8>]) -> Option<(Vec<u8>, Layout)> {
+        let files = self.files();
+        if files.len() != pieces.len()
+            || files.iter().zip(pieces).any(|(f, p)| f.mesh.raw != p.len())
+        {
+            return None;
         }
+        let mut data = Vec::with_capacity(self.bytes());
+        for (f, p) in files.iter().zip(pieces) {
+            data.extend_from_slice(&p[..f.vertices * STRIDE]);
+        }
+        let mut first = 0u32;
+        for (f, p) in files.iter().zip(pieces) {
+            for i in p[f.vertices * STRIDE..].as_chunks::<4>().0 {
+                data.extend(word(i)?.checked_add(first)?.to_le_bytes());
+            }
+            first += f.vertices as u32;
+        }
+        let parts = files.iter().flat_map(|f| f.parts);
+        let layout = layout(
+            self.vertices,
+            parts.map(|&(id, _, n)| (id as usize, n as usize)),
+        );
+        Some((data, layout))
+    }
+
+    pub fn layout(&self, parts: impl Iterator<Item = (usize, usize)>) -> Layout {
+        layout(self.vertices, parts)
     }
 
     pub fn rebase(&self, data: &mut [u8]) -> Option<()> {
@@ -70,7 +176,7 @@ impl Model {
             return None;
         }
         if self.id_base != 0 {
-            for v in data[..self.vertices * STRIDE].chunks_exact_mut(STRIDE) {
+            for v in data[..self.vertices * STRIDE].as_chunks_mut::<STRIDE>().0 {
                 let id = word(&v[20..])?.checked_add(self.id_base)?;
                 v[20..].copy_from_slice(&id.to_le_bytes());
             }
@@ -97,7 +203,7 @@ pub fn survey(data: &[u8], part_count: usize) -> Option<Layout> {
     let mut seen = vec![false; part_count + 1];
     let mut draws = Vec::with_capacity(count);
     let (mut vertex_end, mut index) = (start, 0u32);
-    for row in data.get(8..start)?.chunks_exact(12) {
+    for row in data.get(8..start)?.as_chunks::<12>().0 {
         let id = word(row)? as usize;
         let vertices = word(&row[4..])? as usize;
         let indices = word(&row[8..])?;
@@ -119,15 +225,19 @@ pub fn survey(data: &[u8], part_count: usize) -> Option<Layout> {
         return None;
     }
     let mut first = 0u32;
-    for (row, (id, range)) in data[8..start].chunks_exact(12).zip(&draws) {
+    for (row, (id, range)) in data[8..start].as_chunks::<12>().0.iter().zip(&draws) {
         let next = first.checked_add(word(&row[4..])?)?;
         let vs = &data[start + first as usize * STRIDE..start + next as usize * STRIDE];
         let is = &data[vertex_end + range.start as usize * 4..vertex_end + range.end as usize * 4];
         if vs
-            .chunks_exact(STRIDE)
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
             .any(|v| word(&v[20..]) != Some(*id as u32))
             || is
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .any(|i| !word(i).is_some_and(|x| (first..next).contains(&x)))
         {
             return None;
@@ -171,56 +281,104 @@ mod tests {
     }
 
     #[test]
-    fn every_pick_and_draw_belongs_to_its_source_part() {
-        let catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
-        let parts = catalog["parts"].as_array().unwrap();
-        for m in MODELS {
-            let mut data = inflate(m.file);
-            m.rebase(&mut data).unwrap();
-            let (mut vertex, mut index) = (0, m.vertices * STRIDE);
-            for (i, p) in parts
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p["pack"] == m.slot)
-            {
-                assert_eq!(p["layer"], m.layer);
-                let end = vertex + p["vertexCount"].as_u64().unwrap() as usize;
-                let stop = index + p["indexCount"].as_u64().unwrap() as usize * 4;
+    fn every_shipped_file_matches_its_digests_and_part_table() {
+        let mut paths = std::collections::BTreeSet::new();
+        for (i, f) in FILES.iter().enumerate() {
+            let m = model(f.slot).unwrap();
+            assert!(m.files.contains(&i), "{}", f.mesh.path);
+            assert!(f.parts.is_sorted_by(|a, b| a.0 < b.0));
+            let mut data = inflate(f.mesh.path);
+            assert_eq!(data.len(), f.mesh.raw);
+            assert!(f.mesh.verify(&data), "{}: stale digest", f.mesh.path);
+            let layout = f.layout();
+            assert_eq!(
+                (layout.vertices.end, layout.indices.end),
+                (layout.indices.start, data.len())
+            );
+            // Ids are relative to the source until the loader rebases them.
+            let (mut v, mut i) = (0, layout.indices.start);
+            for &(id, vertices, indices) in f.parts {
+                let (end, stop) = (v + vertices as usize, i + indices as usize * 4);
                 assert!(
-                    data[vertex * STRIDE..end * STRIDE]
-                        .chunks_exact(STRIDE)
-                        .all(|v| word(&v[20..]) == Some(i as u32 + 1)),
-                    "{}",
-                    m.file
+                    data[v * STRIDE..end * STRIDE]
+                        .as_chunks::<STRIDE>()
+                        .0
+                        .iter()
+                        .all(|x| word(&x[20..]) == Some(id - m.id_base)),
+                    "{}: part {id}",
+                    f.mesh.path
                 );
                 assert!(
-                    data[index..stop]
-                        .chunks_exact(4)
-                        .all(|v| (vertex..end).contains(&(word(v).unwrap() as usize))),
-                    "{}",
-                    m.file
+                    data[i..stop]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|x| (v..end).contains(&(word(x).unwrap() as usize)))
                 );
-                (vertex, index) = (end, stop);
+                (v, i) = (end, stop);
             }
-            assert_eq!((vertex, index), (m.vertices, data.len()));
-            if let Some(file) = m.surface {
-                assert_eq!(inflate(file).len(), m.vertices * 4);
+            data[0] ^= 1;
+            assert!(!f.mesh.verify(&data));
+        }
+        let all = FILES
+            .iter()
+            .flat_map(|f| std::iter::once(&f.mesh).chain(&f.surface))
+            .chain(COMPOSITES.iter().map(|c| &c.1));
+        for a in all {
+            assert!(paths.insert(a.path), "{} is listed twice", a.path);
+            let data = fs::read(format!("../../apps/web/{}", a.path)).unwrap();
+            assert!(
+                a.verify(&data),
+                "{}: run `oculum-import manifest apps/web`",
+                a.path
+            );
+            assert!(!a.verify(&data[..data.len() - 1]));
+            assert!(std::ptr::eq(asset(a.path).unwrap(), a));
+        }
+        assert_eq!(
+            COMPOSITES.iter().map(|c| c.0).collect::<Vec<_>>(),
+            [61, 62, 63]
+        );
+    }
+
+    #[test]
+    fn joining_files_keeps_every_part() {
+        for m in MODELS.iter().filter(|m| m.indices < 1_000_000) {
+            let pieces: Vec<_> = m.files().iter().map(|f| inflate(f.mesh.path)).collect();
+            let (data, layout) = m.join(&pieces).unwrap();
+            assert_eq!(data.len(), m.bytes());
+            let ids = &data[layout.vertices.clone()];
+            for (id, range) in &layout.draws {
+                let i = &data[layout.indices.start + range.start as usize * 4..];
+                let v = word(i).unwrap() as usize;
+                assert_eq!(
+                    word(&ids[v * STRIDE + 20..]).unwrap() + m.id_base,
+                    *id as u32
+                );
             }
+            assert!(m.join(&pieces[1..]).is_none());
         }
     }
 
     #[test]
     fn respiratory_context_is_full_resolution_and_preserves_pick_ids() {
-        let catalog:serde_json::Value=serde_json::from_str(CATALOG).unwrap();
-        let parts=catalog["parts"].as_array().unwrap();
-        let data=inflate("anatomy/respiratory-context.mesh");
-        let layout=survey(&data,parts.len()).unwrap();
-        let manifest:serde_json::Value=serde_json::from_str(include_str!("../../../apps/web/packs/geometry/pack.json")).unwrap();
-        let group=&manifest["mesh_groups"].as_array().unwrap().iter().find(|g|g["key"]=="lung:context").unwrap()["parts"];
-        assert_eq!(layout.draws.len(),group.as_array().unwrap().len());
-        for (i,range) in layout.draws {
-            assert!(group.as_array().unwrap().contains(&parts[i-1]["id"]));
-            assert_eq!(parts[i-1]["indexCount"],range.len());
+        let catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+        let parts = catalog["parts"].as_array().unwrap();
+        let data = inflate("anatomy/respiratory-context.mesh");
+        let layout = survey(&data, parts.len()).unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../apps/web/packs/geometry/pack.json"))
+                .unwrap();
+        let group = &manifest["mesh_groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["key"] == "lung:context")
+            .unwrap()["parts"];
+        assert_eq!(layout.draws.len(), group.as_array().unwrap().len());
+        for (i, range) in layout.draws {
+            assert!(group.as_array().unwrap().contains(&parts[i - 1]["id"]));
+            assert_eq!(parts[i - 1]["indexCount"], range.len());
         }
     }
 
@@ -268,6 +426,7 @@ mod tests {
             layer: 5,
             file: "packs/test/wall.mesh",
             surface: None,
+            files: 0..0,
             vertices: 3,
             indices: 3,
             primary: true,
@@ -275,7 +434,7 @@ mod tests {
             id_base: 6152,
         };
         let mut bytes = vec![0; m.bytes()];
-        for v in bytes[..3 * STRIDE].chunks_exact_mut(STRIDE) {
+        for v in bytes[..3 * STRIDE].as_chunks_mut::<STRIDE>().0 {
             v[20..].copy_from_slice(&1u32.to_le_bytes());
         }
         let layout = m.layout([(6153, 3)].into_iter());
@@ -283,7 +442,9 @@ mod tests {
         assert_eq!(layout.draws, [(6153, 0..3)]);
         assert!(
             bytes[layout.vertices]
-                .chunks_exact(STRIDE)
+                .as_chunks::<STRIDE>()
+                .0
+                .iter()
                 .all(|v| word(&v[20..]) == Some(6153))
         );
         assert_eq!(bytes[layout.indices], [0; 12]);

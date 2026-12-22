@@ -9,12 +9,15 @@ use rune::{ElementShader, ShaderSpec, ShaderUniforms};
 use serde::{Deserialize, Serialize};
 
 const COMMON: &str = concat!(include_str!("legibility.wgsl"), "\n", include_str!("zoom/common.wgsl"));
+mod motion;
+mod physiology;
 pub(super) mod photo;
 pub(super) mod location;
+pub(in crate::body) mod guide;
 #[cfg(target_arch = "wasm32")]
 mod stream;
 #[cfg(target_arch="wasm32")]
-pub(super) mod tiles;
+pub(super) mod scene;
 
 /// A ray-marched scene shader as packs see it (section `explore_shaders`): the names of its
 /// scenes in `sdf` case order and of the material ids its `paint` knows. The WGSL itself is
@@ -46,8 +49,12 @@ pub(super) struct ChainDef {
     pub key: String,
     /// Reading-card kicker.
     pub organ: Text,
-    /// Key of its [`ShaderDef`].
+    /// Key of its [`ShaderDef`]. A guide with a mesh scene can do without.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub shader: String,
+    /// The levels are the steps of a mesh scene's script, instead of ray-marched scenes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_scene: Option<guide::MeshSceneDef>,
     /// Atlas structures that offer this ladder.
     pub target: Target,
     /// Alternate routes from the reading card, addressed by stable chain key.
@@ -115,10 +122,13 @@ pub(super) struct LevelDef {
     /// Name of the square JPEG in this shader pack's plates directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photograph: Option<String>,
-    /// Scene name in the chain's shader.
+    /// Scene name in the chain's shader. This, `camera` and `dive` have no use in a mesh scene.
+    #[serde(default)]
     pub scene: String,
+    #[serde(default)]
     pub camera: Orbit,
     /// The point the camera dives towards on the way to the next level (scene units).
+    #[serde(default)]
     pub dive: [f32; 3],
     /// Two neighbouring levels may be separate anatomical sites.
     #[serde(default)]
@@ -132,7 +142,11 @@ pub(super) struct LevelDef {
     pub follows_field: bool,
     #[serde(default)]
     pub choose_field: bool,
-    /// Height of the resting view in metres, for the scale bar.
+    /// Phase of the heartbeat shown without motion: "filling" or "ejection".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<String>,
+    /// Height of the resting view in metres, for the scale bar. A guide has none.
+    #[serde(default)]
     pub span_m: f32,
     pub parts: Vec<PartDef>,
     /// Shown as a real section through the atlas meshes instead of the ray-marched scene.
@@ -141,7 +155,7 @@ pub(super) struct LevelDef {
 }
 
 /// Resting camera: yaw, pitch (radians), distance and the point looked at (scene units).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Orbit {
     pub yaw: f32,
     pub pitch: f32,
@@ -156,7 +170,8 @@ pub(super) struct PartDef {
     /// Stable index of an explanatory hypothesis tied to this material.
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub mechanism: Option<u16>,
-    /// Material name in the chain's shader (highlighted when the part is chosen).
+    /// Material name in the chain's shader, or label key in the mesh scene's script
+    /// (highlighted when the part is chosen).
     pub material: String,
     /// Image-space landmark (x, y, radius), divided by the image side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -211,8 +226,23 @@ impl Plane {
 pub(crate) fn calm() -> bool {
     #[cfg(target_arch = "wasm32")]
     return crate::web::reduced_motion();
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    return CALM.get();
+    #[cfg(not(any(test, target_arch = "wasm32")))]
     false
+}
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! { static CALM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) fn set_calm(on: bool) {
+    CALM.set(on);
+}
+// A chain made by a test, open in every ladder of its thread.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! { static CHAIN: std::cell::Cell<Option<&'static Chain>> = const { std::cell::Cell::new(None) }; }
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn set_chain(chain: Option<&'static Chain>) {
+    CHAIN.set(chain);
 }
 
 include!(concat!(env!("OUT_DIR"), "/shaders.rs"));
@@ -221,6 +251,7 @@ include!(concat!(env!("OUT_DIR"), "/shaders.rs"));
 #[derive(Debug)]
 pub(crate) struct Part {
     pub name: &'static str,
+    pub material: &'static str,
     pub id: i32,
     pub mechanism: Option<u16>,
     pub note: &'static str,
@@ -252,8 +283,12 @@ pub(crate) struct Level {
     pub site: Option<location::Site>,
     pub follows_field: bool,
     pub choose_field: bool,
+    /// Phase of the heartbeat shown without motion.
+    pub still: oculum_physiology::Phase,
     /// Height of the resting view in metres, for the scale bar.
     pub span: f32,
+    /// All movement repeats after this many seconds.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub parts: Vec<Part>,
     /// Shown as a real section through the atlas meshes instead of a ray-marched scene.
     pub cut: Option<Cut>,
@@ -287,6 +322,8 @@ pub(crate) struct Chain {
     pub target: &'static Target,
     /// Validated source on native builds; asset URL on the web.
     pub wgsl: &'static str,
+    /// Set when the levels are steps of a mesh scene.
+    pub mesh: Option<guide::Files>,
     /// Never empty.
     pub levels: &'static [Level],
     /// An illustrated diagram (`micro` group and link text) offered from the first level.
@@ -295,8 +332,8 @@ pub(crate) struct Chain {
     pub cut_parts: Vec<usize>,
 }
 
-/// Stands in when the packs define no usable chain, so lookups never fail.
-static EMPTY_LEVEL: Level = Level {
+impl Level {
+    const fn empty() -> Self { Self {
     key: "",
     title: "",
     text: "",
@@ -313,29 +350,38 @@ static EMPTY_LEVEL: Level = Level {
     site: None,
     follows_field: false,
     choose_field: false,
+    still: oculum_physiology::Phase::SlowFilling,
     span: 1.0,
     parts: Vec::new(),
     cut: None,
+    } }
+}
+/// Stands in when the packs define no usable chain, so lookups never fail.
+static EMPTY_LEVEL: Level = Level::empty();
+static NOWHERE: Target = Target {
+    layer: usize::MAX,
+    also: Vec::new(),
+    exclude: Vec::new(),
+    priority: 0,
+    stems: Vec::new(),
 };
-static EMPTY: Chain = Chain {
+static EMPTY: Chain = Chain::empty();
+impl Chain {
+    const fn empty() -> Self { Self {
     key: "",
     organ: "",
     branches: &[],
     guide: false,
     sources: None,
     shader: "",
-    target: &Target {
-        layer: usize::MAX,
-        also: Vec::new(),
-        exclude: Vec::new(),
-        priority: 0,
-        stems: Vec::new(),
-    },
+    target: &NOWHERE,
     wgsl: "",
+    mesh: None,
     levels: std::slice::from_ref(&EMPTY_LEVEL),
     diagram: None,
     cut_parts: Vec::new(),
-};
+    } }
+}
 
 /// The chains of every loaded pack, resolved once per registry version.
 struct ChainTable(Vec<Chain>);
@@ -344,9 +390,11 @@ pub(super) fn chains() -> &'static [Chain] {
     &oculum_content::derive(|reg| {
         // Legacy atlas actions address the heart by index zero, even when e.g. an
         // alphabetically earlier pack is added.
-        let mut chains: Vec<_> = catalogue::<ChainDef>()
+        let defs = catalogue::<ChainDef>();
+        let mut chains: Vec<_> = defs
             .iter()
-            .filter_map(|c| resolve(reg, c))
+            .enumerate()
+            .filter_map(|(i, c)| resolve(reg, c, defs.pack_of(i).as_str()))
             .collect();
         chains.sort_by_key(|c| c.key != "heart");
         ChainTable(chains)
@@ -356,22 +404,29 @@ pub(super) fn chains() -> &'static [Chain] {
 
 /// A chain ready to show, or `None` if it has no levels or its shader is unknown (the pack
 /// tests report both).
-fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Option<Chain> {
-    let wgsl = SHADERS.iter().find(|(k, _)| *k == def.shader)?.1;
-    let shader = catalogue::<ShaderDef>().get(&def.shader)?;
+fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef, pack: &str) -> Option<Chain> {
+    let mesh = match &def.mesh_scene {
+        Some(files) => Some(guide::Files::new(pack, files)?),
+        None => None,
+    };
+    let wgsl = SHADERS.iter().find(|(k, _)| *k == def.shader).map(|s| s.1);
+    let shader = catalogue::<ShaderDef>().get(&def.shader);
+    if mesh.is_none() && (wgsl.is_none() || shader.is_none()) {
+        return None;
+    }
     let scene = |name: &str| {
-        shader
+        shader?
             .scenes
             .iter()
             .position(|n| n == name)
             .and_then(|i| u8::try_from(i).ok())
     };
     let material = |name: &str| {
-        shader
-            .materials
-            .iter()
-            .find(|m| m.key == name)
-            .map(|m| m.id)
+        shader.and_then(|s| s.materials.iter().find(|m| m.key == name)).map(|m| m.id).or_else(|| {
+            // Labels of a script have no numbers of their own. Bookmarks need one that lasts.
+            let hash = name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+            mesh.is_some().then_some((hash >> 2) as i32 | 0x4000_0000)
+        })
     };
     let text = |t: &'static Text| reg.text(t);
     let level = |lv: &'static LevelDef| {
@@ -391,7 +446,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
             text: text(&lv.body),
             detail: lv.detail.as_ref().map(text),
             photograph,
-            scene: scene(&lv.scene)?,
+            scene: if mesh.is_some() { 0 } else { scene(&lv.scene)? },
             yaw: lv.camera.yaw,
             pitch: lv.camera.pitch,
             dist: lv.camera.dist,
@@ -402,6 +457,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
             site: def.sites.get(&lv.key).copied(),
             follows_field: lv.follows_field,
             choose_field:lv.choose_field,
+            still: physiology::still_phase(lv.still.as_deref())?,
             span: lv.span_m,
             parts: lv
                 .parts
@@ -409,6 +465,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
                 .map(|p| {
                     Some(Part {
                         name: text(&p.name),
+                        material: &p.material,
                         id: material(&p.material)?,
                         mechanism:p.mechanism,
                         note: text(&p.note),
@@ -435,7 +492,8 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef) -> Op
         sources: def.sources.as_ref().map(text),
         shader: &def.shader,
         target: &def.target,
-        wgsl,
+        wgsl: wgsl.unwrap_or(""),
+        mesh,
         levels: levels.leak(),
         diagram: def
             .diagram
@@ -489,6 +547,8 @@ impl PartSelector {
 
 /// Seconds a dive between levels takes.
 const DIVE_S: f32 = 0.64;
+/// Seconds a mesh guide takes to move from one step to the next.
+const STEP_S: f32 = 0.9;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Dive {
@@ -502,6 +562,8 @@ pub(crate) struct Dive {
     pub pitch: f32,
     pub zoom: f32,
     pub pan: [f32;2],
+    /// The moment a guide's step was left at, in seconds.
+    pub left_at: f32,
 }
 
 #[derive(Default)]
@@ -516,8 +578,8 @@ pub(crate) struct Ladder {
     parent: Option<Box<Bookmark>>,
     pub dive: Option<Dive>,
     pub time: f32,
-    /// Accumulated tissue time. Camera and input use the display clock.
-    pending_time: f32,
+    /// Seconds a guide's step has played; `None` until it begins.
+    pub clock: Option<f32>,
     pub paused: bool,
     /// Orbit offsets from the level's resting camera; `zoom` is log distance.
     pub yaw: f32,
@@ -526,10 +588,10 @@ pub(crate) struct Ladder {
     pub drag_from: [f32; 2],
     pub pan: [f32;2],
     pub dragging: bool,
-    /// The incoming illustration overlays a camera flight on the original mesh.
-    pub entering_mesh: bool,
     /// Preserve the user's orbit when following a connection back out.
     trail: Vec<(usize,[f32;3],[f32;2])>,
+    /// The levels visited since the ladder was entered, oldest first, without the current one.
+    visited: Vec<usize>,
     /// Chosen part of the level (index into `parts`).
     pub part: Option<usize>,
     /// Temporary material highlight; leaving a row restores the selected material.
@@ -610,7 +672,6 @@ impl Bookmark {
         // A saved camera is already at its destination. An opening animation
         // would temporarily replace its orbit with the default one.
         z.dive=None;
-        z.entering_mesh=false;
         z.entry=self.entry.as_ref().and_then(|key|z.chain().levels.iter().position(|l|l.key==key)).unwrap_or(0);
         z.parent=self.parent.clone();
     }
@@ -637,6 +698,10 @@ impl Ladder {
         [-sx*x,-sy*y,z]
     }
     pub(crate) fn chain(&self) -> &'static Chain {
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        if let Some(chain) = CHAIN.get() {
+            return chain;
+        }
         chains().get(self.chain).unwrap_or(&EMPTY)
     }
     pub(crate) fn current(&self) -> &'static Level {
@@ -652,7 +717,7 @@ impl Ladder {
         if level == self.level {
             return;
         }
-        self.entering_mesh = false;
+        self.visited.push(self.level);
         let motion = motion && self.current().photograph.is_none()
             && self.chain().levels[level].photograph.is_none();
         let camera = [self.yaw,self.pitch,self.zoom];
@@ -672,19 +737,32 @@ impl Ladder {
         // A Back press during a flight reverses its clock instead of
         // restarting the camera from the not-yet-reached destination.
         let mut start = 0.;
+        let left_at = self.moment();
+        self.clock = None;
+        let mut leaving = self.level;
         if let Some(d) = self.dive.filter(|d| d.from==Some(level)) {
             start = 1.-d.t;
             dest = [d.yaw,d.pitch,d.zoom];
             pan=d.pan;
+            self.clock = motion.then_some(d.left_at);
+        } else if let Some(d) = self.dive.filter(|d| d.t < 0.5 && self.chain().mesh.is_some())
+            && let Some(from) = d.from
+        {
+            // The step before is still what is mostly seen.
+            leaving = from;
+            [self.yaw,self.pitch,self.zoom] = [d.yaw,d.pitch,d.zoom];
+            self.pan = d.pan;
         }
+        let left_at = self.dive.filter(|d| d.from == Some(leaving)).map_or(left_at, |d| d.left_at);
         self.dive = motion.then_some(Dive {
-            from: Some(self.level),
+            from: Some(leaving),
             t: start,
             up: level < self.level,
             yaw: self.yaw,
             pitch: self.pitch,
             zoom: self.zoom,
             pan:self.pan,
+            left_at,
         });
         self.level = level;
         [self.yaw,self.pitch,self.zoom] = dest;
@@ -696,8 +774,14 @@ impl Ladder {
         self.map_open = false;
         self.last = 0.;
     }
-    pub(crate) fn moving(&self) -> bool {
-        self.dive.is_some() || self.dragging
+    /// The level Back leads to, or `None` when it leaves. A guide retraces the steps taken;
+    /// a ladder zooms out one level, down to where it was entered.
+    fn back(&self) -> Option<usize> {
+        if self.chain().guide && let Some(&step) = self.visited.last() {
+            return Some(step);
+        }
+        let entered = self.level == self.entry && self.visited.is_empty();
+        (self.level > 0 && !entered).then(|| self.level - 1)
     }
 }
 
@@ -735,7 +819,8 @@ pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
     station::back(&mut s.body);
     let motion = !calm() && c.levels[level.min(c.levels.len()-1)].photograph.is_none();
     let b = &mut s.body;
-    let entering_mesh = motion && level == 0 && !b.zoom.active && b.only.is_some()
+    // The organ on the stage comes closer until the scene's first picture arrives.
+    let approach = motion && level == 0 && !b.zoom.active && b.only.is_some()
         && c.levels.get(level).is_some_and(|lv| lv.cut.is_none()) && !c.guide;
     let saved = if b.zoom.active {
         b.zoom.saved.take()
@@ -758,7 +843,9 @@ pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
         chain,
         level: level.min(c.levels.len() - 1),
         saved: Some(saved),
-        entering_mesh,
+        // The body's clock runs on, so the heart does not skip on the way in. An hour is a whole
+        // number of beats and breaths.
+        time: (b.anim_t % 3600.0) as f32,
         ..Default::default()
     };
     b.zoom.dive = motion.then_some(Dive {
@@ -769,13 +856,14 @@ pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
         pitch: 0.0,
         zoom: 0.0,
         pan:[0.;2],
+        left_at: 0.,
     });
     b.phone = phone::Sheet::None;
     b.hover = None;
     b.spotlight = None;
     b.flight=None;
     b.dragging=false;
-    if entering_mesh {
+    if approach {
         let from = b.pose();
         b.half *= 0.38;
         b.pan = [0.; 2];
@@ -801,7 +889,7 @@ pub(crate) fn step_up(b: &mut Body) {
     if station::back(b) {
         return;
     }
-    if b.zoom.level == b.zoom.entry || b.zoom.level == 0 {
+    let Some(level) = b.zoom.back() else {
         if let Some(parent) = b.zoom.parent.take()
             && let Some(index) = chain_index(&parent.chain)
             && let Some(level) = chains()[index].levels.iter().position(|l| l.key == parent.level)
@@ -811,7 +899,7 @@ pub(crate) fn step_up(b: &mut Body) {
                 active: true, chain: index, level,
                 entry: parent.entry.as_ref().and_then(|key| chains()[index].levels.iter().position(|l| l.key == key)).unwrap_or(0),
                 yaw: parent.camera[0], pitch: parent.camera[1], zoom: parent.camera[2],
-                paused: parent.paused, show_detail: parent.show_detail,
+                time: z.time, paused: parent.paused, show_detail: parent.show_detail,
                 field: parent.field, pan:parent.pan,
                 parent: parent.parent, saved: z.saved.take(),
                 part: parent.material.and_then(|id| chains()[index].levels[level].parts.iter().position(|p| p.bookmark() == id)),
@@ -821,53 +909,67 @@ pub(crate) fn step_up(b: &mut Body) {
             return;
         }
         leave(b);
-    } else {
-        let level = b.zoom.level - 1;
-        b.zoom.go(level, !calm());
-        sync(b);
+        return;
+    };
+    b.zoom.visited.pop();
+    b.zoom.go(level, !calm());
+    b.zoom.visited.pop();
+    sync(b);
+}
+
+/// Back to the level's own camera.
+pub(super) fn recenter(b: &mut Body) {
+    let z = &mut b.zoom;
+    [z.yaw, z.pitch, z.zoom] = [0.; 3];
+    z.pan = [0.; 2];
+    z.applied = None;
+    sync(b);
+}
+
+/// Zooms the open level by `factor` (> 1 magnifies), keeping the point `at` in place.
+/// `centre` is where the scene's camera looks on a stage of `size`.
+pub(super) fn zoom_at(b: &mut Body, factor: f32, at: [f32; 2], centre: [f32; 2], size: [f32; 2]) {
+    if b.zoom.current().cut.is_some() {
+        b.interrupt();
+        b.zoom_at(factor, at[0], at[1], size[0], size[1]);
+        return;
+    }
+    let z = &mut b.zoom;
+    let before = z.zoom;
+    z.zoom = (before - factor.max(0.05).ln()).clamp(-1.3, 0.9);
+    // The field guide is picked by position and a photograph pans with its orbit.
+    if z.current().choose_field || z.current().photograph.is_some() {
+        return;
+    }
+    let f = (before - z.zoom).exp();
+    for i in 0..2 {
+        let m = (at[i] - centre[i]) / size[i].max(1.);
+        z.pan[i] = (m - f * (m - z.pan[i])).clamp(-0.45, 0.45);
     }
 }
 
 /// A departing view is visual only: navigation, picking and the card already
 /// belong to the destination. It is dropped if another action interrupts it.
-pub(super) enum Exit {
-    Section { plane:i32, at:f32, span:f32, initial:f32 },
-    Scene(Box<Ladder>),
-}
+pub(super) struct Exit { plane:i32, at:f32, span:f32, initial:f32 }
 
 impl Exit {
-    pub(super) fn section(&self,t:f32)->Option<(i32,f32)> {
-        let Self::Section{plane,at,span,initial}=*self else {return None;};
-        Some((plane,at+initial+(span-initial)*ease(t)))
-    }
-
-    pub(super) fn advance(&mut self,t:f32) {
-        if let Self::Scene(z)=self && let Some(d)=z.dive.as_mut() {
-            d.t=1.-t.clamp(0.,1.);
-        }
+    /// The section `t` of the way out: it moves off the organ.
+    pub(super) fn section(&self,t:f32)->(i32,f32) {
+        (self.plane,self.at+self.initial+(self.span-self.initial)*ease(t))
     }
 }
 
 /// Closes the ladder, putting back the atlas view it was opened from.
 pub(crate) fn leave(b: &mut Body) {
     b.focused = None;
-    let exit = if calm() || b.ids.is_empty() || b.zoom.level!=0
+    let exit = if calm() || !b.on_stage() || b.zoom.level!=0
         || !b.zoom.saved.as_ref().is_some_and(|s|s.only.is_some() && s.plane==0) {
         None
     } else if let Some(cut)=&b.zoom.current().cut {
-        Some(Exit::Section {
+        Some(Exit {
             plane:cut.plane,at:cut.at,span:cut.plane.signum() as f32 * cut.half * 1.35,
             initial:plane_offset(&b.zoom),
         })
-    } else if !b.zoom.chain().guide {
-        let z=&b.zoom;
-        Some(Exit::Scene(Box::new(Ladder {
-            active:true, chain:z.chain, level:z.level, time:z.time, yaw:z.yaw,pitch:z.pitch,zoom:z.zoom,
-            entering_mesh:true,
-            dive:Some(Dive{from:None,t:1.,up:true,yaw:z.yaw,pitch:z.pitch,zoom:z.zoom,pan:[0.;2]}),
-            pan:z.pan,
-            ..Default::default()
-        })))
     } else {None};
     let z = &mut b.zoom;
     z.active = false;
@@ -885,7 +987,6 @@ pub(crate) fn leave(b: &mut Body) {
         b.half = v.half;
         b.angles = v.angles;
         b.pan = v.pan;
-        b.key = 0;
         if !calm() {
             b.fly_from(from);
             if let Some(f)=&mut b.flight {f.exit=exit;}
@@ -952,7 +1053,6 @@ pub(crate) fn sync(b: &mut Body) {
     b.half = cut.half;
     b.angles = [cut.yaw, cut.pitch];
     b.pan = [0.0; 2];
-    b.key = 0;
     b.zoom.applied = Some(b.zoom.level);
     if !calm() {
         b.fly_from(from);
@@ -970,63 +1070,35 @@ pub(super) fn plane_offset(z: &Ladder) -> f32 {
     0.
 }
 
-/// The body stage is part of the picture: a cut level, or a dive leaving or reaching one.
+/// The level is a section of the atlas meshes, drawn by the body renderer.
 pub(crate) fn uses_mesh(z: &Ladder) -> bool {
-    let levels = z.chain().levels;
-    (z.entering_mesh && z.dive.is_some()) || z.current().cut.is_some()
-        || z.dive
-            .and_then(|d| d.from)
-            .is_some_and(|i| levels[i.min(levels.len() - 1)].cut.is_some())
-}
-
-/// Opacity of the ray-marched layer over the body stage.
-pub(crate) fn overlay(z: &Ladder) -> f32 {
-    if z.entering_mesh && let Some(d) = z.dive {
-        return smooth(0.16, 0.65, d.t);
-    }
-    let levels = z.chain().levels;
-    let here = z.current().cut.is_none();
-    let from = z.dive.and_then(|d| {
-        d.from
-            .map(|i| (d, levels[i.min(levels.len() - 1)].cut.is_none()))
-    });
-    match (here, from) {
-        // From a section into a scene: the scene fades in as it arrives.
-        (true, Some((d, false))) => smooth(0.29, 0.6, d.t),
-        // From a scene back out to a section: it fades as it shrinks away.
-        (false, Some((d, true))) => 1.0 - smooth(0.35, 0.85, d.t),
-        (true, _) => 1.0,
-        (false, _) => 0.0,
-    }
+    z.current().cut.is_some()
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     ease((x - a) / (b - a))
 }
 
+/// Advances the dive and the scene's clock. Returns whether the view changed.
 pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     let z = &mut b.zoom;
-    let dt = if z.last > 0.0 {
-        (t - z.last).clamp(0.0, 1.) as f32
-    } else {
-        0.0
-    };
+    let dt = super::elapsed(z.last, t) as f32;
     z.last = t;
     if z.current().photograph.is_some() {
         return photo::advance(tx);
     }
     #[cfg(target_arch = "wasm32")]
-    if stream::waiting(z.chain().shader) {
+    if z.chain().mesh.is_none() && stream::waiting(z.chain().shader) {
         tx.wake_after(std::time::Duration::from_millis(50));
         return true;
     }
     let mut changed = false;
-    #[cfg(target_arch="wasm32")]
-    {changed |= tiles::poll(tx);}
     let short = z.dive.and_then(|d| d.from).is_some_and(|i| {
         i.abs_diff(z.level) != 1 || z.chain().levels[i.min(z.level)].crossfade
     });
-    let duration = if short || (z.chain().guide && dive_target(z)[0]==0.) { 0.29 } else { DIVE_S };
+    let duration = if z.chain().mesh.is_some() {
+        STEP_S
+    } else if short || (z.chain().guide && dive_target(z)[0]==0.) { 0.29 } else { DIVE_S };
     if let Some(d) = &mut z.dive {
         d.t += dt / duration;
         #[cfg(target_arch="wasm32")]
@@ -1036,47 +1108,26 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
         }
         changed = true;
     }
-    let live = !reading && !z.paused && !calm();
-    let interval = if z.moving() {12} else {quality::interval_ms(false)};
-    // Dynamic pacing: if presented frames are sustained-slow (or the adapter
-    // is a genuine software fallback) stop advancing the scene clock, keep the
-    // last sharp frame, and pulse cheaply so the pace can recover and resume.
-    let animating = quality::animation_ok() && {
-        #[cfg(target_arch="wasm32")]
-        { tiles::animation_ok() }
-        #[cfg(not(target_arch="wasm32"))]
-        { true }
-    };
+    // Scene time is real time, whatever the renderer can do.
+    let live = !reading && !z.paused && !calm() && !z.ended();
     if live {
-        #[cfg(target_arch="wasm32")]
-        if !z.moving() && tiles::pending() {
-            // The readback wakes us when this phase is ready. Accumulate
-            // elapsed time without queuing another full-screen redraw.
-            z.pending_time=(z.pending_time+dt.min(0.25)).min(0.25);
-            return changed;
+        z.time += dt;
+        b.anim_t += f64::from(dt);
+        // A guide's step begins when it is on the stage, not while it loads.
+        #[cfg(target_arch = "wasm32")]
+        let begun = z.chain().mesh.is_some() && scene::shows(z);
+        #[cfg(not(target_arch = "wasm32"))]
+        let begun = z.chain().mesh.is_some();
+        if begun {
+            z.clock = Some(z.clock.map_or(0., |t| t + dt));
+            // Its last moment is drawn too, and then better.
+            changed |= z.ended();
         }
-        if animating {
-            z.pending_time += dt.min(0.25);
-            if z.pending_time>=interval as f32 * 0.001 {
-                z.time += z.pending_time;
-                z.pending_time=0.;
-                changed=true;
-            }
-        } else {
-            z.pending_time=0.;
-        }
+        // The worker's clock runs by itself. This copy only has to keep up.
+        tx.wake_after(std::time::Duration::from_millis(250));
     }
-    if live || z.dive.is_some() {
-        // Camera transitions always run at the motion cadence; only the
-        // automatic tissue/scene clock pauses when rendering is slow.
-        let moving_camera = z.moving() || z.dive.is_some();
-        let wait = if !moving_camera && live && !animating {
-            #[cfg(target_arch="wasm32")]
-            { if super::gpu::software() { 250 } else { 600 } }
-            #[cfg(not(target_arch="wasm32"))]
-            { 600 }
-        } else { interval };
-        tx.wake_after(std::time::Duration::from_millis(wait));
+    if z.dive.is_some() {
+        tx.wake_after(std::time::Duration::from_millis(16));
     }
     changed
 }
@@ -1152,12 +1203,6 @@ pub(crate) fn cameras(z: &Ladder) -> ([f32; 7], [f32; 7], f32) {
             1.0,
         );
     };
-    let leave = ease(p / 0.7);
-    if b.cut.is_some() {
-        // Back out to a section: only the scene being left is drawn, shrinking away.
-        let a = rest(from, d.yaw, d.pitch, d.zoom, 1.0 + 3.0 * leave, from.look);
-        return (a, a, 0.0);
-    }
     if from.cut.is_some() {
         // In from a section: the scene arrives from further out, as when opening.
         return (
@@ -1206,6 +1251,60 @@ pub(crate) fn cameras(z: &Ladder) -> ([f32; 7], [f32; 7], f32) {
     };
     let blend = smooth(0.38,0.73,t);
     if d.up { (detail,wide,1.-blend) } else { (wide,detail,blend) }
+}
+
+/// Where a point of the scene appears on a stage of `w` x `h` (0..1), or `None` during a dive
+/// or behind the camera.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn project(z: &Ladder, point: [f32; 3], w: f32, h: f32, offset: f32) -> Option<[f32; 2]> {
+    if z.dive.is_some() || !point.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let (a, _, blend) = cameras(z);
+    if blend < 0.999 {
+        return None;
+    }
+    let eye = [a[1], a[2], a[3]];
+    let look = [a[4], a[5], a[6]];
+    let sub = |u: [f32; 3], v: [f32; 3]| [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
+    let fw = normalize(sub(look, eye))?;
+    let rt = normalize(cross3(fw, [0., 1., 0.]))?;
+    let up = cross3(rt, fw);
+    let d = sub(point, eye);
+    let depth = dot3(d, fw);
+    if depth <= 1e-5 {
+        return None;
+    }
+    let focal = 1. / 17_f32.to_radians().tan();
+    let ux = focal * dot3(d, rt) / depth;
+    let uy = focal * dot3(d, up) / depth;
+    let aspect = w / h.max(1.);
+    let (sx, sy, shift) = if w > 0. && w < 760. && h > 0. {
+        // Match zoom.rs's mobile frame uniform: U(31)=side/h and U(32)=shift.
+        let [side, shift] = atlas::mobile_stage(w, h);
+        (side / w.max(1.), side / h.max(1.), shift)
+    } else {
+        let scale = aspect.clamp(0.2, 1.);
+        (scale / aspect, scale, 0.)
+    };
+    Some([
+        0.5 + 0.5 * (ux * sx + offset + 2. * z.pan[0]),
+        0.5 - 0.5 * (uy * sy + shift - 2. * z.pan[1]),
+    ])
+}
+fn normalize(v: [f32; 3]) -> Option<[f32; 3]> {
+    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (len > 1e-8).then(|| [v[0] / len, v[1] / len, v[2] / len])
+}
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// Uniforms for `zoom/common.wgsl` (slot table at the top of that file).
@@ -1267,10 +1366,9 @@ pub(super) fn retry(z: &Ladder) {
     if let Some(path) = z.current().photograph.as_deref() {
         return photo::retry(path);
     }
+    guide::retry(z.chain());
     #[cfg(target_arch = "wasm32")]
     stream::retry(z.chain().shader);
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = z;
 }
 
 pub(crate) fn shader(
@@ -1295,14 +1393,53 @@ pub(crate) fn shader(
         let pan = z.dive.map_or(z.pan, |d|std::array::from_fn(|i|d.pan[i]+(z.pan[i]-d.pan[i])*ease(d.t)));
         let params = contrast.into_iter().chain(dive_target(z)).chain(frame).chain([if registered {1.} else {0.}])
             .chain(z.field.signs()).chain(pan)
+            // Slot 38 is set by the worker.
+            .chain([0.]).chain(physiology::slots(physiology::moment(z)))
             .fold(uniforms(z, aspect, quality, offset), |u, v| u.f32(v));
         ElementShader::new(s).uniforms(params)
     }))
 }
 
+/// What the worker should draw for the open level, once its files are here.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn preload(priority: &[usize]) {
-    stream::preload(priority, chains());
+pub(super) fn source(z: &Ladder, w: f32, h: f32, offset: f32, contrast: [f32; 4]) -> Result<Option<scene::Source>, ()> {
+    if z.chain().mesh.is_none() {
+        return Ok(shader(z, w / h.max(1.), 1., offset, contrast)?.map(scene::Source::March));
+    }
+    if !guide::request(z.chain())? {
+        return Ok(None);
+    }
+    let key = guide::key(z.chain()).ok_or(())?;
+    let (pose, step) = guide::pose(z, w, h, offset).ok_or(())?;
+    Ok(Some(scene::Source::Guide { key, pose, step }))
+}
+
+/// Sets the uniforms of a scene shader that depend on time. The worker does this for every
+/// moment it draws.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn at_time(params: &mut super::wire::Params, t: f64) {
+    params[0][1] = t as f32;
+    for (i, v) in physiology::slots(t).into_iter().enumerate() {
+        params[(39 + i) / 4][(39 + i) % 4] = v;
+    }
+}
+
+/// Fetches the scene that is most likely to be opened next, and then compiles it.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn warm(chain: usize) {
+    let Some(c) = chains().get(chain) else { return };
+    let key = if c.mesh.is_some() {
+        // Its scene is large.
+        if crate::web::metered() || guide::request(c).is_err() {
+            return;
+        }
+        guide::key(c)
+    } else {
+        stream::request(c).ok().flatten().map(|s| super::link::shader(s.source(), s.content_hash()))
+    };
+    if let Some(key) = key {
+        scene::warm(key);
+    }
 }
 
 /// Height of the current view in metres (follows zoom, ignores a dive in progress).
@@ -1336,7 +1473,7 @@ mod tests {
                 }
                 assert!(!lv.title.is_empty() && lv.text.len() > 60, "{} {i}", c.key);
                 assert!(lv.parts.len() >= 2, "{}: {}", c.key, lv.title);
-                assert!(lv.dist > 0.5 && lv.span > 0.0, "{}: {}", c.key, lv.title);
+                assert!((lv.dist > 0.5 && lv.span > 0.0) || c.mesh.is_some(), "{}: {}", c.key, lv.title);
                 if i > 0 && !c.guide && !c.levels[i-1].crossfade {
                     // A continuous dive stays local. A separate orientation view can zoom out.
                     assert!(
@@ -1351,6 +1488,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A guide with a mesh scene names two files instead of a shader. The camera is in the script.
+    #[test]
+    fn a_mesh_guide_needs_no_shader_and_no_cameras() {
+        let def = |scene: &str| -> &'static ChainDef {
+            let json = format!(
+                r#"{{"key": "test", "organ": "Knee", "guide": true, "target": {{"layer": 0}},
+                "mesh_scene": {{"scene": "{scene}", "script": "guide.json"}},
+                "levels": [{{"key": "approach", "title": "Approach", "body": "Text.", "parts": [
+                    {{"name": "Skin", "note": "Note.", "material": "skin"}},
+                    {{"name": "Tendon", "note": "Note.", "material": "tendon"}}]}}]}}"#
+            );
+            Box::leak(Box::new(serde_json::from_str(&json).unwrap()))
+        };
+        let registry = oculum_content::registry();
+        let chain = resolve(registry, def("knee.osc.gz"), "zoom-knee-surgery").expect("complete");
+        let files = chain.mesh.as_ref().unwrap();
+        assert_eq!((files.scene.as_str(), files.script.as_str()), ("packs/zoom-knee-surgery/knee.osc.gz", "packs/zoom-knee-surgery/guide.json"));
+        let parts = &chain.levels[0].parts;
+        assert_eq!((parts[0].material, parts[1].material), ("skin", "tendon"));
+        assert!(parts[0].id > 0 && parts[1].id > 0 && parts[0].id != parts[1].id, "each can be marked and bookmarked");
+        assert!(resolve(registry, def("../other.osc.gz"), "zoom-knee-surgery").is_none());
+        // Every other chain still has to name a shader that exists.
+        let bare: ChainDef = serde_json::from_str(r#"{"key": "x", "organ": "X", "target": {"layer": 0}, "levels": []}"#).unwrap();
+        assert!(resolve(registry, Box::leak(Box::new(bare)), "x").is_none());
     }
 
     #[test]
@@ -1481,7 +1644,7 @@ mod tests {
     #[test]
     fn leaving_the_chambers_retracts_the_plane_without_delaying_navigation() {
         let mut s=AppState::new();
-        s.body.ids=vec![0;4];
+        s.body.ids=vec![0];
         s.body.only=Some(vec![2,3,4]);
         open(&mut s,chain_index("heart").unwrap());
         s.body.flight=None;
@@ -1491,8 +1654,8 @@ mod tests {
         assert_eq!(s.body.plane,0);
         assert!(!s.body.zoom.active);
         let exit=s.body.flight.as_ref().unwrap().exit.as_ref().unwrap();
-        assert_eq!(exit.section(0.),Some((plane.plane,plane.at)));
-        assert!(exit.section(1.).unwrap().1>plane.at+plane.half);
+        assert_eq!(exit.section(0.),(plane.plane,plane.at));
+        assert!(exit.section(1.).1>plane.at+plane.half);
     }
 
     #[test]
@@ -1527,8 +1690,7 @@ mod tests {
     }
 
     /// The first levels are real sections through the atlas heart: the cut is applied to the
-    /// body stage, the cavity casts stay hidden, the scene layer fades in on the way to the
-    /// wall, and leaving puts the organ view back as it was.
+    /// body stage, the cavity casts stay hidden, and leaving puts the organ view back as it was.
     #[test]
     fn section_levels_cut_the_atlas_heart_and_restore_it() {
         let mut s = AppState::new();
@@ -1536,7 +1698,7 @@ mod tests {
         s.body.half = 0.2;
         open(&mut s, 0);
         let b = &s.body;
-        assert!(uses_mesh(&b.zoom) && overlay(&b.zoom) == 0.0);
+        assert!(uses_mesh(&b.zoom));
         assert_eq!(b.plane, 3);
         assert!(plane_offset(&b.zoom) > 0.08);
         let shown = b.only.clone().unwrap();
@@ -1565,19 +1727,57 @@ mod tests {
         assert!(s.body.pivot[0] > 0.06, "camera heads to the free wall");
         assert!((s.body.pivot[2] + s.body.cut / 1000. - 0.021).abs() < 1e-6);
         let z = &mut s.body.zoom;
-        assert!(uses_mesh(z), "the section stays under the arriving scene");
-        z.dive.as_mut().unwrap().t = 0.02;
-        assert!(overlay(z) < 0.05);
-        z.dive.as_mut().unwrap().t = 0.6;
-        assert!(overlay(z) > 0.99);
+        assert!(!uses_mesh(z), "the scene takes over at once; the stage keeps the section until it arrives");
         z.dive = None;
-        assert!(!uses_mesh(z) && overlay(z) == 1.0);
         for _ in 0..3 {
             up(&mut s);
         }
         assert!(!s.body.zoom.active);
         assert_eq!(s.body.only, Some(vec![1, 2, 3]));
         assert_eq!((s.body.plane, s.body.half), (0, 0.2));
+    }
+
+    /// RENDER-6: the scene's clock is real time at any frame rate; pausing holds it.
+    #[test]
+    fn scene_time_is_wall_time_at_any_frame_rate() {
+        for ms in [10., 16.7, 90., 240., 400., 1000.] {
+            let mut rt = rune::Runtime::new(AppState::new(), crate::view, (1280., 800.), rune::Env::new(true, 1.));
+            open(&mut rt.state, chain_index("kidney").unwrap());
+            let start = 50.;
+            let mut t = start;
+            while t < start + 20. {
+                rt.update(|s, tx| { advance(&mut s.body, t, tx, false); });
+                t += ms / 1000.;
+            }
+            let time = rt.state.body.zoom.time as f64;
+            let real = t - ms / 1000. - start;
+            assert!((time - real).abs() <= ms / 1000. + 1e-3, "{ms} ms: {time} of {real} s");
+            rt.state.body.zoom.paused = true;
+            rt.update(|s, tx| { advance(&mut s.body, t, tx, false); });
+            rt.update(|s, tx| { advance(&mut s.body, t + 1., tx, false); });
+            assert_eq!(rt.state.body.zoom.time as f64, time);
+        }
+    }
+
+    /// RENDER-7: drivers inline every call, so a second call site doubles the shader.
+    #[test]
+    fn scene_functions_are_called_from_one_place_in_sdf() {
+        // The two largest shaders. In others a second copy costs less.
+        for (key, wgsl) in SHADERS.iter().filter(|(key, _)| ["explore:heart", "zoom-knee-surgery:knee"].contains(key)) {
+            let start = wgsl.find("fn sdf(").unwrap();
+            let body = &wgsl[start..];
+            let body = &body[..body.find("\n}").unwrap()];
+            let mut calls = std::collections::BTreeMap::<&str, usize>::new();
+            for (at, _) in body.match_indices("(p,").chain(body.match_indices("(p)")) {
+                let name = body[..at].rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap();
+                if wgsl.contains(&format!("fn {name}(")) {
+                    *calls.entry(name).or_default() += 1;
+                }
+            }
+            for (name, n) in calls {
+                assert_eq!(n, 1, "{key}: {name} is inlined {n} times");
+            }
+        }
     }
 
     #[test]
@@ -1591,6 +1791,21 @@ mod tests {
         assert!(s.body.zoom.active);
         up(&mut s);
         assert!(!s.body.zoom.active);
+    }
+
+    /// The text of every step names structures that the picture of this step labels.
+    #[test]
+    fn mesh_guides_label_every_structure_their_text_names() {
+        for chain in chains().iter().filter(|c| c.mesh.is_some()) {
+            assert_eq!(guide::request(chain), Ok(true), "{}", chain.key);
+            let script = guide::script(chain).unwrap();
+            for level in chain.levels {
+                let step = &script.steps[script.step(level.key).unwrap()];
+                for p in &level.parts {
+                    assert!(step.labels.iter().any(|l| l.key == p.material), "{} {}: no label {}", chain.key, level.key, p.material);
+                }
+            }
+        }
     }
 
     /// The case labels of WGSL function `func` (`fn sdf`, `fn paint`), and whether it has a
@@ -1609,6 +1824,14 @@ mod tests {
             .collect();
         ids.sort_unstable();
         (ids, body.contains("default:"))
+    }
+    /// The scenes that `sdf` hands to one shared function: `clamp(scene - 8, 0, 6)` are 8 to 14.
+    fn shared(wgsl: &str) -> Vec<i32> {
+        let body = &wgsl[wgsl.find("fn sdf(").unwrap()..];
+        let body = &body[..body.find("\n}").unwrap()];
+        let Some((_, rest)) = body.split_once("clamp(scene") else { return Vec::new() };
+        let args: Vec<i32> = rest.split(')').next().unwrap().replace(['-', ' '], "").split(',').map(|v| v.parse().unwrap_or(0)).collect();
+        (args[0] + args[1]..=args[0] + args[2]).collect()
     }
 
     /// Every chain in the packs resolves: its shader's WGSL exists and knows every scene and
@@ -1645,9 +1868,11 @@ mod tests {
                 "{}: scene numbering",
                 shader.key
             );
+            let shared = shared(wgsl);
+            let drawn: std::collections::BTreeSet<_> = scenes.iter().chain(&shared).collect();
             assert_eq!(
                 shader.scenes.len(),
-                scenes.len() + usize::from(default),
+                drawn.len() + usize::from(default && shared.is_empty()),
                 "{}: one name per sdf scene",
                 shader.key
             );
@@ -1687,9 +1912,8 @@ mod tests {
             }
         }
         for def in catalogue::<ChainDef>() {
-            let shader = catalogue::<ShaderDef>()
-                .get(&def.shader)
-                .unwrap_or_else(|| panic!("{}: shader {}", def.key, def.shader));
+            let shader = catalogue::<ShaderDef>().get(&def.shader);
+            assert!(shader.is_some() != def.mesh_scene.is_some(), "{}: one source of pictures", def.key);
             let i = chain_index(&def.key).expect("chain should resolve");
             let chain = &chains()[i];
             assert_eq!(chain.levels.len(), def.levels.len());
@@ -1733,6 +1957,8 @@ mod tests {
                 "{}: level keys are unique",
                 def.key
             );
+            // A mesh guide brings its own keys (see the next test).
+            let Some(shader) = shader else { continue };
             for lv in &def.levels {
                 assert!(
                     shader.scenes.contains(&lv.scene),

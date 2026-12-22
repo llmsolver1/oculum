@@ -408,7 +408,7 @@ pub fn clean_restore(w: f32, h: f32) -> El {
             .gap(8.0)
             .radius(19.0)
             .child(ic(&EYE, 16.0, PANEL_TEXT))
-            .child(text("Hide controls · press H or double-tap to restore").font(style(11.0, 500.0)).color(PANEL_TEXT)),
+            .child(text("Controls hidden · H or a double tap shows them").font(style(11.0, 500.0)).color(PANEL_TEXT)),
     )
     .on_double_press(|s: &mut AppState, tx: &mut rune::Tx| {
         s.ui.clean = false;
@@ -427,33 +427,6 @@ pub fn clean_restore(w: f32, h: f32) -> El {
         .child(card.absolute((w - 360.0).max(8.0) * 0.5, h - 58.0))
 }
 
-/// Loading / transition splash shown while the first content blocks are being fetched.
-/// (Boot HTML shows the full splash; this is the in-app determinate progress line.)
-pub fn preparing_chip(s: &AppState, w: f32, _h: f32) -> Option<El> {
-    let st = s.blocks.stats();
-    if st.cached + st.ready > 0 || st.loading + st.queued == 0 {
-        return None;
-    }
-    let label = if st.loading > 0 { "Preparing the anatomy" } else { "Preparing the anatomy" };
-    let width = (w - 40.0).min(320.0);
-    Some(
-        capsule(
-            col()
-                .w(width)
-                .padding(12.0)
-                .gap(7.0)
-                .radius(18.0)
-                .child(
-                    row().w_full().center_y().gap(7.0)
-                        .child(el().size(7.0, 7.0).radius(3.5).fill(ACCENT))
-                        .child(text(label).font(style(11.6, 500.0)).color(TEXT).grow(1.0))
-                        .child(text(format!("{}%", (st.fraction() * 100.0) as i32)).font(style(10.4, 550.0)).color(ACCENT_INK)),
-                )
-                .child(super::cards::progress_line(st.fraction(), width - 24.0, 3.0, ACCENT)),
-        )
-        .absolute(if w < 760.0 { 12.0 } else { 22.0 }, 64.0),
-    )
-}
 
 /// Tiny fullscreen/close icon helper for callers.
 pub fn close_icon() -> El {

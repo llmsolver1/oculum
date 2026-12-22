@@ -52,21 +52,12 @@ fn movement_tint_tracks_phases_on_packed_part_ids() {
     for (i, &(_, title, _, _)) in MOTIONS.iter().enumerate() {
         movement(&mut b, i);
         let visible = b.visible();
-        let ids: Vec<u8> = visible
-            .iter()
-            .flat_map(|&id| ((id + 1) as u32).to_le_bytes())
-            .collect();
         let mut previous = None;
         for &(time, phase, _) in movement::phases(i) {
             b.muscle.progress = time;
-            let mut pixels = vec![100; ids.len()];
-            highlight(&b, &mut pixels, &ids);
-            let lit: Vec<_> = visible
-                .iter()
-                .zip(pixels.chunks_exact(4))
-                .filter(|(_, px)| px[0] > px[1] && px[1] > px[2])
-                .map(|(&id, _)| &catalog().parts[id])
-                .collect();
+            let prime = prime(&b);
+            assert!(prime.iter().all(|i| visible.contains(i)));
+            let lit: Vec<_> = prime.iter().map(|&i| &catalog().parts[i]).collect();
             assert_eq!(lit.is_empty(), phase == "Flight", "{title} / {phase}");
             assert!(
                 lit.iter()
@@ -95,7 +86,7 @@ fn movement_tint_tracks_phases_on_packed_part_ids() {
                 _ => {}
             }
             if i < 6 {
-                assert_ne!(previous.as_ref(), Some(&pixels), "{title} / {phase}");
+                assert_ne!(previous.as_ref(), Some(&prime), "{title} / {phase}");
             }
             if (2..=5).contains(&i) && !lit.is_empty() {
                 for side in ["Left ", "Right "] {
@@ -105,7 +96,7 @@ fn movement_tint_tracks_phases_on_packed_part_ids() {
                     );
                 }
             }
-            previous = Some(pixels);
+            previous = Some(prime);
         }
     }
 }

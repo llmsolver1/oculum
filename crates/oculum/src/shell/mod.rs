@@ -21,10 +21,11 @@ pub mod sheets;
 
 use rune::TextEdit;
 
-use crate::blocks::{self, ViewNeed, VIEW_TAGS};
 use crate::state::{AppState, Mode};
 
-pub use saved::SavedMoment;
+pub use saved::{SavedMoment, resume};
+#[cfg(target_arch = "wasm32")]
+pub use saved::keep_for_update;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -76,7 +77,6 @@ pub struct UiState {
     pub credits_section: usize,
     pub reader_section: usize,
     pub saved: Vec<SavedMoment>,
-    pub next_saved: u32,
     /// Read-aloud / synthesized sound toggle mirrored from `AppState::sound`.
     pub sound_notice: bool,
     /// Deferred sheet close deadline (clock seconds). Keyboard closes while a Rune text field is
@@ -101,7 +101,6 @@ impl Default for UiState {
 impl UiState {
     pub fn new() -> Self {
         let saved = saved::load();
-        let next_saved = saved.iter().map(|m| m.id).max().unwrap_or(0) + 1;
         Self {
             sheet: None,
             rail_folded: false,
@@ -113,7 +112,6 @@ impl UiState {
             credits_section: 0,
             reader_section: 0,
             saved,
-            next_saved,
             sound_notice: false,
             close_at: None,
             atlas_labels: false,
@@ -153,6 +151,10 @@ impl AppState {
         if sheet == SheetKind::Search {
             self.ui.search_query = TextEdit::new("");
         }
+        if sheet == SheetKind::Saved {
+            // Another tab may have changed the list.
+            self.ui.saved = saved::load();
+        }
     }
 
     pub fn close_sheet(&mut self) {
@@ -166,8 +168,9 @@ impl AppState {
         }
     }
 
-    /// Save a snapshot of the current workspace into the browser-local moments list.
-    pub fn save_moment(&mut self) -> u32 {
+    /// Save the current view in this browser. Returns its id, or `None` if it was not saved. The
+    /// reader is told either way.
+    pub fn save_moment(&mut self) -> Option<u32> {
         let (title, detail) = if self.body.active {
             crate::body::atlas_moment_label(self)
         } else {
@@ -179,63 +182,30 @@ impl AppState {
             let detail = format!("{} · {}", self.mode.label(), self.scenario().short_title);
             (title, detail)
         };
-        let id = self.ui.next_saved;
-        self.ui.next_saved = self.ui.next_saved.wrapping_add(1).max(1);
         let created = self.time_label();
-        let m = SavedMoment::capture(id, self, title, detail, created);
-        self.ui.saved.insert(0, m);
-        self.ui.saved.truncate(24);
-        saved::store(&self.ui.saved);
-        self.push_toast(crate::state::ToastKind::Info, "Saved this moment", None, None);
-        id
+        match saved::add(SavedMoment::capture(0, self, title, detail, created)) {
+            Ok((id, list)) => {
+                self.ui.saved = list;
+                self.push_toast(crate::state::ToastKind::Info, "Saved this moment", None, None);
+                Some(id)
+            }
+            Err(why) => {
+                self.push_toast(crate::state::ToastKind::Error, format!("Not saved. {why}."), None, None);
+                None
+            }
+        }
     }
 
     pub fn delete_saved(&mut self, id: u32) {
-        self.ui.saved.retain(|m| m.id != id);
-        saved::store(&self.ui.saved);
-    }
-
-    /// Map the current workspace to one of the sharded block view needs.
-    fn block_tag(&self) -> u8 {
-        if self.body.active {
-            match crate::body::shell_region(self) {
-                "imaging" => 2,
-                "voxels" => 3,
-                "library" => 4,
-                "plates" | "micro" | "other" => 4,
-                _ => 0,
-            }
-        } else if self.mode == Mode::Atlas {
-            1
-        } else {
-            2
+        match saved::delete(id) {
+            Ok(list) => self.ui.saved = list,
+            Err(why) => self.push_toast(crate::state::ToastKind::Error, format!("Not deleted. {why}."), None, None),
         }
-    }
-
-    fn block_need(tag: u8) -> ViewNeed {
-        match tag {
-            0 => VIEW_TAGS[0], // home: registry + whole-body anatomy
-            1 => VIEW_TAGS[1], // eye: MR-Eye + detail meshes
-            2 => VIEW_TAGS[2], // imaging: scans, volumes, radiographs, exams
-            3 => VIEW_TAGS[3], // voxels / sections
-            _ => VIEW_TAGS[4], // library / extras / archive
-        }
-    }
-
-    /// Request all blocks for the active workspace (idempotent; dedup lives in the scheduler).
-    pub fn request_workspace_blocks(&mut self) -> bool {
-        let need = Self::block_need(self.block_tag());
-        blocks::request_view(&mut self.blocks, need)
     }
 
     pub fn queue_sheet_close(&mut self, tx: &mut rune::Tx) {
         self.ui.close_at = Some(self.clock + 0.06);
         tx.wake_after(std::time::Duration::from_millis(70));
-    }
-
-    pub fn poll_blocks(&mut self, tx: &mut rune::Tx) -> bool {
-        // Views request their own files. Group downloads are explicit in the Blocks sheet.
-        blocks::poll(&mut self.blocks, tx)
     }
 }
 
@@ -248,15 +218,12 @@ pub fn overlay(s: &AppState, w: f32, h: f32) -> Option<rune::El> {
     Some(sheets::overlay(s, sheet, w, h))
 }
 
-/// Persistent HUD items (hint, live values, locator, block progress). Each returned element is
+/// Persistent HUD items (hint, live values, locator). Each returned element is
 /// absolutely positioned by its own builder, so callers append them to the root stack.
 pub fn hud(s: &AppState, w: f32, h: f32) -> Vec<rune::El> {
     let mut items = Vec::new();
     if s.ui.clean {
         return items;
-    }
-    if let Some(p) = chrome::preparing_chip(s, w, h) {
-        items.push(p);
     }
     if s.ui.show_live {
         items.push(chrome::live_chip(s, w, h));
@@ -348,8 +315,8 @@ mod tests {
         s.open_sheet(SheetKind::Search);
         assert_eq!(s.ui.sheet, Some(SheetKind::Search));
         let id = s.save_moment();
-        assert_eq!(s.ui.saved.first().map(|m| m.id), Some(id));
-        assert!(s.ui.next_saved > id);
+        assert!(id.is_some());
+        assert_eq!(s.ui.saved.first().map(|m| m.id), id);
         s.close_sheet();
         assert!(s.ui.sheet.is_none());
         s.ui.saved.clear();

@@ -4,7 +4,7 @@
 use oculum_vision::{
     AuraMode, Eye, FieldMetrics, MonocularEye, ScenarioId, Side, scenario_by_id,
 };
-use rune::{Color, Cx, El, ElementShader, ScrollSpec, Tx, col, el, row};
+use rune::{Color, Cx, El, ElementShader, ScrollSpec, ShaderUniforms, Tx, col, el, row};
 
 use crate::eye::view::scenario_list;
 use crate::raster::{PERIM_H, PERIM_W, SCENE_H, SCENE_W};
@@ -182,7 +182,14 @@ fn scene_card(s: &AppState, w: f32, phone: bool) -> El {
     let base = &s.caches.scene_base[idx];
     let scene = match visible(s) {
         Some(frame) if base.size().0 > 1 =>
-            surface.shader(ElementShader::new(VISION_WGSL).texture(base).texture(&frame.field)),
+            surface.shader(
+                ElementShader::new(VISION_WGSL).texture(base).texture(&frame.field).uniforms(
+                    [s.scene_fov as f32, s.vision_scene.half_width_deg()]
+                        .into_iter()
+                        .chain(s.vision_scene.surround())
+                        .fold(ShaderUniforms::new(), |u, v| u.f32(v)),
+                ),
+            ),
         _ => pending(s, surface, w),
     };
     let mut tabs1 = row().w_full().gap(4.0);
@@ -260,7 +267,8 @@ fn scene_card(s: &AppState, w: f32, phone: bool) -> El {
                 .child(eye_row)
                 .child(block_title("FIELD VIEW · HALF-FOV"))
                 .child(fov_row)
-                .child(para(caption, 11.0, MUTED)),
+                .child(para(caption, 11.0, MUTED))
+                .child(para(s.vision_scene.size_note(), 11.0, MUTED)),
         );
     section_card("FIRST-PERSON SCENE", Some(right), body)
 }
@@ -320,6 +328,22 @@ fn controls_card(s: &AppState) -> El {
                 ),
         );
     }
+    if matches!(s.scenario_id, ScenarioId::Vasospasm | ScenarioId::MigraineAura | ScenarioId::Immune) {
+        extra = extra.child(
+            col()
+                .w_full()
+                .gap(3.0)
+                .child(block_title("SHIMMER"))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(4.0)
+                        .child(seg_button("Moving", !s.shimmer_still(), |s: &mut AppState| s.set_shimmer_still(false)))
+                        .child(seg_button("Still", s.shimmer_still(), |s: &mut AppState| s.set_shimmer_still(true))),
+                )
+                .child(para("Shown slower than patients describe it, to stay within the limit for flashing content.", 10.5, MUTED)),
+        );
+    }
     let mut legend = col().w_full().gap(2.0);
     for item in sc.legend {
         legend = legend.child(
@@ -376,13 +400,26 @@ fn metric_tile(label: &'static str, value: String, sub: &'static str, color: Col
         .child(txt(sub, 10.0, 500.0, DIM).w_full().wrap())
 }
 
+/// Compares the baseline model with the patient's own estimate, using the number on screen.
+fn loss_note(s: &AppState, od: Option<FieldMetrics>) -> String {
+    let source = "Output of the field engine, not clinical perimetry.";
+    match od {
+        Some(m) if s.scenario_id == ScenarioId::Baseline => format!(
+            "{source} The model shows {:.1}% right-eye loss here; the patient estimates about 7% in 2026.",
+            m.central30_loss_pct
+        ),
+        _ => source.to_string(),
+    }
+}
+
 fn metrics_card(s: &AppState) -> El {
     let grid = el().w_full().min_w(0.0).auto_fit_columns(132.0).gap(6.0);
-    let grid = if let Some((od, os, ou)) = visible(s).map(|f| f.maps.metrics) {
-        grid.child(metric_tile("RIGHT EYE · OD", format!("{:.2}%", od.central30_loss_pct), "central 30° loss", GOLD))
-            .child(metric_tile("LEFT EYE · OS", format!("{:.2}%", os.central30_loss_pct), "central 30° loss", BLUE))
-            .child(metric_tile("BINOCULAR · OU", format!("{:.2}%", ou.central30_loss_pct), "central 30° loss", ACCENT_INK))
-            .child(metric_tile("OU FULL FIELD", format!("{:.2}%", ou.full_field_loss_pct), "all modelled eccentricity", PANEL_TEXT))
+    let metrics = visible(s).map(|f| f.maps.metrics);
+    let grid = if let Some((od, os, ou)) = metrics {
+        grid.child(metric_tile("RIGHT EYE · OD", format!("{:.1}%", od.central30_loss_pct), "central 30° loss", GOLD))
+            .child(metric_tile("LEFT EYE · OS", format!("{:.1}%", os.central30_loss_pct), "central 30° loss", BLUE))
+            .child(metric_tile("BINOCULAR · OU", format!("{:.1}%", ou.central30_loss_pct), "central 30° loss", ACCENT_INK))
+            .child(metric_tile("OU FULL FIELD", format!("{:.1}%", ou.full_field_loss_pct), "whole field, by solid angle", PANEL_TEXT))
             .child(metric_tile("POSITIVE GLOW", format!("{:.2} / {:.2}", ou.peak_glow, ou.mean_glow), "peak / mean", AMBER))
             .child(metric_tile("MODELLED LESIONS", format!("{} / {}", od.lesion_count, os.lesion_count), "OD / OS", PANEL_TEXT))
     } else {
@@ -392,10 +429,7 @@ fn metrics_card(s: &AppState) -> El {
         .w_full()
         .gap(6.0)
         .child(grid)
-        .child(note(
-            "Deterministic output of the Rust field engine; calibrated near the patient's subjective ~7% right-eye loss (2026 model OD ≈ 7.66%). Not clinical perimetry.",
-            MUTED,
-        ));
+        .child(note(loss_note(s, metrics.map(|m| m.0)), MUTED));
     section_card("MODEL OUTPUT", Some(badge("deterministic", MUTED)), body)
 }
 
@@ -409,12 +443,12 @@ fn perimetry_card(s: &AppState, eye: MonocularEye, model_metrics: Option<FieldMe
     };
     let accent = if is_od { GOLD } else { BLUE };
     let metric = model_metrics
-        .map(|m| format!("{:.2}% central 30°", m.central30_loss_pct))
+        .map(|m| format!("{:.1}% central 30°", m.central30_loss_pct))
         .unwrap_or_else(|| "—".to_string());
     let foot = model_metrics
         .map(|m| {
             format!(
-                "{} modelled lesion{} · full field {:.2}%",
+                "{} modelled lesion{} · full field {:.1}%",
                 m.lesion_count,
                 if m.lesion_count == 1 { "" } else { "s" },
                 m.full_field_loss_pct
@@ -576,7 +610,7 @@ fn vision_right(s: &AppState, m: &Metrics) -> El {
         .child(rule_line())
         .child(block_title("PLAYBACK & MODEL"))
         .child(para("For timed episodes, use Play to run the clock and the slider to scrub time. Speed cycles 0.5× / 1× / 2× / 4×. Switching to Case or Optics pauses playback.", 11.0, MUTED))
-        .child(para("The field engine runs natively in Rust and is shared by the scene compositor, perimetry maps, metrics and the 3D V1 overlay in Atlas.", 10.0, MUTED));
+        .child(para("The field engine runs natively in Rust and is shared by the scene, the perimetry maps, the metrics and the marks on the retina and visual cortex in the 3D view.", 10.0, MUTED));
     let _ = scenario_by_id;
     let body = col()
         .w_full()

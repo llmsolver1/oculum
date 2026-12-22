@@ -1,4 +1,4 @@
-//! Native-plane teaching acquisitions from Open Knee(s), see scripts/exams.py.
+//! Native-plane teaching acquisitions from Open Knee(s), see scripts/import-studies.ts.
 use super::learning::prompt;
 use crate::{eye::mri::cache::Asset, state::AppState, theme::*};
 use oculum_content::{Content, Text, catalogue, derive};

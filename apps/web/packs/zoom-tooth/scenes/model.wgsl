@@ -15,7 +15,7 @@ fn molar(p:vec3f)->vec2f {
     if(p.y<=.206&&bulk> -.022){id=3.;}
     if(pulp<0.){id=4.;}
     var h=vec2f(max(bulk,p.z+.016),id);
-    let beat=.002*sin(T()*6.);
+    let beat=.004*pulse(0.)-.002;
     let vessel=sd_cone_cap(q,vec3f(.144,.28,-.015),vec3f(.389,-1.,-.033),.022+beat,.011);
     let branch=sd_cap(q,vec3f(.144,.28,-.015),vec3f(.213,.51,-.015),.013);
     h=U2(h,vec2f(smin(vessel,branch,.035),5.));

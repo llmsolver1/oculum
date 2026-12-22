@@ -18,6 +18,8 @@ struct Key {
     model: Model,
     eye: Eye,
     fov: i32,
+    /// Real seconds of shimmer. The maps and metrics always show it still.
+    shimmer: f64,
 }
 
 impl Key {
@@ -32,6 +34,7 @@ impl Key {
             },
             eye: s.eye,
             fov: s.scene_fov,
+            shimmer: s.shimmer_clock,
         }
     }
 
@@ -47,7 +50,9 @@ impl Key {
                 eye: Some(m.affected),
             },
         );
+        let f = f.with_shimmer(self.shimmer);
         let field = raster::render_scene_field(&f.od, &f.os, self.eye, m.t, self.fov.into());
+        let f = f.with_shimmer(0.0);
         let maps = need_maps.then(|| Maps {
             od: raster::render_perimetry(&f.od, MonocularEye::OD, m.t),
             os: raster::render_perimetry(&f.os, MonocularEye::OS, m.t),
@@ -148,6 +153,7 @@ pub(super) fn visible(s: &AppState) -> Option<&Frame> {
         s.vision.frames.iter().find(|f| {
             let mut sampled = key;
             sampled.model.t = f.key.model.t;
+            sampled.shimmer = f.key.shimmer;
             s.scenario_playing
                 && f.sequence == s.vision.sequence
                 && sampled == f.key
