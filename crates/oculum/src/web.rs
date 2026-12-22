@@ -1,7 +1,15 @@
 //! Browser calls that wgpu and the enabled web-sys features do not expose.
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
+use web_sys::{Worker, WorkerOptions, WorkerType};
+
+#[wasm_bindgen(raw_module = "./loader.js")]
+extern "C" {
+    /// Downloads, checks and unpacks a file in this thread (`apps/web/loader.js`).
+    #[wasm_bindgen(js_name = load, catch)]
+    async fn load_file(path: &str, kind: &str) -> Result<JsValue, JsValue>;
+}
 
 fn get(target: &JsValue, key: &str) -> Option<JsValue> {
     Reflect::get(target, &key.into())
@@ -19,17 +27,186 @@ pub fn service_worker_active() -> bool {
         .is_some()
 }
 
-/// When the worker is disabled, let the browser schedule selected links in
-/// its HTTP cache. Prefetch is optional and never holds a decoded mesh in Wasm.
-pub fn prefetch(path: &str) -> Option<()> {
-    let document = get(&js_sys::global(), "document")?;
-    let head = get(&document, "head")?;
-    let link = call(&document, "createElement", &[&"link".into()])?;
-    for (key, value) in [("rel", "prefetch"), ("as", "fetch"), ("href", path)] {
+fn boot(key: &str) -> Option<JsValue> {
+    get(&get(&js_sys::global(), "__oculumBoot")?, key)
+}
+
+/// The name of this build. Its program files are in `b/<build>/`.
+pub fn build() -> Option<String> {
+    boot("build")?.as_string()
+}
+
+/// Starts a module worker from this build's program files, never from a newer one.
+pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
+    let options = WorkerOptions::new();
+    options.set_type(WorkerType::Module);
+    options.set_name(name);
+    let folder = build().map_or_else(|| "./".to_string(), |b| format!("b/{b}/"));
+    Worker::new_with_options(&format!("{folder}{file}"), &options)
+}
+
+/// Gives the body renderer the survey the page has already downloaded and unpacked. The renderer
+/// waits for it, and downloads its own copy only if the page has none to give.
+pub fn hand_over_survey(port: &Worker) {
+    let Some(survey) = get(&js_sys::global(), "__oculumFirst").and_then(|f| get(&f, "survey")) else { return };
+    let path = JsValue::from("anatomy/survey-home.mesh");
+    if port.post_message(&Array::of2(&"file".into(), &path)).is_err() {
+        return;
+    }
+    let port = port.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let survey = settle(survey).await.unwrap_or(JsValue::NULL);
+        let message = Array::of3(&"file".into(), &path, &survey);
+        let transfer = if survey.is_object() { Array::of1(&survey) } else { Array::new() };
+        let _ = port.post_message_with_transfer(&message, &transfer);
+    });
+}
+
+/// The CPU preview that stands in until the GPU renderer has a frame (`index.html`, `first.js`).
+pub struct FirstFrame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Asks for a preview frame. Only the latest request counts. `false`: there is no preview.
+pub fn first_draw(width: u32, height: u32, view: [f32; 8], layers: u32) -> bool {
+    let Some(first) = get(&js_sys::global(), "__oculumFirst") else { return false };
+    let view = js_sys::Float32Array::from(view.as_slice());
+    call(&first, "draw", &[&width.into(), &height.into(), &view, &layers.into()]).is_some_and(|v| v.is_truthy())
+}
+
+pub fn first_take() -> Option<FirstFrame> {
+    let first = get(&js_sys::global(), "__oculumFirst")?;
+    let latest = get(&first, "latest")?;
+    let _ = Reflect::set(&first, &"latest".into(), &JsValue::NULL);
+    let number = |key| get(&latest, key).and_then(|v| v.as_f64()).unwrap_or(0.);
+    Some(FirstFrame {
+        width: number("w") as u32,
+        height: number("h") as u32,
+        rgba: Uint8Array::new(&get(&get(&latest, "pixels")?, "buffer")?).to_vec(),
+    })
+}
+
+/// The GPU renderer has taken over: end the preview worker and free its memory.
+pub fn first_stop() {
+    if let Some(first) = get(&js_sys::global(), "__oculumFirst") {
+        let _ = call(&first, "stop", &[]);
+    }
+}
+
+/// A file for the body renderer: downloaded, checked against this build and unpacked, here.
+pub async fn load(path: &str, kind: &str) -> Result<Uint8Array, String> {
+    let file = load_file(path, kind).await.map_err(|e| {
+        get(&e, "message").and_then(|m| m.as_string()).unwrap_or_else(|| "download failed".into())
+    })?;
+    Ok(Uint8Array::new(&get(&file, "buffer").ok_or("empty file")?))
+}
+
+/// The same with the size of an image, for a window without a loader worker.
+pub async fn load_image(path: &str, kind: &str) -> Option<(JsValue, JsValue, JsValue)> {
+    let file = load_file(path, kind).await.ok()?;
+    let field = |key| get(&file, key).unwrap_or(JsValue::UNDEFINED);
+    Some((field("buffer"), field("width"), field("height")))
+}
+
+thread_local! {
+    /// The hash of every file of this build.
+    static HASHES: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::default();
+}
+
+/// The files of this build with their sizes. Leaves out the copy of the program that this
+/// browser does not use.
+pub async fn file_list() -> Option<Vec<(String, u64)>> {
+    let window = web_sys::window()?;
+    let url = format!("b/{}/files.json", build()?);
+    let response = settle(window.fetch_with_str(&url).into()).await?.dyn_into::<web_sys::Response>().ok()?;
+    let data = settle(response.json().ok()?.into()).await?;
+    let used = boot("program")?.as_string()?;
+    let mut list = Vec::new();
+    for entry in Object::entries(get(&data, "files")?.unchecked_ref()).iter() {
+        let entry = Array::from(&entry);
+        let (Some(path), info) = (entry.get(0).as_string(), Array::from(&entry.get(1))) else { continue };
+        if path.starts_with("app_bg.wasm") && path != used {
+            continue;
+        }
+        HASHES.with_borrow_mut(|h| h.insert(path.clone(), info.get(0).as_string().unwrap_or_default()));
+        list.push((path, info.get(1).as_f64().unwrap_or(0.) as u64));
+    }
+    Some(list)
+}
+
+/// Fetches a file for later. The service worker checks and stores it. Without one the browser
+/// may keep it for a while, which is only a hint.
+pub async fn keep(path: &str) -> crate::downloads::Outcome {
+    use crate::downloads::Outcome;
+    let name = js_sys::encode_uri_component(path);
+    if !service_worker_active() {
+        let hash = HASHES.with_borrow(|h| h.get(path).cloned()).unwrap_or_default();
+        prefetch(&format!("{path}?v={}", js_sys::encode_uri_component(&hash)));
+        return Outcome::Kept { hit: false };
+    }
+    let Some(window) = web_sys::window() else { return Outcome::Failed };
+    let request = window.fetch_with_str(&format!("offline-step?asset={name}"));
+    let response = settle(request.into()).await.and_then(|r| r.dyn_into::<web_sys::Response>().ok());
+    match response {
+        Some(r) if r.status() == 204 => Outcome::Kept { hit: r.headers().has("X-Atlas-Hit").unwrap_or(false) },
+        Some(r) if r.status() == 507 => Outcome::Full,
+        _ => Outcome::Failed,
+    }
+}
+
+fn prefetch(url: &str) -> Option<()> {
+    let head = get(&get(&js_sys::global(), "document")?, "head")?;
+    let link = call(&get(&js_sys::global(), "document")?, "createElement", &[&"link".into()])?;
+    for (key, value) in [("rel", "prefetch"), ("as", "fetch"), ("href", url)] {
         Reflect::set(&link, &key.into(), &value.into()).ok()?;
     }
     call(&head, "appendChild", &[&link])?;
     Some(())
+}
+
+/// Asks the browser not to clear this site's files by itself. `None`: it cannot say.
+pub async fn persist() -> Option<bool> {
+    let storage = get(&get(&js_sys::global(), "navigator")?, "storage")?;
+    settle(call(&storage, "persist", &[])?).await?.as_bool()
+}
+
+pub fn storage_get(key: &str) -> Option<String> {
+    web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
+}
+
+/// Stores a value for the next visit. The error says why it could not.
+pub fn storage_set(key: &str, value: &str) -> Result<(), String> {
+    let store = web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .ok_or("This browser does not allow the site to store anything")?;
+    store.set_item(key, value).map_err(|e| {
+        match get(&e, "name").and_then(|n| n.as_string()).as_deref() {
+            Some("QuotaExceededError") => "The browser's storage for this site is full".into(),
+            _ => "The browser refused to store it".into(),
+        }
+    })
+}
+
+/// A note for this tab that survives one reload. Reading it removes it.
+pub fn tab_note(key: &str) -> Option<String> {
+    let store = web_sys::window()?.session_storage().ok()??;
+    let value = store.get_item(key).ok()??;
+    let _ = store.remove_item(key);
+    Some(value)
+}
+pub fn set_tab_note(key: &str, value: &str) {
+    if let Some(store) = web_sys::window().and_then(|w| w.session_storage().ok().flatten()) {
+        let _ = store.set_item(key, value);
+    }
+}
+
+/// Runs `keep` when the page is about to reload for an update (`index.html`).
+pub fn before_update(keep: impl Fn() + 'static) {
+    let keep = wasm_bindgen::closure::Closure::<dyn Fn()>::new(keep);
+    let _ = Reflect::set(&js_sys::global(), &"__oculumKeep".into(), keep.as_ref());
+    keep.forget();
 }
 
 /// The boot overlay has started to fade (`index.html` sets `__oculumRevealed`), so what the
@@ -41,26 +218,15 @@ pub fn page_revealed() -> bool {
         None => true,
     }
 }
-/// Adopt a rotation made while the survey was on screen. Keep the requested
-/// pose until the studio has actually delivered a matching frame.
-pub fn first_orbit(rendered: [f32; 2]) -> Option<[f32; 2]> {
-    let state = get(&js_sys::global(), "__oculumFirst")?;
-    if !get(&state,"moved")?.is_truthy() { return None; }
-    let yaw = get(&state,"yaw")?.as_f64()? as f32;
-    let pitch = get(&state,"pitch")?.as_f64()? as f32;
-    if !yaw.is_finite() || !pitch.is_finite() { return None; }
-    let pose = [yaw, pitch.clamp(-1.52, 1.52)];
-    if rendered == pose {
-        let _ = Reflect::set(&state,&"appliedYaw".into(),&yaw.into());
+/// The rotation the reader made before the app started, once.
+pub fn first_orbit() -> Option<[f32; 2]> {
+    let first = get(&js_sys::global(), "__oculumFirst")?;
+    if !get(&first, "moved")?.is_truthy() {
+        return None;
     }
-    Some(pose)
-}
-/// Take the single-use boot fetch, which may have finished before Rune started.
-pub async fn boot_survey() -> Option<web_sys::Response> {
-    let window = web_sys::window()?;
-    let promise = get(&window, "__oculumSurvey")?;
-    let _ = Reflect::delete_property(window.as_ref(), &"__oculumSurvey".into());
-    settle(promise).await?.dyn_into().ok()
+    let _ = Reflect::set(&first, &"moved".into(), &false.into());
+    let pose = [get(&first, "yaw")?.as_f64()? as f32, get(&first, "pitch")?.as_f64()? as f32];
+    pose.iter().all(|v| v.is_finite()).then_some([pose[0], pose[1].clamp(-1.52, 1.52)])
 }
 
 /// The system asks for less motion (`prefers-reduced-motion: reduce`).
@@ -88,15 +254,6 @@ async fn settle(value: JsValue) -> Option<JsValue> {
     JsFuture::from(value.dyn_into::<Promise>().ok()?).await.ok()
 }
 
-/// Keep stalled responses bounded even if the service worker is unavailable.
-/// Older engines without AbortSignal.timeout use the browser's own deadline.
-pub async fn asset_response(url:&str, timeout_ms:i32)->Option<web_sys::Response> {
-    let global=js_sys::global();
-    let signal=get(&global,"AbortSignal").and_then(|ctor|call(&ctor,"timeout",&[&timeout_ms.into()]));
-    let options=signal.map_or_else(||Object::new().into(),|s|object(&[("signal",&s)]));
-    settle(call(&global,"fetch",&[&url.into(),&options])?).await?.dyn_into().ok()
-}
-
 /// Compiles a compute shader with `createComputePipelineAsync`, which Chromium
 /// runs off its GPU thread. The synchronous wgpu call that follows reuses the
 /// cached pipeline, so a cold compile in a worker no longer stalls every other
@@ -117,26 +274,6 @@ pub async fn precompile(device: &wgpu::Device, code: &str, entry: &str) {
     if let Some(scope) = call(device, "popErrorScope", &[]) {
         let _ = settle(scope).await;
     }
-}
-
-/// Inflates a gzip response with the browser's native `DecompressionStream`,
-/// which works in small chunks instead of one long task on the wasm thread.
-/// `None` when the stream API is missing, so callers can fall back.
-pub async fn gunzip(response: &web_sys::Response) -> Option<Result<Uint8Array, ()>> {
-    let global = js_sys::global();
-    let stream = get(&global, "DecompressionStream")?.dyn_into::<Function>().ok()?;
-    let body = get(response.as_ref(), "body")?;
-    let Ok(inflate) = Reflect::construct(&stream, &Array::of1(&"gzip".into())) else {
-        return None;
-    };
-    let piped = call(&body, "pipeThrough", &[&inflate])?;
-    let response = get(&global, "Response")?.dyn_into::<Function>().ok()?;
-    let inflated = Reflect::construct(&response, &Array::of1(&piped)).ok()?;
-    let buffer = match call(&inflated, "arrayBuffer", &[]) {
-        Some(promise) => settle(promise).await,
-        None => None,
-    };
-    Some(buffer.map(|b| Uint8Array::new(&b)).ok_or(()))
 }
 
 /// Writes `data[offset..offset + size]` into a GPU buffer without copying it
@@ -171,14 +308,6 @@ pub fn handheld() -> bool {
             .and_then(|n| get(&n, "maxTouchPoints"))
             .and_then(|v| v.as_f64())
             .is_some_and(|n| n > 0.)
-}
-
-/// Respect the browser user's explicit choice to avoid large automatic transfers.
-pub fn save_data() -> bool {
-    get(&js_sys::global(), "navigator")
-        .and_then(|n| get(&n, "connection"))
-        .and_then(|c| get(&c, "saveData"))
-        .and_then(|v| v.as_bool()) == Some(true)
 }
 
 /// The browser reports a metered or deliberately slow connection.

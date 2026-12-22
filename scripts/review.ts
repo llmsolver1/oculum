@@ -1,8 +1,10 @@
-// Playwright driver for the separate --features review wasm build.
+#!/usr/bin/env bun
+// Saves a picture of every scene of the review build (scripts/web.sh dev --features review).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
+import { launch } from './browser.ts';
 
 const { values: opt } = parseArgs({ options: {
   ...Object.fromEntries(['url', 'out', 'group', 'match', 'indices', 'width', 'height', 'timeout']
@@ -11,7 +13,7 @@ const { values: opt } = parseArgs({ options: {
     .map(name => [name, { type: 'boolean' }])),
 } });
 if (opt.help) {
-  console.log(`node scripts/review.mjs [--url http://localhost:5199/] [--out .tmp/review]
+  console.log(`bun scripts/review.ts [--url http://localhost:5199/] [--out .tmp/review]
   --list                 print the build's zero-based scene index without capturing
   --group systems,plates filter by manifest groups
   --match REGEX          filter scene titles (case insensitive)
@@ -19,17 +21,18 @@ if (opt.help) {
   --failed               retry failed captures in the same output directory
   --resume               retry failed, missing and unfinished captures
   --width 1024 --height 640 --timeout 60000 --png (default JPEG)
-Set PLAYWRIGHT_CORE to an index.mjs path and CHROME to a browser executable if needed.`);
+PLAYWRIGHT_CORE and CHROME choose another library or browser.`);
   process.exit(0);
 }
 const url = opt.url ?? 'http://localhost:5199/';
 const out = opt.out ?? '.tmp/review';
 const file = path.join(out, 'results.json');
+type Scene = { index: number; group: string; title: string; status?: string; error?: string | null; screenshot?: string; ms?: number; gpu?: any; sha256?: string };
 const viewport = { width: Number(opt.width ?? 1024), height: Number(opt.height ?? 640) };
 const timeout = Number(opt.timeout ?? 60000);
 const match = opt.match && new RegExp(opt.match, 'i');
 const groups = opt.group?.split(',');
-const ranges = opt.indices?.split(',').map(range => {
+const ranges = opt.indices?.split(',').map((range: string) => {
   if (!/^\d+(-\d+)?$/.test(range)) throw Error(`Invalid index range: ${range}`);
   const [a, b = a] = range.split('-').map(Number);
   return [a, b];
@@ -37,42 +40,33 @@ const ranges = opt.indices?.split(',').map(range => {
 const merge = opt.failed || opt.resume || groups || match || ranges;
 const prior = merge && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
 if (opt.failed && !prior) throw Error(`No results to retry: ${file}`);
-const home = process.env.HOME;
-const { chromium } = await import(process.env.PLAYWRIGHT_CORE ??
-  `${home}/.bun/install/cache/playwright-core@1.66.0@@@1/index.mjs`);
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME ??
-    `${home}/.cache/puppeteer/chrome/linux-159.0.8154.107/chrome-linux64/chrome`,
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-unsafe-webgpu',
-    '--enable-unsafe-swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
-    '--use-angle=vulkan', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
-});
+const browser = await launch();
 
 async function open() {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1, serviceWorkers: 'block' });
   page.setDefaultTimeout(timeout);
-  page.on('pageerror', e => console.error('page:', e.message.slice(0, 400)));
+  page.on('pageerror', (e: Error) => console.error('page:', e.message.slice(0, 400)));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__reviewManifest || window.__reviewBootError);
-  const manifest = await page.evaluate(() => {
-    if (window.__reviewBootError) throw Error(window.__reviewBootError);
-    return JSON.parse(window.__reviewManifest);
+  await page.waitForFunction(() => (window as any).__reviewManifest || (window as any).__reviewBootError);
+  const manifest: Scene[] = await page.evaluate(() => {
+    if ((window as any).__reviewBootError) throw Error((window as any).__reviewBootError);
+    return JSON.parse((window as any).__reviewManifest);
   });
   return { page, manifest };
 }
 
-async function capture(page, scene) {
+async function capture(page: any, scene: Scene): Promise<Scene> {
   const { index, group, title } = scene;
-  await page.evaluate(i => {
-    window.__reviewResult = null;
-    window.__reviewCommand = i;
+  await page.evaluate((i: number) => {
+    (window as any).__reviewResult = null;
+    (window as any).__reviewCommand = i;
   }, index);
-  await page.waitForFunction(i => window.__reviewResult &&
-    JSON.parse(window.__reviewResult).index === i, index);
+  await page.waitForFunction((i: number) => (window as any).__reviewResult &&
+    JSON.parse((window as any).__reviewResult).index === i, index);
   // Rust publishes during view construction; let Rune submit and Chrome present.
   await page.waitForFunction(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
-  const gpu = await page.evaluate(() => JSON.parse(window.__reviewResult));
+  const gpu = await page.evaluate(() => JSON.parse((window as any).__reviewResult));
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const screenshot = `${String(index).padStart(4, '0')}-${group}-${slug}.${opt.png ? 'png' : 'jpg'}`;
   const image = await page.screenshot(opt.png ? { type: 'png' } : { type: 'jpeg', quality: 92 });
@@ -84,7 +78,7 @@ async function capture(page, scene) {
 
 async function sweep() {
   let { page, manifest } = await open();
-  const counts = {};
+  const counts: Record<string, number> = {};
   for (const { group } of manifest) counts[group] = (counts[group] ?? 0) + 1;
   console.error(`${manifest.length} scenes`, counts);
   if (opt.list) {
@@ -101,7 +95,7 @@ async function sweep() {
     throw Error('Manifest, URL or viewport changed; use a fresh --out directory');
   }
   fs.mkdirSync(out, { recursive: true });
-  const scenes = prior?.scenes ?? manifest.map(s => ({ ...s, status: 'pending' }));
+  const scenes: Scene[] = prior?.scenes ?? manifest.map(s => ({ ...s, status: 'pending' }));
   const selected = manifest.filter(({ index, group, title }) =>
     (!groups || groups.includes(group)) && (!match || match.test(title)) &&
     (!ranges || ranges.some(([a, b]) => a <= index && index <= b)));
@@ -109,7 +103,7 @@ async function sweep() {
   const queue = selected.filter(({ index }) => {
     const row = scenes[index];
     if (opt.failed) return row.status === 'failed';
-    return !opt.resume || row.status !== 'passed' || !fs.existsSync(path.join(out, row.screenshot));
+    return !opt.resume || row.status !== 'passed' || !fs.existsSync(path.join(out, row.screenshot!));
   });
   function save() {
     const failed = scenes.filter(s => s.status === 'failed').map(s => s.index);
@@ -132,7 +126,7 @@ async function sweep() {
       }
       scenes[index] = await capture(page, scene);
     } catch (e) {
-      scenes[index] = { ...scene, status: 'failed', error: e.message.slice(0, 600) };
+      scenes[index] = { ...scene, status: 'failed', error: (e as Error).message.slice(0, 600) };
       // Discard any late reply from the timed-out command before advancing.
       if (!page) { save(); throw e; }
       await page.close().catch(() => {});
@@ -141,7 +135,7 @@ async function sweep() {
     const row = scenes[index];
     row.ms = Date.now() - start;
     save();
-    console.log(`${n + 1}/${queue.length} #${index} ${title}: ${row.error ?? `${row.gpu.pixels} px`} (${row.ms} ms)`);
+    console.log(`${n + 1}/${queue.length} #${index} ${title}: ${row.error ?? `${row.gpu?.pixels} px`} (${row.ms} ms)`);
   }
   const { passed, pending, failed } = save();
   console.log(`${file}: ${passed} passed, ${pending} pending, ${failed.length} failed`, failed);

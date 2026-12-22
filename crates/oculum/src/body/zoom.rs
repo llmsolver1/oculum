@@ -1366,11 +1366,6 @@ pub(crate) fn shader(
     }))
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(super) fn preload(priority: &[usize]) {
-    stream::preload(priority, chains());
-}
-
 /// Height of the current view in metres (follows zoom, ignores a dive in progress).
 pub(crate) fn view_span(z: &Ladder) -> f32 {
     z.current().span * z.zoom.exp()
