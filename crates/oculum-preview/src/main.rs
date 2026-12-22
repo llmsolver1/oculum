@@ -30,7 +30,7 @@ oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step,
 oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
 oculum-preview materials OUT.png [options]
 oculum-preview shaders DIR                                           every shader module as text
-options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples N --phone --light --slices --ids";
+options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --slices --ids";
 
     struct Args {
         plain: Vec<String>,
@@ -79,7 +79,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             args.number("yaw", 0.)?.to_radians(),
             args.number("pitch", 0.)?.to_radians(),
             args.number("zoom", 0.)?,
-            [0.; 2],
+            [args.number("pan-x", 0.)?, args.number("pan-y", 0.)?],
         );
         let highlight = match args.named.get("label") {
             Some(key) => {

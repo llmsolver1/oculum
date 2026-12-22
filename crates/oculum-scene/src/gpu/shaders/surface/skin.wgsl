@@ -13,9 +13,12 @@ fn detail(r: Rest, m: Material) -> Look {
   let s2 = seen(f * .4, r.px);
   let pores = (1. - smoothstep(.04, .15, pore.x)) * step(.35, pore.y) * seen(f * .6, r.px);
   look.albedo = m.albedo * (1. + .07 * broad.x + .05 * speck.x);
-  look.albedo = mix(look.albedo, m.accent, saturate(.13 + .22 * mottle.x + .10 * speck.x) * .55);
+  look.albedo = mix(look.albedo, m.accent, saturate(.15 + .30 * mottle.x + .22 * broad.x + .16 * speck.x) * .55);
+  // Freckles and small warm marks.
+  let mark = blobs(r.p / 4.3 + 6.1, r.px / 4.3);
+  look.albedo = mix(look.albedo, look.albedo * vec3f(.80, .62, .50), (1. - smoothstep(.05, .16 + .14 * mark.z, mark.x)) * step(.70, mark.y) * .55);
   look.albedo = mix(look.albedo, look.albedo * vec3f(1.05, 1.0, .82), saturate(broad.x) * .4);
-  let vein = flow(r.p / 21. + mottle.yzw * .05 + 4., r.px / 21.);
+  let vein = mixed(flow(r.p / 21. + mottle.yzw * .05 + 4., r.px / 21.), broad, .5);
   look.albedo = mix(look.albedo, look.albedo * vec3f(.74, .86, .98), (1. - smoothstep(0., .075, abs(vein.x))) * .28);
   look.albedo *= 1. - .22 * pores;
   let rise = m.relief / f;
@@ -23,6 +26,9 @@ fn detail(r: Rest, m: Material) -> Look {
     + speck.yzw * rise * .18;
   look.cavity = 1. - .45 * pores - .26 * exp(-crease.x * 13.) * s1 - .12 * exp(-fine.x * 13.) * s2;
   look.rough = saturate(m.roughness * (1. + .14 * mottle.x) - .05 * exp(-crease.x * 7.) * s1);
+  // Moist skin: the film breaks over the relief and gathers in patches.
+  look.film = .8;
+  look.wet = m.wet * saturate(.75 + .7 * mottle.x + .4 * speck.x);
   look.sheen = vec3f(.045, .032, .028);
   stain(&look, smoothstep(.45, .8, r.wear + .25 * mottle.x));
   return look;

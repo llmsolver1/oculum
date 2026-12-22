@@ -10,7 +10,7 @@ fn detail(r: Rest, m: Material) -> Look {
   let s2 = seen(f * .6, r.px);
   look.albedo = m.albedo * (1. + .08 * broad.x + .08 * band.x * s1 + .07 * fibre.x * s2);
   look.albedo = mix(look.albedo, m.accent, gaps(bundle, .3, .8) * .5 * s1);
-  let web = flow(r.p / 2.1 + broad.yzw * .3, r.px / 2.1);
+  let web = mixed(flow(r.p / 2.1 + broad.yzw * .12, r.px / 2.1), flow(r.p / 3.3 + 2.9, r.px / 3.3), .6);
   look.albedo = mix(look.albedo, vec3f(.62, .14, .10), line(web, .045 * saturate(broad.x * 2. + .4), r.px / 2.1) * .4 * seen(1.2, r.px));
   look.slope = bundle.yzw * .07 * s1 + fibre.yzw * .03 * s2 + band.yzw * .02 * s1;
   look.film = .7;

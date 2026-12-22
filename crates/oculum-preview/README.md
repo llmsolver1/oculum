@@ -16,6 +16,7 @@ oculum-preview shaders DIR                                      every shader mod
 | Option | Meaning |
 |---|---|
 | `--yaw DEG --pitch DEG --zoom LOG` | Orbit, as in the app |
+| `--pan-x F --pan-y F` | Move the picture, in fractions of its height |
 | `--label KEY` | Mark a label |
 | `--exposure STOPS` | Brightness |
 | `--samples N` | Average N pictures, as the app does at rest |

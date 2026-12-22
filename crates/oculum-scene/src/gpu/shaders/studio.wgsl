@@ -36,16 +36,29 @@ fn box(d: vec3f, toward: vec3f, half: vec2f, turn: f32, edge: f32) -> f32 {
   let middle = 1. - .35 * saturate(dot(p / half, p / half) * .5);
   return (1. - smoothstep(-edge, edge, out)) * middle;
 }
+// The small round lamps of a theatre light. They add little light but a glint on every wet bump.
+const LAMPS = array<vec3f, 7>(
+  vec3f(.35, .80, .75), vec3f(.92, .25, .80), vec3f(.55, -.10, 1.), vec3f(-.25, .42, 1.),
+  vec3f(-.70, -.15, .90), vec3f(.10, -.55, .90), vec3f(.95, -.35, .35));
+fn lamps(d: vec3f) -> f32 {
+  var sum = 0.;
+  for (var i = 0; i < 7; i++) {
+    let c = dot(d, normalize(LAMPS[i]));
+    sum += smoothstep(.99855, .99930, c);
+  }
+  return sum;
+}
 // x right, y up, z towards the camera.
 fn studio(d: vec3f) -> vec3f {
   let up = d.y * .5 + .5;
-  var c = mix(vec3f(.040, .032, .032), vec3f(.17, .185, .21), smoothstep(.15, 1., up));
+  var c = mix(vec3f(.034, .027, .027), vec3f(.13, .142, .165), smoothstep(.15, 1., up));
   c += vec3f(.07, .07, .075) * exp(-square(d.y * 3.5)) * smoothstep(-.4, .8, d.z);
-  c += vec3f(3.4, 3.3, 3.1) * box(d, vec3f(.15, 1., .30), vec2f(.46, .26), .1, .04);       // ceiling
+  c += vec3f(2.3, 2.24, 2.12) * box(d, vec3f(.15, 1., .30), vec2f(.46, .26), .1, .04);       // ceiling
   c += vec3f(6.4, 6.1, 5.6) * box(d, vec3f(-.95, .35, .62), vec2f(.085, .62), -.12, .02);   // left strip
   c += vec3f(1.05, 1.25, 1.55) * box(d, vec3f(1., .12, .42), vec2f(.26, .55), .08, .06);   // right, cool
   c += vec3f(6.0, 6.3, 6.8) * box(d, vec3f(-.72, .42, -.85), vec2f(.12, .80), .15, .04);   // rim left
   c += vec3f(5.2, 5.6, 6.4) * box(d, vec3f(.85, .30, -.75), vec2f(.10, .75), -.15, .04);   // rim right
+  c += vec3f(13., 12.8, 12.4) * lamps(d);
   c += vec3f(.24, .21, .20) * box(d, vec3f(.1, -1., .35), vec2f(.9, .7), 0., .3);          // floor
   return c;
 }

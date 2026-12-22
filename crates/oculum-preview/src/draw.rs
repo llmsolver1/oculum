@@ -40,12 +40,18 @@ impl Studio {
         while gpu.feed(&self.queue, scene, 4 << 20) < 1. {}
         gpu
     }
-    /// Draws one picture, averaging `samples` of them when more than one.
+    /// Draws one picture, averaging `samples` of them when more than one. With 0, `view.sample`
+    /// is passed on as it is.
     pub fn draw(&self, scene: &SceneGpu, frame: &Frame, view: &View, samples: u32) -> (Vec<u8>, Option<IdMap>) {
         let mut out = None;
         let mut compile = std::time::Duration::ZERO;
         let start = std::time::Instant::now();
-        for sample in if samples > 1 { 1..samples + 1 } else { 0..1 } {
+        let turns = match samples {
+            0 => view.sample..view.sample + 1,
+            1 => 0..1,
+            n => 1..n + 1,
+        };
+        for sample in turns {
             let view = View { sample, ..view.clone() };
             let waiting = std::time::Instant::now();
             let mut job = loop {
@@ -108,4 +114,97 @@ pub fn save(path: &str, width: u32, height: u32, rgba: &[u8]) {
     png.set_depth(png::BitDepth::Eight);
     png.write_header().expect("header").write_image_data(rgba).expect("pixels");
     eprintln!("wrote {path}");
+}
+
+/// These need a Vulkan driver: `cargo test -p oculum-preview -- --ignored --test-threads=1`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenes;
+    use oculum_scene::gpu::{Quality, Slice};
+
+    fn view(script: &oculum_scene::Script, step: usize) -> View {
+        View { width: 240, height: 180, camera: script.steps[step].camera, ids: true, ..Default::default() }
+    }
+    /// Largest and mean difference of two pictures, in 8-bit steps.
+    fn difference(a: &[u8], b: &[u8]) -> (u8, f32) {
+        assert_eq!(a.len(), b.len());
+        let d: Vec<u8> = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).collect();
+        (*d.iter().max().unwrap(), d.iter().map(|&v| v as f32).sum::<f32>() / d.len() as f32)
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn drawing_in_slices_gives_the_same_picture() {
+        let (scene, script) = scenes::bend();
+        let studio = Studio::new();
+        // The second step has a see-through part, which must blend once per pixel.
+        for (step, quality) in [(1, Quality::DESKTOP), (0, Quality::LIGHT)] {
+            let whole = View { quality, ..view(&script, step) };
+            let sliced = View { slice: Some(Slice { triangles: 900, pixels: 9_000 }), ..whole.clone() };
+            let gpu = studio.upload(&scene, &whole);
+            let frame = script.frame(&scene, step, 2., None);
+            let (a, ids) = studio.draw(&gpu, &frame, &whole, 1);
+            let (b, sliced_ids) = studio.draw(&gpu, &frame, &sliced, 1);
+            let (worst, mean) = difference(&a, &b);
+            assert!(worst <= 2 && mean < 0.05, "step {step}: worst {worst}, mean {mean}");
+            assert_eq!(ids, sliced_ids);
+            assert!(a.chunks(4).any(|p| p[0] > 90), "the picture is not empty");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn a_still_picture_settles_and_a_change_starts_again() {
+        let (scene, script) = scenes::bend();
+        let studio = Studio::new();
+        let view = view(&script, 0);
+        let gpu = studio.upload(&scene, &view);
+        let still = script.frame(&scene, 0, 2., None);
+        let (few, _) = studio.draw(&gpu, &still, &view, 8);
+        let (more, _) = studio.draw(&gpu, &still, &view, 16);
+        assert!(difference(&few, &more).1 < 1., "8 and 16 samples nearly agree");
+        // Asking to add to the average of another pose must not mix the two.
+        let moved = script.frame(&scene, 0, 0.5, None);
+        let (fresh, _) = studio.draw(&gpu, &moved, &view, 1);
+        let (_, _) = studio.draw(&gpu, &still, &view, 4);
+        let (asked, _) = studio.draw(&gpu, &moved, &View { sample: 5, ..view.clone() }, 0);
+        assert!(difference(&fresh, &asked).0 <= 2);
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn a_new_job_stops_the_old_one_and_keeps_its_picture() {
+        let (scene, script) = scenes::bend();
+        let studio = Studio::new();
+        let view = View { slice: Some(Slice { triangles: 2_000, pixels: 20_000 }), ..view(&script, 0) };
+        let gpu = studio.upload(&scene, &view);
+        let frame = |t| script.frame(&scene, 0, t, None);
+        let (first, _) = studio.draw(&gpu, &frame(0.), &view, 1);
+        let mut old = studio.renderer.begin(&studio.dev, &gpu, &frame(1.), &view).expect("ready");
+        old.step(&studio.dev, &studio.queue);
+        let mut new = studio.renderer.begin(&studio.dev, &gpu, &frame(0.), &view).expect("ready");
+        assert!(old.step(&studio.dev, &studio.queue).stopped);
+        while !new.step(&studio.dev, &studio.queue).finished() {}
+        assert!(difference(&first, &studio.read(new.output())).0 <= 2, "nothing of the stopped job is left");
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn labels_point_at_their_own_part() {
+        let (scene, script) = scenes::tissue();
+        let studio = Studio::new();
+        let view = view(&script, 0);
+        let gpu = studio.upload(&scene, &view);
+        let frame = script.frame(&scene, 0, 0., None);
+        let (_, ids) = studio.draw(&gpu, &frame, &view, 1);
+        let ids = ids.expect("asked for");
+        let spots = ids.spots(&[]);
+        assert_eq!(spots.len(), 2);
+        for s in &spots {
+            assert_eq!(ids.pick(s.anchor[0], s.anchor[1], 0).unwrap().label, s.label);
+            assert_eq!(frame.label[s.part], s.label);
+        }
+        assert_eq!(scene.parts[spots[0].part].key, "muscle-1");
+    }
 }
