@@ -30,6 +30,29 @@ fn preview(s: &AppState) -> Canvas {
     render_blur_preview(&s.caches.optics_snellen, &s.optics_eval())
 }
 
+/// MATH-14: the grid grew and shrank with the field of view, so one square was 0.75° or 4.5° wide
+/// and a scotoma covered another part of it at every setting.
+#[test]
+fn a_square_of_the_grid_is_one_degree_at_every_field_of_view() {
+    let size = 2 * SCENE_W;
+    let base = render_scene_base(VisionScene::Amsler);
+    // A row through the middle of a line of squares, clear of the lettering.
+    let y = size / 2 + size * 85 / 100 / 40;
+    let dark: Vec<usize> = (0..size).filter(|x| base[4 * (y * size + x)] < 110).collect();
+    let (first, last) = (dark[0] as f32, dark[dark.len() - 1] as f32);
+    let degrees = (last - first) / size as f32 * 2.0 * VisionScene::Amsler.half_width_deg();
+    assert!((degrees - 20.0).abs() < 0.15, "20 squares span {degrees}°");
+    // The shader turns a point of the window into degrees first, and only then into the picture.
+    let shader = include_str!("../vision.wgsl");
+    assert!(shader.contains("var deg = (in.uv - 0.5) * 2.0 * rune_param(0u);"));
+    assert!(shader.contains("let at = deg / (2.0 * rune_param(1u)) + 0.5;"));
+    // Every picture is seen whole when it is chosen.
+    for scene in VisionScene::ALL {
+        let fov = scene.default_fov() as f32;
+        assert!((1.0..=1.5).contains(&(fov / scene.half_width_deg())), "{}", scene.label());
+    }
+}
+
 /// MATH-6: at 24.5 mm the badge said myopic and the diagram "FOCUS ON RETINA · EMMETROPIC".
 #[test]
 fn ray_diagram_and_badge_give_one_verdict() {
@@ -60,4 +83,62 @@ fn blur_preview_keeps_growing_with_defocus() {
     let variance = |r: f64| (r * r + r) / 3.0;
     let disc = (100.0 * CHART_PX_PER_ARCMIN).powi(2) / 16.0;
     assert!((variance(r) + variance(0.75 * r) - disc).abs() < 0.05 * disc);
+}
+
+/// Colour of a field point in a panel of the flash view.
+fn flash_pixel(cv: &Canvas, mechanism: &str, panel: usize, x_deg: f32, y_deg: f32) -> [u8; 3] {
+    let scale = (PANEL_W - 6.0) / (2.0 * flash_half_width(mechanism));
+    let x = (PANEL_X[panel] + PANEL_W * 0.5 + x_deg * scale) * 2.0;
+    let y = (PANEL_TOP + PANEL_H * 0.5 - y_deg * scale) * 2.0;
+    let i = ((y as i32 * cv.w + x as i32) * 4) as usize;
+    [cv.px[i], cv.px[i + 1], cv.px[i + 2]]
+}
+
+/// MATH-12: the aura was a straight edge that slowed down and never recovered behind.
+#[test]
+fn the_flash_view_shows_the_engine_s_aura() {
+    let mech = oculum_core::flash_mechanisms().iter().position(|m| m.id == "cortical-csd").unwrap();
+    let dark = |t: f32, panel: usize, x: f32| {
+        let p = flash_pixel(&render_flash_view(mech, t), "cortical-csd", panel, x, 9.0);
+        u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) < 330
+    };
+    // Leading dark point on the right side, in half-degree steps.
+    let edge = |t: f32| {
+        let cv = render_flash_view(mech, t);
+        (0..110).map(|i| 1.0 + i as f32 * 0.5).filter(|&x| {
+            let p = flash_pixel(&cv, "cortical-csd", 0, x, 9.0);
+            u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) < 330
+        }).fold(0.0_f32, f32::max)
+    };
+    let [a, b, c] = [0.30, 0.42, 0.54].map(edge);
+    assert!(b - a > 2.0 && c - b > 1.5 * (b - a), "the border accelerates: {a} {b} {c}");
+    for panel in [0, 1] {
+        assert!(dark(0.45, panel, 11.0) && !dark(0.45, panel, -11.0), "same half in both eyes");
+    }
+    assert!(!dark(0.95, 0, 11.0) && !dark(0.95, 0, 40.0), "vision returns");
+}
+
+#[test]
+fn the_flash_view_shows_the_engine_s_spasm_in_one_eye() {
+    let at = |t: f32, panel| {
+        let p = flash_pixel(&render_flash_view(0, t), "vasospasm", panel, 7.5, 3.6);
+        u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])
+    };
+    assert!(at(0.4, 0) < 200 && at(0.0, 0) > 500 && at(0.4, 1) > 500);
+}
+
+#[test]
+#[ignore = "writes images for a look by eye"]
+fn dump_optics() {
+    for (mech, info) in oculum_core::flash_mechanisms().iter().enumerate() {
+        for t in [0.1, 0.35, 0.6, 0.9] {
+            dump(&format!("flash-{}-{:.0}", info.id, t * 100.0), &render_flash_view(mech, t));
+            dump(&format!("circuit-{}-{:.0}", info.id, t * 100.0), &render_flash_circuit(mech, t));
+        }
+    }
+    for (name, mm, acc) in [("emmetrope", 24.0, 0.0), ("myope", 25.3, 0.0), ("hyperope", 22.6, 0.0), ("near", 24.0, 1.0)] {
+        let s = eye(mm, acc);
+        dump(&format!("optics-{name}"), &render_optics_diagram(&s.optics_trace(), &s.optics_eval()));
+        dump(&format!("blur-{name}"), &preview(&s));
+    }
 }

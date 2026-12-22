@@ -22,9 +22,9 @@ fn phase_text(mech: usize, t: f32) -> (&'static str, &'static str) {
     let t = t.clamp(0.0, 1.0);
     match mech {
         0 => {
-            if t < 0.18 {
+            if t < 0.08 {
                 ("1 · Trigger — branch artery constricts", "Blood flow to a patch of inner retina falls. The vessel narrows first, before any visual symptom is generated.")
-            } else if t < 0.62 {
+            } else if t < 0.55 {
                 ("2 · Peak — retinal cells fire spontaneously", "Ischaemic ganglion cells depolarise in bursts and send a positive shimmer signal down the optic nerve. A dark negative patch sits at the centre of the firing zone.")
             } else if t < 0.86 {
                 ("3 · Signal travels the visual pathway", "The burst leaves the eye through the optic nerve, crosses at the chiasm, relays in the LGN and reaches V1. Because it comes from one eye, the experience is monocular.")

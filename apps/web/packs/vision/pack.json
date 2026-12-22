@@ -8,7 +8,8 @@
     {
       "files": [
         "pack.json",
-        "text/en.json"
+        "text/en.json",
+        "SOURCES.md"
       ],
       "spdx": "MIT",
       "attribution": "OCULUM authors"
@@ -164,7 +165,8 @@
         "@vision.vasospasm.caveats.0",
         "@vision.vasospasm.caveats.1",
         "@vision.vasospasm.caveats.2",
-        "@vision.vasospasm.caveats.3"
+        "@vision.vasospasm.caveats.3",
+        "@vision.vasospasm.caveats.4"
       ],
       "next_tests": [
         "@vision.vasospasm.next_tests.0",

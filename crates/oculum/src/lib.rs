@@ -713,7 +713,7 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
         .child(para("Ray-traced mode is optional and deliberately heavy: the procedural eye shader switches to more steps, SDF soft shadows and extra glossy environment reflections. It is a heavier real-time mode, not a progressive accumulator; if it is slow on your GPU, turn it off any time with R or the top-bar toggle. It never turns itself on.", 10.6, PANEL_TEXT))
         .child(section("EVIDENCE & LIMITS"))
         .child(bullet("Not a medical device, not a diagnosis, not medical advice. The case is a patient narrative without raw imaging, fields, CSF or hospital records.", GOLD))
-        .child(bullet("Anatomy is procedural and population-average, not patient-specific. Visual-field defects and percentages are illustrative model output — the ~7.7% right-eye model loss is calibrated near the patient's subjective ~7% estimate.", GOLD))
+        .child(bullet("Anatomy is procedural and population-average, not patient-specific. Visual-field defects and percentages are illustrative model output — the ~8% right-eye model loss is calibrated near the patient's subjective ~7% estimate.", GOLD))
         .child(bullet("Retinal vasospasm, embolic / thrombophilic disease, VZV vasculopathy, Susac syndrome, outer retinopathy (AZOOR / MEWDS), post-infectious immune injury and mitochondrial disease are hypotheses with gaps, not conclusions — the monocular episodes' mechanism is undetermined until tested.", GOLD))
         .child(bullet("Seek emergency care for sudden vision loss, half-field loss, facial droop/weakness/speech trouble, vision loss with fever/severe headache/neck stiffness, known VZV meningitis with new eye symptoms, or new flashes/floaters/curtain.", RED))
         .child(section("TECHNOLOGY"))
@@ -977,7 +977,7 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     }
     if s.mode == Mode::Flashes {
         if s.flash_playing {
-            let next = s.flash_t + dt as f32 * 0.115;
+            let next = s.flash_t + dt as f32 / raster::FLASH_SECONDS as f32;
             s.flash_t = if next >= 1.0 { 0.0 } else { next };
             s.flash_dirty = true;
             tx.wake_after(Duration::from_millis(55));

@@ -29,6 +29,7 @@ mod library;
 mod menu;
 mod micro;
 mod zoom;
+pub(crate) use zoom::calm;
 mod muscles;
 mod notes;
 mod offline;

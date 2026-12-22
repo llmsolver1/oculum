@@ -146,6 +146,16 @@ pub struct SectorDefect {
     pub label: Option<&'static str>,
 }
 
+impl SectorDefect {
+    /// Angle covered, counter-clockwise from `start_deg`: 360 for a whole disc.
+    pub fn span_deg(&self) -> f64 {
+        match (self.end_deg - self.start_deg).rem_euclid(360.0) {
+            0.0 => 360.0,
+            span => span,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
@@ -238,8 +248,6 @@ pub struct AuraDynamics {
     /// The field radius follows cortical magnification — see `field::aura_border_radius_deg`.
     pub cortical_speed_mm_per_min: f64,
     pub max_radius_deg: f64,
-    pub border_width_deg: f64,
-    pub duration_min: Option<f64>,
     pub macular_sparing_deg: Option<f64>,
 }
 
@@ -260,8 +268,11 @@ pub struct FieldModel {
     pub aura: Option<AuraDynamics>,
     /// Global metamorphopsia amount 0..1 (grid wobble).
     pub distortion: f64,
-    /// Optional global vitreous floaters (count seeded); 0..1.
+    /// Vitreous floaters, 0..1. They drift; a scotoma never does.
     pub floaters: f64,
+    /// Real seconds that drive shimmer and floaters. They never depend on the episode clock or its
+    /// speed. At 0 the pattern stands still: the calm version, and the one the metrics use.
+    pub shimmer_sec: f64,
 }
 
 impl FieldModel {
@@ -281,6 +292,7 @@ impl FieldModel {
             aura: None,
             distortion: 0.0,
             floaters: 0.0,
+            shimmer_sec: 0.0,
         }
     }
 }
@@ -436,129 +448,4 @@ pub struct TimeModel {
     /// Model units advanced per real second while playing.
     pub play_speed: f64,
     pub label: &'static str,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VesselId {
-    SuperiorTemporal,
-    InferiorTemporal,
-    SuperiorNasal,
-    InferiorNasal,
-    CentralRetinal,
-    Choroidal,
-}
-
-impl VesselId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            VesselId::SuperiorTemporal => "superior-temporal",
-            VesselId::InferiorTemporal => "inferior-temporal",
-            VesselId::SuperiorNasal => "superior-nasal",
-            VesselId::InferiorNasal => "inferior-nasal",
-            VesselId::CentralRetinal => "central-retinal",
-            VesselId::Choroidal => "choroidal",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParticleSpecies {
-    Virus,
-    Immune,
-    Bacteria,
-    Energy,
-}
-
-impl ParticleSpecies {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            ParticleSpecies::Virus => "virus",
-            ParticleSpecies::Immune => "immune",
-            ParticleSpecies::Bacteria => "bacteria",
-            ParticleSpecies::Energy => "energy",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParticleRegion {
-    Vitreous,
-    Retina,
-    Vessel,
-    Cortex,
-}
-
-impl ParticleRegion {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            ParticleRegion::Vitreous => "vitreous",
-            ParticleRegion::Retina => "retina",
-            ParticleRegion::Vessel => "vessel",
-            ParticleRegion::Cortex => "cortex",
-        }
-    }
-}
-
-/// Retinal / mechanism overlay requested by a scenario frame for the 3D atlas.
-#[derive(Clone, Debug, PartialEq)]
-pub enum OverlaySpec {
-    RetinalPat {
-        eye: MonocularEye,
-        x: f64,
-        y: f64,
-        rx_deg: f64,
-        ry_deg: f64,
-        color: &'static str,
-        intensity: f64,
-        pulse: bool,
-    },
-    VesselSpasm {
-        eye: MonocularEye,
-        vessel: VesselId,
-        intensity: f64,
-    },
-    VesselOcclusion {
-        eye: MonocularEye,
-        vessel: VesselId,
-        intensity: f64,
-    },
-    Particles {
-        species: ParticleSpecies,
-        region: ParticleRegion,
-        count: u16,
-        color: &'static str,
-        intensity: f64,
-    },
-    CorticalWave {
-        side: Side,
-        radius: f64,
-        intensity: f64,
-        mode: AuraMode,
-    },
-    Haze {
-        density: f64,
-    },
-    Shimmer {
-        eye: MonocularEye,
-        x: f64,
-        y: f64,
-        rx_deg: f64,
-        ry_deg: f64,
-        color: &'static str,
-        intensity: f64,
-    },
-}
-
-impl OverlaySpec {
-    pub const fn kind_str(&self) -> &'static str {
-        match self {
-            OverlaySpec::RetinalPat { .. } => "retinal-pat",
-            OverlaySpec::VesselSpasm { .. } => "vessel-spasm",
-            OverlaySpec::VesselOcclusion { .. } => "vessel-occlusion",
-            OverlaySpec::Particles { .. } => "particles",
-            OverlaySpec::CorticalWave { .. } => "cortical-wave",
-            OverlaySpec::Haze { .. } => "haze",
-            OverlaySpec::Shimmer { .. } => "shimmer",
-        }
-    }
 }

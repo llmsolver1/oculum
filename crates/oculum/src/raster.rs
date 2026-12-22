@@ -3,7 +3,8 @@
 
 use oculum_optics::{FocusSide, OpticsEvaluation, RayTraceResult, RefractionClass, SurfaceName};
 use oculum_vision::{
-    Eye, FieldModel, MonocularEye, evaluate_eye, evaluate_field, sample_field_bounds,
+    AuraMode, CorticalMark, Eye, FieldModel, MonocularEye, ScenarioFrame, ScenarioFrameOptions, ScenarioId,
+    evaluate_eye, evaluate_field, frame_for_scenario, sample_field_bounds,
 };
 use rune::Pixels;
 
@@ -1088,11 +1089,6 @@ fn c8(r: u8, g: u8, b: u8) -> Rgb {
     Rgb(f32::from(r), f32::from(g), f32::from(b))
 }
 
-fn ease(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Point at fraction `u` (0..1) along a polyline (by arc length).
 fn poly_at(pts: &[(f32, f32)], u: f32) -> (f32, f32) {
     let mut total = 0.0;
@@ -1125,7 +1121,7 @@ fn poly_line(cv: &mut Canvas, pts: &[(f32, f32)], c: Rgb, width: f32, a: f32) {
 /// false signal in the retina; cortical spreading depression starts in V1 itself and sends
 /// nothing from the eye; an occipital TIA silences V1 so normal input finds no cortex.
 /// Output is a 600x272 logical canvas rendered at 2x.
-pub fn render_flash_circuit(pixels: &Pixels, mech: usize, t: f32) {
+pub fn render_flash_circuit(mech: usize, t: f32) -> Canvas {
     let w = FLASH_W as i32;
     let h = FLASH_H as i32;
     let mut cv = Canvas::new_scaled(FLASH_W, FLASH_H, [11, 16, 24], 2);
@@ -1145,15 +1141,12 @@ pub fn render_flash_circuit(pixels: &Pixels, mech: usize, t: f32) {
 
     // Envelope (0..1) of the abnormal signal over the phase.
     let env = match info.id {
-        "vasospasm" => {
-            if t < 0.18 { ease(t / 0.18) * 0.25 } else if t < 0.62 { 1.0 } else { 1.0 - ease((t - 0.62) / 0.38) }
-        }
+        "vasospasm" => oculum_vision::vasospasm_envelope(f64::from(t), 1.0) as f32,
         "vitreoretinal" => {
             // Brief mechanical burst (traction pulls, photoreceptors fire for ~0.1-0.3 s).
             let k = (t * 3.0).fract();
             if k < 0.12 { 1.0 } else { (1.0 - (k - 0.12) / 0.2).clamp(0.0, 1.0) }
         }
-        "cortical-csd" => ease((t / 0.08).clamp(0.0, 1.0)) * (1.0 - ease(((t - 0.85) / 0.15).clamp(0.0, 1.0))),
         _ => 1.0,
     };
 
@@ -1249,17 +1242,26 @@ pub fn render_flash_circuit(pixels: &Pixels, mech: usize, t: f32) {
             cv.line(v.0 - 14.0, v.1 + 14.0, v.0 + 14.0, v.1 - 14.0, c8(255, 120, 100), 2.4, 0.9);
         }
         if affected_l && csd {
-            // Spreading depression: wave of depolarisation (bright scintillating front) followed
-            // by suppressed cortex, travelling ~3 mm/min from the occipital pole forward.
-            let wr = 4.0 + 30.0 * ease(t);
-            cv.circle(v.0 + 30.0 - wr, v.1, wr * 0.9, c8(34, 24, 44), 0.55 * env);
-            for k in 0..40 {
-                let a = k as f32 / 40.0 * std::f32::consts::TAU;
-                let zig = if k % 2 == 0 { 2.5 } else { -2.5 };
-                let x = v.0 + 30.0 - wr + (wr + zig) * a.cos();
-                let y = v.1 + (wr + zig) * a.sin() * 0.9;
-                if (x - v.0).hypot(y - v.1) < 35.0 {
-                    cv.glow(x, y, 5.0, gold, 2.2, 0.8 * env);
+            // Spreading depression: a bright front followed by silent cortex that recovers in turn.
+            // Both edges come from the field engine, on 83 mm of cortex drawn across the disc.
+            let wave: Option<CorticalMark> = flash_frame(info.id, t).and_then(|f| f.cortex);
+            let px = |mm: f64| (64.0 * mm / 83.0) as f32;
+            let front = wave.map_or(0.0, |w| px(w.front_mm));
+            let recovered = front - px(oculum_vision::AURA_RECOVERY_LAG_MIN * oculum_vision::AURA_SPEED_MM_PER_MIN);
+            let start = px(oculum_vision::cortical_mm(3.0));
+            for k in 0..70 {
+                let x = -34.0 + k as f32;
+                let along = 34.0 - x;
+                let half = (34.0_f32 * 34.0 - x * x).max(0.0).sqrt();
+                if along > start && along < front && along > recovered {
+                    cv.line(v.0 + x, v.1 - half, v.0 + x, v.1 + half, c8(34, 24, 44), 1.0, 0.6);
+                }
+            }
+            for k in 0..12 {
+                let y = -33.0 + 6.0 * k as f32;
+                let x = v.0 + 34.0 - front + if k % 2 == 0 { 2.5 } else { -2.5 };
+                if (x - v.0).hypot(y) < 33.0 {
+                    cv.glow(x, v.1 + y, 6.0, gold, 2.2, 0.85 * wave.map_or(0.0, |w| w.strength as f32));
                 }
             }
         }
@@ -1279,7 +1281,7 @@ pub fn render_flash_circuit(pixels: &Pixels, mech: usize, t: f32) {
     // Second route (TIA): the other eye's fibres for the same half-field.
     let mut route2: Vec<(f32, f32)> = Vec::new();
     let mut src = (0.0, 0.0);
-    let mut caption = "";
+    let caption;
     match info.id {
         "vasospasm" => {
             // OD nasal hemiretina (ischaemic sector) -> crosses -> left LGN layers 1/4/6 -> left V1.
@@ -1293,7 +1295,8 @@ pub fn render_flash_circuit(pixels: &Pixels, mech: usize, t: f32) {
             // -> brief flash in the TEMPORAL visual field (where PVD photopsias are usually seen).
             src = (od.0 + (er - 3.5) * 1.15_f32.cos(), od.1 + (er - 3.5) * 1.15_f32.sin());
             route = vec![src, od_out, (150.0, 116.0), chiasm, tract_l, lgn_l];
-            route.extend_from_slice(&rad_l_direct);
+            // The arc is drawn in the upper field: inferior retina, so Meyer's loop.
+            route.extend_from_slice(&rad_l_meyer);
             caption = "TRACTION ON OD NASAL PERIPHERAL RETINA -> CROSSES -> LEFT V1 -> FLASH IN THE TEMPORAL FIELD";
         }
         "cortical-csd" => {
@@ -1372,11 +1375,41 @@ pub fn render_flash_circuit(pixels: &Pixels, mech: usize, t: f32) {
     };
     cv.text(physics, 14, h - 16, 1, dim, 0.95, 0);
     cv.text(&format!("PHASE {:02}", (t * 100.0) as i32), w - 12, 26, 1, dim, 0.95, 2);
-    cv.write_to(pixels);
+    cv
 }
 
-/// First-person visual-field perception for each flash mechanism: OD and OS panels side by side.
-pub fn render_flash_view(pixels: &Pixels, mech: usize, t: f32) {
+/// Real seconds the Flashes tab takes for one pass.
+pub const FLASH_SECONDS: f64 = 8.7;
+
+/// The field engine's version of a flash mechanism at phase `t`, in otherwise normal fields.
+/// `None` for vitreoretinal traction, which has no field model.
+fn flash_frame(mechanism: &str, t: f32) -> Option<ScenarioFrame> {
+    let (id, aura_mode, seconds) = match mechanism {
+        "vasospasm" => (ScenarioId::Vasospasm, AuraMode::Aura, 600.0),
+        "cortical-csd" => (ScenarioId::MigraineAura, AuraMode::Aura, 1800.0),
+        "occipital-tia" => (ScenarioId::MigraineAura, AuraMode::Tia, 1800.0),
+        _ => return None,
+    };
+    let options = ScenarioFrameOptions { aura_mode, ..Default::default() };
+    let mut frame = frame_for_scenario(id, f64::from(t) * seconds, &options);
+    // The aura scenarios carry the patient's fixed scotomas; this tab explains one mechanism alone.
+    frame.od.scotomas.clear();
+    frame.os.scotomas.clear();
+    Some(frame.with_shimmer(f64::from(t) * FLASH_SECONDS))
+}
+
+const PANEL_W: f32 = 162.0;
+const PANEL_H: f32 = 150.0;
+const PANEL_TOP: f32 = 40.0;
+const PANEL_X: [f32; 2] = [14.0, 204.0];
+
+/// Half width of the field shown for a mechanism, in degrees.
+fn flash_half_width(mechanism: &str) -> f32 {
+    if mechanism == "vasospasm" { 20.0 } else { 60.0 }
+}
+
+/// What the patient sees with each eye, OD and OS side by side.
+pub fn render_flash_view(mech: usize, t: f32) -> Canvas {
     let w = FLASH_VIEW_W as i32;
     let h = FLASH_VIEW_H as i32;
     let mut cv = Canvas::new_scaled(FLASH_VIEW_W, FLASH_VIEW_H, [11, 16, 23], 2);
@@ -1385,131 +1418,88 @@ pub fn render_flash_view(pixels: &Pixels, mech: usize, t: f32) {
     let t = t.clamp(0.0, 1.0);
     let gold = c8(255, 205, 114);
     let ink = c8(7, 10, 16);
-    let parchment = c8(231, 220, 198);
-    cv.text("WHAT THE PATIENT SEES", 14, 12, 1, c8(220, 230, 240), 0.95, 0);
-    let label_dim = c8(132, 148, 165);
-
-    let pw = 162.0_f32;
-    let ph = 150.0_f32;
-    let top = 40.0_f32;
-    let xs = [14.0_f32, 204.0_f32];
-    let labels = ["OD · RIGHT EYE", "OS · LEFT EYE"];
-    let env = match info.id {
-        "vasospasm" => {
-            if t < 0.18 {
-                ease(t / 0.18)
-            } else if t < 0.62 {
-                1.0
-            } else {
-                1.0 - ease((t - 0.62) / 0.38)
-            }
-        }
-        "cortical-csd" => {
-            ease((t / 0.10).clamp(0.0, 1.0)) * (1.0 - ease(((t - 0.82) / 0.18).clamp(0.0, 1.0)))
-        }
-        "vitreoretinal" => (1.0 - (t / 0.38).clamp(0.0, 1.0)).powf(2.0),
-        _ => 1.0,
-    };
-    for (idx, x0) in xs.iter().enumerate() {
-        let x = *x0;
-        cv.text(labels[idx], x as i32, 28, 1, label_dim, 0.95, 0);
-        cv.fill_rect(x as i32, top as i32, pw as i32, ph as i32, c8(35, 46, 60), 1.0);
-        // visible field fabric
-        let shade = if info.id == "occipital-tia" || info.id == "cortical-csd" { 1.0 } else { 1.0 };
-        cv.fill_rect(x as i32 + 3, top as i32 + 3, pw as i32 - 6, ph as i32 - 6, parchment, shade);
-        // grid
-        let cx = x + pw * 0.5;
-        let cy = top + ph * 0.5;
+    let half = flash_half_width(info.id);
+    let frame = flash_frame(info.id, t);
+    // Traction is felt as one brief arc.
+    let arc = if info.id == "vitreoretinal" { (1.0 - (t / 0.38).clamp(0.0, 1.0)).powi(2) } else { 0.0 };
+    cv.text(&format!("WHAT THE PATIENT SEES · ±{half:.0}°"), 14, 12, 1, c8(220, 230, 240), 0.95, 0);
+    let (mut lost, mut lit) = (0.0_f32, arc);
+    for (idx, x) in PANEL_X.into_iter().enumerate() {
+        let eye = [MonocularEye::OD, MonocularEye::OS][idx];
+        let label = ["OD · RIGHT EYE", "OS · LEFT EYE"][idx];
+        cv.text(label, x as i32, 28, 1, c8(132, 148, 165), 0.95, 0);
+        cv.fill_rect(x as i32, PANEL_TOP as i32, PANEL_W as i32, PANEL_H as i32, c8(74, 90, 108), 1.0);
+        cv.fill_rect(x as i32 + 3, PANEL_TOP as i32 + 3, PANEL_W as i32 - 6, PANEL_H as i32 - 6, c8(231, 220, 198), 1.0);
+        let (cx, cy) = (x + PANEL_W * 0.5, PANEL_TOP + PANEL_H * 0.5);
         for g in 1..6 {
-            let gx = x + 3.0 + (pw - 6.0) * g as f32 / 6.0;
-            cv.line(gx, top + 3.0, gx, top + ph - 3.0, c8(193, 181, 158), 1.0, 0.55);
-            let gy = top + 3.0 + (ph - 6.0) * g as f32 / 6.0;
-            cv.line(x + 3.0, gy, x + pw - 3.0, gy, c8(193, 181, 158), 1.0, 0.55);
+            let gx = x + 3.0 + (PANEL_W - 6.0) * g as f32 / 6.0;
+            let gy = PANEL_TOP + 3.0 + (PANEL_H - 6.0) * g as f32 / 6.0;
+            cv.line(gx, PANEL_TOP + 3.0, gx, PANEL_TOP + PANEL_H - 3.0, c8(193, 181, 158), 1.0, 0.55);
+            cv.line(x + 3.0, gy, x + PANEL_W - 3.0, gy, c8(193, 181, 158), 1.0, 0.55);
         }
-        cv.line(cx, top + 3.0, cx, top + ph - 3.0, c8(96, 88, 76), 1.5, 0.8);
-        cv.line(x + 3.0, cy, x + pw - 3.0, cy, c8(96, 88, 76), 1.5, 0.8);
-        // foveal fixation cross
-        cv.line(cx - 4.0, cy, cx + 4.0, cy, c8(160, 60, 50), 1.6, 0.9);
-        cv.line(cx, cy - 4.0, cx, cy + 4.0, c8(160, 60, 50), 1.6, 0.9);
-        // physiological blind spot (temporal ~15 deg)
-        let bsx = if idx == 0 { x + pw - 24.0 } else { x + 24.0 };
-        cv.circle(bsx, cy, 5.5, ink, 0.78);
+        cv.line(cx, PANEL_TOP + 3.0, cx, PANEL_TOP + PANEL_H - 3.0, c8(96, 88, 76), 1.5, 0.8);
+        cv.line(x + 3.0, cy, x + PANEL_W - 3.0, cy, c8(96, 88, 76), 1.5, 0.8);
 
-        match info.id {
-            "vasospasm" | "vitreoretinal" => {
-                // monocular OD only
-                if idx == 0 && env > 0.02 {
-                    if info.id == "vasospasm" {
-                        // shimmering patch in a mid-peripheral sector, with negative centre
-                        let sx = x + pw * 0.66;
-                        let sy = top + ph * 0.36;
-                        cv.glow(sx, sy, 36.0 + 4.0 * env.sin(), gold, 1.8, 0.55 * env);
-                        cv.circle(sx, sy, 15.0, ink, 0.48 * env);
-                        // scintillating border
-                        for k in 0..18 {
-                            let a = k as f32 / 18.0 * std::f32::consts::TAU;
-                            let rr = 18.0 + 5.0 * ((k as f32 * 1.9 + t * 12.0).sin());
-                            cv.glow(sx + rr * a.cos(), sy + rr * a.sin(), 5.5, c8(255, 242, 205), 2.2, 0.95 * env);
-                        }
-                        cv.text("SHIMMER", (x + 8.0) as i32, (top + ph - 14.0) as i32, 1, c8(140, 96, 32), 0.9 * env, 0);
-                    } else {
-                        // brief peripheral arc flash
-                        let fx = x + pw * 0.84;
-                        let fy = top + ph * 0.34;
-                        for k in 0..7 {
-                            let a0 = -0.6 + k as f32 * 0.2;
-                            let r0 = 10.0 + (k as f32 % 2.0) * 5.0;
-                            cv.line(fx - r0 * a0.cos(), fy - r0 * a0.sin(), fx - r0 * (a0 + 0.12).cos(), fy - r0 * (a0 + 0.12).sin(), c8(255, 240, 195), 2.2, env);
-                        }
-                        cv.glow(fx - 12.0, fy, 28.0, gold, 2.0, 0.75 * env);
-                        cv.text("BRIEF ARC", (x + 8.0) as i32, (top + ph - 14.0) as i32, 1, c8(140, 96, 32), 0.9 * env, 0);
-                    }
-                }
+        // The field itself, sampled every second logical pixel and interpolated.
+        let normal = FieldModel::empty("normal", eye, 2026.0);
+        let model = frame.as_ref().map_or(&normal, |f| if idx == 0 { &f.od } else { &f.os });
+        let seconds = frame.as_ref().map_or(0.0, |f| f.t);
+        let deg = f64::from(2.0 * half / (PANEL_W - 6.0));
+        let (nx, ny) = (((PANEL_W - 6.0) / 2.0) as usize + 1, ((PANEL_H - 6.0) / 2.0) as usize + 1);
+        let grid: Vec<(f32, f32)> = (0..nx * ny)
+            .map(|i| {
+                let px = f64::from(x + 3.0 - cx) + 2.0 * (i % nx) as f64;
+                let py = f64::from(cy - PANEL_TOP - 3.0) - 2.0 * (i / nx) as f64;
+                let s = evaluate_field(model, px * deg, py * deg, seconds);
+                (s.transmission as f32, s.glow as f32)
+            })
+            .collect();
+        for py in 0..(ny - 1) * 4 {
+            for px in 0..(nx - 1) * 4 {
+                let (gx, gy) = ((px as f32 + 0.5) / 4.0, (py as f32 + 0.5) / 4.0);
+                let (i, fx, fy) = (gy as usize * nx + gx as usize, gx.fract(), gy.fract());
+                let mix = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                let (seen, glow) = mix(mix(grid[i], grid[i + 1], fx), mix(grid[i + nx], grid[i + nx + 1], fx), fy);
+                let (dx, dy) = ((x as i32 + 3) * 2 + px as i32, (PANEL_TOP as i32 + 3) * 2 + py as i32);
+                cv.blend(dx, dy, ink, 0.92 * (1.0 - seen));
+                cv.blend(dx, dy, c8(255, 236, 176), (0.75 * glow).min(0.95));
             }
-            "cortical-csd" | "occipital-tia" => {
-                // homonymous right-hemifield loss: right half of each panel (x > cx)
-                let right_x0 = cx + 1.0;
-                let right_w = (x + pw - 3.0 - right_x0).max(1.0);
-                if info.id == "occipital-tia" {
-                    cv.fill_rect(right_x0 as i32, (top + 3.0) as i32, right_w as i32, (ph - 6.0) as i32, ink, 0.84);
-                    cv.text("FIELD LOST", (right_x0 + 4.0) as i32, (cy + 22.0) as i32, 1, c8(255, 170, 150), 0.9, 0);
-                } else if env > 0.02 {
-                    let frac = (0.18 + 0.80 * ease(t)).min(1.0);
-                    let cut = cx + right_w * frac;
-                    cv.fill_rect(right_x0 as i32, (top + 3.0) as i32, (cut - right_x0).max(0.0) as i32, (ph - 6.0) as i32, ink, 0.72 * env);
-                    // scintillating zig-zag border near the advancing edge
-                    let mut yy = top + 5.0;
-                    let mut flip = 1.0;
-                    while yy < top + ph - 6.0 {
-                        let x1 = cut + 4.0 * flip;
-                        let y1 = (yy + 6.0).min(top + ph - 4.0);
-                        cv.line(cut, yy, x1, y1.min(top + ph - 4.0), gold, 2.2, 0.95 * env);
-                        cv.glow(x1, y1, 6.0, gold, 2.0, 0.65 * env);
-                        yy += 6.0;
-                        flip = -flip;
-                    }
-                }
-            }
-            _ => {}
         }
-        // frame outline
-        cv.fill_rect(x as i32, top as i32, pw as i32, 1, c8(74, 90, 108), 0.9);
-        cv.fill_rect(x as i32, (top + ph - 1.0) as i32, pw as i32, 1, c8(74, 90, 108), 0.9);
-        cv.fill_rect(x as i32, top as i32, 1, ph as i32, c8(74, 90, 108), 0.9);
-        cv.fill_rect((x + pw - 1.0) as i32, top as i32, 1, ph as i32, c8(74, 90, 108), 0.9);
+        let blind = oculum_vision::blind_spot_for(eye);
+        for (i, &(seen, glow)) in grid.iter().enumerate() {
+            let px = f64::from(x + 3.0 - cx) + 2.0 * (i % nx) as f64;
+            let py = f64::from(cy - PANEL_TOP - 3.0) - 2.0 * (i / nx) as f64;
+            if (px * deg - blind.x).hypot(py * deg - blind.y) > 6.0 {
+                lost = lost.max(1.0 - seen);
+            }
+            lit = lit.max(glow);
+        }
+        cv.line(cx - 4.0, cy, cx + 4.0, cy, c8(200, 70, 58), 1.6, 0.9);
+        cv.line(cx, cy - 4.0, cx, cy + 4.0, c8(200, 70, 58), 1.6, 0.9);
+        if idx == 0 && arc > 0.02 {
+            let (fx, fy) = (x + PANEL_W * 0.84, PANEL_TOP + PANEL_H * 0.34);
+            for k in 0..7 {
+                let a0 = -0.6 + k as f32 * 0.2;
+                let r0 = 10.0 + (k as f32 % 2.0) * 5.0;
+                let a1 = a0 + 0.12;
+                cv.line(fx - r0 * a0.cos(), fy - r0 * a0.sin(), fx - r0 * a1.cos(), fy - r0 * a1.sin(), c8(255, 240, 195), 2.2, arc);
+            }
+            cv.glow(fx - 12.0, fy, 28.0, gold, 2.0, 0.75 * arc);
+        }
     }
+    let phase = |on: &str, off: &str| if lost > 0.1 || lit > 0.1 { on.to_string() } else { off.to_string() };
     let footer = match info.id {
-        "vasospasm" => format!("MONOCULAR · POSITIVE SHIMMER · {}", if env < 0.08 { "RESOLVED" } else { "ACTIVE" }),
+        "vasospasm" if t > 0.86 => "ONE EYE · A TINY DOT MAY REMAIN".to_string(),
+        "vasospasm" => format!("ONE EYE · SHIMMER AROUND A DARK PATCH · {}", phase("ACTIVE", "NOT YET")),
+        "cortical-csd" => format!("BOTH EYES · RIGHT HALF · {}", phase("SPREADING", "CLEAR")),
+        "vitreoretinal" => format!("ONE EYE · ARC AT THE EDGE · {}", phase("BRIEF", "GONE")),
+        _ => "BOTH EYES · RIGHT HALF MISSING · NO SHIMMER".to_string(),
+    };
+    cv.text(&footer, 14, h - 16, 1, c8(170, 184, 200), 0.95, 0);
+    cv.fill_rect(14, h - 6, w - 28, 2, c8(35, 47, 61), 1.0);
+    cv.fill_rect(14, h - 6, ((w - 28) as f32 * t) as i32, 2, c8(6, 150, 215), 1.0);
+    cv
+}
 
 #[cfg(test)]
 mod tests;
-        "cortical-csd" => format!("HOMONYMOUS · RIGHT FIELD · WAVE {}", if env < 0.05 { "RESOLVED" } else { "MARCHING" }),
-        "vitreoretinal" => format!("MONOCULAR · PERIPHERAL ARC · {}", if env < 0.08 { "GONE" } else { "BRIEF" }),
-        _ => "HOMONYMOUS · NEGATIVE · NO SHIMMER".to_string(),
-    };
-    cv.text(&footer, 14, h - 16, 1, c8(170, 184, 200), 0.95, 0);
-    // phase progress strip along bottom
-    cv.fill_rect(14, h - 6, (w - 28) as i32, 2, c8(35, 47, 61), 1.0);
-    cv.fill_rect(14, h - 6, ((w - 28) as f32 * t) as i32, 2, c8(6, 150, 215), 1.0);
-    cv.write_to(pixels);
-}
