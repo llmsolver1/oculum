@@ -3,7 +3,7 @@ use crate::field::Field;
 use oculum_scene::math::v3;
 use std::{fs, path::PathBuf};
 
-fn dir() -> PathBuf {
+pub fn dir() -> PathBuf {
     let d = std::env::var_os("OCULUM_BAKE_CACHE").map_or_else(|| std::env::temp_dir().join("oculum-bake"), PathBuf::from);
     fs::create_dir_all(&d).expect("cache folder");
     d
@@ -25,4 +25,18 @@ pub fn field(name: &str, make: impl FnOnce() -> Field) -> Field {
     fs::write(&path, bytes).expect("write cache");
     println!("  made {name} in {:.1} s", t.elapsed().as_secs_f32());
     f
+}
+
+/// A few numbers, for example an alignment.
+pub fn numbers<const N: usize>(name: &str, make: impl FnOnce() -> [f32; N]) -> [f32; N] {
+    let path = dir().join(format!("{name}.txt"));
+    let read = fs::read_to_string(&path).ok().and_then(|t| {
+        let v: Vec<f32> = t.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        v.try_into().ok()
+    });
+    read.unwrap_or_else(|| {
+        let v = make();
+        fs::write(&path, v.map(|v| v.to_string()).join(" ")).expect("write cache");
+        v
+    })
 }

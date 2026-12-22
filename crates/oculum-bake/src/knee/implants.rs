@@ -30,6 +30,8 @@ pub struct Implants {
     pub half_width: f32,
     /// Femoral frame Z over the lowest point of the dish in full extension.
     pub contact_z: [f32; 2],
+    /// Height and depth of the cam in the femoral frame.
+    pub cam: [f32; 2],
     /// Least bone around the keel in mm.
     pub keel_cover: f32,
 }
@@ -94,17 +96,24 @@ impl Implants {
         let inner = move |q: V3| poly(&bone, q.y, q.z);
         // In front of the post, which stands over the middle of the tray.
         let gap_front = (za + zp) * 0.5 + 9.5;
+        // The cam lies high at the back, so that in flexion it comes down behind the post.
+        let centre_y = round - (FEMORAL_METAL + CEMENT);
+        let (cam_y, cam_z) = (centre_y + 5., zp + 3.);
         // Space between the condyles for the post, open behind.
-        let notch = move |q: V3| smax(q.x.abs() - (BOX_HALF - 1.6), q.z - gap_front, 5.).max(q.y - BOX_HEIGHT + 1.6);
-        let box_out = move |q: V3| (q.x.abs() - BOX_HALF).max(q.z - gap_front - 2.).max(q.y - BOX_HEIGHT).max(-q.y - 14.);
+        let notch = move |q: V3| smax(q.x.abs() - (BOX_HALF - 1.6), q.z - gap_front, 5.).max((q.y - BOX_HEIGHT + 1.6).min((q.y - cam_y - 9.).max(q.z - cam_z - 6.)));
+        let box_out = move |q: V3| {
+            let main = (q.z - gap_front - 2.).max(q.y - BOX_HEIGHT);
+            let pocket = (q.z - cam_z - 7.5).max(q.y - cam_y - 6.5);
+            (q.x.abs() - BOX_HALF).max(main.min(pocket)).max(-q.y - 14.)
+        };
         let b = Bounds::new(v3(-half_width, -13., zp - 12.), v3(half_width, 43., za + 9.));
         let fz = move |q: V3| {
             let metal = shape(q).max(-(inner(q) - CEMENT));
             let house = shape(q).max(box_out(q)).max(-q.y - 6.);
             // Cam bar across the back of the box: the post meets it as the knee bends.
             let cam = {
-                let (y, z) = (q.y - 6.5, q.z - (zp + 4.5));
-                smax(y.hypot(z) - 5., q.x.abs() - BOX_HALF, 0.3)
+                let (y, z) = (q.y - cam_y, q.z - cam_z);
+                smax(y.hypot(z) - 4.5, q.x.abs() - BOX_HALF, 0.3)
             };
             let peg = |x: f32| {
                 let r = (q.x - x).hypot(q.z - (zp + za) * 0.5 - 7.);
@@ -212,8 +221,8 @@ impl Implants {
         let patella_cement = Solid::rod(v3(2.5, 0., -CEMENT), v3(2.5, 0., 0.), 15.9, 0.3);
         let keel_hole = Solid::new(tb, move |q| keel(q, 1.2).max(q.y - 1.));
         let holes = Solid::rod(v3(2.5, 8.5, -1.), v3(2.5, 8.5, 6.2), 3., 0.2).or(Solid::rod(v3(2.5, -8.5, -1.), v3(2.5, -8.5, 6.2), 3., 0.2));
-        let box_cut = Solid::new(Bounds::new(v3(-12., -15., zp - 20.), v3(12., BOX_HEIGHT + 1., gap_front + 3.)), move |q| {
-            box_out(v3(q.x, q.y - 0.6, q.z - 0.6)) - 0.4
+        let box_cut = Solid::new(Bounds::new(v3(-12., -15., zp - 20.), v3(12., cam_y + 8., gap_front + 3.)), move |q| {
+            box_out(q) - 0.8
         });
         Implants {
             femoral,
@@ -230,6 +239,7 @@ impl Implants {
             gap,
             half_width,
             contact_z: [(za + zp) * 0.5, dish_z],
+            cam: [cam_y, cam_z],
             keel_cover,
         }
     }

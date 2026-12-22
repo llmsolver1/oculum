@@ -67,7 +67,7 @@ pub fn reach(scene: &Scene, part: usize) -> Reach {
     let mut weight = vec![0u64; scene.joints.len()];
     let size = part.max - part.min;
     let bytes = &scene.vertices[part.first_vertex as usize * VERTEX_BYTES..][..part.vertices as usize * VERTEX_BYTES];
-    for v in bytes.chunks_exact(VERTEX_BYTES) {
+    for v in bytes.as_chunks::<VERTEX_BYTES>().0 {
         let at = |o: usize| u16::from_le_bytes([v[o], v[o + 1]]) as f32 / 65535.;
         let p = part.min + v3(size.x * at(0), size.y * at(2), size.z * at(4));
         for k in 0..4 {

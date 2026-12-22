@@ -29,7 +29,8 @@ oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png [options]
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step, WxH each
 oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
 oculum-preview materials OUT.png [options]
-options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples N --phone --slices --ids";
+oculum-preview shaders DIR                                           every shader module as text
+options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --slices --ids --times --warp DEG";
 
     struct Args {
         plain: Vec<String>,
@@ -41,7 +42,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             let mut args = std::env::args().skip(1).peekable();
             while let Some(a) = args.next() {
                 match a.strip_prefix("--") {
-                    Some(flag @ ("phone" | "slices" | "ids")) => {
+                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times")) => {
                         named.insert(flag.to_string(), String::new());
                     }
                     Some(key) => {
@@ -72,13 +73,13 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
         }
         Ok((scene, script))
     }
-    fn view(args: &Args, script: &Script, step: usize, (width, height): (u32, u32)) -> Result<View, String> {
+    fn view(args: &Args, script: &Script, step: usize) -> Result<View, String> {
         let s = &script.steps[step];
         let camera = s.camera.orbit(
             args.number("yaw", 0.)?.to_radians(),
             args.number("pitch", 0.)?.to_radians(),
             args.number("zoom", 0.)?,
-            [0.; 2],
+            [args.number("pan-x", 0.)?, args.number("pan-y", 0.)?],
         );
         let highlight = match args.named.get("label") {
             Some(key) => {
@@ -87,12 +88,14 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             None => 0,
         };
         Ok(View {
-            width,
-            height,
             camera,
             highlight,
             exposure: args.number("exposure", 0.)?,
-            quality: if args.named.contains_key("phone") { Quality::PHONE } else { Quality::DESKTOP },
+            quality: match (args.named.contains_key("phone"), args.named.contains_key("light")) {
+                (_, true) => Quality::LIGHT,
+                (true, _) => Quality::PHONE,
+                _ => Quality::DESKTOP,
+            },
             slice: args.named.contains_key("slices").then_some(Slice { triangles: 60_000, pixels: 160_000 }),
             ids: args.named.contains_key("ids"),
             ..Default::default()
@@ -111,13 +114,24 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
         let single = |scene: &Scene, script: &Script, name: &str, time: &str, wh: &str, out: &str| {
             let i = step(script, name)?;
             let time: f32 = if time == "still" { script.steps[i].still } else { time.parse().map_err(|_| "bad time")? };
-            let view = view(&args, script, i, size(wh)?)?;
+            let (width, height) = size(wh)?;
+            let view = view(&args, script, i)?;
             let studio = draw::Studio::new();
             let gpu = studio.upload(scene, &view);
-            let start = std::time::Instant::now();
-            let (pixels, ids) = studio.draw(&gpu, &script.frame(scene, i, time, None), &view, samples);
-            eprintln!("drawn in {:.2} s, {} triangles", start.elapsed().as_secs_f32(), scene.indices.len() / 3);
-            draw::save(out, view.width, view.height, &pixels);
+            let canvas = studio.canvas(width, height);
+            let ids = studio.draw(&gpu, &script.frame(scene, i, time, None), &view, &canvas, samples);
+            let turn = args.number("warp", 0.)?.to_radians();
+            let pixels = match turn {
+                0. => studio.read(canvas.color()),
+                _ => studio.warp(&canvas, &view.camera.orbit(turn, turn * 0.5, 0., [0.; 2])),
+            };
+            eprintln!("{} triangles", scene.indices.len() / 3);
+            draw::save(out, width, height, &pixels);
+            if args.named.contains_key("times") {
+                for (piece, ms) in studio.times.borrow().iter() {
+                    println!("{ms:9.1} ms  {:<15}{:>9} px {:>8} tri", piece.pass, piece.pixels, piece.triangles);
+                }
+            }
             for spot in ids.map(|m| m.spots(&[])).unwrap_or_default() {
                 println!("{}: {spot:?}", script.steps[i].labels[spot.label as usize - 1].key);
             }
@@ -127,6 +141,15 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             "shot" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?)?;
                 single(&scene, &script, args.at(3)?, args.at(4)?, args.at(5)?, args.at(6)?)
+            }
+            "shaders" => {
+                let dir = args.at(1)?;
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                for (name, text) in oculum_scene::gpu::shaders::all() {
+                    let path = format!("{dir}/{}.wgsl", name.replace(' ', "-"));
+                    std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
+                }
+                Ok(())
             }
             "materials" => {
                 let (scene, script) = scenes::materials();
@@ -155,11 +178,13 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
         let rows = count.div_ceil(columns);
         let mut all = vec![0u8; (w * columns * h * rows * 4) as usize];
         let studio = draw::Studio::new();
-        let gpu = studio.upload(scene, &view(args, script, 0, (w, h))?);
+        let gpu = studio.upload(scene, &view(args, script, 0)?);
+        let canvas = studio.canvas(w, h);
         for i in 0..count {
             let still = script.steps[i as usize].still;
-            let view = view(args, script, i as usize, (w, h))?;
-            let (pixels, _) = studio.draw(&gpu, &script.frame(scene, i as usize, still, None), &view, samples);
+            let view = view(args, script, i as usize)?;
+            studio.draw(&gpu, &script.frame(scene, i as usize, still, None), &view, &canvas, samples);
+            let pixels = studio.read(canvas.color());
             let (x, y) = (i % columns * w, i / columns * h);
             for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
                 let at = (((y + row as u32) * w * columns + x) * 4) as usize;

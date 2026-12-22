@@ -1,16 +1,22 @@
 //! The scene renderer. See the crate README for how to drive it.
+mod canvas;
 pub mod ids;
 mod job;
 mod noise;
 mod pipelines;
+mod plan;
 mod pose;
+mod readback;
 pub mod shaders;
 mod stock;
 mod targets;
 mod upload;
 
+pub use canvas::Canvas;
 pub use ids::{Anchor, Hit, IdMap, Spot};
 pub use job::{IdRead, Job, Progress};
+pub use plan::Piece;
+pub use readback::TimeRead;
 pub use shaders::Counts;
 pub use upload::SceneGpu;
 
@@ -36,7 +42,9 @@ pub struct Quality {
 }
 impl Quality {
     pub const DESKTOP: Quality = Quality { scale: 1., samples: 4, shadow: 2048, bloom: true, counts: Counts::HIGH };
-    pub const PHONE: Quality = Quality { scale: 1., samples: 4, shadow: 1024, bloom: true, counts: Counts::LOW };
+    pub const PHONE: Quality = Quality { scale: 1., samples: 4, shadow: 1024, bloom: true, counts: Counts::MEDIUM };
+    /// For weak or hot devices.
+    pub const LIGHT: Quality = Quality { scale: 0.8, samples: 4, shadow: 1024, bloom: false, counts: Counts::LOW };
 }
 
 /// Limits for one `Job::step`.
@@ -50,9 +58,6 @@ pub struct Slice {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
-    /// Output size in pixels.
-    pub width: u32,
-    pub height: u32,
     /// With the user's orbit already applied.
     pub camera: Camera,
     /// Label to mark (`Frame::label` values), or 0, and how strongly, 0 to 1.
@@ -65,8 +70,9 @@ pub struct View {
     pub quality: Quality,
     /// Seconds. Moves the film grain; the pose comes from the `Frame`.
     pub time: f32,
-    /// 0 draws a new picture. While nothing changes, 1, 2, 3 … add to a finer average.
-    pub sample: u32,
+    /// Adds one more sample to the canvas's running average instead of drawing a quick picture.
+    /// The average starts over by itself when anything in the picture has changed.
+    pub refine: bool,
     /// Also make the id picture for labels and picking.
     pub ids: bool,
     /// Split the work into pieces of this size; `None` does it all in one step.
@@ -75,8 +81,6 @@ pub struct View {
 impl Default for View {
     fn default() -> Self {
         View {
-            width: 1280,
-            height: 720,
             camera: Camera::default(),
             highlight: 0,
             highlight_strength: 1.,
@@ -84,7 +88,7 @@ impl Default for View {
             background: [[0.040, 0.050, 0.064], [0.0045, 0.0060, 0.0090]],
             quality: Quality::DESKTOP,
             time: 0.,
-            sample: 0,
+            refine: false,
             ids: false,
             slice: None,
         }
@@ -97,13 +101,12 @@ pub(crate) struct Core {
     targets: RefCell<Option<Rc<targets::Targets>>>,
     /// Number of the newest job. Older jobs stop.
     job: Cell<u64>,
-    /// Which of the two output textures the newest job writes.
-    side: Cell<usize>,
-    /// The picture the running average belongs to.
-    still: RefCell<Option<(u64, Frame, View)>>,
     readbacks: RefCell<Vec<Buffer>>,
+    clock: Option<readback::Clock>,
     empty: BindGroup,
     clamp: Sampler,
+    /// Uniform of the warp.
+    warp: Buffer,
 }
 
 pub struct Renderer {
@@ -124,11 +127,16 @@ impl Renderer {
             stock,
             targets: Default::default(),
             job: Default::default(),
-            side: Default::default(),
-            still: Default::default(),
             readbacks: Default::default(),
+            clock: readback::Clock::new(dev, queue),
             empty,
             clamp: dev.create_sampler(&stock::linear(AddressMode::ClampToEdge)),
+            warp: dev.create_buffer(&BufferDescriptor {
+                label: Some("warp"),
+                size: 160,
+                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
             pipes,
         };
         Renderer { core: Rc::new(core) }
@@ -157,13 +165,29 @@ impl Renderer {
     /// Makes the buffers and starts compiling the shaders this scene needs at `quality`.
     pub fn upload(&self, dev: &Device, queue: &Queue, scene: &Scene, quality: &Quality) -> SceneGpu {
         let kinds: Vec<u32> = scene.materials.iter().map(|m| m.surface as u32).collect();
-        self.core.pipes.want(dev, &job::keys(&kinds, quality, false));
+        self.core.pipes.want(dev, &job::keys(&kinds, quality));
         SceneGpu::new(dev, queue, &self.core.pipes, scene)
     }
-    /// Plans one picture. `None` until the scene is uploaded and its shaders are compiled; call
-    /// [`Renderer::poll`] and try again. A new job ends the one before it.
-    pub fn begin(&self, dev: &Device, scene: &SceneGpu, frame: &Frame, view: &View) -> Option<Job> {
-        job::begin(&self.core, dev, scene, frame, view)
+    /// Plans one picture into `canvas`. `None` until the scene is uploaded and its shaders are
+    /// compiled; call [`Renderer::poll`] and try again. A new job ends the one before it. The
+    /// canvas changes only in the last step, so dropping a job leaves the old picture whole.
+    pub fn begin(&self, dev: &Device, scene: &SceneGpu, frame: &Frame, view: &View, canvas: &Canvas) -> Option<Job> {
+        job::begin(&self.core, dev, scene, frame, view, canvas)
+    }
+    /// Shows `canvas` as seen from `camera` in one cheap pass, while a new picture is being made.
+    /// What was hidden is filled from beside it. `to` may have any size with the shape of the
+    /// canvas and any format that is not `Srgb`, because the canvas is already encoded. `None` while
+    /// the shader compiles or before the canvas has a picture.
+    pub fn warp(
+        &self,
+        dev: &Device,
+        queue: &Queue,
+        canvas: &Canvas,
+        camera: &Camera,
+        to: &TextureView,
+        format: TextureFormat,
+    ) -> Option<()> {
+        canvas::warp(&self.core, dev, queue, canvas, camera, to, format)
     }
     /// Draws a finished picture into a canvas texture of any size. `None` while the shader for
     /// this format compiles.

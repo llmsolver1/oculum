@@ -221,6 +221,38 @@ impl Field {
         }
         self
     }
+    /// Everything not connected to the outside point `air` becomes inside. Fills hollow shells,
+    /// also where their wall is thinner than a grid cell.
+    pub fn filled(self, air: V3) -> Field {
+        // Cells this close to the surface count as wall, so the flood cannot leak through.
+        let wall = self.h * 0.9;
+        let n = self.n;
+        let g = (air - self.origin) * (1. / self.h);
+        let cell = |v: f32, n: usize| (v.round().max(0.) as usize).min(n - 1);
+        let start = self.idx(cell(g.x, n[0]), cell(g.y, n[1]), cell(g.z, n[2]));
+        assert!(self.d[start] > 0., "the starting point is inside");
+        let mut out = vec![false; self.d.len()];
+        let mut stack = vec![start];
+        while let Some(at) = stack.pop() {
+            if out[at] || self.d[at] <= wall {
+                continue;
+            }
+            out[at] = true;
+            let c = [at % n[0], at / n[0] % n[1], at / (n[0] * n[1])];
+            for (a, s) in [1, n[0], n[0] * n[1]].into_iter().enumerate() {
+                if c[a] > 0 {
+                    stack.push(at - s);
+                }
+                if c[a] + 1 < n[a] {
+                    stack.push(at + s);
+                }
+            }
+        }
+        // The flood stopped one wall in front of the surface; move the result back by that much.
+        let h = self.h;
+        let d = self.d.iter().zip(&out).map(|(&d, &o)| if o { (d - wall).max(0.02 * h) } else { -(wall - d).abs().max(0.02 * h) }).collect();
+        Field { d, ..self }.redistance().map(|_, d| d + wall)
+    }
     /// Enclosed volume in mm³.
     pub fn volume(&self) -> f32 {
         // A soft step across one voxel, so the result does not jump with the grid.
@@ -400,6 +432,11 @@ mod tests {
             worst = worst.max((t - 8.).abs());
         }
         assert!(worst < 0.45, "surface error {worst} mm");
+    }
+    #[test]
+    fn a_hollow_shell_is_filled() {
+        let f = ball(9., 0.6).map(|_, d| d.max(-d - 2.)).filled(v3(-11., -11., -11.));
+        assert!(f.at(V3::ZERO) < -5. && (f.at(v3(0., 0., 9.))).abs() < 0.5 && f.at(v3(0., 0., 11.)) > 1.);
     }
     #[test]
     fn only_the_largest_piece_remains() {

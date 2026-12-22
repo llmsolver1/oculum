@@ -25,7 +25,7 @@ pub fn materials() -> (Scene, Script) {
             let q = p - c;
             // A shallow groove and a thin rim show occlusion and light passing through.
             let body = smax(sphere(q, V3::ZERO, 14.), -capsule(q, v3(-16., -5., 9.), v3(16., -7., 13.), 2.6, 2.6), 1.5);
-            let fin = smax(ellipsoid(q, v3(9., 8., 0.), v3(9., 9., 1.7)), -sphere(q, V3::ZERO, 12.), 1.);
+            let fin = smax(ellipsoid(q, v3(9., 8., 0.), v3(9., 9., 3.2)), -sphere(q, V3::ZERO, 12.), 1.);
             smin(body, fin, 1.6)
         };
         let half = v3(20., 20., 18.);
@@ -149,8 +149,8 @@ pub fn tissue() -> (Scene, Script) {
         smax(smax(d + 0.9 * lumps(p, 3.4), -(d + 6.), 1.), -window, 2.).max(p.y.abs() - 124.6)
     };
     stage.add("subcutis", fat, &bound(&under, v3(-60., -128., -52.), v3(60., 128., 52.), 1.1));
-    let sheet = |p: V3| smax(ellipsoid(p, v3(16., 72., 16.), v3(24., 26., 12.)) - 0.8 * lumps(p, 5.), -ellipsoid(p, v3(16., 68., 14.), v3(24., 26., 12.)), 0.8);
-    stage.add("capsule", capsule_, &bound(&sheet, v3(-12., 44., 0.), v3(44., 102., 34.), 0.8));
+    let sheet = |p: V3| smax(ellipsoid(p, v3(16., 72., 16.), v3(24., 26., 12.)) - 0.8 * lumps(p, 5.), -ellipsoid(p, v3(16., 66., 13.), v3(24., 26., 12.)), 1.6);
+    stage.add("capsule", capsule_, &bound(&sheet, v3(-12., 44., 0.), v3(44., 102., 34.), 0.6));
     let hook = |p: V3| {
         let blade = block(p, v3(44., 8., 40.), v3(1.1, 9., 16.), 1.);
         let foot = block(p, v3(40.6, 8., 25.), v3(4.4, 9., 1.1), 1.);

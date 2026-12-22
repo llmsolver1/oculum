@@ -93,17 +93,7 @@ impl Tools {
         let mut pins: Vec<(&'static str, V3, V3)> = vec![];
         let (f, t, k) = (p.femur, p.tibia, p.patella);
         // First bone met when coming from `from` along `dir`.
-        let touch = |bone: &Solid, from: V3, dir: V3| -> V3 {
-            let mut q = from;
-            for _ in 0..200 {
-                let d = bone.at(q);
-                if d < 0.05 {
-                    break;
-                }
-                q = q + dir * d.max(0.05) * 0.8;
-            }
-            q
-        };
+        let touch = |bone: &Solid, from: V3, dir: V3| bone.hit(from, dir, 160.).expect("the bone is in line");
 
         // ---- distal femoral guide: lies on the front of the femur, slot on the cut plane
         let front = f.local(touch(&bones.femur, f.world(v3(0., 26., 70.)), -f.z)).z;
@@ -220,7 +210,7 @@ impl Tools {
             let belly = (q.y - 20.).hypot(q.z + 13.) - 23.;
             let back = q.z - 6.2 + 0.02 * q.y;
             let edge = belly.max(back).max(q.y - 36.);
-            let bevel = (q.x.abs() - 0.2 - 0.06 * (-belly).min(3.)).max(-10.);
+            let bevel = (q.x.abs() - 0.28 - 0.05 * (-belly).clamp(0., 3.)).max(-10.);
             edge.max(bevel)
         });
         let handle = Solid::new(Bounds::new(v3(-2.5, 26., -5.), v3(2.5, 135., 8.)), |q| {
@@ -249,10 +239,25 @@ impl Tools {
         s.insert("retractor-posterior", fork);
 
         // ---- navigation
-        let bone_pins = |bone: &Solid, fr: &Frame, a: V3, b: V3, dir: V3| {
-            let run = |l: V3| {
-                let start = fr.world(l);
+        // Middle of a bone at height `y` of a frame.
+        let core = |bone: &Solid, fr: &Frame, y: f32| -> V3 {
+            let (mut c, mut n) = (V3::ZERO, 0f32);
+            for i in -45..=45 {
+                for k in -45..=45 {
+                    let q = v3(i as f32, y, k as f32);
+                    if bone.at(fr.world(q)) < 0. {
+                        c = c + q;
+                        n += 1.;
+                    }
+                }
+            }
+            assert!(n > 20., "no bone at {y}");
+            c * (1. / n)
+        };
+        let bone_pins = |bone: &Solid, fr: &Frame, a: f32, b: f32, dir: V3| {
+            let run = |y: f32| {
                 let d = fr.dir(dir).unit();
+                let start = fr.world(core(bone, fr, y)) - d * 70.;
                 let hit = touch(bone, start, d);
                 // Through the near cortex and into the far one.
                 let mut q = hit + d * 2.;
@@ -263,11 +268,11 @@ impl Tools {
             };
             [run(a), run(b)]
         };
-        let fp = bone_pins(&bones.femur, &f, v3(46., 78., 50.), v3(46., 98., 50.), v3(-0.72, 0., -0.7));
+        let fp = bone_pins(&bones.femur, &f, 78., 98., v3(-0.72, 0., -0.7));
         let (m, o) = tracker(fp[0], fp[1], f.dir(v3(0.72, 0., 0.7)), f.y);
         s.insert("tracker-femur", m);
         s.insert("tracker-femur-balls", o);
-        let tp = bone_pins(&bones.tibia, &t, v3(40., -64., 50.), v3(40., -84., 50.), v3(-0.6, 0., -0.8));
+        let tp = bone_pins(&bones.tibia, &t, -62., -82., v3(-0.6, 0., -0.8));
         let (m, o) = tracker(tp[0], tp[1], t.dir(v3(0.6, 0., 0.8)), t.y);
         s.insert("tracker-tibia", m);
         s.insert("tracker-tibia-balls", o);

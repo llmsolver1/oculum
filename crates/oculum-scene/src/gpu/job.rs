@@ -1,24 +1,31 @@
-//! One picture as a list of bounded pieces of work.
+//! One picture being drawn, a step at a time.
+use super::canvas::{Canvas, Shot};
 use super::ids::IdMap;
 use super::pipelines::{Key, Post, Studio};
-use super::pose::{Bounds, dual_quats, fit_light, view_projection};
-use super::targets::{BLOOM, Shape, Targets};
+use super::plan::{Draw, FAINT, HIDDEN, OVERLAY, Order, Piece, SOLID, Work, cover, group_ghosts, overlaps};
+use super::pose::{Bounds, Mat4, dual_quats, fit_light, view_projection};
+use super::readback::{Readback, TimeRead};
+use super::targets::{Shape, Targets};
 use super::upload::{FRAME_BYTES, MAX_CUTS, PART_BYTES, SceneGpu};
 use super::{Core, Quality, View, ids};
-use crate::format::Surface;
-use crate::math::{V3, v3};
-use crate::script::Frame;
+use crate::math::{Rigid, V3, v3};
+use crate::script::{Frame, FrameCut};
 use std::collections::VecDeque;
-use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
 use wgpu::*;
 
-const OVERLAY: u32 = Surface::Overlay as u32;
-/// A part this solid is drawn without blending.
-const SOLID: f32 = 0.997;
-const HIDDEN: f32 = 0.004;
+pub const VIGNETTE: f32 = 0.30;
+
+/// Everything the shadow map depends on.
+#[derive(Clone, PartialEq)]
+pub struct ShadowKey {
+    scene: u64,
+    matrix: Mat4,
+    joints: Vec<Rigid>,
+    /// Part and opacity of each caster.
+    casters: Vec<(u32, f32)>,
+    cuts: Vec<FrameCut>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
@@ -33,41 +40,16 @@ impl Progress {
     }
 }
 
-type Rect = [u32; 4];
-#[derive(Clone, Debug)]
-struct Draw {
-    part: u32,
-    kind: u32,
-    material: u32,
-    index: Range<u32>,
-    vertex: i32,
-    cut: bool,
-    fading: bool,
-    /// Pixels the part may cover: x, y, width, height.
-    rect: Rect,
-    in_view: bool,
-    in_light: bool,
-    distance: f32,
-}
-#[derive(Clone, Debug)]
-enum Work {
-    Shadow { draws: Vec<Draw>, first: bool },
-    Normals { draws: Vec<Draw>, first: bool },
-    Screen { pass: Post, tile: Option<Rect>, first: bool },
-    Bloom { shrink: bool, level: usize },
-    Depth { draws: Vec<Draw>, first: bool },
-    /// Shades a tile. `whole` also draws the depth, in the same pass.
-    Main { tile: Rect, whole: bool, first: bool, last: bool },
-    Ids,
-}
-
 pub struct Job {
     core: Rc<Core>,
     targets: Rc<Targets>,
+    canvas: Canvas,
+    shot: Shot,
+    sample: u32,
     number: u64,
-    side: usize,
-    work: VecDeque<Work>,
+    work: VecDeque<(Work, Piece)>,
     total: u32,
+    shadow: Option<ShadowKey>,
     sliced: bool,
     quality: Quality,
     solid: Vec<Draw>,
@@ -78,10 +60,13 @@ pub struct Job {
     vertices: Buffer,
     indices: Buffer,
     ids: Option<IdRead>,
+    /// Names of the passes recorded so far, for the clock.
+    names: Vec<&'static str>,
+    times: Option<TimeRead>,
 }
 
-/// Pipelines for a scene with these surface kinds.
-pub fn keys(kinds: &[u32], q: &Quality, gather: bool) -> Vec<Key> {
+/// Pipelines every picture needs.
+fn common_keys(q: &Quality, gather: bool) -> Vec<Key> {
     let mut out = vec![
         Key::Shadow { holes: false },
         Key::Shadow { holes: true },
@@ -103,24 +88,31 @@ pub fn keys(kinds: &[u32], q: &Quality, gather: bool) -> Vec<Key> {
     if q.bloom {
         posts.extend([Post::ShrinkFirst, Post::Shrink, Post::Grow]);
     }
+    posts.push(Post::Distances);
     if gather {
         posts.extend([Post::Gather, Post::PresentGathered]);
     }
     out.extend(posts.into_iter().map(|p| Key::Post(p, q.counts)));
+    out
+}
+/// Every pipeline a scene with these surface kinds can need, the usual ones first.
+pub fn keys(kinds: &[u32], q: &Quality) -> Vec<Key> {
     let mut kinds = kinds.to_vec();
     kinds.sort_unstable();
     kinds.dedup();
-    for kind in kinds {
-        for cut in [false, true] {
-            for ghost in [false, true] {
-                out.push(surface(kind, cut, ghost, q));
-            }
-        }
+    let mut out = common_keys(q, false);
+    for (cut, ghost) in [(false, false), (false, true), (true, false), (true, true)] {
+        out.extend(kinds.iter().map(|&kind| surface(kind, cut, ghost, q)));
     }
+    out.extend(common_keys(q, true));
     out
 }
 fn surface(kind: u32, cut: bool, ghost: bool, q: &Quality) -> Key {
     Key::Surface { kind, cut, ghost, samples: q.samples, counts: q.counts }
+}
+
+fn color(view: &TextureView, load: LoadOp<Color>, store: StoreOp) -> Option<RenderPassColorAttachment<'_>> {
+    Some(RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load, store } })
 }
 
 /// Bases 2 and 3 cover the pixel evenly at any count.
@@ -134,68 +126,25 @@ fn halton(mut i: u32, base: u32) -> f32 {
     r
 }
 
-/// Cuts draws into groups of at most `limit` triangles, splitting large parts.
-fn batches(draws: &[Draw], limit: Option<u32>) -> Vec<Vec<Draw>> {
-    let Some(limit) = limit.map(|l| l.max(100) * 3) else {
-        return vec![draws.to_vec()];
-    };
-    let mut out = vec![vec![]];
-    let mut left = limit;
-    for d in draws {
-        let mut from = d.index.start;
-        while from < d.index.end {
-            if left == 0 {
-                out.push(vec![]);
-                left = limit;
-            }
-            let n = left.min(d.index.end - from);
-            out.last_mut().unwrap().push(Draw { index: from..from + n, ..d.clone() });
-            from += n;
-            left -= n;
-        }
-    }
-    out
-}
-fn tiles(size: [u32; 2], pixels: Option<u32>) -> Vec<Rect> {
-    let Some(pixels) = pixels else {
-        return vec![[0, 0, size[0], size[1]]];
-    };
-    let side = (pixels.max(4096) as f32).sqrt();
-    let count = size.map(|v| (v as f32 / side).ceil().max(1.) as u32);
-    let edge = |i: u32, axis: usize| size[axis] * i / count[axis];
-    (0..count[0] * count[1])
-        .map(|i| {
-            let (x, y) = (i % count[0], i / count[0]);
-            let (l, t) = (edge(x, 0), edge(y, 1));
-            [l, t, edge(x + 1, 0) - l, edge(y + 1, 1) - t]
-        })
-        .filter(|r| r[2] > 0 && r[3] > 0)
-        .collect()
-}
-fn overlaps(a: Rect, b: Rect) -> bool {
-    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
-}
-
-pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, view: &View) -> Option<Job> {
+pub fn begin(
+    core: &Rc<Core>,
+    dev: &Device,
+    scene: &SceneGpu,
+    frame: &Frame,
+    view: &View,
+    canvas: &Canvas,
+) -> Option<Job> {
     if !scene.ready() || !core.stock.borrow().ready() {
         return None;
     }
     let q = view.quality;
+    let key = (scene.id, frame.clone(), View { refine: false, ids: false, time: 0., slice: None, ..view.clone() });
+    let shape = Shape::new(canvas.size(), &q);
     // A changed picture starts a new average.
-    let key = (scene.id, frame.clone(), View { sample: 0, ids: false, time: 0., slice: None, ..view.clone() });
-    let same = core.still.borrow().as_ref() == Some(&key);
-    let sample = if same { view.sample } else { 0 };
-    let kinds: Vec<u32> = scene.parts.iter().map(|p| p.kind).collect();
-    if !core.pipes.want(dev, &keys(&kinds, &q, view.sample > 0)) {
-        return None;
-    }
-    *core.still.borrow_mut() = Some(key);
-
-    let shape = Shape::new(view, &q);
+    let sample = if view.refine { canvas.inner.next_sample(&key, shape.size) } else { 0 };
     let targets = {
         let mut slot = core.targets.borrow_mut();
         if slot.as_ref().is_none_or(|t| t.shape != shape) {
-            // The average lives in the old textures.
             *slot = Some(Rc::new(Targets::new(dev, &core.pipes, &core.stock.borrow(), shape)));
         }
         slot.clone().unwrap()
@@ -242,12 +191,14 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
             vertex: part.first_vertex,
             cut: frame.cut.get(i).is_some_and(|&c| (c as usize) < frame.cuts.len().min(MAX_CUTS)),
             fading: opacity < SOLID,
+            opacity,
+            group: 0,
             rect,
             in_view,
             in_light: true,
             distance: (closest - camera.eye).len(),
         };
-        if part.kind != OVERLAY && opacity > 0.3 {
+        if part.kind != OVERLAY && opacity >= FAINT {
             everything = everything.union(bounds);
         }
         seen_bounds.push((i as u32, bounds));
@@ -256,11 +207,18 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
     if everything.is_empty() {
         everything = Bounds { min: camera.target - v3(1., 1., 1.), max: camera.target + v3(1., 1., 1.) };
     }
+    let mut wanted = common_keys(&q, view.refine);
+    wanted.extend(solid.iter().map(|d: &Draw| surface(d.kind, d.cut, false, &q)));
+    wanted.extend(ghosts.iter().map(|d: &Draw| surface(d.kind, d.cut, true, &q)));
+    if !core.pipes.want(dev, &wanted) {
+        return None;
+    }
+
     // The key light hangs over the viewer's left shoulder and turns with the camera.
-    let key = (right * -0.55 + up * 0.72 + back * 0.62).unit();
+    let lamp = (right * -0.66 + up * 0.74 + back * 0.50).unit();
     let half_height = tan[1] * distance;
     let focus = half_height * (1. + aspect * aspect).sqrt() * 1.15;
-    let light = fit_light(key, everything, (camera.target, focus), q.shadow as f32);
+    let light = fit_light(lamp, everything, (camera.target, focus), q.shadow as f32);
     for d in solid.iter_mut().chain(&mut ghosts) {
         let b = seen_bounds.iter().find(|(p, _)| *p == d.part).unwrap().1;
         let (c, r) = (b.centre(), b.radius());
@@ -270,7 +228,7 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
     }
     // Same shader together, near parts first; see-through parts from back to front.
     solid.sort_by(|a, b| (a.kind, a.cut, a.material).cmp(&(b.kind, b.cut, b.material)).then(a.distance.total_cmp(&b.distance)));
-    ghosts.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+    group_ghosts(&mut ghosts);
 
     let texel = 2. * light.half / q.shadow as f32;
     let four = |v: V3, w: f32| [v.x, v.y, v.z, w];
@@ -281,7 +239,7 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
         four(up, tan[1]),
         four(back, near),
         [size[0], size[1], shape.output[0] as f32, shape.output[1] as f32],
-        four(key, 0.11),
+        four(lamp, 0.11),
         [1.30, 1.215, 1.09, view.exposure.exp2()],
         four(right, 0.),
         four(up, 0.),
@@ -289,7 +247,7 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
         [light.half, light.range, q.shadow as f32, texel],
         [ao_radius, size[1] * 0.25 / tan[1], 1.35, 0.],
         [view.background[0][0], view.background[0][1], view.background[0][2], 0.012],
-        [view.background[1][0], view.background[1][1], view.background[1][2], 0.30],
+        [view.background[1][0], view.background[1][1], view.background[1][2], VIGNETTE],
         [sample as f32, 0., 1. / sample.max(1) as f32, if q.bloom { 0.055 } else { 0. }],
         [0.72, 0.90, 1.0, if view.highlight > 0 { view.highlight_strength } else { 0. }],
     ];
@@ -323,14 +281,42 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
         writes.push((scene.cuts.clone(), bytemuck::cast_slice(&cuts).to_vec()));
     }
 
-    let work = plan(&solid, &ghosts, shape, view, sample);
+    let casters = solid.iter().chain(&ghosts).filter(|d| d.opacity >= FAINT && d.kind != OVERLAY && d.in_light);
+    let shadow = ShadowKey {
+        scene: scene.id,
+        matrix: light.matrix,
+        joints: frame.joints.clone(),
+        casters: casters.map(|d| (d.part, d.opacity)).collect(),
+        cuts: frame.cuts.clone(),
+    };
+    let drawn = targets.shadow_key.borrow().as_ref() == Some(&shadow);
+    let order = Order {
+        solid: &solid,
+        ghosts: &ghosts,
+        shape,
+        quality: q,
+        slice: view.slice,
+        shadow: !drawn,
+        ids: view.ids,
+        refine: view.refine,
+    };
+    let work: VecDeque<(Work, Piece)> = order
+        .work()
+        .into_iter()
+        .map(|w| {
+            let piece = order.piece(&w);
+            (w, piece)
+        })
+        .collect();
     core.job.set(core.job.get() + 1);
-    core.side.set(1 - core.side.get());
     Some(Job {
         number: core.job.get(),
-        side: core.side.get(),
+        canvas: canvas.clone(),
+        shot: Shot { key, centre: everything.centre(), radius: everything.radius() },
+        sample,
+        shadow: Some(shadow),
         total: work.len() as u32,
-        work: work.into(),
+        work,
         sliced: view.slice.is_some(),
         quality: q,
         solid,
@@ -340,99 +326,11 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
         vertices: scene.vertices.clone(),
         indices: scene.indices.clone(),
         ids: None,
+        names: vec![],
+        times: None,
         targets,
         core: core.clone(),
     })
-}
-
-/// Pixels a box may cover, and whether any of it is in the picture.
-fn cover(b: Bounds, eye: V3, [right, up, back]: [V3; 3], tan: [f32; 2], near: f32, size: [u32; 2]) -> (Rect, bool) {
-    let full = [0, 0, size[0], size[1]];
-    let (mut lo, mut hi, mut behind) = ([f32::MAX; 2], [f32::MIN; 2], 0);
-    for c in b.corners() {
-        let d = c - eye;
-        let depth = -d.dot(back);
-        if depth < near {
-            behind += 1;
-            continue;
-        }
-        let p = [d.dot(right) / (depth * tan[0]), -d.dot(up) / (depth * tan[1])];
-        for k in 0..2 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    match behind {
-        0 => {}
-        8 => return (full, false),
-        _ => return (full, true),
-    }
-    if lo[0] > 1. || lo[1] > 1. || hi[0] < -1. || hi[1] < -1. {
-        return (full, false);
-    }
-    let pixel = |v: f32, k: usize| ((v * 0.5 + 0.5) * size[k] as f32).clamp(0., size[k] as f32);
-    let (x, y) = ((pixel(lo[0], 0) - 2.).max(0.) as u32, (pixel(lo[1], 1) - 2.).max(0.) as u32);
-    let right = (pixel(hi[0], 0).ceil() as u32 + 2).min(size[0]);
-    let bottom = (pixel(hi[1], 1).ceil() as u32 + 2).min(size[1]);
-    ([x, y, right - x, bottom - y], true)
-}
-
-fn plan(solid: &[Draw], ghosts: &[Draw], shape: Shape, view: &View, sample: u32) -> Vec<Work> {
-    let q = &view.quality;
-    let triangles = view.slice.map(|s| s.triangles);
-    let pixels = view.slice.map(|s| s.pixels);
-    // A full-screen filter costs far less per pixel than lighting a surface.
-    let light_pixels = pixels.map(|p| p.saturating_mul(4));
-    let mut work = vec![];
-    let casters: Vec<Draw> =
-        solid.iter().chain(ghosts).filter(|d| d.kind != OVERLAY && d.in_light).cloned().collect();
-    let seen: Vec<Draw> = solid.iter().chain(ghosts).filter(|d| d.kind != OVERLAY && d.in_view).cloned().collect();
-    for (i, draws) in batches(&casters, triangles).into_iter().enumerate() {
-        work.push(Work::Shadow { draws, first: i == 0 });
-    }
-    for (i, draws) in batches(&seen, triangles).into_iter().enumerate() {
-        work.push(Work::Normals { draws, first: i == 0 });
-    }
-    let half = shape.size.map(|v| v.div_ceil(2));
-    let screen = |work: &mut Vec<Work>, pass, size, pixels: Option<u32>| match pixels {
-        None => work.push(Work::Screen { pass, tile: None, first: true }),
-        Some(_) => {
-            for (i, tile) in tiles(size, pixels).into_iter().enumerate() {
-                work.push(Work::Screen { pass, tile: Some(tile), first: i == 0 });
-            }
-        }
-    };
-    screen(&mut work, Post::Occlusion, half, light_pixels);
-    screen(&mut work, Post::OcclusionBlur, half, light_pixels);
-    if view.slice.is_some() {
-        let front: Vec<Draw> = solid.iter().filter(|d| d.in_view).cloned().collect();
-        for (i, draws) in batches(&front, triangles).into_iter().enumerate() {
-            work.push(Work::Depth { draws, first: i == 0 });
-        }
-    }
-    let areas = tiles(shape.size, pixels);
-    let last = areas.len() - 1;
-    for (i, tile) in areas.into_iter().enumerate() {
-        work.push(Work::Main { tile, whole: view.slice.is_none(), first: i == 0, last: i == last });
-    }
-    if q.counts.scatter {
-        screen(&mut work, Post::SoftenX, half, light_pixels);
-        screen(&mut work, Post::SoftenY, half, light_pixels);
-    }
-    if q.bloom {
-        work.extend((0..BLOOM).map(|level| Work::Bloom { shrink: true, level }));
-        work.extend((0..BLOOM - 1).rev().map(|level| Work::Bloom { shrink: false, level }));
-    }
-    if sample > 0 {
-        screen(&mut work, Post::Gather, shape.size, light_pixels);
-        screen(&mut work, Post::PresentGathered, shape.output, light_pixels);
-    } else {
-        screen(&mut work, Post::Present, shape.output, light_pixels);
-    }
-    if view.ids {
-        work.push(Work::Ids);
-    }
-    work
 }
 
 impl Job {
@@ -446,31 +344,43 @@ impl Job {
             queue.write_buffer(&buffer, 0, &bytes);
         }
         let mut encoder = dev.create_command_encoder(&Default::default());
-        while let Some(work) = self.work.pop_front() {
+        while let Some((work, _)) = self.work.pop_front() {
             self.record(dev, &mut encoder, &work);
             if self.sliced {
                 break;
             }
         }
-        queue.submit([encoder.finish()]);
         if self.work.is_empty()
-            && let Some(ids) = &self.ids
+            && let Some(clock) = &self.core.clock
         {
-            ids.start();
+            self.times = Some(clock.read(dev, &mut encoder, &self.names));
+        }
+        queue.submit([encoder.finish()]);
+        if self.work.is_empty() {
+            if let Some(ids) = &self.ids {
+                ids.read.start();
+            }
+            if let Some(times) = &self.times {
+                times.read.start();
+            }
         }
         self.progress()
     }
     pub fn progress(&self) -> Progress {
         Progress { done: self.total - self.work.len() as u32, total: self.total, stopped: false }
     }
-    /// The picture: `Rgba8Unorm`, display-encoded sRGB, opaque. Complete once the job has
-    /// finished. The texture of the job before stays untouched until the next job begins.
-    pub fn output(&self) -> &Texture {
-        &self.targets.outputs[self.side]
+    /// What is left to do, in order. The next step does the first piece, or all of them when the
+    /// view has no `slice`.
+    pub fn pieces(&self) -> impl Iterator<Item = Piece> + '_ {
+        self.work.iter().map(|(_, piece)| *piece)
     }
     /// The id picture on its way back from the GPU, once the job has finished.
     pub fn take_ids(&mut self) -> Option<IdRead> {
         if self.work.is_empty() { self.ids.take() } else { None }
+    }
+    /// GPU time of each piece, when the device was made with `Features::TIMESTAMP_QUERY`.
+    pub fn take_times(&mut self) -> Option<TimeRead> {
+        if self.work.is_empty() { self.times.take() } else { None }
     }
 
     fn pipe(&self, key: Key) -> RenderPipeline {
@@ -486,17 +396,14 @@ impl Job {
     }
     fn record(&mut self, dev: &Device, encoder: &mut CommandEncoder, work: &Work) {
         let t = self.targets.clone();
+        let core = self.core.clone();
+        let number = self.names.len() as u32;
+        self.names.push(work.name());
+        let span = |first, last| core.clock.as_ref().and_then(|c| c.mark(number, first, last));
+        let clock = || span(true, true);
         let counts = self.quality.counts;
         let samples = self.quality.samples;
         let load = |first: bool, clear: Color| if first { LoadOp::Clear(clear) } else { LoadOp::Load };
-        let color = |view, load, store| {
-            Some(RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: Operations { load, store },
-            })
-        };
         let depth = |view, load, store| {
             Some(RenderPassDepthStencilAttachment {
                 view,
@@ -506,10 +413,17 @@ impl Job {
         };
         let far = |first: bool, value: f32| if first { LoadOp::Clear(value) } else { LoadOp::Load };
         match work {
-            Work::Shadow { draws, first } => {
+            Work::Shadow { draws, first, last } => {
+                if *first {
+                    t.shadow_key.take();
+                }
+                if *last {
+                    *t.shadow_key.borrow_mut() = self.shadow.take();
+                }
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("shadow"),
                     depth_stencil_attachment: depth(&t.shadow, far(*first, 1.), StoreOp::Store),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -523,6 +437,7 @@ impl Job {
                     label: Some("normals"),
                     color_attachments: &[color(&t.half_normal, load(*first, Color::BLACK), StoreOp::Store)],
                     depth_stencil_attachment: depth(&t.half_depth, far(*first, 0.), StoreOp::Store),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -537,6 +452,7 @@ impl Job {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("depth"),
                     depth_stencil_attachment: depth(&t.depth, far(*first, 0.), StoreOp::Store),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -573,6 +489,7 @@ impl Job {
                     label: Some("main"),
                     color_attachments: &targets[..1 + counts.scatter as usize],
                     depth_stencil_attachment: depth(&t.depth, depth_load, keep),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -592,11 +509,15 @@ impl Job {
                 }
                 pass.set_pipeline(&self.pipe(Key::Backdrop { samples, soft: counts.scatter }));
                 pass.draw(0..3, 0..1);
-                for d in self.ghosts.iter().filter(here) {
-                    pass.set_pipeline(&self.pipe(Key::Depth { cut: d.cut, samples, colors }));
-                    Self::draw(&mut pass, d);
-                    pass.set_pipeline(&self.pipe(surface(d.kind, d.cut, true, &self.quality)));
-                    Self::draw(&mut pass, d);
+                for group in self.ghosts.chunk_by(|a, b| a.group == b.group) {
+                    for d in group.iter().filter(here) {
+                        pass.set_pipeline(&self.pipe(Key::Depth { cut: d.cut, samples, colors }));
+                        Self::draw(&mut pass, d);
+                    }
+                    for d in group.iter().filter(here) {
+                        pass.set_pipeline(&self.pipe(surface(d.kind, d.cut, true, &self.quality)));
+                        Self::draw(&mut pass, d);
+                    }
                 }
             }
             Work::Screen { pass: which, tile, first } => {
@@ -605,25 +526,45 @@ impl Job {
                     Post::OcclusionBlur => (&t.contact[1], &t.occlusion_blur),
                     Post::SoftenX => (&t.soft_half[0], &t.soften[0]),
                     Post::SoftenY => (&t.soft_half[1], &t.soften[1]),
-                    Post::Gather => (&t.gathered, &t.finish),
-                    Post::Present => (&t.output_views[self.side], &t.finish),
-                    Post::PresentGathered => (&t.output_views[self.side], &t.finish_gathered),
-                    Post::ShrinkFirst | Post::Shrink | Post::Grow => unreachable!("bloom has its own work"),
+                    _ => unreachable!("not a half-size filter"),
                 };
-                // The average builds on what is there.
-                let fresh = *first && *which != Post::Gather;
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("screen"),
-                    color_attachments: &[color(view, load(fresh, Color::BLACK), StoreOp::Store)],
+                    color_attachments: &[color(view, load(*first, Color::BLACK), StoreOp::Store)],
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
-                if let Some([x, y, w, h]) = *tile {
-                    pass.set_scissor_rect(x, y, w, h);
-                }
+                pass.set_scissor_rect(tile[0], tile[1], tile[2], tile[3]);
                 pass.set_pipeline(&self.pipe(Key::Post(*which, counts)));
                 pass.set_bind_group(0, &self.group, &[]);
                 pass.set_bind_group(1, group, &[]);
                 pass.draw(0..3, 0..1);
+            }
+            Work::Finish { refine } => {
+                let c = &self.canvas.inner;
+                let mut full = |which, view: &TextureView, group: &BindGroup, keep: bool, time| {
+                    let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                        label: Some("finish"),
+                        color_attachments: &[color(view, load(!keep, Color::BLACK), StoreOp::Store)],
+                        timestamp_writes: time,
+                        ..Default::default()
+                    });
+                    pass.set_pipeline(&self.pipe(Key::Post(which, counts)));
+                    pass.set_bind_group(0, &self.group, &[]);
+                    pass.set_bind_group(1, group, &[]);
+                    pass.draw(0..3, 0..1);
+                };
+                if *refine {
+                    let average = c.average(dev, t.shape.size);
+                    let group = t.finish_average(dev, &core.pipes, &average);
+                    // The first sample replaces what is there.
+                    full(Post::Gather, &average, &t.finish, self.sample > 1, span(true, false));
+                    full(Post::PresentGathered, &c.color_view, &group, false, None);
+                } else {
+                    full(Post::Present, &c.color_view, &t.finish, false, span(true, false));
+                }
+                full(Post::Distances, &c.depth_view, &t.occlusion, false, span(false, true));
+                c.done(self.shot.clone(), self.sample);
             }
             Work::Bloom { shrink, level } => {
                 let (view, group, which) = match (shrink, level) {
@@ -634,6 +575,7 @@ impl Job {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("bloom"),
                     color_attachments: &[color(view, load(true, Color::BLACK), StoreOp::Store)],
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe(Key::Post(which, counts)));
@@ -641,10 +583,16 @@ impl Job {
                 pass.set_bind_group(1, group, &[]);
                 pass.draw(0..3, 0..1);
             }
-            Work::Ids => self.record_ids(dev, encoder, &t),
+            Work::Ids => self.record_ids(dev, encoder, &t, clock()),
         }
     }
-    fn record_ids(&mut self, dev: &Device, encoder: &mut CommandEncoder, t: &Targets) {
+    fn record_ids(
+        &mut self,
+        dev: &Device,
+        encoder: &mut CommandEncoder,
+        t: &Targets,
+        timestamp_writes: Option<RenderPassTimestampWrites>,
+    ) {
         let [width, height] = t.shape.ids;
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -660,6 +608,7 @@ impl Job {
                     depth_ops: Some(Operations { load: LoadOp::Clear(0.), store: StoreOp::Discard }),
                     stencil_ops: None,
                 }),
+                timestamp_writes,
                 ..Default::default()
             });
             self.mesh(&mut pass);
@@ -672,14 +621,7 @@ impl Job {
         let size = u64::from(row * height);
         let mut pool = self.core.readbacks.borrow_mut();
         pool.retain(|b| b.size() == size);
-        let buffer = pool.pop().unwrap_or_else(|| {
-            dev.create_buffer(&BufferDescriptor {
-                label: Some("ids readback"),
-                size,
-                usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            })
-        });
+        let buffer = pool.pop().unwrap_or_else(|| Readback::make(dev, size));
         encoder.copy_texture_to_buffer(
             t.ids.as_image_copy(),
             TexelCopyBufferInfo {
@@ -688,105 +630,33 @@ impl Job {
             },
             Extent3d { width, height, depth_or_array_layers: 1 },
         );
-        self.ids = Some(IdRead { core: self.core.clone(), buffer, row, width, height, state: Default::default() });
+        self.ids = Some(IdRead { core: self.core.clone(), read: Readback::new(buffer), row, width, height });
     }
 }
-
-const PENDING: u8 = 0;
-const MAPPED: u8 = 1;
-const FAILED: u8 = 2;
 
 /// An id picture being copied back. Ask [`IdRead::get`] now and then; it never waits.
 pub struct IdRead {
     core: Rc<Core>,
-    buffer: Buffer,
+    read: Readback,
     row: u32,
     width: u32,
     height: u32,
-    state: Arc<AtomicU8>,
 }
 impl IdRead {
-    fn start(&self) {
-        let state = self.state.clone();
-        self.buffer.map_async(MapMode::Read, .., move |result| {
-            state.store(if result.is_ok() { MAPPED } else { FAILED }, Ordering::Release);
-        });
-    }
     /// `None` while the copy is on its way. Natively, poll the device to move it along.
     pub fn get(&self) -> Option<Result<IdMap, String>> {
-        match self.state.load(Ordering::Acquire) {
-            PENDING => return None,
-            FAILED => return Some(Err("the id picture could not be read back".into())),
-            _ => {}
-        }
-        let mut map = IdMap { width: self.width, height: self.height, ..Default::default() };
-        {
-            let bytes = match self.buffer.get_mapped_range(..) {
-                Ok(bytes) => bytes,
-                Err(e) => return Some(Err(format!("{e:?}"))),
-            };
+        let map = self.read.get(|bytes| {
+            let mut map = IdMap { width: self.width, height: self.height, ..Default::default() };
             for row in bytes.chunks_exact(self.row as usize) {
-                for cell in row[..self.width as usize * 8].chunks_exact(8) {
-                    map.ids.push(u32::from_le_bytes(cell[..4].try_into().unwrap()));
-                    map.depth.push(f32::from_le_bytes(cell[4..].try_into().unwrap()));
+                let (cells, _) = row[..self.width as usize * 8].as_chunks::<4>();
+                for [id, depth] in cells.as_chunks::<2>().0 {
+                    map.ids.push(u32::from_le_bytes(*id));
+                    map.depth.push(f32::from_le_bytes(*depth));
                 }
             }
-        }
-        self.buffer.unmap();
-        self.state.store(FAILED, Ordering::Release);
-        self.core.readbacks.borrow_mut().push(self.buffer.clone());
-        Some(Ok(map))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn draw(part: u32, from: u32, to: u32) -> Draw {
-        Draw {
-            part,
-            kind: 0,
-            material: 0,
-            index: from..to,
-            vertex: 0,
-            cut: false,
-            fading: false,
-            rect: [0, 0, 10, 10],
-            in_view: true,
-            in_light: true,
-            distance: 0.,
-        }
-    }
-    #[test]
-    fn batches_respect_the_limit_and_lose_nothing() {
-        let draws = [draw(0, 0, 900), draw(1, 900, 930), draw(2, 930, 4500)];
-        let out = batches(&draws, Some(200));
-        let sizes: Vec<u32> = out.iter().map(|b| b.iter().map(|d| d.index.len() as u32 / 3).sum()).collect();
-        assert!(sizes.iter().all(|&s| s <= 200), "{sizes:?}");
-        assert_eq!(sizes.iter().sum::<u32>(), 1500);
-        assert_eq!(batches(&draws, None).len(), 1);
-        assert_eq!(batches(&[], Some(200)).len(), 1, "an empty pass still clears its target");
-    }
-    #[test]
-    fn tiles_cover_every_pixel_once() {
-        for (size, pixels) in [([1920, 1080], 200_000), ([901, 1601], 50_000), ([7, 3], 10)] {
-            let t = tiles(size, Some(pixels));
-            assert_eq!(t.iter().map(|r| r[2] * r[3]).sum::<u32>(), size[0] * size[1]);
-            assert!(t.iter().all(|r| r[2] * r[3] <= pixels.max(4096) + size[0] + size[1]));
-            assert!(t.iter().enumerate().all(|(i, a)| t[..i].iter().all(|b| !overlaps(*a, *b))));
-        }
-    }
-    #[test]
-    fn a_box_knows_where_it_is_on_screen() {
-        let axes = [V3::X, V3::Y, V3::Z];
-        let at = |c: V3, r: f32| {
-            let half = v3(r, r, r);
-            cover(Bounds { min: c - half, max: c + half }, v3(0., 0., 100.), axes, [0.5, 0.5], 1., [1000, 1000])
-        };
-        let (rect, seen) = at(V3::ZERO, 5.);
-        assert!(seen && rect[0] > 420 && rect[0] < 450 && rect[2] < 160, "{rect:?}");
-        assert!(!at(v3(200., 0., 0.), 5.).1);
-        assert!(!at(v3(0., 0., 200.), 5.).1, "behind the camera");
-        assert!(at(v3(0., 0., 100.), 5.).1, "around the camera");
+            map
+        })?;
+        self.core.readbacks.borrow_mut().push(self.read.buffer.clone());
+        Some(map)
     }
 }

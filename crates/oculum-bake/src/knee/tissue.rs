@@ -165,7 +165,7 @@ fn cartilage(a: &Atlas, name: &str, bone: &Solid, labels: &[i16], wear: impl Fn(
 }
 
 /// Medial wear, as in primary osteoarthritis with varus: 1 is bare bone.
-pub fn medial_wear(centre: V3, half: V3, edge: f32) -> impl Fn(V3) -> f32 + Sync + Clone {
+pub fn medial_wear(centre: V3, half: V3, edge: f32) -> impl Fn(V3) -> f32 + Send + Sync + Clone {
     move |p: V3| {
         let d = p - centre;
         let r = v3(d.x / half.x, d.y / half.y, d.z / half.z).len();
@@ -242,7 +242,10 @@ impl Tissue {
         };
         let skin = {
             let s = on_limb(scan_skin);
-            let f = cache::field("skin-3", || Field::from_fn(region(), 1., &s).blur(1.));
+            let f = cache::field("skin-4", || Field::from_fn(region(), 1., &s).blur(1.).largest());
+            // Skin rides over the bony ridges with at least 3 mm of cover.
+            let ridge = Solid::all([bones.tibia.clone(), bones.fibula.clone(), bones.femur.clone(), bones.patella.clone()]);
+            let f = cache::field("skin-over-bone-1", || Field::from_fn(region(), 1., |p| smin(f.at(p), ridge.at(p) - 3.4, 9.)).blur(0.8));
             Solid::new(region(), move |p| f.at(p))
         };
 
@@ -391,7 +394,7 @@ impl Tissue {
         // continuous sheet.
         let (qt, pt, pat) = (bands["quadriceps-tendon"].clone(), bands["patellar-tendon"].clone(), bones.patella.clone());
         let range = qt.bounds().union(pt.bounds()).grow(3.).clip(region());
-        let sheet = cache::field("extensor-2", || Field::from_fn(range, 0.6, |p| {
+        let sheet = cache::field("extensor-3", || Field::from_fn(range, 0.6, |p| {
             let n = pat.grad(p, 1.).unit();
             let d = pat.at(p);
             // Front face of the patella only, thinning towards its edges.
@@ -418,7 +421,7 @@ impl Tissue {
                     Solid::new(b.bounds().grow(3.), move |p| b.at(p).0)
                 })).collect();
             let s = skin.clone();
-            let f = cache::field("deep-4", || {
+            let f = cache::field("deep-5", || {
                 let all = Field::from_fn(region(), 1., |p| {
                     parts.iter().filter(|s| {
                         let b = s.b.grow(14.);

@@ -52,7 +52,7 @@ pub fn rigid(name: &str) -> Tie {
 }
 
 /// The skin incision: height range, and its X at a height.
-pub const INCISION: [f32; 2] = [-52., 92.];
+pub const INCISION: [f32; 2] = [-52., 88.];
 pub fn incision_x(y: f32) -> f32 {
     -7. - 3. * smooth((y - 40.) / 50.) - 2. * smooth((-10. - y) / 40.)
 }
@@ -77,6 +77,8 @@ pub struct Rig {
     femur_metal: Solid,
     tibia_points: Vec<V3>,
     patella_points: Vec<V3>,
+    insert_points: Vec<V3>,
+    button_points: Vec<V3>,
     patella_centre: V3,
     gap: f32,
     contact_z: [f32; 2],
@@ -117,9 +119,11 @@ impl Rig {
             align,
             lateral_contact: p.femur.world(v3(-23., -9., 0.)),
             femur_native: native,
-            femur_metal: i.femoral.clone().baked(0.9),
+            femur_metal: i.femoral.clone(),
             tibia_points,
             patella_points,
+            insert_points: i.insert.dual(1.3).v,
+            button_points: i.button.dual(1.4).v,
             patella_centre,
             gap: i.gap,
             contact_z: i.contact_z,
@@ -159,8 +163,13 @@ impl Rig {
         let seat = Rigid { p: f.world(v3(0., -gap, z)), ..f.rigid() }.then_inner(t.rigid().inverse());
         Rigid::about(f.world(self.metal_centre), Quat::axis_deg(f.x, flex), V3::ZERO).then_inner(seat)
     }
+    /// The replaced knee. From about 55° the cam meets the back of the post and the femur rolls
+    /// back on the tibia.
     pub fn leg_implanted(&self, flex: f32) -> Rigid {
-        self.leg_spaced(flex, self.gap)
+        let back = 5.6 * smooth((flex - 45.) / 45.);
+        let pose = self.leg_spaced(flex, self.gap).then_inner(Rigid { p: self.plan[1].z * back, ..Rigid::ID });
+        let down = -pose.q.rotate(self.plan[1].y);
+        Rig::settle(pose, &self.insert_points, &self.femur_metal, down, 0.05)
     }
     /// The patella in its groove. `resurfaced` uses the metal femur.
     pub fn patella_tracking(&self, flex: f32, resurfaced: bool) -> Rigid {
@@ -172,8 +181,8 @@ impl Rig {
         let (m, a) = (self.axis[0], self.axis[1]);
         let from = c - m;
         let away = (from - a * from.dot(a)).unit();
-        let other = if resurfaced { &self.femur_metal } else { &self.femur_native };
-        Rig::settle(pose, &self.patella_points, other, away, 0.2)
+        let (points, other) = if resurfaced { (&self.button_points, &self.femur_metal) } else { (&self.patella_points, &self.femur_native) };
+        Rig::settle(pose, points, other, away, 0.15)
     }
     /// Turned over beside the lateral condyle, joint surface facing the surgeon.
     pub fn patella_everted(&self, flex: f32, turn: f32) -> Rigid {
@@ -181,27 +190,35 @@ impl Rig {
         let c = n.apply(self.patella_centre);
         let long = n.q.rotate(self.plan[2].y);
         let flip = Rigid::about(c, Quat::axis_deg(long, -turn), V3::ZERO);
-        let out = -self.axis[1];
+        let (out, front) = (-self.axis[1], self.plan[0].z);
+        // In a bent knee it lies beside the condyle; in a straight one, in front of it.
+        let side = smooth((flex - 20.) / 45.);
         let mut r = flip.then_inner(n);
-        r.p = r.p + out * 34. + self.plan[0].z * 2.;
-        Rig::settle(r, &self.patella_points, &self.femur_native, (out + self.plan[0].z * 0.25).unit(), 4.)
+        r.p = r.p + out * (10. + 24. * side) + front * 2.;
+        Rig::settle(r, &self.patella_points, &self.femur_native, (out * (0.12 + side) + front * (1.2 - side)).unit(), 4.)
     }
-    /// Follows the front of the bent knee, half way between thigh and leg.
-    pub fn front(&self, flex: f32) -> Rigid {
-        self.bend(flex * 0.5)
+    /// Follows the front of the bent knee: half way between thigh and leg, and gliding with the
+    /// patella where it lies under the skin.
+    pub fn front(&self, flex: f32, metal: bool) -> Rigid {
+        let (a, b) = (self.bend(flex * 0.5), self.patella_tracking(flex, metal));
+        let k = 1. - 0.2 * smooth((flex - 30.) / 40.);
+        let q = a.q.slerp(b.q, k);
+        let c = self.patella_centre;
+        Rigid { q, p: a.apply(c).lerp(b.apply(c), k) - q.rotate(c) }
     }
     /// A wound edge swung open by `open` degrees around its outer hinge.
-    pub fn flap(&self, flex: f32, medial: bool, open: f32) -> Rigid {
+    pub fn flap(&self, flex: f32, medial: bool, open: f32, metal: bool) -> Rigid {
         let s = if medial { 1. } else { -1. };
         let hinge = v3(-8. + s * 47., 14., if medial { 30. } else { 26. });
-        let k = open / 60.;
-        let swing = Rigid::about(hinge, Quat::axis_deg(V3::Y, s * open), v3(s * 13. * k, 0., -7. * k));
-        self.front(flex).then_inner(swing)
+        // The outer edge folds right over, to make room for the everted patella.
+        let (open, k) = (open * if medial { 1. } else { 1.55 }, open / 60.);
+        let swing = Rigid::about(hinge, Quat::axis_deg(V3::Y, s * open), v3(s * (if medial { 13. } else { 24. }) * k, 0., -(if medial { 7. } else { 15. }) * k));
+        self.front(flex, metal).then_inner(swing)
     }
-    pub fn sleeve(&self, flex: f32, open: f32) -> Rigid {
+    pub fn sleeve(&self, flex: f32, open: f32, metal: bool) -> Rigid {
         let k = open / 40.;
-        let swing = Rigid::about(v3(44., 14., 14.), Quat::axis_deg(V3::Y, open), v3(9. * k, 0., -6. * k));
-        self.front(flex).then_inner(swing)
+        let swing = Rigid::about(v3(46., 14., 10.), Quat::axis_deg(V3::Y, open), v3(7. * k, 0., -13. * k));
+        self.front(flex, metal).then_inner(swing)
     }
 
     // ---- weights
@@ -214,19 +231,19 @@ impl Rig {
         ([joint("femur"), joint("tibia"), 0, 0], [1. - w, w, 0., 0.])
     }
     /// Skin and fat: bend with the knee and open at the incision.
-    pub fn cover(&self, p: V3) -> Tie {
+    pub fn cover(&self, p: V3, medial: bool) -> Tie {
         let w = self.leg_share(p);
         let d = p.x - incision_x(p.y);
-        let along = smooth((p.y - INCISION[0] + 6.) / 34.) * (1. - smooth((p.y - INCISION[1] + 32.) / 36.));
+        let along = smooth((p.y - INCISION[0] + 6.) / 34.) * (1. - smooth((p.y - INCISION[1] + 34.) / 38.));
         let front = smooth((p.z + 6.) / 26.);
-        let l = along * front * (1. - smooth((d.abs() - 4.) / 46.));
-        let flap = if d >= 0. { joint("flap-medial") } else { joint("flap-lateral") };
+        let l = along * front * (1. - smooth((d.abs() - 12.) / 42.));
+        let flap = joint(if medial { "flap-medial" } else { "flap-lateral" });
         ([joint("femur"), joint("tibia"), flap, 0], [(1. - w) * (1. - l), w * (1. - l), l, 0.])
     }
     /// How firmly the extensor mechanism ties a point to the patella.
     fn patella_share(p: V3) -> f32 {
         if p.y > 42. {
-            1. - smooth((p.y - 42.) / 78.)
+            1. - smooth((p.y - 42.) / 54.)
         } else if p.y < 6. {
             1. - ((6. - p.y) / 50.).clamp(0., 1.)
         } else {
@@ -252,6 +269,17 @@ impl Rig {
         let along = smooth((p.y - ARTHROTOMY[0] + 4.) / 30.) * (1. - smooth((p.y - ARTHROTOMY[1] + 34.) / 38.));
         let l = along * (1. - smooth((d - 3.) / 38.)) * smooth((p.z + 4.) / 22.);
         ([joint("femur"), joint("tibia"), joint("sleeve-medial"), 0], [(1. - w) * (1. - l), w * (1. - l), l, 0.])
+    }
+    /// Vastus medialis gives way under the skin, about half as far as its edge.
+    pub fn vastus(&self, p: V3) -> Tie {
+        let (j, w) = self.capsule_medial(p);
+        let l = w[2] * 0.5;
+        let k = (1. - l) / (1. - w[2]).max(1e-3);
+        if w[2] > 0.98 {
+            let s = self.leg_share(p);
+            return (j, [(1. - s) * (1. - l), s * (1. - l), l, 0.]);
+        }
+        (j, [w[0] * k, w[1] * k, l, 0.])
     }
     /// A ligament from the leg (`t` = 0) to the thigh (`t` = 1).
     pub fn ligament(t: f32, from: f32, to: f32) -> Tie {
