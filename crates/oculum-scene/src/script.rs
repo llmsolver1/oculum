@@ -200,6 +200,8 @@ pub struct Frame {
     pub cuts: Vec<FrameCut>,
     /// One per part: mm travelled by its flow pattern.
     pub flow: Vec<f32>,
+    /// One per part: speed of that pattern in mm per second.
+    pub pace: Vec<f32>,
     /// Chips and droplets in the air.
     pub motes: Vec<Mote>,
     /// One per part: index into the step's labels plus one, or 0.
@@ -571,14 +573,13 @@ impl Script {
             .iter()
             .map(|p| s.labels.iter().position(|l| any(&l.parts, &p.key)).map_or(0, |i| i as u32 + 1))
             .collect();
-        let flow = scene
-            .parts
-            .iter()
-            .map(|p| s.flow.iter().find(|f| any(&f.parts, &p.key)).map_or(0., |f| sample(&f.keys, t)))
-            .collect();
+        // Over a tenth of a second, so the steps between keys do not show.
+        let pace = |f: &Flow| (sample(&f.keys, t + 0.05) - sample(&f.keys, t - 0.05)).abs() / 0.1;
+        let streams = scene.parts.iter().map(|p| s.flow.iter().find(|f| any(&f.parts, &p.key)));
+        let (flow, pace) = streams.map(|f| f.map_or((0., 0.), |f| (sample(&f.keys, t), pace(f)))).unzip();
         let motes = motes(self, scene, step, t);
         let (opacity, glass) = shares.into_iter().map(|[o, g]| (o, g)).unzip();
-        Frame { joints, opacity, glass, cut, cuts, flow, motes, label, camera }
+        Frame { joints, opacity, glass, cut, cuts, flow, pace, motes, label, camera }
     }
 }
 
@@ -655,6 +656,8 @@ mod tests {
         assert_eq!(s.problems(&scene), Vec::<String>::new());
         assert_eq!(s.frame(&scene, 1, 0.5, None).flow, [0.]);
         assert_eq!(s.frame(&scene, 1, 2.5, None).flow, [20.]);
+        assert_eq!(s.frame(&scene, 1, 0.5, None).pace, [0.]);
+        assert!((s.frame(&scene, 1, 2.5, None).pace[0] - 40. / 3.).abs() < 0.01);
         s.steps[1].flow[0].keys[2][1] = 47.;
         assert!(s.problems(&scene).iter().any(|p| p.contains("multiple of 20 mm")));
         s.steps[1].once = true;

@@ -7,7 +7,7 @@ Without a GPU, point `VK_ICD_FILENAMES` at the SwiftShader driver that ships wit
 oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png          every step at its `still` time
 oculum-preview materials OUT.png                                every material preset
-oculum-preview test  NAME STEP TIME WxH OUT.png                 built-in scenes: tissue, bone, bend, heart-parts, fluid, materials
+oculum-preview test  NAME STEP TIME WxH OUT.png                 built-in scenes: tissue, bone, bend, heart-parts, fluid, dissolve, materials
 oculum-preview cost [--phone | --light]                         cost of every material per pixel, plain plastic = 1
 oculum-preview shaders DIR                                      every shader module, to try in a browser
 ```
