@@ -1,31 +1,33 @@
-// Bundles along the fibres, separated by pale septa, with finer fibres inside each bundle.
+// Bundles along the fibres with pale gaps between them, and finer fibres inside each bundle.
 fn detail(r: Rest, m: Material) -> Look {
   var look = from_material(m);
   let f = m.feature;
   let broad = flow(r.p / 17., r.px / 17.);
   let mottle = flow(r.p / 5.5, r.px / 5.5);
-  let bundle = fibres(r, r.t, f, 12., 0.);
-  let part_ = fibres(r, r.t, f * .36, 14., 1.7);
-  let fine = fibres(r, r.t, f * .13, 14., 5.1);
+  let belly = fibres(r, r.t, f * 4.2, 40., 3.3);
+  let bundle = fibres(r, r.t, f, 60., 0.);
+  let strand = fibres(r, r.t, f * .42, 60., 1.7);
+  let fine = fibres(r, r.t, f * .14, 60., 5.1);
+  let s0 = seen(f * 3.4, r.px);
   let s1 = seen(f * .8, r.px);
-  let s2 = seen(f * .30, r.px);
+  let s2 = seen(f * .34, r.px);
   let s3 = seen(f * .12, r.px);
-  let septum = line(bundle, .085, r.px / f) * s1;
-  let groove = exp(-abs(bundle.x) * 3.2);
-  look.albedo = m.albedo * (1. + .22 * broad.x + .20 * mottle.x);
-  look.albedo = mix(look.albedo, look.albedo * vec3f(1.45, 1.9, 1.8), saturate(bundle.x * .5 + .25) * .35 * s1);
-  look.albedo *= 1. + .20 * part_.x * s2 + .16 * fine.x * s3;
-  look.albedo = mix(look.albedo, m.accent, septum * saturate(.42 + .35 * mottle.x));
+  let gap = gaps(bundle, .28, .78) * s1;
+  let slit = gaps(strand, .40, .90) * s2;
+  look.albedo = m.albedo * (1. + .24 * broad.x + .16 * mottle.x);
+  look.albedo *= 1. + .22 * belly.x * s0 + .26 * bundle.x * s1 + .24 * strand.x * s2 + .20 * fine.x * s3;
+  // Connective tissue in the gaps, thicker in some places than in others.
+  look.albedo = mix(look.albedo, m.accent, gap * saturate(.30 + .55 * mottle.x) + slit * .16);
   // A thin sheet of fascia lies over parts of the belly.
-  let sheet = smoothstep(.05, .55, broad.x + .35 * mottle.x) * .22;
+  let sheet = smoothstep(.05, .6, broad.x + .35 * mottle.x) * .13;
   look.albedo = mix(look.albedo, m.accent, sheet);
   let rise = m.relief / f;
-  look.slope = bundle.yzw * sign(bundle.x) * groove * rise * 2.6 * s1
-    + part_.yzw * rise * .55 * s2 + fine.yzw * rise * .30 * s3;
-  look.cavity = 1. - .34 * exp(-abs(bundle.x) * 7.) * s1;
-  look.film = .55;
+  look.slope = belly.yzw * rise * .9 * s0 + bundle.yzw * rise * 1.7 * s1 + strand.yzw * rise * 1.1 * s2 + fine.yzw * rise * .55 * s3;
+  look.cavity = 1. - .40 * gap - .14 * slit;
+  look.film = .62;
+  look.aniso = .45;
   look.rough = saturate(m.roughness * (1. + .15 * mottle.x));
-  look.wet = m.wet * saturate(.85 + .4 * mottle.x);
+  look.wet = m.wet * saturate(.80 + .5 * mottle.x);
   stain(&look, r.wear * (.8 + .5 * mottle.x));
   return look;
 }
