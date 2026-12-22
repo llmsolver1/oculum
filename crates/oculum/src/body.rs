@@ -40,7 +40,7 @@ mod march;
 mod menu;
 mod micro;
 mod zoom;
-pub(crate) use zoom::calm;
+pub(crate) use zoom::{calm, find_guides};
 mod muscles;
 mod notes;
 pub(crate) mod offline;
@@ -947,7 +947,7 @@ impl Body {
     /// The open view is not on the stage yet.
     fn awaits_picture(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
-        return link::waits().is_some_and(|(_, ms)| ms > 250.);
+        return !first::ready() && link::waits().is_some_and(|(_, ms)| ms > 250.);
         #[cfg(not(target_arch = "wasm32"))]
         !self.current_frame()
     }
@@ -2884,7 +2884,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 cx,
             );
             if resting {
-                if !crate::web::handheld() {
+                if !crate::web::handheld() && !crate::web::no_gpu() {
                     crate::eye::tiles::prepare();
                     crate::eye::tiles::warm(s, cx, w, h);
                 }
@@ -3043,7 +3043,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             }
             tx.instant();
         });
-    let mut root = el().key("app-root").w_full().h_full().fill(BG).child(stage);
+    let mut root = hole(el().key("app-root").w_full().h_full(), BG).child(stage);
     if s.ui.clean {
         // Clean mode: full-bleed stage only; the shell overlay provides the restore pill.
         return root;
@@ -3883,6 +3883,12 @@ thread_local! {
     /// The last search: the sheet re-renders every frame while it is open.
     static LAST_SEARCH: std::cell::RefCell<Option<(String, usize, Vec<(usize, String, String)>)>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Opens a guide at one of its steps, from anywhere.
+pub(crate) fn open_guide(s: &mut AppState, chain: usize, level: usize) {
+    show_body(s);
+    zoom::open_at(s, chain, level);
 }
 
 pub(crate) fn search_catalog(query: &str, limit: usize) -> Vec<(usize, String, String)> {

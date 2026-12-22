@@ -1,13 +1,22 @@
-//! Validates the OCULUM element shaders with naga so a broken shader fails CI instead of
-//! shipping. Rune prepends its prelude at runtime; the parts the shaders use are stubbed here.
-use std::fs;
-#[path = "../../oculum/src/picking/shader.rs"]
-mod shader;
+//! Validates every WGSL module the app compiles, so a broken shader fails CI instead of shipping.
+//!
+//! A module is put together here as the app does it. Then every `.wgsl` file under `crates` and
+//! `apps/web` has to be part of a module that was checked: a new, renamed or forgotten file fails.
+//!
+//! `oculum-wgslcheck [TEXT..]` checks only modules whose name contains one of the texts.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 #[path = "../../oculum-scene/src/gpu/shaders.rs"]
 mod scene;
+#[path = "../../oculum/src/picking/shader.rs"]
+mod shader;
 #[path = "../../oculum/src/body/zoom/sources.rs"]
 mod sources;
 
+/// What Rune puts before an element shader, as far as our shaders use it.
 const PRELUDE: &str = r#"
 struct RuneShaderIn { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> }
 fn rune_param(i: u32) -> f32 { return f32(i) * 0.0; }
@@ -18,57 +27,85 @@ fn rune_sample(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0., 1.); }
 fn rune_from_srgb(c: vec4<f32>) -> vec4<f32> { return c; }
 "#;
 
-fn main() {
-    let mut paths: Vec<String> = std::env::args().skip(1).collect();
-    if paths.is_empty() {
-        paths = vec![
-            "crates/oculum/src/eye/model.wgsl".into(),
-            "crates/oculum/src/eye/preview.wgsl".into(),
-            "crates/oculum/src/eye/resample.wgsl".into(),
-            "crates/oculum/src/cells/model.wgsl".into(),
-            "crates/oculum/src/body/model.wgsl".into(),
-            "crates/oculum/src/body/zoom/photo.wgsl".into(),
-            "crates/oculum/src/simulation.wgsl".into(),
-            "crates/oculum/src/vision.wgsl".into(),
-        ];
-        // Explore ladder chains, each checked with the shared ray marcher in front.
-        let chains = sources::sources(std::path::Path::new("apps/web/packs")).expect("read pack scenes");
-        paths.extend(chains.into_iter().map(|(_, path)| path.display().to_string()));
+/// Name and source of every module.
+fn modules() -> Vec<(String, String)> {
+    let app = |file: &str| read(&Path::new("crates/oculum/src").join(file));
+    let mut all = Vec::new();
+    let mut add = |name: &str, parts: &[&str]| all.push((name.to_owned(), parts.join("\n")));
+
+    // Element shaders, drawn by Rune.
+    let (eye, preview, cells) = (app("eye/model.wgsl"), app("eye/preview.wgsl"), app("cells/model.wgsl"));
+    let legibility = app("body/legibility.wgsl");
+    add("eye model", &[PRELUDE, &eye]);
+    add("eye preview", &[PRELUDE, &preview]);
+    add("eye resample", &[PRELUDE, &app("eye/resample.wgsl")]);
+    add("cells", &[PRELUDE, &cells]);
+    add("simulation", &[PRELUDE, &app("simulation.wgsl")]);
+    add("vision", &[PRELUDE, &app("vision.wgsl")]);
+    add("photo", &[PRELUDE, &legibility, &app("body/zoom/photo.wgsl")]);
+    // Their compute versions: tiles in the eye worker, and picking.
+    add("eye model, tiles", &[&shader::tiles(&eye, false)]);
+    add("eye preview, tiles", &[&shader::tiles(&preview, true)]);
+    add("cells, tiles", &[&shader::tiles(&cells, false)]);
+    add("eye model, picking", &[&shader::source(&eye, false)]);
+    add("cells, picking", &[&shader::source(&cells, true)]);
+
+    // The stage, in the render worker (body/gpu.rs, worker.rs, screen.rs, march.rs).
+    add("stage body", &[&legibility, &app("body/model.wgsl")]);
+    add("stage look", &[&app("body/look.wgsl")]);
+    add("stage screen", &[&app("body/screen.wgsl")]);
+    let (frame, common) = (app("body/zoom/frame.wgsl"), app("body/zoom/common.wgsl"));
+    for (key, path) in sources::sources(Path::new("apps/web/packs")).expect("read pack scenes") {
+        add(&format!("stage scene {key}"), &[&frame, &legibility, &common, &read(&path)]);
     }
-    let mut failed = false;
-    if std::env::args().len() < 2 {
-        // The mesh scene renderer composes complete modules; nothing is stubbed.
-        for (name, source) in scene::all() {
-            failed |= !valid(&format!("scene {name}"), &source);
+    // Mesh scenes, at every quality.
+    for (name, source) in scene::all() {
+        add(&format!("mesh scene {name}"), &[&source]);
+    }
+    all
+}
+
+fn main() -> ExitCode {
+    let wanted: Vec<String> = std::env::args().skip(1).collect();
+    let modules = modules();
+    let mut failed = 0;
+    let mut checked = 0;
+    for (name, source) in &modules {
+        if wanted.is_empty() || wanted.iter().any(|w| name.contains(w)) {
+            checked += 1;
+            failed += usize::from(!valid(name, source));
         }
     }
-    for path in paths {
-        let mut body = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-        let legibility = include_str!("../../oculum/src/body/legibility.wgsl");
-        if path.ends_with("body/model.wgsl") || path.ends_with("body/zoom/photo.wgsl") {
-            body = format!("{legibility}\n{body}");
-        } else if path.contains("/scenes/") || (path.contains("body/zoom/") && !path.ends_with("common.wgsl")) {
-            let core = include_str!("../../oculum/src/body/zoom/common.wgsl");
-            body = format!("{legibility}\n{core}\n{body}");
-        }
-        // Scenes are drawn off-screen by `body/march.rs`; everything else is a Rune element.
-        let head = if path.contains("/scenes/") { include_str!("../../oculum/src/body/zoom/frame.wgsl") } else { PRELUDE };
-        let mut sources = vec![format!("{head}\n{body}")];
-        if path.ends_with("eye/model.wgsl")
-            || path.ends_with("eye/preview.wgsl")
-            || path.ends_with("cells/model.wgsl")
-        {
-            sources.push(shader::tiles(&body, path.ends_with("eye/preview.wgsl")));
-        }
-        if body.contains("var<private> tissue:") {
-            sources.push(shader::source(&body, path.ends_with("cells/model.wgsl")));
-        }
-        for src in sources {
-            failed |= !valid(&path, &src);
+    let mut files = Vec::new();
+    for root in ["crates", "apps/web"] {
+        shaders(Path::new(root), &mut files);
+    }
+    for file in &files {
+        let text = read(file);
+        if !modules.iter().any(|(_, source)| source.contains(text.trim())) {
+            eprintln!("NOT CHECKED: {} is in no module. Add the module that uses it, or delete it.", file.display());
+            failed += 1;
         }
     }
-    if failed {
-        std::process::exit(1);
+    println!("{checked} of {} modules from {} files, {failed} problems", modules.len(), files.len());
+    if failed > 0 || checked == 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+/// Every shader file below `folder`, without build output.
+fn shaders(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).unwrap_or_else(|e| panic!("read {}: {e}", folder.display())) {
+        let path = entry.expect("folder entry").path();
+        if path.is_dir() {
+            if !["dist", "target"].iter().any(|skip| path.ends_with(skip)) {
+                shaders(&path, found);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "wgsl") {
+            found.push(path);
+        }
     }
 }
 
@@ -80,10 +117,16 @@ fn valid(name: &str, source: &str) -> bool {
             return false;
         }
     };
+    if module.entry_points.is_empty() {
+        eprintln!("NO ENTRY POINT in {name}");
+        return false;
+    }
+    // No optional capability: the app asks browsers for none.
     let flags = naga::valid::ValidationFlags::all();
-    match naga::valid::Validator::new(flags, naga::valid::Capabilities::all()).validate(&module) {
+    match naga::valid::Validator::new(flags, naga::valid::Capabilities::empty()).validate(&module) {
         Ok(_) => {
-            println!("WGSL OK: {name} ({})", module.entry_points[0].name);
+            let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
+            println!("WGSL OK: {name} ({})", entries.join(", "));
             true
         }
         Err(e) => {

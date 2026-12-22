@@ -1,5 +1,5 @@
 //! Pure cross-atlas search index: modes, sheets, systems, eye structures, body structures,
-//! tour steps and saved moments. Ranking is deterministic and unit-tested.
+//! guides, tour steps and saved moments. Ranking is deterministic and unit-tested.
 
 use crate::state::{AppState, Mode, tour_steps};
 use oculum_core::structures;
@@ -14,6 +14,8 @@ pub enum Hit {
     System(usize),
     EyeStructure(&'static str),
     BodyPart(usize),
+    /// A step of a guide.
+    Guide(usize, usize),
     Tour(usize),
     OpenSaved(usize),
 }
@@ -129,6 +131,11 @@ pub fn search(s: &AppState, query: &str) -> Vec<SearchHit> {
         let rank = score(&name, "", &q).unwrap_or((2, name.len()));
         ranked.push((rank, SearchHit { title: name, subtitle, hit: Hit::BodyPart(idx) }));
     }
+    // Guides, such as an operation step by step.
+    for (chain, level, title, subtitle) in crate::body::find_guides(&q) {
+        let rank = score(&title, "", &q).unwrap_or((2, title.len()));
+        ranked.push((rank, SearchHit { title, subtitle, hit: Hit::Guide(chain, level) }));
+    }
     // Eye structures.
     for st in structures().iter() {
         if let Some(rank) = score(st.name, st.id, &q) {
@@ -200,6 +207,10 @@ pub fn activate(s: &mut AppState, hit: Hit) -> bool {
             crate::body::shell_open_part(s, idx);
             true
         }
+        Hit::Guide(chain, level) => {
+            crate::body::open_guide(s, chain, level);
+            true
+        }
         Hit::Tour(step) => {
             crate::body::open_eye(s);
             s.start_tour();
@@ -237,6 +248,21 @@ mod tests {
         // Deterministic ordering.
         let again = search(&s, "heart");
         assert_eq!(hits, again);
+    }
+
+    #[test]
+    fn a_guide_is_found_by_its_subject_and_by_its_steps() {
+        let mut s = AppState::new();
+        for query in ["knee replacement", "Knee operation", "replacement knee"] {
+            let hits = search(&s, query);
+            assert!(matches!(hits.first().map(|h| &h.hit), Some(Hit::Guide(_, 0))), "{query}: {hits:?}");
+        }
+        let hits = search(&s, "tibial resection");
+        let Some(step) = hits.iter().find(|h| matches!(h.hit, Hit::Guide(..))) else { panic!("{hits:?}") };
+        assert!(step.title.contains("tibial") && step.subtitle.contains("Knee"), "{step:?}");
+        s.body.active = false;
+        assert!(activate(&mut s, step.hit.clone()));
+        assert!(s.body.active);
     }
 
     #[test]

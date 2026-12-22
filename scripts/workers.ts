@@ -5,6 +5,7 @@
 //   bun scripts/workers.ts --device none|software|disguised
 //        the real worker and a small film: without WebGPU, with a software GPU, and with a
 //        software GPU that claims to be a real one, which has to give up during a drag
+//        [--film DIR]  then the same for the knee guide, with a film made by `oculum-preview film`
 //
 // The page, its UI and the message protocol are real. The render worker is simulated: it draws
 // plain colours on the page's stage after a set time, so every ordering and every failure can be
@@ -13,7 +14,9 @@
 // screencast, never a DOM node: Rune updates that tree before the canvas.
 //
 // CHROME and PLAYWRIGHT_CORE override the browser and the driver. OCULUM_HARDWARE=1 uses a
-// real GPU. Writes report.json and screenshots; exits non-zero when a check fails.
+// real GPU. Without it the simulated runs have no GPU at all: the interface is then drawn on the
+// CPU, because Chrome's software GPU can take seconds for one frame of it. Writes report.json and
+// screenshots; exits non-zero when a check fails.
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -25,6 +28,7 @@ const { values: opt } = parseArgs({ options: {
   only: { type: 'string' },
   real: { type: 'boolean', default: false },
   device: { type: 'string' },
+  film: { type: 'string' },
 } });
 const simulated = !opt.real && !opt.device;
 const home = process.env.HOME;
@@ -32,7 +36,8 @@ const { chromium } = await import(process.env.PLAYWRIGHT_CORE ??
   `${home}/.bun/install/cache/playwright-core@1.66.0@@@1/index.mjs`);
 const executablePath = process.env.CHROME ??
   `${home}/.cache/puppeteer/chrome/linux-159.0.8154.107/chrome-linux64/chrome`;
-const software = process.env.OCULUM_HARDWARE === '1' ? [] : opt.device === 'none' ? ['--disable-features=WebGPU', '--disable-gpu'] : [
+const bare = opt.device === 'none' || simulated && process.env.OCULUM_HARDWARE !== '1';
+const software = process.env.OCULUM_HARDWARE === '1' ? [] : bare ? ['--disable-features=WebGPU', '--disable-gpu'] : [
   '--enable-unsafe-swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
   '--use-angle=vulkan', '--ignore-gpu-blocklist',
 ];
@@ -250,7 +255,7 @@ const differ = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.ab
 type Session = Awaited<ReturnType<typeof open>>;
 async function open(setup: Partial<Setup> = {}, real = false, calm = false, before?: (page: any) => Promise<void>) {
   const browser = await chromium.launch({ executablePath, headless: true, args: [
-    '--no-sandbox', '--disable-dev-shm-usage', ...(opt.device === 'none' ? [] : ['--enable-unsafe-webgpu']), '--disable-gpu-watchdog',
+    '--no-sandbox', '--disable-dev-shm-usage', ...(bare ? [] : ['--enable-unsafe-webgpu']), '--disable-gpu-watchdog',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...software,
   ] });
   const page = await browser.newPage({ viewport: { width: W, height: H }, serviceWorkers: 'block', reducedMotion: calm ? 'reduce' : 'no-preference' });
@@ -351,8 +356,7 @@ await scenario('round-trip', { sceneMs: 2500 }, async s => {
   await s.page.mouse.move(420, 260); await s.page.mouse.down(); await s.page.mouse.move(470, 270, { steps: 3 }); await s.page.mouse.up();
   await sleep(120);
   await s.press('Illustrated guide');
-  await sleep(300);
-  check((await s.log()).at(-1)!.what === 'hide' || (await s.log()).some(e => e.what === 'hide'), 'the worker draws on behind the diagram');
+  await s.until('the worker to rest behind the diagram', async () => (await s.log()).some(e => e.what === 'hide'));
   const from = await s.now();
   await s.press(/^(Back|Close|Kidney)/);
   await s.until('a scene picture after coming back', async () => (await s.drawn(from, 'March')).length, 8_000);
@@ -433,7 +437,7 @@ await scenario('never-blank', { sceneMs: 6000, bodyMs: 700, compileMs: 1500 }, a
   await s.revealed(); await sleep(900);
   await s.record(true);
   for (const name of ['Urinary', 'Left kidney', 'Renal cortex']) { await s.press(name); await sleep(1300); }
-  for (let i = 0; i < 3; i++) { await s.press(/^Back/); await sleep(1100); }
+  for (const name of ['Back', 'Back', 'Whole body']) { await s.press(name); await sleep(1100); }
   await s.record(false);
   const dark = s.frames.filter(f => Math.max(...mean(f, STAGE)) < 24);
   check(s.frames.length > 10, `only ${s.frames.length} frames`);
@@ -502,7 +506,10 @@ await scenario('gives-up', { fail: { how: 'fatal', times: 2, kind: 'March' } }, 
   await s.until('a picture after Retry', async () => (await s.drawn(from, 'March')).length, 4_000);
   check(await s.button('Retry').count() === 0, 'Retry is still shown');
 }, true);
-await scenario('mesh-missing', { fail: { how: 'view', times: 1, kind: 'Body' } }, async s => {
+await scenario('mesh-missing', {}, async s => {
+  await s.revealed(); await s.press('Urinary'); await s.button('Left kidney').waitFor({ state: 'attached' }); await sleep(900);
+  await s.page.evaluate(() => { (globalThis as any).__setup.fail = { how: 'view', times: 1, kind: 'Body' }; });
+  await s.press('Left kidney');
   await s.button('Retry').waitFor({ state: 'attached' });
   const from = await s.now();
   await s.press('Retry');
@@ -513,7 +520,7 @@ await scenario('old-module', { fail: { how: 'incompatible', times: 9 } }, async 
   await s.page.getByText(/Reload the page/).first().waitFor({ state: 'attached' });
 }, true);
 await scenario('no-worker', { fail: { how: 'throw', times: 1 } }, async s => {
-  await s.until('a picture', async () => (await s.drawn(0, 'Body')).length);
+  await s.until('a picture', async () => (await s.drawn(0, 'Body')).length, 40_000);
 }, true);
 
 /* ------------------------------------ mesh guides --------------------------------- */
@@ -618,9 +625,11 @@ function encode(w: number, h: number, at: (x: number, y: number) => number[]) {
   const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
-/** Serves a film of the whole body and one system: a disc whose place and colour show the angle. */
+/** Serves a film of the whole body and one system: a disc whose place and colour show the angle.
+ *  And the one of the knee guide, if there is one. */
 async function serveFilm(page: any) {
-  const steps: any[] = [], files = new Map<string, Buffer>();
+  const steps: any[] = [], files = new Map<string, Buffer>(), all = new Map<string, Buffer>();
+  if (opt.film) for await (const f of new Bun.Glob('**/*.{avif,json}').scan(opt.film)) all.set(`packs/zoom-knee-surgery/film/${f}`, Buffer.from(await Bun.file(`${opt.film}/${f}`).arrayBuffer()));
   for (const [step, hue] of [['home', 0], ['urinary', 90]] as const) {
     const pictures: any[] = [];
     steps.push({ key: step, view: { centre: [0, 0.87, 0], half: 0.95 }, orbit: { time: 0, pictures } });
@@ -631,14 +640,15 @@ async function serveFilm(page: any) {
     }
   }
   files.set('manifest.json', Buffer.from(JSON.stringify({ schema: 1, size: [360, 240], background: '#0b0d11', steps })));
-  await page.context().route('**/packs/atlas/film/**', (route: any) => {
-    const body = files.get(new URL(route.request().url()).pathname.split('/film/')[1]);
+  for (const [name, body] of files) all.set(`packs/atlas/film/${name}`, body);
+  await page.context().route('**/film/**', (route: any) => {
+    const body = all.get(new URL(route.request().url()).pathname.replace(/^.*?(?=packs\/)/, ''));
     return body ? route.fulfill({ body }) : route.fulfill({ status: 404 });
   });
   // The renderer loads only what is in the list of the build's files.
   await page.context().route('**/files.json', async (route: any) => {
     const list = await (await route.fetch()).json();
-    for (const [name, body] of files) list.files[`packs/atlas/film/${name}`] = [createHash('sha256').update(body).digest('base64'), body.length];
+    for (const [name, body] of all) list.files[name] = [createHash('sha256').update(body).digest('base64'), body.length];
     await route.fulfill({ json: list });
   });
 }
@@ -677,6 +687,30 @@ if (opt.device) {
     const first = s.frames.find(f => f.at > at && f.px.some((v, i) => Math.abs(v - before.px[i]) > 24));
     out.pressToPixelMs = first ? Math.round(first.at - at) : null;
     await s.shot(`${opt.device}-3-system`);
+    if (opt.film) {
+      // The guide: its first picture must not wait for the 3D models, steps change, and it turns.
+      const list = (await Bun.file(`${opt.film}/manifest.json`).json()).steps, script = await fetch(new URL('packs/zoom-knee-surgery/guide.json', opt.url!)).then(r => r.json()) as any;
+      await s.page.keyboard.press('/'); await sleep(600); await s.page.keyboard.type('knee replacement'); await sleep(900);
+      await s.record(true); await sleep(200);
+      const opened = await s.press(/knee replacement/i); await sleep(6000); await s.record(false);
+      const start = s.frames.filter(f => f.at <= opened).at(-1) ?? s.frames[0];
+      const seen = s.frames.filter(f => f.at > opened), shown = seen.find(f => differ(mean(f, STAGE), mean(start, STAGE)) > 12);
+      out.guide = { firstPictureMs: shown ? Math.round(shown.at - opened) : null, source: await source() };
+      await s.shot(`${opt.device}-4-guide`);
+      const steps: Record<string, unknown> = out.steps = {};
+      for (const step of list.filter((e: any) => e.key !== 'overview').slice(0, 3)) {
+        const n = script.steps.findIndex((e: any) => e.key === step.key) + 1;
+        await s.record(true); await sleep(200);
+        const at = await s.press(new RegExp(`^Step ${n} of `)); await sleep(3500); await s.record(false);
+        const before = s.frames.filter(f => f.at <= at).at(-1) ?? s.frames[0], after = s.frames.filter(f => f.at > at);
+        const change = after.find(f => differ(mean(f, STAGE), mean(before, STAGE)) > 3);
+        let moments = 0, color = [0, 0, 0]; for (const f of after) { const c = mean(f, STAGE); if (differ(c, color) > 0.4) { moments++; color = c; } }
+        steps[step.key] = { changedMs: change ? Math.round(change.at - at) : null, differentPictures: moments, empty: after.filter(f => Math.max(...mean(f, STAGE)) < 14).length };
+        await s.shot(`${opt.device}-5-${step.key}`);
+      }
+      out.guideDrag = await drag(3000); await s.shot(`${opt.device}-6-turned`); out.sourceAtEnd = await source();
+      if (opt.device !== 'disguised') check(shown, 'the guide has no picture after 6 s');
+    }
     check((out.drag as any).emptyFrames === 0, 'the stage was empty during the drag');
     check((out.drag as any).different >= 5, 'the drag was not visible');
     check(first, 'the press was not visible');
