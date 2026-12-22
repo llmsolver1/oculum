@@ -108,5 +108,6 @@ they fade out by themselves when a pattern becomes smaller than a pixel. `oculum
 validates every combination.
 
 What baked vertex values do: `open` darkens crevices, `thick` lets light through thin parts,
-`wear` is cartilage loss, the dense rim of sawn bone, foam on moving blood, or blood on any other tissue;
-on skin, small values are only moisture next to a wound.
+`wear` depends on the surface: cartilage loss; the dense rim of sawn bone; white tendon sheet on muscle; the firm
+ring of a valve leaflet; the cut edge of a vessel; foam on moving blood; blood on any other tissue, where on skin small
+values are only moisture next to a wound.
