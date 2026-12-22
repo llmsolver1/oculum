@@ -330,7 +330,9 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
     let shift = reproject::jitter(draw.sample);
     let look = LIVE.with_borrow(|l| {
         let (key, at) = l.looked;
-        draw.sample == 1 && (key != draw.key || (show.clock.playing && wall() - at > LOOK))
+        // Without names this is only for taps.
+        let every = if show.labels { LOOK } else { 2. * LOOK };
+        draw.sample == 1 && (key != draw.key || (show.clock.playing && wall() - at > every))
     });
     match &show.scene {
         Scene::Body(job) => {
@@ -344,7 +346,7 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
         }
         Scene::Guide { guide, pose } => {
             let base = LIVE.with_borrow(|l| l.planner.base(draw).and_then(|p| p.canvas()));
-            Painting::Guide(Box::new(guides::Drawing::new(dev, *guide, pose, draw.t, size, base, show.handheld, show.labels, show.labels && look)))
+            Painting::Guide(Box::new(guides::Drawing::new(dev, *guide, pose, draw.t, size, base, show.handheld, show.labels, look)))
         }
     }
 }
@@ -392,7 +394,7 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
         Painting::March(p) => anchors = p.labels().await.map_err(failed)?,
         Painting::Guide(p) => (anchors, grid) = p.labels(),
     }
-    if grid.is_some() || anchors.is_some() {
+    if grid.is_some() || anchors.is_some() && !matches!(show.scene, Scene::Guide { .. }) {
         LIVE.with_borrow_mut(|l| l.looked = (draw.key, wall()));
     }
     if news == Some(true) || grid.is_some() || anchors.is_some() {

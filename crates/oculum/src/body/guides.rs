@@ -310,10 +310,10 @@ impl Drawing {
     /// Where the labelled structures are now, and after a new search what is under each point.
     #[allow(clippy::type_complexity)]
     pub(super) fn labels(&mut self) -> (Option<Vec<Seen>>, Option<(Vec<u16>, [u32; 2])>) {
-        if !self.labels {
-            return (None, None);
-        }
         let grid = self.map.take().filter(|_| self.look).map(|map| (map.ids.iter().map(|id| (id >> 16) as u16).collect(), [map.width, map.height]));
+        if !self.labels {
+            return (None, grid);
+        }
         let aspect = self.aspect();
         let frame = self.frame.as_ref().expect("finished");
         let anchors = LOOK.with_borrow(|look| {

@@ -237,11 +237,11 @@ pub(super) fn pose(z: &Ladder, w: f32, h: f32, offset: f32) -> Option<(Pose, Tim
     })
 }
 
-/// The camera of the open step, while it is not changing to another one.
+/// The camera of the open step at `t` seconds, while it is not changing to another step.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(super) fn camera(z: &Ladder, w: f32, h: f32, offset: f32) -> Option<Camera> {
+pub(super) fn camera(z: &Ladder, w: f32, h: f32, offset: f32, t: f32) -> Option<Camera> {
     let (pose, _) = pose(z, w, h, offset).filter(|(p, _)| p.from.is_none())?;
-    z.step_of(z.level, |script, i| pose.camera(script.steps[i].camera))
+    z.step_of(z.level, |script, i| pose.camera(script.steps[i].camera_at(script.local_time(i, t))))
 }
 /// Where a point of the scene (mm) is in the picture, 0..1.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
@@ -377,7 +377,7 @@ mod tests {
         let (p, timing) = pose(&z, 1280., 800., 0.).unwrap();
         assert_eq!((p.step, p.t, p.from), (1, 0., Some((0, 2.5, 0.))), "the change starts where step a stood");
         assert_eq!(timing, Timing { t: 0., end: Some(5.), period: None, still: 3. });
-        assert!(camera(&z, 1280., 800., 0.).is_none(), "no labels while the camera changes");
+        assert!(camera(&z, 1280., 800., 0., 0.).is_none(), "no labels while the camera changes");
         assert!(z.replays() && !z.ended());
         // Back during the change turns it round, at the same moment of both steps.
         z.clock = Some(0.2);
@@ -402,12 +402,59 @@ mod tests {
         assert_eq!((material(&z, 1), material(&z, 0), material(&z, 9)), (None, None, None));
         assert!(pose(&z, 390., 844., 0.).unwrap().0.fit > 1.2);
         // What the camera looks at is in the middle of the free part of the stage.
-        let seen = place(&camera(&z, 1280., 800., -0.1).unwrap(), [0.; 3], 1.6).unwrap();
+        let seen = place(&camera(&z, 1280., 800., -0.1, 0.).unwrap(), [0.; 3], 1.6).unwrap();
         assert!((seen[0] - 0.45).abs() < 1e-3 && (seen[1] - 0.5).abs() < 1e-3, "{seen:?}");
         z.clock = Some(5.);
         assert!(z.ended());
         z.paused = true;
         z.replay();
         assert!(!z.ended() && !z.paused && pose(&z, 1280., 800., 0.).unwrap().0.t == 0.);
+    }
+
+    /// A long step that plays once, with a camera that moves by itself. The reader's turn and zoom
+    /// come on top of it, and labels are where the picture shows their structures.
+    #[test]
+    fn labels_follow_a_camera_that_moves_while_the_reader_turns_it() {
+        use oculum_scene::{Scene, script::Shot};
+        let levels: &'static [Level] = vec![Level { key: "closure", ..Level::empty() }].leak();
+        let at = |x: f32, y: f32, z: f32| V3 { x, y, z };
+        let shot = |t, eye, target, fov| Shot { t, eye, target, fov, up: V3::Y };
+        let shots = vec![shot(0., at(0., 0., 500.), V3::ZERO, 26.), shot(8., at(300., 80., 200.), at(0., 20., 0.), 24.), shot(17., at(-60., 40., 260.), at(10., 0., 0.), 20.)];
+        let camera0 = Camera { eye: at(0., 0., 500.), target: V3::ZERO, fov: 26., up: V3::Y };
+        let script = Script {
+            schema: 1,
+            scene: "x.osc".into(),
+            steps: vec![Step { key: "closure".into(), camera: camera0, shots, ..step(17., 16., true) }],
+        };
+        let url = "packs/test/shots.json";
+        let chain: &'static Chain = Box::leak(Box::new(Chain {
+            key: "test",
+            guide: true,
+            mesh: Some(Files { scene: String::new(), script: url.into(), film: None }),
+            levels,
+            ..Chain::empty()
+        }));
+        super::super::set_chain(Some(chain));
+        install(chain, url, Some(serde_json::to_string(&script).unwrap()));
+        let mut z = Ladder { active: true, yaw: 0.6, pitch: -0.2, zoom: -0.15, ..Default::default() };
+        let (aspect, point) = (1280. / 800., [25., -10., 12.]);
+        let mut seen = Vec::new();
+        for t in [0., 3., 8., 12.5, 17., 40.] {
+            z.clock = Some(t);
+            let (p, timing) = pose(&z, 1280., 800., 0.).unwrap();
+            assert_eq!((timing.end, timing.period), (Some(17.), None));
+            // What the worker draws.
+            let drawn = p.camera(script.frame(&Scene::new(""), 0, p.t, None).camera);
+            let label = place(&camera(&z, 1280., 800., 0., t).unwrap(), point, aspect).unwrap();
+            assert_eq!(label, place(&drawn, point, aspect).unwrap(), "{t} s");
+            seen.push(label);
+        }
+        assert!((seen[0][0] - seen[2][0]).abs() > 0.01, "the camera moves: {seen:?}");
+        assert_eq!(seen[4], seen[5], "it holds its last moment");
+        assert!(z.ended() && z.replays());
+        z.replay();
+        assert!(!z.ended());
+        assert_eq!(pose(&z, 1280., 800., 0.).unwrap().1.t, 0.);
+        assert_eq!((z.yaw, z.zoom), (0.6, -0.15), "Replay leaves the reader's view");
     }
 }
