@@ -1,6 +1,6 @@
 # Heart model · 75 beats per minute
 
-The beating heart of the blood-flow guide is OCULUM's own geometry, driven by one calculated cardiac cycle (`crates/oculum-physiology`). Flow through each valve is set first; chamber volumes, wall movement and the place of every blood cell follow from it. Values are for a resting adult. Not for clinical measurement. Last reviewed: 22 December 2026.
+Chambers, walls, inlet valves, papillary muscles, coronary vessels and great vessels come from BodyParts3D 4.0 ((c) The Database Center for Life Science, CC BY 4.0), smoothed, joined and cut open. The pocket valves, the branches of the aortic arch, the pulmonary arteries, the folds inside the ventricles, the blood and the lung step are OCULUM's own. One calculated cardiac cycle (`crates/oculum-physiology`) drives everything: flow through each valve is set first; chamber volumes, wall movement and the amount of blood follow from it. A program compares the model with these values (`oculum-bake check-heart`). Values are for a resting adult. Not for clinical measurement. Last reviewed: 22 December 2026.
 
 ## Values used
 
@@ -16,6 +16,9 @@ The beating heart of the blood-flow guide is OCULUM's own geometry, driven by on
 
 ## What is simplified
 
+- Papillary muscles that reach in front of the cut are pressed back, so that the cords stay attached.
+- The blood shown is mainly the 70 ml that move with a beat.
+- The heart of the atlas is smaller than the adult average the volumes come from; its walls move by the same shares.
 - Both sides keep the same timing. In life the right valves open slightly earlier and close slightly later.
 - Venous return is one smooth wave. The brief backward flow into the veins while the atria contract is left out.
 - A lengthwise cut shows two leaflets of each valve. Only the mitral valve really has two; the others have three.

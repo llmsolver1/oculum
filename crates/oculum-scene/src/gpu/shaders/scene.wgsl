@@ -35,9 +35,9 @@ struct Part {
   cut: u32,            // index into cuts, or 0xffffffff
   top: u32,            // its four main joints, one per byte
   flow: f32,           // mm its pattern has travelled, below one period
-  spare_a: f32,
-  spare_b: f32,
-  spare_c: f32,
+  axis_x: f32,         // the way most of its fibres run, or 0
+  axis_y: f32,
+  axis_z: f32,
 };
 struct Material {
   albedo: vec3f,

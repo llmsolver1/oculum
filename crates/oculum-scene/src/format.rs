@@ -52,7 +52,7 @@ pub enum Surface {
     /// Sawn bone: trabecular net with a dense cortical rim (`wear` is the rim).
     CancellousBone = 2,
     Cartilage = 3,
-    /// Fibre bundles along the tangent, with pale septa.
+    /// Fibre bundles along the tangent, with pale septa. `wear` is the share of white tendon sheet.
     Muscle = 4,
     /// Tendon, ligament, retinaculum: glossy crimped fibres along the tangent.
     Tendon = 5,
@@ -76,6 +76,10 @@ pub enum Surface {
     /// A body of moving blood. Its pattern travels along the tangent by `Frame::flow`; `accent` is
     /// the bright edge, `wear` foam and jet streaks.
     Blood = 18,
+    /// Cut heart wall: short strokes along the tangent.
+    HeartMuscle = 19,
+    /// Heart valve leaflet; `wear` is the firm band at its ring.
+    Leaflet = 20,
 }
 
 /// A moving frame. `pivot` is in the rest pose.

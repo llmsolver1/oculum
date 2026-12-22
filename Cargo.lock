@@ -1958,6 +1958,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oculum-inspect"
+version = "0.1.0"
+dependencies = [
+ "oculum-scene",
+ "png",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "oculum-mesh"
 version = "0.1.0"
 dependencies = [

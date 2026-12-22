@@ -17,6 +17,7 @@ members = [
     "crates/oculum-scene",
     "crates/oculum-stage",
     "crates/oculum-bake",
+    "crates/oculum-inspect",
     "crates/oculum-preview",
 ]
 

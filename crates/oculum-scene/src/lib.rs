@@ -6,6 +6,7 @@ pub mod gpu;
 pub mod math;
 pub mod presets;
 pub mod script;
+pub mod spray;
 
 pub use format::{Joint, Material, Part, Scene, Surface, Vertex};
 pub use math::{Affine, Quat, Rigid, Stretch, V3};

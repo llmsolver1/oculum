@@ -63,7 +63,7 @@ struct Rest {
   b: vec3f,            // across the fibres
   view: vec3f,         // towards the eye
   px: f32,             // size of a pixel on the surface in mm
-  stagger: f32,        // keeps fibres from ending in line; must vary slowly or it bends them
+  axis: vec3f,         // the way most fibres of the part run, or 0
   open: f32,
   thick: f32,          // mm
   curve: f32,
@@ -110,24 +110,35 @@ fn blobs(p: vec3f, px: f32) -> vec4f {
   let s = textureSampleLevel(blob_map, wrap, SPIN * p / 8., level(px));
   return vec4f(s.xyz, s.w * 2. - 1.);
 }
-// Noise drawn out along `t` into fibres `long` features long. Plain stretched coordinates shear
-// wherever `t` turns, because they depend on the distance to the origin. Here each point slides
-// back along its own fibre by a sawtooth, so the position across the fibre stays exact; two
-// teeth cross-fade to hide the jumps. Teeth are short, because on a curved fibre the pattern
-// drifts sideways with the distance it slides.
+// Noise drawn out along `t` into fibres up to `long` features long. Plain stretched coordinates
+// shear wherever `t` turns, because they depend on the distance to the origin. Here each point
+// slides back along its own fibre by a sawtooth, so the position across the fibre stays exact; two
+// teeth cross-fade to hide the jumps.
+// The slide must grow by exactly 1 mm per mm of fibre, or streaks break into bricks. So it is
+// measured along one axis for the whole part, where the rate is known: the cosine to that axis.
+// Fibres that turn too far from it, and rings, use their own direction and get shorter streaks.
+// A tooth is about 20 mm, because on a curved fibre the pattern drifts sideways with the distance;
+// 50 mm for the long bundles of a muscle, where streaks that cross a little look natural.
 fn fibres(r: Rest, t: vec3f, feature: f32, long: f32, seed: f32) -> vec4f {
   let q = r.p / feature + seed;
   let px = r.px / feature;
-  let tooth = min(long * 1.6, 14.);
-  let along = dot(r.p - r.home, t) / (feature * tooth) + r.stagger + seed;
-  let keep = 1. - 1. / long;
+  let tooth = min(long * 1.6, max(14., select(22., 48., long > 70.) / feature));
+  let turned = dot(t, r.axis);
+  let aligned = abs(turned) > .45;
+  let rate = select(1., turned, aligned);
+  let from_home = r.p - r.home;
+  // Neighbouring fibres change teeth at different places. This varies only across the axis.
+  let beside = from_home - r.axis * dot(from_home, r.axis);
+  let stagger = select(0., dot(sin(beside.zxy * vec3f(.031, .027, .037) + vec3f(0., 1.7, 4.1)), vec3f(.5)), aligned);
+  let along = dot(from_home, select(t, r.axis, aligned)) / (feature * tooth) + stagger + seed;
+  let keep = (1. - 1. / long) * tooth / rate;
   let f1 = fract(along);
   let f2 = fract(along + .5);
   let w1 = 1. - abs(f1 * 2. - 1.);
   let w2 = 1. - w1;
-  let s = (flow(q - t * ((f1 - .5) * tooth * keep), px) * w1 + flow(q - t * ((f2 - .5) * tooth * keep) + 3.7, px) * w2)
+  let s = (flow(q - t * ((f1 - .5) * keep), px) * w1 + flow(q - t * ((f2 - .5) * keep) + 3.7, px) * w2)
     / sqrt(w1 * w1 + w2 * w2);
-  return vec4f(s.x, s.yzw - t * (dot(s.yzw, t) * keep));
+  return vec4f(s.x, s.yzw - t * (dot(s.yzw, t) * (1. - 1. / long)));
 }
 // How much of a pattern of this size is still visible.
 fn seen(feature: f32, px: f32) -> f32 { return 1. - smoothstep(.22, .75, px / feature); }
@@ -356,7 +367,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let held = holder(in, unpack4xU8(part.top));
   let rest = Rest(in.rest.xyz, held.p, back(held.turn, t0), back(held.turn, b0), max(world_px, 1e-4),
     part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
-    dot(sin(in.rest.zxy * vec3f(.021, .017, .026) + vec3f(0., 1.7, 4.1)), vec3f(.5)), baked.x, baked.y * 20., baked.z, baked.w, part.flow);
+    vec3f(part.axis_x, part.axis_y, part.axis_z), baked.x, baked.y * 20., baked.z, baked.w, part.flow);
   var look = detail(rest, m);
   // A faint part is smooth glass: fine relief on it would only be noise over what is inside.
   let body = smoothstep(.45, 1., part.opacity);
@@ -390,7 +401,7 @@ fn light(in: Varying, front: bool) -> Lit {
   var sun = shade(in.world.xyz, n0, dot(n0, l), noise);
   // Shadows of what is inside would only soil the glass.
   sun = Shade(mix(1., sun.open, body), sun.depth * body, sun.gap * body);
-  let near = mix(1., contacts(in.at.xy, depth), smoothstep(.9, 1., part.opacity));
+  let near = mix(1., contacts(in.at.xy, depth), smoothstep(.8, 1., part.opacity));
   let ao = min(rest.open, near) * mix(1., max(rest.open, near), .5) * look.cavity;
 
   let base = mix(look.albedo * .5 + .35, look.albedo, body) * (1. - look.metal);
@@ -438,14 +449,16 @@ fn light(in: Varying, front: bool) -> Lit {
   diffuse += look.sheen * pow(1. - ndv, 3.) * (ambient(n) * ao + frame.key_color.rgb * wrapped * sun.open * .5);
   if (look.wet > 0.) {
     let cv = clamp(dot(nc, v), .02, 1.);
-    let fresnel = (.04 + .96 * pow(1. - cv, 5.)) * look.wet;
+    // Tissue is never smooth enough to mirror at a flat angle the way water does.
+    let flat_share = select(.45, .9, look.film > .95);
+    let fresnel = (.04 + flat_share * pow(1. - cv, 5.)) * look.wet;
     let film_open = reach_of(ao, cv, film_rough) * square(saturate(1. + dot(reflect(-v, nc), n0) * 1.6));
     let film_share = studio_share(film_rough, cv);
     var sky = reflection(reflect(-v, nc), film_rough);
     // The lamps are far brighter than the room; the film is where that shows.
     sky *= 1. + .9 * smoothstep(.2, 3., luma(sky));
     sky = mix(around, sky, film_open);
-    let film = sky * (.04 * film_share.x + film_share.y) * look.wet
+    let film = sky * (.04 * film_share.x + flat_share * film_share.y) * look.wet
       + lamp(nc, v, l, film_rough, vec3f(.04)) * look.wet * frame.key_color.rgb * sun.open;
     diffuse *= 1. - fresnel;
     shine = shine * (1. - fresnel) + film;

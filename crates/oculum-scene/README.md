@@ -9,6 +9,7 @@ materials. The browser worker and the native preview tool use the same code and 
 | `script.rs` | `Script`: the steps of a guide. `Script::frame` turns (step, time) into a `Frame` |
 | `math.rs` | Vectors, quaternions, rigid transforms |
 | `presets.rs` | Material values by key |
+| `spray.rs` | Bone chips and droplets thrown from a tool |
 | `gpu/` | The renderer (feature `gpu`) |
 
 ## Conventions
@@ -43,6 +44,8 @@ materials. The browser worker and the native preview tool use the same code and 
 - **Fades.** `Step::fades` dissolves shown parts and brings them back, eased between `(time, opacity)` keys.
   Give the parts of one layer the same keys: pieces of one material with one opacity are drawn as a single
   layer. A fading part takes its shadow and occlusion with it.
+- **Sprays.** `Step::sprays` throws `bone-dust` or `drops` from a point on a joint, `rate` pieces a second between
+  `from` and `to`. Each piece follows from the time alone. They are lit but throw no shadow; at most 512 at once.
 
 ## Drawing
 ```rust
@@ -108,5 +111,6 @@ they fade out by themselves when a pattern becomes smaller than a pixel. `oculum
 validates every combination.
 
 What baked vertex values do: `open` darkens crevices, `thick` lets light through thin parts,
-`wear` is cartilage loss, the dense rim of sawn bone, foam on moving blood, or blood on any other tissue;
-on skin, small values are only moisture next to a wound.
+`wear` depends on the surface: cartilage loss; the dense rim of sawn bone; white tendon sheet on muscle; the firm
+ring of a valve leaflet; the cut edge of a vessel; foam on moving blood; blood on any other tissue, where on skin small
+values are only moisture next to a wound.

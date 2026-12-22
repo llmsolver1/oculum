@@ -31,10 +31,7 @@ use crate::{
     tri::Tri,
 };
 use rayon::prelude::*;
-use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
-};
+use std::sync::{Mutex, OnceLock};
 
 pub const TENDON: u8 = 1;
 /// Faces more than this apart form a real edge. Just below a right angle: the borders of thick
@@ -658,8 +655,8 @@ fn split(mesh: &Tri, side: &[f64]) -> (Tri, HashMap<u32, u32>) {
         pos: mesh.pos.clone(),
         ..Default::default()
     };
-    let mut made: HashMap<(u32, u32), u32> = HashMap::new();
-    let mut open: HashMap<u32, u32> = HashMap::new();
+    let mut made: HashMap<(u32, u32), u32> = HashMap::default();
+    let mut open: HashMap<u32, u32> = HashMap::default();
     for (t, g) in mesh.tris.iter().zip(&mesh.tag) {
         let mut ring = vec![];
         let (mut leave, mut enter) = (None, None);

@@ -10,6 +10,7 @@ use super::upload::{FRAME_BYTES, MAX_CUTS, PART_BYTES, SceneGpu};
 use super::{Core, Quality, View, ids};
 use crate::math::{Affine, V3, v3};
 use crate::script::{FLOW_PERIOD, Frame, FrameCut};
+use crate::spray::{MAX_MOTES, SprayKind};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use wgpu::*;
@@ -60,6 +61,9 @@ pub struct Job {
     group: BindGroup,
     vertices: Buffer,
     indices: Buffer,
+    motes: Buffer,
+    /// Pieces in the air.
+    air: u32,
     ids: Option<IdRead>,
     /// Names of the passes recorded so far, for the clock.
     names: Vec<&'static str>,
@@ -75,6 +79,7 @@ fn common_keys(q: &Quality, gather: bool) -> Vec<Key> {
         Key::Normals { holes: true },
         Key::Ids,
         Key::Backdrop { samples: q.samples, soft: q.counts.scatter },
+        Key::Motes { samples: q.samples, soft: q.counts.scatter },
         Key::Studio(Studio::Draw),
     ];
     for cut in [false, true] {
@@ -269,7 +274,8 @@ pub fn begin(
         table.extend([mark.to_bits(), cut.unwrap_or(u32::MAX), u32::from_le_bytes(part.reach.top)]);
         // Whole periods look the same; the rest keeps its precision.
         let flow = frame.flow.get(i).copied().unwrap_or(0.).rem_euclid(FLOW_PERIOD);
-        table.extend([flow.to_bits(), 0, 0, 0]);
+        table.push(flow.to_bits());
+        table.extend(part.reach.axis.arr().map(f32::to_bits));
     }
     let mut cuts: Vec<[f32; 4]> = vec![];
     for c in frame.cuts.iter().take(MAX_CUTS) {
@@ -280,6 +286,14 @@ pub fn begin(
         (scene.joints.clone(), bytemuck::cast_slice(&joints).to_vec()),
         (scene.table.clone(), bytemuck::cast_slice(&table).to_vec()),
     ];
+    if !frame.motes.is_empty() {
+        let rows = frame.motes.iter().take(MAX_MOTES).map(|m| {
+            let (p, v) = (m.at, m.velocity);
+            let drop = f32::from(m.kind == SprayKind::Drops);
+            [[p.x, p.y, p.z, m.size], [v.x, v.y, v.z, m.seed], [m.age, drop, 0., 0.]]
+        });
+        writes.push((scene.motes.clone(), bytemuck::cast_slice(&rows.collect::<Vec<_>>()).to_vec()));
+    }
     if !cuts.is_empty() {
         writes.push((scene.cuts.clone(), bytemuck::cast_slice(&cuts).to_vec()));
     }
@@ -328,6 +342,8 @@ pub fn begin(
         group: scene.group.clone(),
         vertices: scene.vertices.clone(),
         indices: scene.indices.clone(),
+        motes: scene.motes.clone(),
+        air: frame.motes.len().min(MAX_MOTES) as u32,
         ids: None,
         names: vec![],
         times: None,
@@ -509,6 +525,12 @@ impl Job {
                 for d in self.solid.iter().filter(here) {
                     pass.set_pipeline(&self.pipe(surface(d.kind, d.cut, false, &self.quality)));
                     Self::draw(&mut pass, d);
+                }
+                if self.air > 0 {
+                    pass.set_pipeline(&self.pipe(Key::Motes { samples, soft: counts.scatter }));
+                    pass.set_vertex_buffer(0, self.motes.slice(..));
+                    pass.draw(0..24, 0..self.air);
+                    pass.set_vertex_buffer(0, self.vertices.slice(..));
                 }
                 pass.set_pipeline(&self.pipe(Key::Backdrop { samples, soft: counts.scatter }));
                 pass.draw(0..3, 0..1);
