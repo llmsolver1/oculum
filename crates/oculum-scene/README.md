@@ -37,7 +37,8 @@ materials. The browser worker and the native preview tool use the same code and 
   losing volume at a bend.
 - **Flow.** `Step::flow` gives `(time, mm)` keys for parts with `Surface::Blood` or `Surface::Fluid`: how far the
   pattern has travelled along the tangents. It rests while the value rests. In a loop it must travel a whole number of
-  `FLOW_PERIOD` (20 mm), or it jumps at the restart; `Script::problems` reports that.
+  `FLOW_PERIOD` (20 mm), or it jumps at the restart; `Script::problems` reports that. Blood gets ripples only above
+  about 90 mm/s (`Frame::pace`), and is calm below.
 - **Camera.** `Step::shots` moves the camera through `(t, eye, target, fov)`: smooth, at rest at both ends, never
   past a key. Two equal shots hold it still. Orbit, pan and zoom apply on top of `Frame::camera`; do not use
   `Step::camera` for drawing.
@@ -109,7 +110,8 @@ It is drawn and blurred for reflections once at start-up, as are the noise volum
 
 `gpu/shaders/surface/` has one file per `Surface`. Each defines `detail`, which returns colour,
 roughness and the slope of the relief at a rest position. Use `flow`, `cells`, `blobs` and `fibres`;
-they fade out by themselves when a pattern becomes smaller than a pixel. `oculum-wgslcheck`
+they fade out by themselves when a pattern becomes smaller than a pixel. For fibres, compare with
+`r.fx` (the pixel across the fibres), not `r.px`, or they turn into stripes at a flat angle. `oculum-wgslcheck`
 validates every combination.
 
 What baked vertex values do: `open` darkens crevices, `thick` lets light through thin parts,
