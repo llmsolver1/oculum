@@ -1,0 +1,9 @@
+//! The knee replacement scene.
+pub mod atlas;
+pub mod band;
+pub mod bones;
+pub mod implants;
+pub mod plan;
+pub mod rig;
+pub mod tissue;
+pub mod tools;

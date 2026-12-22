@@ -1,0 +1,205 @@
+//! Builds the mesh scenes. `cargo run -p oculum-bake -- help`
+mod cache;
+mod field;
+mod image;
+mod import;
+mod knee;
+mod nrrd;
+mod solid;
+mod surface;
+mod view;
+
+use oculum_scene::math::{V3, v3};
+use std::fs;
+
+fn colour(label: i16) -> Option<[u8; 3]> {
+    Some(match label {
+        0 => return None,
+        9 => [225, 200, 90],
+        12..=30 => [200, 70, 70],
+        31..=49 => [235, 235, 225],
+        61..=69 => [250, 230, 30],
+        71 | 73..=75 => [255, 40, 30],
+        72 | 77 | 78 => [50, 110, 255],
+        81 | 82 => [80, 230, 230],
+        83..=86 => [150, 150, 255],
+        95..=98 => [225, 190, 140],
+        _ => [255, 0, 255],
+    })
+}
+
+/// Slices of the MRI with the labels drawn over the right half of each pair.
+fn slices(dir: &str, out: &str) {
+    let mri = nrrd::read(&fs::read(format!("{dir}/I.nrrd")).unwrap()).unwrap();
+    let seg = nrrd::read(&fs::read(format!("{dir}/seg.nrrd")).unwrap()).unwrap();
+    println!("mri {:?} {:?} {:?} {}", mri.size, mri.step, mri.origin, mri.space);
+    println!("seg {:?} {:?} {:?} {}", seg.size, seg.step, seg.origin, seg.space);
+    let at = |v: &nrrd::Volume, p: [f32; 3]| -> i16 {
+        let i: [i64; 3] = std::array::from_fn(|a| ((p[a] - v.origin[a]) / v.step[a][a]).round() as i64);
+        if (0..3).any(|a| i[a] < 0 || i[a] >= v.size[a] as i64) {
+            return 0;
+        }
+        v.data[i[0] as usize + v.size[0] * (i[1] as usize + v.size[1] * i[2] as usize)]
+    };
+    // LPS millimetres: axial at six heights, sagittal and coronal at six positions each.
+    let s = 280;
+    let mm = |i: usize| (i as f32 + 0.5) * 0.5 - 70.;
+    let mut img = image::Rgb::new(s * 6, s * 6);
+    for (col, c) in [-50f32, -30., -14., 0., 20., 45.].into_iter().enumerate() {
+        for y in 0..s {
+            for x in 0..s {
+                let views = [[mm(x), mm(y), c], [c * 0.7, mm(x), -mm(y)], [mm(x), c * 0.6, -mm(y)]];
+                for (row, p) in views.into_iter().enumerate() {
+                    let g = (f32::from(at(&mri, p)) / 5.).clamp(0., 255.) as u8;
+                    img.set(col * s + x, row * 2 * s + y, [g, g, g]);
+                    let l = colour(at(&seg, p)).map_or([g, g, g], |c| c.map(|c| (c as f32 * 0.75 + g as f32 * 0.25) as u8));
+                    img.set(col * s + x, (row * 2 + 1) * s + y, l);
+                }
+            }
+        }
+    }
+    img.save(out);
+}
+
+/// MRI slices in scene axes with a 10 mm ruler: axial `y:..`, sagittal `x:..`, coronal `z:..`.
+fn zoom(scan: &str, out: &str, cuts: &[&str]) {
+    let a = knee::atlas::Atlas::open(scan);
+    let s = 560;
+    let pics: Vec<_> = cuts.iter().map(|c| {
+        let (axis, v) = c.split_once(':').expect("axis:value");
+        let v: f32 = v.parse().unwrap();
+        let mut img = image::Rgb::new(s, s);
+        for y in 0..s {
+            for x in 0..s {
+                let (h, t) = ((x as f32 / s as f32 - 0.5) * 140., (0.5 - y as f32 / s as f32) * 140.);
+                let p = match axis { "y" => v3(h, v, t), "x" => v3(v, t, h), _ => v3(h, t, v) };
+                let g = (a.mri_at(p) / 3.2).clamp(0., 255.) as u8;
+                let tick = |q: f32| (q / 10. - (q / 10.).round()).abs() < 0.012;
+                let zero = h.abs() < 0.2 || t.abs() < 0.2;
+                img.set(x, y, if zero { [90, 200, 90] } else if tick(h) || tick(t) { [g / 2 + 30, g / 2 + 30, g / 2 + 60] } else { [g, g, g] });
+            }
+        }
+        img
+    }).collect();
+    view::sheet(&pics, 3).save(out);
+}
+
+/// The anatomy, layer by layer.
+fn look(scan: &str, body: &str, out: &str) {
+    let a = knee::atlas::Atlas::open(scan);
+    let b = knee::bones::Bones::build(&a, body);
+    let t = knee::tissue::Tissue::build(&a, &b);
+    let mesh = |s: &solid::Solid, h: f32| s.mesh(h, 0.1);
+    let mut layers: Vec<(usize, surface::Mesh, [f32; 3])> = vec![];
+    for s in [&b.femur, &b.tibia, &b.fibula, &b.patella] {
+        layers.push((0, mesh(s, 1.), [0.78, 0.66, 0.48]));
+    }
+    for c in t.cartilage.values() {
+        layers.push((0, mesh(&c.solid, 0.7), [0.72, 0.78, 0.86]));
+    }
+    for (k, s) in &t.solids {
+        let (l, c) = match *k {
+            k if k.starts_with("meniscus") => (0, [0.35, 0.62, 0.62]),
+            "fat-pad" => (2, [0.85, 0.68, 0.25]),
+            "extensor" => (1, [0.88, 0.85, 0.75]),
+            k if k.contains("tendon") || k.contains("tract") => (1, [0.85, 0.82, 0.72]),
+            "saphenous-vein" => (1, [0.15, 0.2, 0.5]),
+            _ => (2, [0.5, 0.12, 0.1]),
+        };
+        layers.push((l, mesh(s, 1.), c));
+    }
+    for (k, s) in &t.bands {
+        if matches!(*k, "quadriceps-tendon" | "patellar-tendon") {
+            continue;
+        }
+        let c = match *k {
+            k if k.contains("artery") => [0.65, 0.08, 0.06],
+            k if k.contains("vein") => [0.15, 0.2, 0.5],
+            k if k.contains("nerve") => [0.85, 0.75, 0.2],
+            _ => [0.88, 0.85, 0.75],
+        };
+        let f: solid::Solid = s.field(0.6).into();
+        layers.push((usize::from(!matches!(*k, "acl" | "pcl" | "lcl" | "mcl")), mesh(&f, 0.6), c));
+    }
+    layers.push((3, mesh(&t.deep, 1.4), [0.75, 0.6, 0.55]));
+    layers.push((4, mesh(&t.skin, 1.6), [0.72, 0.5, 0.4]));
+    let bad: Vec<_> = layers.iter().filter(|l| l.1.open_edges() > 0).map(|l| (l.0, l.1.open_edges())).collect();
+    println!("{} surfaces, {} triangles, open: {bad:?}", layers.len(), layers.iter().map(|l| l.1.f.len()).sum::<usize>());
+    let mut pics = vec![];
+    for (lo, hi) in [(0, 0), (0, 2), (4, 4)] {
+        let items: Vec<_> = layers.iter().filter(|l| l.0 >= lo && l.0 <= hi).map(|(_, m, c)| view::Item::new(m, *c)).collect();
+        for d in [V3::Z, v3(0.9, 0.2, 0.7), v3(-0.9, 0.2, 0.7), -V3::Z] {
+            pics.push(view::picture(&items, d, V3::Y, V3::ZERO, if hi == 0 { 130. } else { 262. }, 460, 560));
+        }
+    }
+    view::sheet(&pics, 4).save(out);
+}
+
+/// Prints the measurements of the plan.
+fn plan(scan: &str, body: &str) {
+    let a = knee::atlas::Atlas::open(scan);
+    let b = knee::bones::Bones::build(&a, body);
+    let t = knee::tissue::Tissue::build(&a, &b);
+    let p = knee::plan::Plan::new(&b, &t, body);
+    for (k, v) in &p.notes {
+        println!("{k:40} {v:7.1}");
+    }
+    println!("hip {:?} knee {:?} ankle {:?}", p.hip, p.knee, p.ankle);
+    println!("femur frame {:?}\ntibia frame {:?}\npatella frame {:?}", p.femur, p.tibia, p.patella);
+    println!("flexion {:?}\nepicondyles {:?}", p.flexion, p.epicondyles);
+}
+
+/// Implants alone and seated on the cut bones.
+fn implants(scan: &str, body: &str, out: &str) {
+    use oculum_scene::math::Rigid;
+    let a = knee::atlas::Atlas::open(scan);
+    let b = knee::bones::Bones::build(&a, body);
+    let t = knee::tissue::Tissue::build(&a, &b);
+    let p = knee::plan::Plan::new(&b, &t, body);
+    let i = knee::implants::Implants::build(&p, &b.tibia);
+    let femur = [p.distal_femur, p.anterior_femur, p.posterior_femur, p.anterior_chamfer, p.posterior_chamfer].into_iter().fold(b.femur.clone(), solid::Solid::cut).minus(&i.box_cut).within(field::Bounds::new(v3(-90., -60., -90.), v3(90., 80., 90.)));
+    let tibia = b.tibia.clone().cut(p.tibial).minus(&i.keel_hole).within(field::Bounds::new(v3(-90., -90., -90.), v3(90., 0., 90.)));
+    let patella = b.patella.clone().cut(p.patellar).minus(&i.peg_holes);
+    let (steel, poly, cement, bone) = ([0.62, 0.64, 0.68], [0.9, 0.9, 0.88], [0.55, 0.6, 0.5], [0.78, 0.66, 0.48]);
+    let mesh = |s: &solid::Solid| { let m = s.mesh(0.42, 0.02); println!("{:6} triangles, open {}, {:.1} cm3", m.f.len(), m.open_edges(), m.volume() / 1000.); m };
+    let f = [(mesh(&femur), bone), (mesh(&i.femoral), steel), (mesh(&i.cement_femur), cement)];
+    let l = [(mesh(&tibia), bone), (mesh(&i.tray), steel), (mesh(&i.insert), poly), (mesh(&i.cement_tibia), cement), (mesh(&b.fibula), bone)];
+    let k = [(mesh(&patella), bone), (mesh(&i.button), poly), (mesh(&i.cement_patella), cement)];
+    let show = |set: &[&(surface::Mesh, [f32; 3])], d: V3, at: V3, mm: f32| {
+        let items: Vec<_> = set.iter().map(|(m, c)| view::Item::new(m, *c)).collect();
+        view::picture(&items, d, if d.y.abs() > 0.9 { V3::Z } else { V3::Y }, at, mm, 460, 460)
+    };
+    // The leg brought to full extension under the femoral component.
+    let seat = Rigid { p: p.femur.world(v3(0., -i.gap, i.contact_z[0] - i.contact_z[1])), ..p.femur.rigid() }.then_inner(p.tibia.rigid().inverse());
+    let moved: Vec<(surface::Mesh, [f32; 3])> = l.iter().map(|(m, c)| (surface::Mesh { v: m.v.iter().map(|&v| seat.apply(v)).collect(), f: m.f.clone() }, *c)).collect();
+    let (fo, to) = (p.femur.o, p.tibia.o);
+    let all: Vec<_> = f.iter().chain(&moved).collect();
+    let pics = vec![
+        show(&[&f[1]], v3(0.35, -0.25, 1.), fo, 90.), show(&[&f[1]], v3(0.5, 0.5, -1.), fo, 90.), show(&[&f[0]], v3(0.4, -0.7, 0.7), fo, 100.), show(&[&f[0], &f[1], &f[2]], V3::X, fo, 100.),
+        show(&[&l[1]], v3(0.5, 0.6, 0.8), to, 100.), show(&[&l[2]], v3(0.4, 0.8, 0.7), to, 100.), show(&[&l[0], &l[1]], V3::Y, to, 100.), show(&[&k[0], &k[1], &k[2]], v3(0.9, 0.3, -0.3), p.patella.o, 60.),
+        show(&all, V3::Z, fo, 150.), show(&all, V3::X, fo, 150.), show(&all, v3(-0.7, 0.2, 0.7), fo, 150.), show(&all, -V3::Z, fo, 150.),
+    ];
+    view::sheet(&pics, 4).save(out);
+    // Clearance between metal and polyethylene in extension, sampled on the insert.
+    let mut close = f32::MAX;
+    let mut deep = 0;
+    for v in &moved[2].0.v {
+        let d = i.femoral.at(*v);
+        close = close.min(d);
+        if d < -0.3 { deep += 1; if deep % 40 == 1 { println!("  overlap {d:.2} at femoral {:?}", p.femur.local(*v)); } }
+    }
+    println!("cuts at z {:.1} and {:.1}; bone around the keel {:.1} mm", p.anterior, p.posterior, i.keel_cover);
+    println!("closest metal to polyethylene {close:.2} mm; {deep} points deeper than 0.3 mm");
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["slices", dir, out] => slices(dir, out),
+        ["implants", scan, body, out] => implants(scan, body, out),
+        ["plan", scan, body] => plan(scan, body),
+        ["zoom", scan, out, ref cuts @ ..] => zoom(scan, out, cuts),
+        ["look", scan, body, out] => look(scan, body, out),
+        _ => println!("slices <atlas dir> <out.png>"),
+    }
+}
