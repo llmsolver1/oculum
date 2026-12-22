@@ -14,7 +14,9 @@
 // screencast, never a DOM node: Rune updates that tree before the canvas.
 //
 // CHROME and PLAYWRIGHT_CORE override the browser and the driver. OCULUM_HARDWARE=1 uses a
-// real GPU. Writes report.json and screenshots; exits non-zero when a check fails.
+// real GPU. Without it the simulated runs have no GPU at all: the interface is then drawn on the
+// CPU, because Chrome's software GPU can take seconds for one frame of it. Writes report.json and
+// screenshots; exits non-zero when a check fails.
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -34,7 +36,8 @@ const { chromium } = await import(process.env.PLAYWRIGHT_CORE ??
   `${home}/.bun/install/cache/playwright-core@1.66.0@@@1/index.mjs`);
 const executablePath = process.env.CHROME ??
   `${home}/.cache/puppeteer/chrome/linux-159.0.8154.107/chrome-linux64/chrome`;
-const software = process.env.OCULUM_HARDWARE === '1' ? [] : opt.device === 'none' ? ['--disable-features=WebGPU', '--disable-gpu'] : [
+const bare = opt.device === 'none' || simulated && process.env.OCULUM_HARDWARE !== '1';
+const software = process.env.OCULUM_HARDWARE === '1' ? [] : bare ? ['--disable-features=WebGPU', '--disable-gpu'] : [
   '--enable-unsafe-swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
   '--use-angle=vulkan', '--ignore-gpu-blocklist',
 ];
@@ -252,7 +255,7 @@ const differ = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.ab
 type Session = Awaited<ReturnType<typeof open>>;
 async function open(setup: Partial<Setup> = {}, real = false, calm = false, before?: (page: any) => Promise<void>) {
   const browser = await chromium.launch({ executablePath, headless: true, args: [
-    '--no-sandbox', '--disable-dev-shm-usage', ...(opt.device === 'none' ? [] : ['--enable-unsafe-webgpu']), '--disable-gpu-watchdog',
+    '--no-sandbox', '--disable-dev-shm-usage', ...(bare ? [] : ['--enable-unsafe-webgpu']), '--disable-gpu-watchdog',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...software,
   ] });
   const page = await browser.newPage({ viewport: { width: W, height: H }, serviceWorkers: 'block', reducedMotion: calm ? 'reduce' : 'no-preference' });
@@ -353,8 +356,7 @@ await scenario('round-trip', { sceneMs: 2500 }, async s => {
   await s.page.mouse.move(420, 260); await s.page.mouse.down(); await s.page.mouse.move(470, 270, { steps: 3 }); await s.page.mouse.up();
   await sleep(120);
   await s.press('Illustrated guide');
-  await sleep(300);
-  check((await s.log()).at(-1)!.what === 'hide' || (await s.log()).some(e => e.what === 'hide'), 'the worker draws on behind the diagram');
+  await s.until('the worker to rest behind the diagram', async () => (await s.log()).some(e => e.what === 'hide'));
   const from = await s.now();
   await s.press(/^(Back|Close|Kidney)/);
   await s.until('a scene picture after coming back', async () => (await s.drawn(from, 'March')).length, 8_000);
@@ -435,7 +437,7 @@ await scenario('never-blank', { sceneMs: 6000, bodyMs: 700, compileMs: 1500 }, a
   await s.revealed(); await sleep(900);
   await s.record(true);
   for (const name of ['Urinary', 'Left kidney', 'Renal cortex']) { await s.press(name); await sleep(1300); }
-  for (let i = 0; i < 3; i++) { await s.press(/^Back/); await sleep(1100); }
+  for (const name of ['Back', 'Back', 'Whole body']) { await s.press(name); await sleep(1100); }
   await s.record(false);
   const dark = s.frames.filter(f => Math.max(...mean(f, STAGE)) < 24);
   check(s.frames.length > 10, `only ${s.frames.length} frames`);
@@ -504,7 +506,10 @@ await scenario('gives-up', { fail: { how: 'fatal', times: 2, kind: 'March' } }, 
   await s.until('a picture after Retry', async () => (await s.drawn(from, 'March')).length, 4_000);
   check(await s.button('Retry').count() === 0, 'Retry is still shown');
 }, true);
-await scenario('mesh-missing', { fail: { how: 'view', times: 1, kind: 'Body' } }, async s => {
+await scenario('mesh-missing', {}, async s => {
+  await s.revealed(); await s.press('Urinary'); await s.button('Left kidney').waitFor({ state: 'attached' }); await sleep(900);
+  await s.page.evaluate(() => { (globalThis as any).__setup.fail = { how: 'view', times: 1, kind: 'Body' }; });
+  await s.press('Left kidney');
   await s.button('Retry').waitFor({ state: 'attached' });
   const from = await s.now();
   await s.press('Retry');
@@ -515,7 +520,7 @@ await scenario('old-module', { fail: { how: 'incompatible', times: 9 } }, async 
   await s.page.getByText(/Reload the page/).first().waitFor({ state: 'attached' });
 }, true);
 await scenario('no-worker', { fail: { how: 'throw', times: 1 } }, async s => {
-  await s.until('a picture', async () => (await s.drawn(0, 'Body')).length);
+  await s.until('a picture', async () => (await s.drawn(0, 'Body')).length, 40_000);
 }, true);
 
 /* ------------------------------------ mesh guides --------------------------------- */
