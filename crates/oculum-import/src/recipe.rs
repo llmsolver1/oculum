@@ -6,6 +6,8 @@
 //!   there.
 //! - `hra <node> + ...`: parts of the HuBMAP female, registered on our pelvis.
 //! - `segment <lobe>; <material>[; <own bronchus>; <other bronchus>]`: a lung segment.
+//! - `spot <bone>; <x> <y> <z> <r>`: the bone surface within a distance of a point, for an attachment
+//!   that the original muscle does not reach.
 //! - For parts no source has, from their textbook course:
 //!   - `strip <bone>; <x> <y> <width>; <x> <y> <width>; <thickness>`: a flat muscle on the front of a
 //!     bone between two places.
@@ -20,19 +22,23 @@
 //!   `coat <r>` (closed skin around the source), `seat <object>` (join the nearer open rim to
 //!   that object), `lift <object> + ...` (raise a vessel that dips into those walls), `reach
 //!   [each] <object>` (lead the nearest end, or the nearer end of each line, on to that object).
+//!   `fill` closes the widest open rim with a dome.
+//!   `and drape ...` adds a band, with commas between its arguments: the end of a tendon.
 //!   Units are metres in the app's frame.
 use crate::{
     atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, hra, poly, skin,
     tri::Tri,
 };
+use rayon::prelude::*;
 use std::{
     collections::HashMap,
     sync::{Mutex, OnceLock},
 };
 
 pub const TENDON: u8 = 1;
-/// Faces more than this apart form a real edge.
-pub const CREASE: f64 = 1.0;
+/// Faces more than this apart form a real edge. Just below a right angle: the borders of thick
+/// sheets stay sharp, but the coarse facets of a bone do not count.
+pub const CREASE: f64 = 1.5;
 
 /// What BodyParts3D and Z-Anatomy both have, to carry other parts from one to the other. With
 /// `.l` and `.r` the names on the right get that ending.
@@ -285,18 +291,16 @@ impl<'a> Library<'a> {
                 strip(&self.mesh(name)?, from, to, number(steps.next())?)?
             }
             "drape" => {
-                let mut under = Tri::default();
-                for n in name.split(" + ") {
-                    under.append(&self.mesh(n)?);
-                }
-                let (from, to) = (numbers(steps.next())?, numbers(steps.next())?);
-                drape(
-                    &under,
-                    from,
-                    to,
-                    numbers(steps.next())?,
-                    number(steps.next())?,
-                )?
+                let rest: Vec<&str> = steps.by_ref().take(4).collect();
+                self.band(name, &rest)?
+            }
+            "spot" => {
+                let [x, y, z, radius] = numbers(steps.next())?;
+                let b = near(self.mesh(name)?, |c| {
+                    dist(c.centre(), [x, y, z]) < radius + 0.01
+                });
+                let inside: Vec<f64> = b.pos.iter().map(|p| radius - dist(*p, [x, y, z])).collect();
+                patch(&b, &inside).ok_or_else(|| format!("{name} is not at this spot"))?
             }
             "tube" => {
                 let mut points = vec![];
@@ -340,6 +344,13 @@ impl<'a> Library<'a> {
                     mesh = mesh.subset(&keep);
                 }
                 "all" => mesh.tag.fill(TENDON),
+                "and" => {
+                    let args = step
+                        .strip_prefix("and drape ")
+                        .ok_or("only a band can be added")?;
+                    let args: Vec<&str> = args.split(", ").collect();
+                    mesh.append(&self.band(args[0], &args[1..])?);
+                }
                 "above" => mesh = cut(&mesh, [0.0, 1.0, 0.0], number(w.next())?),
                 "below" => mesh = cut(&mesh, [0.0, -1.0, 0.0], -number(w.next())?),
                 "left" => mesh = cut(&mesh, [1.0, 0.0, 0.0], 0.0),
@@ -382,6 +393,7 @@ impl<'a> Library<'a> {
                     let goal = self.mesh(name)?;
                     reach(&mut lines, &Bvh::new(&goal.pos, &goal.tris), each)?;
                 }
+                "fill" => fill(&mut mesh)?,
                 "coat" => mesh = coat(&mesh, number(w.next())?),
                 _ => return Err(format!("unknown step {op}").into()),
             }
@@ -426,7 +438,6 @@ impl<'a> Library<'a> {
             },
         );
         let whole = to_tri(&p, |m| m as u8);
-        let solid = field::Solid::new(&whole);
         let patch = |own: bool| {
             let keep: Vec<u32> = (0..whole.tris.len() as u32)
                 .filter(|&i| {
@@ -447,31 +458,88 @@ impl<'a> Library<'a> {
             .iter()
             .map(|n| self.mesh(n).map(|t| tree(&t)))
             .collect::<Result<_>>()?;
-        let mut t = field::surface(&[&solid], 0.0, 0.0028, |p, inside| {
-            let edge = solid.distance(p);
-            if !inside[0] {
-                return -edge.max(1e-6);
-            }
-            let mut f = edge.min((far(&rest, p) - far(&own, p)) * 0.5);
-            if let [mine, other] = &bronchi[..] {
-                f = f.min((far(other, p) - far(mine, p)) * 0.5);
-            }
-            f
-        });
-        // Put the outer wall back on the original surface.
-        let shell = Bvh::new(&whole.pos, &whole.tris);
-        for p in &mut t.pos {
-            if let Some(h) = shell.closest(*p, 0.0014) {
-                *p = h.point;
+        // The painted border follows the triangles of the original. Soften it on a finer surface.
+        let mut lobe = whole;
+        lobe.tag.fill(0);
+        while lobe.area() / lobe.tris.len() as f64 > 3e-6 {
+            lobe.refine(1, CREASE);
+        }
+        let mut share: Vec<f64> = lobe
+            .pos
+            .par_iter()
+            .map(|p| {
+                let mut f = far(&rest, *p) - far(&own, *p);
+                if let [mine, other] = &bronchi[..] {
+                    f = f.min(far(other, *p) - far(mine, *p));
+                }
+                (f / 0.008).clamp(-1.0, 1.0)
+            })
+            .collect();
+        lobe.soften(&mut share, 14);
+        let (mut outer, border) = split(&lobe, &share);
+        share.iter_mut().for_each(|s| *s = -*s);
+        let (own, rest) = (tree(&outer), tree(&split(&lobe, &share).0));
+        // The walls inside: half way between the two parts of the surface.
+        let solid = field::Solid::new(&lobe);
+        let b = Bounds::of(&outer.pos);
+        const CELL: f64 = 0.002;
+        let lo = b.lo.map(|x| x - 3.0 * CELL);
+        let n: [usize; 3] = std::array::from_fn(|k| ((b.hi[k] - lo[k]) / CELL) as usize + 5);
+        let place = |p: V3| -> V3 { std::array::from_fn(|k| lo[k] + p[k] * CELL) };
+        let value: Vec<f64> = (0..n[0] * n[1] * n[2])
+            .into_par_iter()
+            .map(|i| {
+                let p = place([i % n[0], i / n[0] % n[1], i / n[0] / n[1]].map(|k| k as f64));
+                far(&rest, p) - far(&own, p)
+            })
+            .collect();
+        let mut wall = field::nets(&value, n, place);
+        wall.relax(3);
+        let depth: Vec<f64> = wall.pos.par_iter().map(|p| solid.depth(*p)).collect();
+        let (mut wall, rim) = split(&wall, &depth);
+        // Join the walls to the border of the surface.
+        let line: Vec<[V3; 2]> = border
+            .iter()
+            .map(|(a, b)| [outer.pos[*a as usize], outer.pos[*b as usize]])
+            .collect();
+        for v in rim.keys() {
+            let p = wall.pos[*v as usize];
+            let near = line
+                .iter()
+                .map(|[a, b]| {
+                    let d = sub(*b, *a);
+                    let t = dot(sub(p, *a), d) / dot(d, d).max(1e-18);
+                    mad(*a, d, t.clamp(0.0, 1.0))
+                })
+                .min_by(|a, b| dist(*a, p).total_cmp(&dist(*b, p)));
+            if let Some(q) = near.filter(|q| dist(*q, p) < 0.005) {
+                wall.pos[*v as usize] = q;
             }
         }
-        t.clean();
-        Ok(t)
+        wall.drop_unused();
+        outer.drop_unused();
+        outer.append(&wall);
+        outer.clean();
+        Ok(outer)
+    }
+
+    fn band(&self, ground: &str, args: &[&str]) -> Result<Tri> {
+        let mut under = Tri::default();
+        for n in ground.split(" + ") {
+            under.append(&self.mesh(n)?);
+        }
+        let at = |i: usize| args.get(i).copied();
+        drape(
+            &under,
+            numbers(at(0))?,
+            numbers(at(1))?,
+            numbers(at(2))?,
+            number(at(3))?,
+        )
     }
 
     /// The bone surface next to a muscle, as a thin closed patch on the bone.
     fn contact(&self, bone: &str, muscle: &str, only: Option<&str>) -> Result<Tri> {
-        let mut b = self.mesh(bone)?;
         let muscle = match muscle.split_once(' ') {
             Some(("bp3d", ids)) => self.bones(ids)?,
             Some(("part", id)) => {
@@ -480,24 +548,17 @@ impl<'a> Library<'a> {
             }
             _ => self.mesh(muscle)?,
         };
-        let mut near = Bounds::of(&muscle.pos);
+        let mut area = Bounds::of(&muscle.pos);
         if let Some(only) = only {
             let (axis, range) = only.split_once(' ').ok_or("only needs an axis")?;
             let k = "xyz".find(axis).ok_or("only needs x, y or z")?;
             let [from, to] = numbers(Some(range))?;
             // Undo the margin that is added below.
-            (near.lo[k], near.hi[k]) = (from + 0.006, to - 0.006);
+            (area.lo[k], area.hi[k]) = (from + 0.006, to - 0.006);
         }
-        let keep: Vec<u32> = (0..b.tris.len() as u32)
-            .filter(|&i| {
-                let c = Bounds::of(&b.corners(b.tris[i as usize]));
-                (0..3).all(|k| c.lo[k] < near.hi[k] + 0.006 && c.hi[k] > near.lo[k] - 0.006)
-            })
-            .collect();
-        b = b.subset(&keep);
-        while !b.tris.is_empty() && b.area() / b.tris.len() as f64 > 4e-7 {
-            b.refine(1, CREASE);
-        }
+        let b = near(self.mesh(bone)?, |c| {
+            (0..3).all(|k| c.lo[k] < area.hi[k] + 0.006 && c.hi[k] > area.lo[k] - 0.006)
+        });
         let tree = Bvh::new(&muscle.pos, &muscle.tris);
         let gap: Vec<f64> = b
             .pos
@@ -507,28 +568,44 @@ impl<'a> Library<'a> {
         for reach in [0.001, 0.0015, 0.002, 0.003] {
             // Cut along the line of equal distance, for a smooth border.
             let inside: Vec<f64> = gap.iter().map(|g| reach - g).collect();
-            let (mut patch, _) = split(&b, &inside);
-            patch.drop_unused();
-            let largest = patch
-                .pieces()
-                .into_iter()
-                .max_by_key(Vec::len)
-                .unwrap_or_default();
-            let patch = patch.subset(&largest);
-            if patch.area() > 8e-6 {
-                let mut p = poly::Poly {
-                    smooth: vec![true; patch.tris.len()],
-                    mat: vec![0; patch.tris.len()],
-                    faces: patch.tris.iter().map(|t| t.to_vec()).collect(),
-                    pos: patch.pos,
-                    ..Default::default()
-                };
-                p.solidify(0.0004, 1.0, false, true, true);
-                return Ok(to_tri(&p, |_| 0));
+            if let Some(t) = patch(&b, &inside) {
+                return Ok(t);
             }
         }
         Err(format!("{bone} does not touch the muscle").into())
     }
+}
+
+/// The triangles of a bone in some area, fine enough to cut a patch from.
+fn near(bone: Tri, area: impl Fn(&Bounds) -> bool) -> Tri {
+    let keep: Vec<u32> = (0..bone.tris.len() as u32)
+        .filter(|&i| area(&Bounds::of(&bone.corners(bone.tris[i as usize]))))
+        .collect();
+    let mut b = bone.subset(&keep);
+    while !b.tris.is_empty() && b.area() / b.tris.len() as f64 > 4e-7 {
+        b.refine(1, CREASE);
+    }
+    b
+}
+
+/// The largest piece where the value per vertex is positive, as a thin closed patch. Nothing if it
+/// is smaller than 8 square millimetres.
+fn patch(bone: &Tri, inside: &[f64]) -> Option<Tri> {
+    let (mut t, _) = split(bone, inside);
+    t.drop_unused();
+    let t = t.subset(&t.pieces().into_iter().max_by_key(Vec::len)?);
+    if t.area() < 8e-6 {
+        return None;
+    }
+    let mut p = poly::Poly {
+        smooth: vec![true; t.tris.len()],
+        mat: vec![0; t.tris.len()],
+        faces: t.tris.iter().map(|t| t.to_vec()).collect(),
+        pos: t.pos,
+        ..Default::default()
+    };
+    p.solidify(0.0004, 1.0, false, true, true);
+    Some(to_tri(&p, |_| 0))
 }
 
 pub fn to_tri(p: &poly::Poly, tag: impl Fn(u16) -> u8) -> Tri {
@@ -717,6 +794,97 @@ fn drape(under: &Tri, from: [f64; 4], to: [f64; 4], down: V3, thick: f64) -> Res
     Ok(t)
 }
 
+/// Close the widest open rim. The cap leaves each rim point along the surface around it.
+fn fill(mesh: &mut Tri) -> Result<()> {
+    const RINGS: usize = 14;
+    let rim = mesh
+        .rims()
+        .into_iter()
+        .max_by_key(Vec::len)
+        .ok_or("no open rim")?;
+    let at: Vec<V3> = rim.iter().map(|v| mesh.pos[*v as usize]).collect();
+    let n = at.len();
+    let centre = mean(at.iter().copied());
+    let mut slope = vec![[0.0; 3]; n];
+    // The triangle at each rim edge shows how the surface runs there.
+    let place: HashMap<u32, usize> = rim.iter().enumerate().map(|(i, v)| (*v, i)).collect();
+    for t in &mesh.tris {
+        for k in 0..3 {
+            let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            if let (Some(&i), Some(&j)) = (place.get(&a), place.get(&b))
+                && (i + 1) % n == j
+            {
+                let (p, q, o) = (at[i], at[j], mesh.pos[c as usize]);
+                let along = unit(sub(q, p));
+                let back = sub(o, p);
+                let out = unit(sub(mul(along, dot(back, along)), back));
+                slope[i] = add(slope[i], out);
+                slope[j] = add(slope[j], out);
+            }
+        }
+    }
+    let slope: Vec<V3> = slope
+        .iter()
+        .zip(&at)
+        .map(|(s, p)| mul(unit(*s), dist(*p, centre)))
+        .collect();
+    // Half way to where the slopes meet: the height of a shallow dome.
+    let top = mad(centre, mean(slope.iter().copied()), 0.5);
+    let up = unit((0..n).fold([0.0; 3], |s, i| {
+        add(s, cross(sub(at[i], centre), sub(at[(i + 1) % n], centre)))
+    }));
+    let mut last = rim.clone();
+    for ring in 1..RINGS {
+        let t = ring as f64 / RINGS as f64;
+        let (t2, t3) = (t * t, t * t * t);
+        let mut row: Vec<V3> = at
+            .iter()
+            .zip(&slope)
+            .map(|(p, s)| {
+                let flat = sub(top, *p);
+                let end = sub(flat, mul(up, dot(flat, up)));
+                let w = [
+                    2.0 * t3 - 3.0 * t2 + 1.0,
+                    t3 - 2.0 * t2 + t,
+                    3.0 * t2 - 2.0 * t3,
+                    t3 - t2,
+                ];
+                add(
+                    add(mul(*p, w[0]), mul(*s, w[1])),
+                    add(mul(top, w[2]), mul(end, w[3])),
+                )
+            })
+            .collect();
+        // Unevenness of the rim fades towards the centre.
+        for _ in 0..ring * ring {
+            let old = row.clone();
+            for i in 0..n {
+                let around = add(old[(i + n - 1) % n], old[(i + 1) % n]);
+                row[i] = add(mul(old[i], 0.5), mul(around, 0.25));
+            }
+        }
+        let first = mesh.pos.len() as u32;
+        let next: Vec<u32> = (first..first + n as u32).collect();
+        mesh.pos.extend(row);
+        for i in 0..n {
+            let j = (i + 1) % n;
+            // The rim runs along the triangles outside, so the cap runs against it.
+            mesh.tris
+                .extend([[last[j], last[i], next[i]], [last[j], next[i], next[j]]]);
+            mesh.tag.extend([0; 2]);
+        }
+        last = next;
+    }
+    let apex = mesh.pos.len() as u32;
+    mesh.pos.push(top);
+    for i in 0..n {
+        mesh.tris.push([last[(i + 1) % n], last[i], apex]);
+        mesh.tag.push(0);
+    }
+    mesh.clean();
+    Ok(())
+}
+
 /// Lead vessels on to the one they come from, where the original stops short of it.
 fn reach(lines: &mut [curve::Line], goal: &Bvh, each: bool) -> Result<()> {
     const FAR: f64 = 0.02;
@@ -749,7 +917,7 @@ fn reach(lines: &mut [curve::Line], goal: &Bvh, each: bool) -> Result<()> {
             let way = unit(sub(to, end.at));
             let to = mad(to, way, end.radius * 0.5);
             // Leave in the direction of the vessel and turn towards the goal.
-            let on = mul(unit(sub(end.at, before.at)), distance);
+            let on = mul(unit(sub(end.at, before.at)), distance * 0.4);
             let into = mul(way, distance);
             for k in 1..=8 {
                 let t = f64::from(k) / 8.0;
@@ -991,6 +1159,39 @@ mod tests {
         };
         t.clean();
         t
+    }
+
+    #[test]
+    fn a_window_in_a_ball_is_closed_with_a_dome() {
+        let mut t = Tri::default();
+        let (rows, n) = (24u32, 48u32);
+        for i in 0..=rows {
+            // From 0.5 rad off the pole down to the other pole.
+            let a = 0.5 + (std::f64::consts::PI - 0.5) * f64::from(i) / f64::from(rows);
+            for j in 0..n {
+                let b = std::f64::consts::TAU * f64::from(j) / f64::from(n);
+                t.pos.push([
+                    0.05 * a.sin() * b.sin(),
+                    0.05 * a.cos(),
+                    0.05 * a.sin() * b.cos(),
+                ]);
+                if i < rows {
+                    let (p, q) = (i * n + j, i * n + (j + 1) % n);
+                    t.tris.extend([[p, p + n, q + n], [p, q + n, q]]);
+                    t.tag.extend([0; 2]);
+                }
+            }
+        }
+        t.clean();
+        assert!(t.open_edges() == n as usize && t.volume() > 0.0);
+        fill(&mut t).unwrap();
+        assert_eq!(t.open_edges(), 0);
+        let off = t
+            .pos
+            .iter()
+            .map(|p| (len(*p) - 0.05).abs())
+            .fold(0.0, f64::max);
+        assert!(off < 0.0006, "{off}");
     }
 
     #[test]

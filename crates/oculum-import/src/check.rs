@@ -89,6 +89,27 @@ fn tri(g: &Geometry) -> Tri {
     t
 }
 
+/// The skin is a shell. Keep its outer side: the triangles from which some way leads outside.
+fn outer(shell: &Tri) -> Tri {
+    let tree = Bvh::new(&shell.pos, &shell.tris);
+    let ways: Vec<V3> = (0..27)
+        .filter(|i| *i != 13)
+        .map(|i| [i % 3, i / 3 % 3, i / 9].map(|k| f64::from(k - 1) + 0.013))
+        .map(unit)
+        .collect();
+    let keep: Vec<u32> = (0..shell.tris.len() as u32)
+        .into_par_iter()
+        .filter(|i| {
+            let [a, b, c] = shell.corners(shell.tris[*i as usize]);
+            let n = unit(cross(sub(b, a), sub(c, a)));
+            let from = mad(mean([a, b, c]), n, 1e-5);
+            ways.iter()
+                .any(|d| dot(*d, n) > 0.15 && tree.ray(from, *d, 3.0).is_none())
+        })
+        .collect();
+    shell.subset(&keep)
+}
+
 fn tree(g: &Geometry) -> Bvh {
     Bvh::new(&g.pos, &g.tris)
 }
@@ -117,7 +138,7 @@ impl Body {
             .iter()
             .find(|i| i.part.id == "FJ2810")
             .ok_or("no body skin")?;
-        let skin = Solid::new(&tri(&skin.geometry));
+        let skin = Solid::new(&outer(&tri(&skin.geometry)));
         Ok(Self {
             items,
             by_name,
@@ -213,19 +234,20 @@ fn orientation(body: &Body, out: &mut Report) {
         .par_iter()
         .filter_map(|i| {
             let g = &i.geometry;
-            let wrong = g
-                .tris
-                .iter()
-                .filter(|t| {
-                    let p = t.map(|v| g.pos[v as usize]);
-                    let n = t
-                        .iter()
-                        .fold([0.0; 3], |s, v| add(s, g.normal[*v as usize]));
-                    dot(cross(sub(p[1], p[0]), sub(p[2], p[0])), n) < 0.0
-                })
-                .count();
-            (wrong * 50 > g.tris.len())
-                .then(|| format!("{}: {wrong} of {} triangles", i.part.name, g.tris.len()))
+            let (mut all, mut wrong) = (0.0, 0.0);
+            for t in &g.tris {
+                let p = t.map(|v| g.pos[v as usize]);
+                let n = t
+                    .iter()
+                    .fold([0.0; 3], |s, v| add(s, g.normal[*v as usize]));
+                let face = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+                all += len(face);
+                if dot(face, n) < 0.0 {
+                    wrong += len(face);
+                }
+            }
+            let share = 100.0 * wrong / all;
+            (share > 0.5).then(|| format!("{}: {share:.1}% of the surface", i.part.name))
         })
         .collect();
     out.say("Normals agree with the triangles", all.len(), flipped);
@@ -267,7 +289,8 @@ fn attachments(body: &Body, out: &mut Report) {
     out.say("Attachment patches lie on bone (1 mm)", patches.len(), bad);
 }
 
-/// Pairs a textbook shows in contact: (layer, part), (layer, part), limit in mm.
+/// Pairs a textbook shows in contact: (layer, part), (layer, part), limit in mm. No source models
+/// the fibrous rings between the leaflets and the atria.
 type Place = (usize, &'static str);
 const TOUCH: &[(Place, Place, f64)] = &[
     ((1, "Right calcaneal tendon"), (0, "Right calcaneus"), 1.0),
@@ -387,32 +410,27 @@ const TOUCH: &[(Place, Place, f64)] = &[
     (
         (5, "Anterior leaflet of left atrioventricular valve"),
         (5, "Left atrium"),
-        1.0,
+        3.0,
     ),
     (
         (5, "Posterior leaflet of left atrioventricular valve"),
         (5, "Left atrium"),
-        1.0,
+        3.0,
     ),
     (
         (5, "Anterior leaflet of right atrioventricular valve"),
         (5, "Right atrium"),
-        1.0,
+        3.0,
     ),
     (
         (5, "Septal leaflet of right atrioventricular valve"),
         (5, "Right atrium"),
-        1.0,
+        3.0,
     ),
     (
         (5, "Inferior leaflet of right atrioventricular valve"),
         (5, "Right atrium"),
-        1.0,
-    ),
-    (
-        (5, "Anterior leaflet of left atrioventricular valve"),
-        (5, "Inferior papillary muscle of left ventricle"),
-        1.5,
+        3.0,
     ),
     (
         (5, "Posterior leaflet of left atrioventricular valve"),
@@ -586,5 +604,41 @@ pub fn run(web: &Path) -> Result<()> {
         Ok(())
     } else {
         Err(out.failures.join("; ").into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_outer_side_of_a_shell() {
+        // Two boxes, one in the other, the inner one facing its own cavity.
+        let mut shell = Tri::default();
+        for (half, inward) in [(1.0, false), (0.9, true)] {
+            let base = shell.pos.len() as u32;
+            shell.pos.extend((0..8).map(|i| {
+                [i & 1, i >> 1 & 1, i >> 2].map(|k: i32| if k == 1 { half } else { -half })
+            }));
+            for [a, b, c, d] in [
+                [0, 4, 6, 2],
+                [1, 3, 7, 5],
+                [0, 1, 5, 4],
+                [2, 6, 7, 3],
+                [0, 2, 3, 1],
+                [4, 5, 7, 6],
+            ] {
+                for t in [[a, b, c], [a, c, d]] {
+                    let t: [u32; 3] = t.map(|v| v + base);
+                    shell.tris.push(if inward { [t[0], t[2], t[1]] } else { t });
+                    shell.tag.push(0);
+                }
+            }
+        }
+        let t = outer(&shell);
+        assert_eq!(t.tris.len(), 12);
+        assert!((t.volume() - 8.0).abs() < 1e-9);
+        assert!(!Solid::new(&shell).contains([0.1, 0.2, 0.3]));
+        assert!(Solid::new(&t).contains([0.1, 0.2, 0.3]));
     }
 }

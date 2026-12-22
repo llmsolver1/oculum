@@ -103,7 +103,8 @@ filtered to the listed numeric `layers`. `angles` are yaw and pitch in
 radians. `half` is the camera's vertical half-extent. The default centre is
 the centre of the combined bounds. Keep titles and study text in `text/en.json`.
 
-Run `python3 scripts/survey.py` after changing the primary geometry, and
-`python3 scripts/survey.py --context` when the `lung:context` membership or
-geometry changes. Copy the verified `.mesh` outputs from `.tmp/survey/` to
-`apps/web/anatomy/` and run `python3 scripts/gen_blocks_manifest.py`.
+## After changing geometry
+
+`oculum-import survey apps/web` rebuilds the overview meshes, `oculum-import manifest apps/web` the sizes
+and digests, and `oculum-import blocks` the preload list. The
+[README of oculum-import](../oculum-import/README.md) has the full order.

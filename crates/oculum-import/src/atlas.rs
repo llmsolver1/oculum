@@ -244,7 +244,7 @@ fn array(p: &mut Poly, m: &Rec) {
         2 => m
             .follow("curve_ob")
             .and_then(|c| path(&c))
-            .map_or(1, |(line, _)| {
+            .map_or(1, |line| {
                 let length: f64 = line.points.windows(2).map(|w| dist(w[0].at, w[1].at)).sum();
                 (length / len(step)).max(1.0) as usize
             }),
@@ -298,28 +298,22 @@ fn array(p: &mut Poly, m: &Rec) {
     p.compact();
 }
 
-/// The first line of a curve object in its own space, and the width it gives to what follows it.
-fn path(object: &Rec) -> Option<(curve::Line, f64)> {
-    let data = object.follow("data")?;
-    let width = data
-        .list("nurb")
-        .first()?
-        .array("bezt")
-        .first()?
-        .num("radius");
-    Some((curve::lines(&data, 24).into_iter().next()?, width))
+/// The first path of a curve object in its own space.
+fn path(object: &Rec) -> Option<curve::Line> {
+    curve::paths(&object.follow("data")?, 24).into_iter().next()
 }
 
 /// Curve modifier along +X on a ring: the zonule. Z of the slice points away from the centre and
 /// -Y to the front.
 fn wrap(p: &mut Poly, object: &Rec, ring: &Rec) -> bool {
-    let Some((line, width)) = path(ring) else {
+    let Some(line) = path(ring) else {
         return false;
     };
     let to_curve = M4::from(&ring.nums("obmat"))
         .inverse()
         .times(&M4::from(&object.nums("obmat")));
     let back = to_curve.inverse();
+    let width = line.points[0].radius;
     let pts: Vec<V3> = line.points.iter().map(|p| p.at).collect();
     let n = pts.len();
     let centre = mean(pts.iter().copied());
@@ -346,15 +340,11 @@ fn wrap(p: &mut Poly, object: &Rec, ring: &Rec) -> bool {
 /// Curve modifier along +Z. The only curve used this way lies in the median plane, so its frame
 /// is fixed by the left-right axis. The path runs down the cord, which turns the cross-section
 /// by half a turn: checked by the anterior and posterior horns.
-fn bend(p: &mut Poly, object: &Rec, path: &Rec) -> bool {
-    let Some(data) = path.follow("data") else {
+fn bend(p: &mut Poly, object: &Rec, along: &Rec) -> bool {
+    let Some(line) = path(along) else {
         return false;
     };
-    let lines = curve::lines(&data, 24);
-    let Some(line) = lines.first() else {
-        return false;
-    };
-    let to_curve = M4::from(&path.nums("obmat"))
+    let to_curve = M4::from(&along.nums("obmat"))
         .inverse()
         .times(&M4::from(&object.nums("obmat")));
     let back = to_curve.inverse();
@@ -371,7 +361,8 @@ fn bend(p: &mut Poly, object: &Rec, path: &Rec) -> bool {
         let centre = mad(a, along, v[2] - at[i - 1]);
         let side = unit(sub([-1.0, 0.0, 0.0], mul(along, -along[0])));
         let front = cross(along, side);
-        *q = back.point(mad(mad(centre, side, v[0]), front, v[1]));
+        let width = pts[i - 1].radius;
+        *q = back.point(mad(mad(centre, side, v[0] * width), front, v[1] * width));
     }
     true
 }

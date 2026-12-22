@@ -24,7 +24,7 @@ pub struct Ready {
     pub mesh: Shaded,
     /// 0 to 1 per vertex.
     pub tendon: Vec<f32>,
-    /// Largest distance from the detailed surface to the packed one, in mm.
+    /// Largest distance from an original point to the packed surface, in mm.
     pub off: f64,
     pub detailed: usize,
 }
@@ -106,11 +106,12 @@ fn fineness(row: &Row) -> Fineness {
             thin: 0.12,
         },
         // Gyri and nuclei are seen together, not one by one.
+        // The tracts of the cord are thin and long: there the thickness decides.
         6 if !row.name.contains("lens") => Fineness {
             share: 0.001,
-            least: 0.000_05,
-            most: 0.000_15,
-            thin: 0.25,
+            least: 0.000_04,
+            most: 0.000_12,
+            thin: 0.05,
         },
         // The eye is shown larger than anything else.
         12 | 6 => Fineness {
@@ -279,7 +280,7 @@ pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
     let mut mesh = shade(&coarse, &fine, CREASE);
     let off = {
         let tree = crate::bvh::Bvh::new(&coarse.pos, &coarse.tris);
-        crate::compare::gap(&fine.pos, &tree, 4000).1
+        crate::compare::gap(&made.mesh.pos, &tree, 4000).1
     };
     let mut w = if layer == 1 {
         tendon(&mesh)
@@ -376,7 +377,7 @@ fn renumber(path: &Path, vertices: usize, first: usize) -> Result<()> {
 }
 
 /// Part of the cache key. Raise it when the geometry code changes.
-const VERSION: u32 = 2;
+const VERSION: u32 = 4;
 
 /// Finished parts by recipe, so a rebuild only repeats what changed. The folder is optional.
 struct Cache(Option<std::path::PathBuf>);
