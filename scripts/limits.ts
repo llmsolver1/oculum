@@ -4,6 +4,7 @@ export const LIMITS: Record<string, number> = {
   'poster view': 60_000,
   'preview': 1_450_000,
   'program': 6_000_000,
-  'program, gzip': 7_600_000,
+  // For browsers that cannot unpack Brotli from a script, Chrome among them.
+  'program, gzip': 8_000_000,
   'program scripts': 120_000,
 };
