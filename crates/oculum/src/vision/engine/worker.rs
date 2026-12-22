@@ -2,7 +2,7 @@ use super::*;
 use js_sys::{Array, Float64Array, Uint8Array};
 use std::cell::Cell;
 use wasm_bindgen::{JsCast, prelude::*};
-use web_sys::{MessageEvent, Worker, WorkerOptions, WorkerType};
+use web_sys::{MessageEvent, Worker};
 
 enum Job {
     Base(VisionScene),
@@ -28,6 +28,7 @@ impl Job {
                         Eye::ALL.iter().position(|&eye| eye == k.eye).unwrap() as f64,
                         k.fov as f64,
                         need_maps as u8 as f64,
+                        k.shimmer,
                     ][..],
                 )
             }
@@ -61,6 +62,7 @@ pub fn vision_job(p: Vec<f64>) -> Array {
         },
         eye: Eye::ALL[p[5] as usize],
         fov: p[6] as i32,
+        shimmer: p[8],
     };
     let (field, maps) = key.compute(p[7] != 0.);
     plane(field);
@@ -145,10 +147,7 @@ impl Drop for Client {
 
 impl Client {
     fn open() -> Result<Self, JsValue> {
-        let options = WorkerOptions::new();
-        options.set_type(WorkerType::Module);
-        options.set_name("OCULUM Vision Lab");
-        let port = Worker::new_with_options("./vision.js", &options)?;
+        let port = crate::web::worker("vision.js", "OCULUM Vision Lab")?;
         let reply = Rc::new(Cell::new(None));
         let slot = reply.clone();
         let message = Closure::new(move |e: MessageEvent| {

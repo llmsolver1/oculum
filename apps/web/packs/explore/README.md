@@ -71,6 +71,11 @@ one chain share one shader. Rebuild the app to pick up changes.
     anatomical part already shown in this level. The rail groups hypotheses
     separately, and bookmarks retain the number even when several hypotheses
     highlight one surface. For annotations use material IDs 1–255.
+11. Anything that follows the heart or the breath reads the shared clock instead of
+    `T()`: `pulse(delay)` for an arterial pressure wave, `breathing()` for the
+    fill of the lungs, and slots 39 to 54 for the cardiac cycle (table at the top
+    of `common.wgsl`, values from `crates/oculum-physiology`). A level can name
+    the phase it shows without motion: `"still": "filling"` or `"ejection"`.
 
 From the repository root run `cargo run -p oculum-wgslcheck` to validate all
 scene sources with the marcher and `cargo test -p oculum body::zoom` to check

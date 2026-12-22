@@ -28,7 +28,7 @@ impl Default for Sections {
 
 struct Frame {
     plate: &'static Plate,
-    rgb: OnceCell<Vec<u8>>,
+    rgba: OnceCell<Vec<u8>>,
     pixels: Pixels,
     status: LiveText,
     point: Cell<usize>,
@@ -39,7 +39,7 @@ impl Frame {
     fn new(plate: &'static Plate) -> Rc<Self> {
         Rc::new(Self {
             plate,
-            rgb: OnceCell::new(),
+            rgba: OnceCell::new(),
             pixels: Pixels::new(),
             status: LiveText::new("Loading section…"),
             point: Cell::new(0),
@@ -53,9 +53,9 @@ impl Frame {
         {
             let target = Rc::downgrade(self);
             wasm_bindgen_futures::spawn_local(async move {
-                let bytes = fetch(&url).await.ok();
+                let file = crate::downloads::open(&url, crate::downloads::Kind::Rgb).await;
                 if let Some(frame) = target.upgrade() {
-                    frame.finish(bytes);
+                    frame.finish(file.ok().map(|f| f.bytes));
                 }
             });
         }
@@ -65,14 +65,15 @@ impl Frame {
                 "{}/../../apps/web/{url}",
                 env!("CARGO_MANIFEST_DIR")
             ))
-            .ok(),
+            .ok()
+            .map(|rgb| rgb.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect()),
         );
     }
 
     fn finish(&self, bytes: Option<Vec<u8>>) {
         let (w, h) = self.plate.size;
-        if let Some(data) = bytes.filter(|b| b.len() == w * h * 3) {
-            let _ = self.rgb.set(data);
+        if let Some(data) = bytes.filter(|b| b.len() == w * h * 4) {
+            let _ = self.rgba.set(data);
             self.refresh();
             self.status.set("");
         } else {
@@ -93,31 +94,15 @@ impl Frame {
     }
 
     fn refresh(&self) {
-        let Some(rgb) = self.rgb.get() else { return };
+        let Some(rgba) = self.rgba.get() else { return };
         let (left, top, w, h) = self.crop();
         let mut pixels = Vec::with_capacity(w * h * 4);
         for y in top..top + h {
-            let start = (y * self.plate.size.0 + left) * 3;
-            for p in rgb[start..start + w * 3].chunks_exact(3) {
-                pixels.extend_from_slice(&[p[0], p[1], p[2], 255]);
-            }
+            let start = (y * self.plate.size.0 + left) * 4;
+            pixels.extend_from_slice(&rgba[start..start + w * 4]);
         }
         self.pixels.set(w as u32, h as u32, pixels);
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn fetch(url: &str) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-    let response = JsFuture::from(web_sys::window().unwrap().fetch_with_str(url))
-        .await?
-        .dyn_into::<web_sys::Response>()?;
-    if !response.ok() {
-        return Err("Section unavailable".into());
-    }
-    let buffer = JsFuture::from(response.array_buffer()?).await?;
-    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
 impl Sections {
@@ -220,7 +205,7 @@ pub(super) fn open(s: &mut AppState) {
     b.question = None;
     b.phone = Default::default();
     b.sections.active = true;
-    if b.sections.frame.rgb.get().is_none() {
+    if b.sections.frame.rgba.get().is_none() {
         b.sections.select(b.sections.frame.plate);
     }
 }

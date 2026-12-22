@@ -51,23 +51,6 @@ fn decode(number: u16, data: &[u8], image: &Pixels) -> Option<()> {
     Some(())
 }
 
-#[cfg(target_arch = "wasm32")]
-async fn load(number: u16) -> Option<Vec<u8>> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-    let path = format!("anatomy/archive/{number}.idx");
-    let response = JsFuture::from(web_sys::window()?.fetch_with_str(&path))
-        .await
-        .ok()?
-        .dyn_into::<web_sys::Response>()
-        .ok()?;
-    if !response.ok() {
-        return None;
-    }
-    let bytes = JsFuture::from(response.array_buffer().ok()?).await.ok()?;
-    Some(js_sys::Uint8Array::new(&bytes).to_vec())
-}
-
 impl Archive {
     fn select(&mut self, index: usize) {
         let number = PLATES[index].number;
@@ -93,7 +76,10 @@ impl Archive {
             });
         };
         #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(async move { publish(load(number).await) });
+        wasm_bindgen_futures::spawn_local(async move {
+            let url = format!("anatomy/archive/{number}.idx");
+            publish(crate::downloads::open(&url, crate::downloads::Kind::Raw).await.ok().map(|f| f.bytes));
+        });
         #[cfg(not(target_arch = "wasm32"))]
         publish(
             std::fs::read(format!(

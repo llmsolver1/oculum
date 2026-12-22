@@ -1377,353 +1377,74 @@
     }
   ],
   "atlas_summaries": [
-    {"key":"renal-pelvis","contains":["renal pelvis"],"text":"@atlas.summary.renal-pelvis"},
-    {"key":"ureter","contains":["ureter"],"text":"@atlas.summary.ureter"},
-    {"key":"urethra","contains":["urethra"],"text":"@atlas.summary.urethra"},
-    {"key":"cornea","contains":["cornea"],"text":"@atlas.summary.cornea"},
-    {"key":"iris","contains":["iris"],"text":"@atlas.summary.iris"},
-    {"key":"retina","contains":["retina"],"text":"@atlas.summary.retina"},
-    {"key":"eardrum","contains":["tympanic membrane"],"text":"@atlas.summary.eardrum"},
-    {"key":"auditory-tube","contains":["auditory tube"],"text":"@atlas.summary.auditory-tube"},
-    {"key":"fat-pad","contains":["infrapatellar fat pad"],"text":"@atlas.summary.fat-pad"},
-    {"key":"menisci","contains":["menisci and cruciate"],"text":"@atlas.summary.menisci"},
-    {"key":"plantar","contains":["plantar aponeurosis"],"text":"@atlas.summary.plantar"},
-    {"key":"disc","contains":["intervertebral disc"],"text":"@atlas.summary.disc"},
-    {"key":"iliotibial","contains":["iliotibial tract"],"text":"@atlas.summary.iliotibial"},
-    {
-      "key": "heart",
-      "equals": ["heart"],
-      "text": "@atlas.summary.heart"
-    },
-    {
-      "key": "heart-valves",
-      "equals": ["heart valves"],
-      "text": "@atlas.summary.heart-valves"
-    },
-    {
-      "key": "coronary-vessels",
-      "equals": ["coronary vessels"],
-      "text": "@atlas.summary.coronary-vessels"
-    },
-    {
-      "key": "lungs",
-      "equals": ["respiratory"],
-      "contains": ["lung"],
-      "text": "@atlas.summary.lungs"
-    },
-    {
-      "key": "brain",
-      "equals": ["brain"],
-      "text": "@atlas.summary.brain"
-    },
-    {
-      "key": "spinal-cord",
-      "contains": ["spinal"],
-      "text": "@atlas.summary.spinal-cord"
-    },
-    {
-      "key": "liver",
-      "contains": ["liver"],
-      "text": "@atlas.summary.liver"
-    },
-    {
-      "key": "stomach",
-      "contains": ["stomach"],
-      "text": "@atlas.summary.stomach"
-    },
-    {
-      "key": "pancreas",
-      "contains": ["pancrea"],
-      "text": "@atlas.summary.pancreas"
-    },
-    {
-      "key": "small-intestine",
-      "contains": ["small intest"],
-      "text": "@atlas.summary.small-intestine"
-    },
-    {
-      "key": "colon",
-      "equals": ["colon"],
-      "contains": ["large intest"],
-      "text": "@atlas.summary.colon"
-    },
-    {
-      "key": "gallbladder",
-      "contains": ["gallbladder", "gall bladder"],
-      "text": "@atlas.summary.gallbladder"
-    },
-    {
-      "key": "adrenal",
-      "contains": ["suprarenal", "adrenal"],
-      "text": "@atlas.summary.adrenal"
-    },
-    {
-      "key": "parathyroid",
-      "contains": ["parathyroid"],
-      "text": "@atlas.summary.parathyroid"
-    },
-    {
-      "key": "kidneys",
-      "contains": ["kidney", "renal"],
-      "text": "@atlas.summary.kidneys"
-    },
-    {
-      "key": "bladder",
-      "contains": ["bladder"],
-      "text": "@atlas.summary.bladder"
-    },
-    {
-      "key": "spleen",
-      "contains": ["spleen"],
-      "text": "@atlas.summary.spleen"
-    },
-    {
-      "key": "thymus",
-      "contains": ["thymus"],
-      "text": "@atlas.summary.thymus"
-    },
-    {
-      "key": "thyroid",
-      "contains": ["thyroid"],
-      "text": "@atlas.summary.thyroid"
-    },
-    {
-      "key": "pituitary",
-      "contains": ["pituitary", "hypophys"],
-      "text": "@atlas.summary.pituitary"
-    },
-    {
-      "key": "reproductive",
-      "contains": ["uter", "ovar", "reproduct"],
-      "system": "reproductive"
-    },
-    {
-      "key": "eye",
-      "contains": ["eye", "retina", "cornea"],
-      "text": "@atlas.summary.eye"
-    },
-    {
-      "key": "ear",
-      "contains": ["ear", "cochlea"],
-      "text": "@atlas.summary.ear"
-    },
-    {
-      "key": "skin",
-      "contains": ["skin", "hair"],
-      "system": "integumentary"
-    },
-    {
-      "key": "skeleton",
-      "contains": ["bone", "skeleton", "femur", "skull", "vertebra", "rib", "humerus"],
-      "system": "skeletal"
-    },
-    {
-      "key": "muscles",
-      "equals": ["muscular"],
-      "contains": ["muscle"],
-      "text": "@atlas.summary.muscles"
-    },
-    {
-      "key": "nerves",
-      "equals": ["nervous"],
-      "contains": ["nerve"],
-      "text": "@atlas.summary.nerves"
-    },
-    {
-      "key": "vessels",
-      "contains": ["artery", "vein", "aorta", "vena cava"],
-      "text": "@atlas.summary.vessels"
-    },
-    {
-      "key": "connective",
-      "contains": ["ligament", "tendon", "fascia", "connective"],
-      "system": "connective"
-    },
-    {
-      "key": "lymphatic",
-      "contains": ["lymph", "immune", "tonsil"],
-      "system": "immune"
-    },
-    {
-      "key": "glands",
-      "equals": ["endocrine"],
-      "contains": ["gland"],
-      "system": "endocrine"
-    }
+    {"key": "heart", "equals": ["heart"], "text": "@atlas.summary.heart"},
+    {"key": "heart-valves", "equals": ["heart valves"], "text": "@atlas.summary.heart-valves"},
+    {"key": "coronary-vessels", "equals": ["coronary vessels"], "text": "@atlas.summary.coronary-vessels"},
+    {"key": "renal-pelvis", "layers": ["urinary"], "words": ["renal pelvis"], "text": "@atlas.summary.renal-pelvis"},
+    {"key": "ureter", "layers": ["urinary", "female"], "words": ["ureter", "ureters"], "text": "@atlas.summary.ureter"},
+    {"key": "urethra", "layers": ["urinary", "female"], "words": ["urethra"], "text": "@atlas.summary.urethra"},
+    {"key": "kidneys", "layers": ["urinary"], "words": ["kidney", "kidneys"], "text": "@atlas.summary.kidneys"},
+    {"key": "bladder", "layers": ["urinary", "female"], "words": ["urinary bladder"], "text": "@atlas.summary.bladder"},
+    {"key": "cornea", "layers": ["sensory"], "words": ["cornea"], "text": "@atlas.summary.cornea"},
+    {"key": "iris", "layers": ["sensory"], "words": ["iris"], "text": "@atlas.summary.iris"},
+    {"key": "retina", "layers": ["sensory"], "words": ["retina"], "text": "@atlas.summary.retina"},
+    {"key": "eardrum", "layers": ["sensory"], "words": ["tympanic membrane"], "text": "@atlas.summary.eardrum"},
+    {"key": "auditory-tube", "layers": ["sensory"], "words": ["auditory tube"], "text": "@atlas.summary.auditory-tube"},
+    {"key": "tarsus", "layers": ["muscular"], "words": ["tarsus"], "text": "@atlas.summary.tarsus"},
+    {"key": "bursa", "layers": ["muscular"], "words": ["bursa"], "text": "@atlas.summary.bursa"},
+    {"key": "tendon-sheath", "layers": ["muscular"], "words": ["tendon sheath", "digital flexor sheath"], "text": "@atlas.summary.tendon-sheath"},
+    {"key": "fat-pad", "words": ["infrapatellar fat pad"], "text": "@atlas.summary.fat-pad"},
+    {"key": "menisci", "words": ["menisci and cruciate"], "text": "@atlas.summary.menisci"},
+    {"key": "plantar", "words": ["plantar aponeurosis"], "text": "@atlas.summary.plantar"},
+    {"key": "disc", "words": ["intervertebral disc", "intervertebral discs"], "text": "@atlas.summary.disc"},
+    {"key": "iliotibial", "words": ["iliotibial tract"], "text": "@atlas.summary.iliotibial"},
+    {"key": "airways", "layers": ["respiratory"], "words": ["bronchus", "trachea"], "system": "respiratory"},
+    {"key": "lungs", "layers": ["respiratory"], "words": ["lung", "lungs"], "text": "@atlas.summary.lungs"},
+    {"key": "brain", "layers": ["nervous"], "equals": ["brain"], "text": "@atlas.summary.brain"},
+    {"key": "spinal-cord", "layers": ["nervous"], "words": ["spinal cord"], "text": "@atlas.summary.spinal-cord"},
+    {"key": "liver", "layers": ["digestive"], "words": ["liver"], "text": "@atlas.summary.liver"},
+    {"key": "stomach", "layers": ["digestive"], "words": ["stomach"], "text": "@atlas.summary.stomach"},
+    {"key": "pancreas", "layers": ["digestive"], "words": ["pancreas", "pancreatic duct"], "text": "@atlas.summary.pancreas"},
+    {"key": "small-intestine", "layers": ["digestive"], "words": ["small intestine", "duodenum", "jejunum", "ileum"], "text": "@atlas.summary.small-intestine"},
+    {"key": "colon", "layers": ["digestive", "female"], "words": ["large intestine", "colon"], "text": "@atlas.summary.colon"},
+    {"key": "gallbladder", "layers": ["digestive"], "words": ["gallbladder"], "text": "@atlas.summary.gallbladder"},
+    {"key": "adrenal", "layers": ["endocrine"], "words": ["suprarenal gland", "adrenal gland"], "text": "@atlas.summary.adrenal"},
+    {"key": "parathyroid", "layers": ["endocrine"], "words": ["parathyroid gland", "parathyroid glands"], "text": "@atlas.summary.parathyroid"},
+    {"key": "thyroid", "layers": ["endocrine"], "words": ["thyroid gland"], "text": "@atlas.summary.thyroid"},
+    {"key": "pituitary", "layers": ["endocrine"], "words": ["pituitary gland", "adenohypophysis", "neurohypophysis"], "text": "@atlas.summary.pituitary"},
+    {"key": "glands", "layers": ["endocrine"], "equals": ["endocrine glands"], "system": "endocrine"},
+    {"key": "spleen", "layers": ["lymphatic"], "words": ["spleen"], "text": "@atlas.summary.spleen"},
+    {"key": "thymus", "layers": ["lymphatic"], "words": ["thymus"], "text": "@atlas.summary.thymus"},
+    {"key": "lymph-vessels", "layers": ["lymphatic"], "words": ["thoracic duct", "cisterna chyli", "lymphatic trunk", "lymphatic vessels"], "system": "lymphatic"},
+    {"key": "lymphatic", "layers": ["lymphatic"], "words": ["node", "nodes", "tonsil", "tonsils"], "system": "immune"},
+    {"key": "reproductive", "layers": ["reproductive", "female"], "words": ["reproductive organs", "uterus", "uterine tube", "uterine tubes", "ovary", "ovaries", "testis", "epididymis", "ductus deferens"], "system": "reproductive"},
+    {"key": "eye", "layers": ["sensory", "nervous"], "words": ["eye", "eyeball", "lens"], "text": "@atlas.summary.eye"},
+    {"key": "ear", "layers": ["sensory"], "words": ["ear"], "text": "@atlas.summary.ear"},
+    {"key": "skin", "layers": ["integumentary"], "words": ["skin", "hair", "eyebrow", "lip"], "system": "integumentary"},
+    {"key": "skeleton", "layers": ["skeletal"], "words": ["bone", "bones", "skeleton", "skull", "femur", "vertebra", "rib", "humerus"], "system": "skeletal"},
+    {"key": "connective", "layers": ["muscular", "connective"], "words": ["ligament", "ligaments", "tendon", "fascia", "aponeurosis", "retinaculum", "tendinous ring", "tendinous arch", "linea alba", "trochlea", "pulley", "expansion"], "system": "connective"},
+    {"key": "muscles", "layers": ["muscular"], "words": ["muscle", "muscles"], "text": "@atlas.summary.muscles"},
+    {"key": "nerves", "layers": ["peripheral", "sensory"], "words": ["nerve", "nerves"], "text": "@atlas.summary.nerves"},
+    {"key": "vessels", "layers": ["arterial", "venous"], "words": ["artery", "arteries", "vein", "veins", "aorta", "aortic arch", "vena cava"], "text": "@atlas.summary.vessels"}
   ],
-  "atlas_titles": [
-    {
-      "key": "heart",
-      "layers": ["cardiac"],
-      "title": "@atlas.title.heart"
-    },
-    {
-      "key": "lungs",
-      "layers": ["respiratory"],
-      "title": "@atlas.title.lungs"
-    },
-    {
-      "key": "liver",
-      "layers": ["digestive"],
-      "contains": ["liver", "hepat", "bile", "gall"],
-      "title": "@atlas.title.liver"
-    },
-    {
-      "key": "stomach",
-      "layers": ["digestive"],
-      "contains": ["stomach", "gastr"],
-      "title": "@atlas.title.stomach"
-    },
-    {
-      "key": "pancreas",
-      "layers": ["digestive"],
-      "contains": ["pancrea"],
-      "title": "@atlas.title.pancreas"
-    },
-    {
-      "key": "large-intestine",
-      "layers": ["digestive"],
-      "contains": ["colon", "caec", "cec", "rect", "appendix"],
-      "title": "@atlas.title.large-intestine"
-    },
-    {
-      "key": "small-intestine",
-      "layers": ["digestive"],
-      "contains": ["intest", "duoden", "jejun", "ileum"],
-      "title": "@atlas.title.small-intestine"
-    },
-    {
-      "key": "digestive-system",
-      "layers": ["digestive"],
-      "title": "@atlas.title.digestive-system"
-    },
-    {
-      "key": "kidneys",
-      "layers": ["urinary"],
-      "contains": ["kidney"],
-      "title": "@atlas.title.kidneys"
-    },
-    {
-      "key": "ureters",
-      "layers": ["urinary"],
-      "contains": ["ureter"],
-      "title": "@atlas.title.ureters"
-    },
-    {
-      "key": "urinary-bladder",
-      "layers": ["urinary"],
-      "contains": ["bladder"],
-      "title": "@atlas.title.urinary-bladder"
-    },
-    {
-      "key": "urinary-system",
-      "layers": ["urinary"],
-      "title": "@atlas.title.urinary-system"
-    },
-    {
-      "key": "thyroid-gland",
-      "layers": ["endocrine"],
-      "contains": ["thyroid"],
-      "title": "@atlas.title.thyroid-gland"
-    },
-    {
-      "key": "adrenal-glands",
-      "layers": ["endocrine"],
-      "contains": ["adrenal", "suprarenal"],
-      "title": "@atlas.title.adrenal-glands"
-    },
-    {
-      "key": "pituitary-gland",
-      "layers": ["endocrine"],
-      "contains": ["pituit", "hypophys"],
-      "title": "@atlas.title.pituitary-gland"
-    },
-    {
-      "key": "pineal-gland",
-      "layers": ["endocrine"],
-      "contains": ["pineal"],
-      "title": "@atlas.title.pineal-gland"
-    },
-    {
-      "key": "endocrine-glands",
-      "layers": ["endocrine"],
-      "title": "@atlas.title.endocrine-glands"
-    },
-    {
-      "key": "spleen",
-      "layers": ["lymphatic"],
-      "contains": ["spleen"],
-      "title": "@atlas.title.spleen"
-    },
-    {
-      "key": "thymus",
-      "layers": ["lymphatic"],
-      "contains": ["thymus"],
-      "title": "@atlas.title.thymus"
-    },
-    {
-      "key": "tonsils",
-      "layers": ["lymphatic"],
-      "contains": ["tonsil"],
-      "title": "@atlas.title.tonsils"
-    },
-    {
-      "key": "lymphatic-vessels",
-      "layers": ["lymphatic"],
-      "title": "@atlas.title.lymphatic-vessels"
-    },
-    {
-      "key": "ear",
-      "layers": ["sensory"],
-      "contains": ["ear", "cochlea", "tympan", "auditory", "vestibul"],
-      "title": "@atlas.title.ear"
-    },
-    {
-      "key": "eye",
-      "layers": ["sensory"],
-      "title": "@atlas.title.eye"
-    },
-    {
-      "key": "reproductive-organs",
-      "layers": ["reproductive", "female"],
-      "title": "@atlas.title.reproductive-organs"
-    },
-    {
-      "key": "spinal-cord",
-      "layers": ["nervous"],
-      "contains": ["spinal"],
-      "title": "@atlas.title.spinal-cord"
-    },
-    {
-      "key": "brain",
-      "layers": ["nervous"],
-      "title": "@atlas.title.brain"
-    },
-    {
-      "key": "peripheral-nerves",
-      "layers": ["peripheral"],
-      "title": "@atlas.title.peripheral-nerves"
-    },
-    {
-      "key": "skeleton",
-      "layers": ["skeletal"],
-      "title": "@atlas.title.skeleton"
-    },
-    {
-      "key": "muscles",
-      "layers": ["muscular"],
-      "title": "@atlas.title.muscles"
-    },
-    {
-      "key": "connective-tissue",
-      "layers": ["connective"],
-      "title": "@atlas.title.connective-tissue"
-    },
-    {
-      "key": "skin-and-hair",
-      "layers": ["integumentary"],
-      "title": "@atlas.title.skin-and-hair"
-    }
+  "atlas_organs": [
+    {"key": "heart", "layers": ["cardiac"], "title": "@atlas.title.heart"},
+    {"key": "eye", "layers": ["sensory", "nervous"], "words": ["eyeball", "cornea", "iris", "retina", "sclera", "lens", "vitreous body", "zonular fibres", "lacrimal", "nasolacrimal duct"], "title": "@atlas.title.eye"},
+    {"key": "ear", "layers": ["sensory"], "words": ["tympanic membrane", "auditory tube", "cochlear nerve", "vestibulocochlear nerve"], "title": "@atlas.title.ear"},
+    {"key": "spinal-cord", "layers": ["nervous"], "words": ["spinal cord", "spinal dura", "central canal", "fasciculus proprius", "cuneate fasciculus", "gracile fasciculus", "corticospinal tract", "spinocerebellar tract", "spinothalamic tract", "reticulospinal tract", "vestibulospinal tract", "rubrospinal tract", "spinotectal tract", "tectospinal tract", "posterolateral tract", "intermediolateral nucleus", "intermediomedial nucleus", "lateral intermediate substance", "nucleus proprius", "spinal reticular process"], "title": "@atlas.title.spinal-cord"},
+    {"key": "brain", "layers": ["nervous"], "words": ["gyrus", "gyri", "sulcus", "sulci", "lat fis", "pole", "temporal plane", "insula", "cuneus", "precuneus", "lobule", "cerebellum", "vermis", "culmen", "declive", "flocculus", "commissure", "corpus callosum", "fornix", "septum pellucidum", "septal nuclei", "stria medullaris", "thalamus", "hypothalamus", "habenula", "hippocampus", "amygdaloid body", "caudate nucleus", "lentiform nucleus", "putamen", "globus pallidus", "geniculate body", "mamillary body", "colliculus", "midbrain", "red nucleus", "base of peduncle", "cerebellar peduncle", "interpeduncular fossa", "pons", "medulla oblongata", "olive", "nucleus of", "salivatory nucleus", "nucleus ambiguus", "vestibular nuclei", "fourth ventricle", "third ventricle", "lateral ventricle", "interventricular foramen", "choroid plexus", "falx cerebri", "tentorium cerebelli"], "title": "@atlas.title.brain"},
+    {"key": "lungs", "layers": ["respiratory"], "words": ["lung", "bronchus", "pleura", "trachea"], "title": "@atlas.title.lungs"},
+    {"key": "liver", "layers": ["digestive"], "words": ["liver"], "title": "@atlas.title.liver"},
+    {"key": "pancreas", "layers": ["digestive"], "words": ["pancreas", "pancreatic duct"], "title": "@atlas.title.pancreas"},
+    {"key": "small-intestine", "layers": ["digestive"], "words": ["duodenum", "jejunum", "ileum"], "title": "@atlas.title.small-intestine"},
+    {"key": "large-intestine", "layers": ["digestive"], "words": ["caecum", "vermiform appendix", "colon", "taenia", "rectum", "anal canal"], "title": "@atlas.title.large-intestine"},
+    {"key": "kidneys", "layers": ["urinary"], "words": ["kidney", "renal pelvis"], "title": "@atlas.title.kidneys"},
+    {"key": "ureters", "layers": ["urinary"], "words": ["ureter"], "title": "@atlas.title.ureters"},
+    {"key": "pituitary-gland", "layers": ["endocrine"], "words": ["adenohypophysis", "neurohypophysis"], "title": "@atlas.title.pituitary-gland"},
+    {"key": "thymus", "layers": ["lymphatic"], "words": ["thymus"], "title": "@atlas.title.thymus"},
+    {"key": "tonsils", "layers": ["lymphatic"], "words": ["palatine tonsil"], "title": "@atlas.title.tonsils"},
+    {"key": "male-reproductive-organs", "layers": ["reproductive"], "title": "@atlas.title.reproductive-organs"},
+    {"key": "female-reproductive-organs", "layers": ["female"], "words": ["uterus", "uterine tube", "ovary", "uterosacral ligament", "vagina", "vaginal orifice", "clitoris", "labium majus", "labium minus", "vestibule", "mons pubis"], "title": "@atlas.title.reproductive-organs"}
   ],
   "atlas_explore": [
     {
@@ -1940,94 +1661,6 @@
       "in_this_view": "@atlas.rail.in-this-view",
       "organ_to_molecule": "@atlas.rail.organ-to-molecule",
       "unknown_system": "@atlas.rail.unknown-system"
-    }
-  ],
-  "atlas_groups": [
-    {
-      "key": "digestive-liver",
-      "layer": "digestive",
-      "when": ["liver", "hepat", "bile", "gall"],
-      "include": ["liver", "hepat", "bile", "gall"]
-    },
-    {
-      "key": "digestive-stomach",
-      "layer": "digestive",
-      "when": ["stomach", "gastr"],
-      "include": ["stomach", "gastr", "pylor"]
-    },
-    {
-      "key": "digestive-pancreas",
-      "layer": "digestive",
-      "when": ["pancrea"],
-      "include": ["pancrea"]
-    },
-    {
-      "key": "digestive-small-intestine",
-      "layer": "digestive",
-      "when": ["duoden", "jejun", "ileum", "small intest"],
-      "include": ["duoden", "jejun", "ileum", "small intest"]
-    },
-    {
-      "key": "digestive-large-intestine",
-      "layer": "digestive",
-      "when": ["colon", "caec", "cec", "rect", "appendix", "intest"],
-      "include": ["colon", "caec", "cec", "rect", "appendix", "intest"]
-    },
-    {
-      "key": "digestive-spleen",
-      "layer": "digestive",
-      "when": ["spleen"],
-      "include": ["spleen"]
-    },
-    {
-      "key": "urinary-kidney",
-      "layer": "urinary",
-      "when": ["kidney"],
-      "include": ["kidney"]
-    },
-    {
-      "key": "urinary-ureter",
-      "layer": "urinary",
-      "when": ["ureter"],
-      "include": ["ureter", "kidney"]
-    },
-    {
-      "key": "urinary-bladder",
-      "layer": "urinary",
-      "include": ["bladder", "ureth", "ureter"]
-    },
-    {
-      "key": "lymphatic-spleen",
-      "layer": "lymphatic",
-      "when": ["spleen"],
-      "include": ["spleen", "thymus", "tonsil"]
-    },
-    {
-      "key": "lymphatic-nodes",
-      "layer": "lymphatic",
-      "include": ["node", "thymus", "spleen", "tonsil"]
-    },
-    {
-      "key": "sensory-ear",
-      "layer": "sensory",
-      "when": ["ear", "cochlea", "tympan", "auditory", "vestibulo"],
-      "include": ["ear", "cochlea", "tympan", "auditory", "vestibulo"]
-    },
-    {
-      "key": "sensory-eye",
-      "layer": "sensory",
-      "include": [
-        "eyeball",
-        "retina",
-        "cornea",
-        "iris",
-        "lacrimal",
-        "sclera",
-        "vitreous",
-        "zonular",
-        "chamber",
-        "segment of eyeball"
-      ]
     }
   ],
   "atlas_captions": [

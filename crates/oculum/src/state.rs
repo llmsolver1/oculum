@@ -1,7 +1,7 @@
 //! Application state, actions and the guided tour for OCULUM.
 
 use oculum_core::{AnatomyStructure, DdxDomain, EvidenceTier, structures};
-use oculum_optics::{OpticsEvaluation, RayTraceResult, evaluate_reduced_eye, trace_fan};
+use oculum_optics::{EyeInput, OpticsEvaluation, RayTraceResult, SchematicEye, TraceOptions, evaluate_eye, trace_fan};
 use oculum_vision::{
     AuraMode, Eye, MonocularEye, ScenarioId, ScenarioTier, Side, format_time_label, scenario_by_id,
 };
@@ -91,6 +91,38 @@ impl VisionScene {
             VisionScene::Reading => "Reading card",
             VisionScene::Night => "Night street",
             VisionScene::Snellen => "Snellen chart",
+        }
+    }
+    /// Angle from the centre to the edge of the picture. It never changes, so a scotoma covers the
+    /// same part of the scene at every field of view.
+    pub const fn half_width_deg(self) -> f32 {
+        match self {
+            // 20 squares of 1° fill 85% of the picture.
+            VisionScene::Amsler => 10.0 / 0.85,
+            VisionScene::Reading | VisionScene::Snellen => 15.0,
+            VisionScene::Night => 60.0,
+        }
+    }
+    /// What lies around the picture, as sRGB.
+    pub const fn surround(self) -> [f32; 3] {
+        match self {
+            VisionScene::Night => [0.03, 0.045, 0.08],
+            _ => [0.42, 0.41, 0.39],
+        }
+    }
+    pub const fn size_note(self) -> &'static str {
+        match self {
+            VisionScene::Amsler => "Each square is 1° wide, like a chart held at 30 cm.",
+            VisionScene::Reading => "The card is 30° wide, like a 21 cm page held at 40 cm.",
+            VisionScene::Night => "The street fills 120° from side to side.",
+            VisionScene::Snellen => "The chart is 30° wide. It is drawn about five times closer than in an eye test, so that it stays legible.",
+        }
+    }
+    /// Field of view that shows the whole picture.
+    pub const fn default_fov(self) -> i32 {
+        match self {
+            VisionScene::Night => 60,
+            _ => 15,
         }
     }
     pub const fn idx(self) -> usize {
@@ -268,13 +300,12 @@ pub struct Toast {
     pub expires_at: f64,
 }
 
+/// Mean amplitude at age 30 (Hofstetter), reached at the end of the accommodation slider.
 pub const MAX_ACCOMMODATION_D: f64 = 9.5;
 
 pub struct AppState {
     /// atlas shell state (sheets, clean mode, saved moments, search).
     pub ui: crate::shell::UiState,
-    /// Sharded, content-addressed block scheduler + cache accounting.
-    pub blocks: crate::blocks::Scheduler,
     pub phone_sheet: u8,
     pub body: crate::body::Body,
     pub simulation: crate::simulation::Player,
@@ -371,6 +402,9 @@ pub struct AppState {
     pub eye: Eye,
     pub vision_scene: VisionScene,
     pub scene_fov: i32,
+    /// Real seconds of playback that drive shimmer and floaters; 0 holds them still.
+    pub shimmer_clock: f64,
+    shimmer_still: bool,
     // Optics
     pub axial_length_mm: f64,
     // Case
@@ -411,7 +445,6 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             ui: crate::shell::UiState::new(),
-            blocks: crate::blocks::Scheduler::new(),
             body: crate::body::Body::new(),
             phone_sheet: 0,
             simulation: Default::default(),
@@ -479,7 +512,9 @@ impl AppState {
             play_mult: 1.0,
             eye: Eye::OD,
             vision_scene: VisionScene::Amsler,
-            scene_fov: 30,
+            scene_fov: VisionScene::Amsler.default_fov(),
+            shimmer_clock: 0.0,
+            shimmer_still: false,
             axial_length_mm: 24.0,
             hypothesis_filter: None,
             ddx_domain: DdxDomain::BloodVascular,
@@ -537,8 +572,8 @@ impl AppState {
     }
 
     pub fn refresh_flash_caches(&mut self) {
-        crate::raster::render_flash_circuit(&self.caches.flash_circuit, self.flash_mech, self.flash_t);
-        crate::raster::render_flash_view(&self.caches.flash_view, self.flash_mech, self.flash_t);
+        raster::render_flash_circuit(self.flash_mech, self.flash_t).write_to(&self.caches.flash_circuit);
+        raster::render_flash_view(self.flash_mech, self.flash_t).write_to(&self.caches.flash_view);
         self.flash_dirty = false;
     }
 
@@ -579,30 +614,31 @@ impl AppState {
         let t_perf = crate::perf::now();
         let trace = self.optics_trace();
         let ev = self.optics_eval();
-        raster::render_optics_diagram(&self.caches.optics_diagram, &trace);
-        raster::render_blur_preview(&self.caches.optics_blur, &self.caches.optics_snellen, &ev);
+        raster::render_optics_diagram(&trace, &ev).write_to(&self.caches.optics_diagram);
+        raster::render_blur_preview(&self.caches.optics_snellen, &ev).write_to(&self.caches.optics_blur);
         self.optics_dirty = false;
         #[cfg(target_arch = "wasm32")]
         crate::perf::mark("optics-refresh", crate::perf::now() - t_perf);
     }
 
+    /// The eye of the Optics Lab. The ray trace and the readouts both start from it.
+    fn optics_input(&self) -> EyeInput {
+        EyeInput {
+            axial_length_mm: self.axial_length_mm,
+            accommodation_d: f64::from(self.accommodation) * MAX_ACCOMMODATION_D,
+            pupil_mm: 2.0 * f64::from(pupil_radius_for_light(self.light)),
+            age: 30.0,
+        }
+    }
+
     pub fn optics_trace(&self) -> RayTraceResult {
-        let r = pupil_radius_for_light(self.light).clamp(1.25, 4.2) as f64;
-        let mut opts = oculum_optics::TraceOptions::new(self.axial_length_mm, f64::from(self.accommodation), r);
-        opts.ray_count = Some(17);
-        trace_fan(&opts)
+        let input = self.optics_input();
+        let eye = SchematicEye::new(input.axial_length_mm, input.accommodation_d);
+        trace_fan(&TraceOptions { ray_count: 17, ..TraceOptions::new(eye, input.pupil_mm / 2.0) })
     }
 
     pub fn optics_eval(&self) -> OpticsEvaluation {
-        let r = pupil_radius_for_light(self.light).clamp(1.25, 4.2) as f64;
-        evaluate_reduced_eye(&oculum_optics::ReducedEyeInput {
-            axial_length_mm: self.axial_length_mm,
-            cornea_power_d: 43.0,
-            lens_power_d: 16.64,
-            accommodation_d: f64::from(self.accommodation) * MAX_ACCOMMODATION_D,
-            pupil_mm: 2.0 * r,
-            age: 30.0,
-        })
+        evaluate_eye(&self.optics_input())
     }
 
     /* --------------------------------- modes -------------------------------- */
@@ -1040,7 +1076,8 @@ impl AppState {
             message: message.into(),
             action_label,
             action,
-            expires_at: self.clock + 8.0,
+            // Counted from the first poll that sees it: the clock stands still while idle.
+            expires_at: f64::INFINITY,
         });
     }
 
@@ -1171,6 +1208,9 @@ impl AppState {
             self.vision.new_sequence();
         }
         self.scenario_t = next.clamp(sc.time.min, sc.time.max);
+        if !self.shimmer_still() {
+            self.shimmer_clock += dt;
+        }
         self.vision_dirty = true;
     }
 
@@ -1183,10 +1223,19 @@ impl AppState {
 
     pub fn set_vision_scene(&mut self, scene: VisionScene) {
         self.vision_scene = scene;
-        if scene == VisionScene::Amsler {
-            self.scene_fov = 15;
-        } else if self.scene_fov == 15 {
-            self.scene_fov = 60;
+        self.scene_fov = scene.default_fov();
+        self.mark_vision_dirty();
+    }
+
+    /// Shimmer stands still when the reader chose so or the system asks for less motion.
+    pub fn shimmer_still(&self) -> bool {
+        self.shimmer_still || crate::body::calm()
+    }
+
+    pub fn set_shimmer_still(&mut self, still: bool) {
+        self.shimmer_still = still;
+        if still {
+            self.shimmer_clock = 0.0;
         }
         self.mark_vision_dirty();
     }

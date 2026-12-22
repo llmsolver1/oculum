@@ -228,9 +228,9 @@ mod tests {
         assert!(sections.len() >= 12);
         let titles: Vec<&str> = sections.iter().map(|s| s.title.as_str()).collect();
         for needle in [
-            "Anatomy data attribution",
-            "Detailed anatomy geometry",
-            "Additional anatomy meshes",
+            "Anatomy data: sources",
+            "Detailed anatomy",
+            "Skin maps, female pelvis",
             "Regional anatomy archive",
             "Regional specimens",
             "Bundled interface fonts",

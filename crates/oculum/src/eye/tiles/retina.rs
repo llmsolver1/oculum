@@ -29,7 +29,7 @@ pub(super) fn plan(s: &AppState, m: &crate::theme::Metrics, dpi: f32) {
         return;
     }
     let (aspect, _) = crate::cells::view::fit_stage(s, m);
-    let mut params = [0.; 36];
+    let mut params = [0.; PARAMS];
     params[..22].copy_from_slice(&crate::cells::params(s, aspect, false));
     let scene = Scene {
         camera: CameraPreset::Home,
@@ -97,7 +97,7 @@ pub(crate) fn surface(
     budget: f32,
 ) -> (El, ShaderStatus) {
     let flat = crate::cells::two_d(s);
-    let mut params = [0.; 36];
+    let mut params = [0.; PARAMS];
     params[..22].copy_from_slice(&crate::cells::params(s, aspect, draft));
     let hover = params[15] as i32;
     params[15] = -1.;

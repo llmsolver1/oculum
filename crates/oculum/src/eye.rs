@@ -6,7 +6,7 @@ pub(crate) mod tiles;
 pub(crate) mod view;
 
 use oculum_core::structures;
-use oculum_vision::{AuraMode, ScenarioId, clamp, smoothstep, vasospasm_envelope};
+use oculum_vision::{AuraMode, OVERLAY_WORDS, ScenarioFrame, ScenarioFrameOptions, ScenarioId, Side, frame_for_scenario};
 use rune::{ElementShader, ShaderUniforms};
 
 use crate::state::{AppState, CameraPreset, SlicePlane, pupil_radius_for_light};
@@ -197,31 +197,18 @@ pub fn section_cfg_for(state: &AppState) -> CamCfg {
     cfg
 }
 
-pub fn scenario_env(state: &AppState) -> f32 {
-    let t = state.scenario_t;
-    match state.scenario_id {
-        ScenarioId::Healthy => 0.0,
-        ScenarioId::Baseline => 0.55,
-        ScenarioId::Vasospasm => vasospasm_envelope(t, 600.0) as f32,
-        ScenarioId::MigraineAura => {
-            if state.aura_mode == AuraMode::Tia {
-                1.0
-            } else {
-                let t_min = t / 60.0;
-                let env = smoothstep(clamp(t_min / 2.5, 0.0, 1.0))
-                    * (1.0 - smoothstep(clamp((t_min - 32.0) / 8.0, 0.0, 1.0)));
-                env as f32
-            }
-        }
-        ScenarioId::Susac => 0.85,
-        ScenarioId::Vzv => 0.92,
-        ScenarioId::Immune => 0.75,
-        ScenarioId::Mitochondrial => {
-            let hours = t / 3600.0;
-            (0.35 + 0.5 * smoothstep(clamp((hours - 6.0) / 14.0, 0.0, 1.0))) as f32
-        }
-        ScenarioId::Infectious => 1.0,
-    }
+/// The active scenario at the present moment. The 3D eye draws its overlay and nothing else.
+pub fn scenario_frame(state: &AppState) -> ScenarioFrame {
+    frame_for_scenario(
+        state.scenario_id,
+        state.scenario_t,
+        &ScenarioFrameOptions { aura_mode: state.aura_mode, side: state.aura_side, eye: Some(state.scenario_eye) },
+    )
+}
+
+/// The fundus view shows a left eye with its disc on the left, the mirror image of the model.
+pub fn fundus_mirrored(state: &AppState) -> bool {
+    state.camera == CameraPreset::Fundus && state.scenario_eye == oculum_vision::MonocularEye::OS
 }
 
 pub fn scenario_index(id: ScenarioId) -> f32 {
@@ -254,7 +241,10 @@ pub fn eye_shader(state: &AppState, aspect: f32, draft_kind: u8, preview:bool) -
     ElementShader::new(if preview {PREVIEW_WGSL}else{EYE_WGSL}).uniforms(u)
 }
 
-pub fn params(state: &AppState, aspect: f32, draft_kind: u8) -> [f32; 36] {
+/// Uniform floats of the eye shader: 36 scene values, then the packed retinal overlay.
+pub const PARAMS: usize = 36 + OVERLAY_WORDS;
+
+pub fn params(state: &AppState, aspect: f32, draft_kind: u8) -> [f32; PARAMS] {
     let draft = draft_kind > 0;
     let cfg = camera_cfg_for(state);
     let fovs = 1.0 / (cfg.fov_deg.to_radians() * 0.5).tan();
@@ -298,7 +288,9 @@ pub fn params(state: &AppState, aspect: f32, draft_kind: u8) -> [f32; 36] {
     let ray_eff = state.ray_tracing && !draft;
     let slicer_on = state.slicer_3d && !section;
     SECTION_PAN_Y.with(|v| v.set(if section { state.pan[1] } else { 0.0 }));
-    let floats: [f32; 36] = [
+    let frame = scenario_frame(state);
+    let cortex = frame.cortex;
+    let scene: [f32; 36] = [
         aspect.max(0.2),
         if state.scenario_playing || state.auto_rotate {state.shader_time} else {0.0},
         cfg.yaw,
@@ -323,15 +315,17 @@ pub fn params(state: &AppState, aspect: f32, draft_kind: u8) -> [f32; 36] {
         (hi & 0x3fff) as f32,
         if state.isolate_active() { 1.0 } else { 0.0 },
         scenario_index(state.scenario_id),
-        state.scenario_t as f32,
+        // 24: front of the aura on V1, mm from the foveal representation.
+        cortex.map_or(0.0, |c| c.front_mm as f32),
         match state.scenario_eye {
             oculum_vision::MonocularEye::OD => 0.0,
             oculum_vision::MonocularEye::OS => 1.0,
         },
-        scenario_env(state),
-        if state.aura_mode == AuraMode::Tia { 1.0 } else { 0.0 },
-        // 28: affected visual-field side (+1 right hemifield loss -> left V1, -1 left -> right V1).
-        if state.aura_side == oculum_vision::Side::Right { 1.0 } else { -1.0 },
+        // 26: visibility of that front, or depth of the ischaemic loss.
+        cortex.map_or(0.0, |c| c.strength as f32),
+        cortex.map_or(0.0, |c| if c.mode == AuraMode::Tia { 1.0 } else { 0.0 }),
+        // 28: affected hemisphere, 1 left and -1 right.
+        cortex.map_or(1.0, |c| if c.hemisphere == Side::Left { 1.0 } else { -1.0 }),
         // 29: visibility bits for structures 28+ (short ciliary nerves).
         (extra & 0x3fff) as f32,
         // 30: render style (0 realistic, 1 engraving, 2 textbook).
@@ -349,6 +343,9 @@ pub fn params(state: &AppState, aspect: f32, draft_kind: u8) -> [f32; 36] {
         // 35: bony orbit context (Orbit preset only).
         if state.camera == CameraPreset::Orbit { 1.0 } else { 0.0 },
     ];
+    let mut floats = [0.0; PARAMS];
+    floats[..36].copy_from_slice(&scene);
+    floats[36..].copy_from_slice(&frame.overlay(state.scenario_eye).pack());
     floats
 }
 
@@ -724,6 +721,7 @@ pub fn pick_structure(state: &AppState, aspect: f32, w: f32, h: f32, x: f32, y: 
         }
         let Some(anchor) = pick_anchor(state, &cfg, st.id) else { continue };
         let Some((px, py)) = project_point(&cfg, aspect, anchor, w, h) else { continue };
+        let px = if fundus_mirrored(state) { w - px } else { px };
         let d = (px - x).hypot(py - y);
         if d < 30.0 && best.is_none_or(|(_, bd)| d < bd) {
             best = Some((st.id, d));
@@ -731,3 +729,6 @@ pub fn pick_structure(state: &AppState, aspect: f32, w: f32, h: f32, x: f32, y: 
     }
     best.map(|(id, _)| id)
 }
+
+#[cfg(test)]
+mod tests;

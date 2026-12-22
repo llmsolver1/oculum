@@ -771,16 +771,6 @@ pub(in crate::body) fn controller(b: &Body) -> El {
         .child(speeds)
         .child(
             row()
-                .w_full()
-                .gap(4.)
-                .flex_wrap()
-                .child(button("Detailed replay", !b.live_motion, |s| {
-                    s.body.live_motion = false
-                }))
-                .child(button("Live", b.live_motion, |s| s.body.live_motion = true)),
-        )
-        .child(
-            row()
                 .gap(6.)
                 .child(
                     chip(if m.playing { "Pause" } else { "Play" }, true, |s| {

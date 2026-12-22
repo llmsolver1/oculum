@@ -26,6 +26,14 @@ fn item(label: &'static str, action: impl Fn(&mut AppState) + 'static) -> El {
         })
 }
 
+pub(super) fn dissect(s: &mut AppState) {
+    s.dissect = !s.dissect;
+    s.body.left = true;
+    if s.body.compare_mode {
+        compare::toggle(&mut s.body);
+    }
+}
+
 pub(super) fn more() -> El {
     col()
         .w_full()
@@ -95,12 +103,7 @@ pub(super) fn tools(s: &AppState, w: f32, h: f32) -> El {
             } else {
                 "Dissect"
             },
-            |s| {
-                s.dissect = !s.dissect;
-                s.body.left = true;
-                s.body.compare_mode = false;
-                s.body.compare = None;
-            },
+            dissect,
         ))
         .child(item("Recentre on the front view", |s| {
             let b = &mut s.body;

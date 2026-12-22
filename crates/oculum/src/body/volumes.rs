@@ -19,8 +19,9 @@ struct Study {
     title: &'static str,
     file: &'static str,
     size: [usize; 3],
+    #[cfg_attr(not(test), allow(dead_code))]
     bytes: usize,
-    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code))]
     adler: u32,
     preset: usize,
     plane: usize,
@@ -30,55 +31,15 @@ struct Study {
 type Download = OnceCell<Result<Vec<u8>, ()>>;
 
 #[cfg(target_arch = "wasm32")]
-fn decode(study: &Study, bytes: Vec<u8>) -> Result<Vec<u8>, ()> {
-    use std::io::Read;
-    if bytes.len() != study.bytes {
-        return Err(());
-    }
-    let expected = study.size.iter().product::<usize>();
-    if study.file == STUDIES[0].file {
-        return (bytes.len() == expected).then_some(bytes).ok_or(());
-    }
-    // Pin the zlib trailer to this study; the decoder validates it against the output.
-    if !bytes.ends_with(&study.adler.to_be_bytes()) {
-        return Err(());
-    }
-    let mut data = Vec::with_capacity(expected + 1);
-    let mut decoder = flate2::read::ZlibDecoder::new(bytes.as_slice());
-    (&mut decoder)
-        .take(expected as u64 + 1)
-        .read_to_end(&mut data)
-        .map_err(|_| ())?;
-    if data.len() != expected || decoder.total_in() != study.bytes as u64 {
-        return Err(());
-    }
-    Ok(data)
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn download(
-    study: &Study,
-    slot: &std::rc::Weak<Download>,
-) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-    let url = format!("anatomy/volumes/{}", study.file);
-    let response = JsFuture::from(web_sys::window().unwrap().fetch_with_str(&url))
-        .await?
-        .dyn_into::<web_sys::Response>()?;
-    if !response.ok() || slot.strong_count() == 0 {
-        return Err("CT unavailable".into());
-    }
-    let buffer = JsFuture::from(response.array_buffer()?).await?;
-    let compressed = js_sys::Uint8Array::new(&buffer);
-    if compressed.length() as usize != study.bytes || slot.strong_count() == 0 {
-        return Err("Unexpected CT response".into());
-    }
-    decode(study, compressed.to_vec()).map_err(|_| "Invalid CT".into())
+async fn download(study: &Study) -> Result<Vec<u8>, ()> {
+    use crate::downloads::{Kind, open};
+    let kind = if study.file == STUDIES[0].file { Kind::Raw } else { Kind::Deflate };
+    let data = open(&format!("anatomy/volumes/{}", study.file), kind).await?.bytes;
+    (data.len() == study.size.iter().product::<usize>()).then_some(data).ok_or(())
 }
 
 const THORAX: usize = 1;
-// The native harness only links the raw study; flate2 is a web dependency.
+// The native harness reads only the raw study; the browser unpacks the others.
 const DEFAULT_STUDY: usize = if cfg!(target_arch = "wasm32") {
     THORAX
 } else {
@@ -180,7 +141,7 @@ impl Volumes {
         {
             let slot = Rc::downgrade(download_slot);
             wasm_bindgen_futures::spawn_local(async move {
-                let result = download(study, &slot).await.map_err(|_| ());
+                let result = download(study).await;
                 if let Some(slot) = slot.upgrade() {
                     let _ = slot.set(result);
                 }

@@ -163,7 +163,6 @@ pub(super) fn poll(b: &mut Body, tx: &mut Tx) -> bool {
         b.size = previous.size;
         b.stage = previous.stage;
         let loaded = (case.load)(b);
-        b.pixels = previous.pixels;
         b.flight = None;
         PENDING.set(Some((index, loaded)));
         tx.instant();
@@ -192,8 +191,8 @@ pub(super) fn ready(b: &Body) {
     let mut hits = vec![0u32; expected.len()];
     let (mut pixels, mut invalid) = (0, 0);
     let mut bounds = [w, h, 0, 0];
-    for (offset, bytes) in b.ids.chunks_exact(4).enumerate() {
-        let id = u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
+    for (offset, &id) in b.ids.iter().enumerate() {
+        let id = usize::from(id);
         if id == 0 {
             continue;
         }
@@ -219,7 +218,7 @@ pub(super) fn ready(b: &Body) {
         .collect();
     let error = if !loaded {
         Some("scene loader did not resolve")
-    } else if b.ids.len() != (w * h * 4) as usize {
+    } else if b.ids.len() != (w * h) as usize {
         Some("incomplete GPU ID buffer")
     } else if invalid != 0 {
         Some("unexpected GPU IDs")
@@ -233,7 +232,7 @@ pub(super) fn ready(b: &Body) {
         json!({
             "index": index, "error": error, "size": b.size, "expected": visible.len(),
             "pixels": pixels, "invalid": invalid, "ids": ids, "bounds": (pixels > 0).then_some(bounds),
-            "key": format!("{:016x}", b.key)
+            "key": format!("{:016x}", b.view_key())
         }),
     );
 }

@@ -50,7 +50,7 @@ fn static_entries() -> Vec<StaticEntry> {
         StaticEntry { title: "Saved moments", subtitle: "Restore a saved view", hit: Hit::Sheet(SheetKind::Saved) },
         StaticEntry { title: "Reference body", subtitle: "Body · Eye · MR-Eye · pelvis", hit: Hit::Sheet(SheetKind::Reference) },
         StaticEntry { title: "About this model", subtitle: "Scope · what moves · limits", hit: Hit::Sheet(SheetKind::About) },
-        StaticEntry { title: "Blocks and cache", subtitle: "Downloaded blocks · offline", hit: Hit::Sheet(SheetKind::Blocks) },
+        StaticEntry { title: "Offline copy", subtitle: "Save the whole atlas in this browser", hit: Hit::Sheet(SheetKind::Blocks) },
     ];
     for (i, s) in crate::body::shell_systems().iter().enumerate() {
         entries.push(StaticEntry {

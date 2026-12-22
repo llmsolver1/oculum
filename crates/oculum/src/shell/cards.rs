@@ -6,12 +6,13 @@ use rune::{Color, El, Icon, ScrollSpec, col, el, row, text};
 use crate::theme::*;
 
 use super::icons::{CHEVRON_RIGHT, ic};
+use crate::body::quality::blur;
 
 /// Translucent warm-dark glass panel with a hairline rim and soft depth.
 pub fn glass_panel(content: El) -> El {
     content
-        .fill(PANEL.alpha(0.90))
-        .backdrop_blur(26.0)
+        .fill(PANEL.alpha(0.94))
+        .backdrop_blur(blur(26.0))
         .border(1.0, BORDER)
         .shadow(2.0, 18.0, Color::BLACK.alpha(0.38))
 }
@@ -19,8 +20,8 @@ pub fn glass_panel(content: El) -> El {
 /// Floating capsule (zoom cluster, search pill, hint) on the stage.
 pub fn capsule(content: El) -> El {
     content
-        .fill(PANEL.alpha(0.84))
-        .backdrop_blur(20.0)
+        .fill(PANEL.alpha(0.92))
+        .backdrop_blur(blur(20.0))
         .border(1.0, BORDER)
         .shadow(1.0, 10.0, Color::BLACK.alpha(0.32))
 }

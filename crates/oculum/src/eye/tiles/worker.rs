@@ -3,7 +3,7 @@
 use super::*;
 use js_sys::{Array, Float32Array, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue, prelude::*};
-use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Worker, WorkerOptions, WorkerType};
+use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Worker};
 
 struct Client {
     port: Worker,
@@ -90,10 +90,7 @@ fn fallback() {
     });
 }
 fn connect() -> Result<Client, JsValue> {
-    let options = WorkerOptions::new();
-    options.set_type(WorkerType::Module);
-    options.set_name("OCULUM eye renderer");
-    let port = Worker::new_with_options("./render.js", &options)?;
+    let port = crate::web::worker("render.js", "OCULUM eye renderer")?;
     let message = Closure::new(|event: MessageEvent| {
         if DISABLED.get() {
             return;
@@ -182,9 +179,9 @@ pub(super) fn submit(mut f: Frame) {
         .iter()
         .position(|&x| x == f.scene.camera)
         .unwrap_or(CameraPreset::ALL.len());
-    let mut params = [0.; 41];
-    params[..36].copy_from_slice(&f.scene.params);
-    params[36..].copy_from_slice(&[
+    let mut params = [0.; JOB];
+    params[..PARAMS].copy_from_slice(&f.scene.params);
+    params[PARAMS..].copy_from_slice(&[
         f.w as f32,
         f.h as f32,
         f.quality as u8 as f32,
@@ -206,6 +203,9 @@ pub(super) fn submit(mut f: Frame) {
     }
 }
 
+/// Floats per job: the shader's parameters, width, height, quality, camera and strip size.
+const JOB: usize = PARAMS + 5;
+
 #[wasm_bindgen]
 pub fn eye_cancel(lane:usize) {
     CANCELLED.with(|lanes|if let Some(active)=lanes.get(lane){active.set(true);});
@@ -213,25 +213,26 @@ pub fn eye_cancel(lane:usize) {
 
 #[wasm_bindgen]
 pub fn eye_job(values: Vec<f32>) {
-    if values.len() != 41 {
+    if values.len() != JOB {
         return;
     }
     IN_WORKER.set(true);
-    let quality = match values[38] as u8 {
+    let [w, h, quality, camera, strip] = values[PARAMS..].try_into().unwrap();
+    let quality = match quality as u8 {
         0 => Quality::Preview,
         1 => Quality::Moving,
         3 => Quality::Cells,
         _ => Quality::Still,
     };
     CANCELLED.with(|lanes|lanes[quality.lane()].set(false));
-    let (w, h) = (values[36] as u32, values[37] as u32);
+    let (w, h) = (w as u32, h as u32);
     let camera = CameraPreset::ALL
-        .get(values[39] as usize)
+        .get(camera as usize)
         .copied()
         .unwrap_or(CameraPreset::Section);
     let scene = Scene {
         camera,
-        params: values[..36].try_into().unwrap(),
+        params: values[..PARAMS].try_into().unwrap(),
         w,
         h,
     };
@@ -242,7 +243,7 @@ pub fn eye_job(values: Vec<f32>) {
         h,
         rgba: Vec::with_capacity((4 * w * h) as usize),
         started: 0.,
-        strip: values[40],
+        strip,
     });
 }
 

@@ -38,6 +38,9 @@ fn limits(b: &Body) -> (f32, f32) {
 pub(super) fn set(b: &mut Body, plane: i32) {
     b.question = None;
     b.tools = false;
+    if plane != 0 && b.compare_mode {
+        compare::toggle(b);
+    }
     if b.plane.abs() == plane {
         return;
     }

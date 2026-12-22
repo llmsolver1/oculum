@@ -3,7 +3,7 @@
 pub fn source(body: &str, cells: bool) -> String {
     let (scene, _) = body.split_once("@fragment").unwrap();
     let (scene, render) = if cells {
-        (scene, "_ = c_render(uv, u(38u));")
+        (scene, "_ = c_render(uv, u(66u));")
     } else {
         // Only Section uses a pointer ray. One SDF lookup, with exactly the
         // plane and classification used by the section branch of oc_render.
@@ -18,7 +18,7 @@ pub fn source(body: &str, cells: bool) -> String {
     var p = vec3f(axis*y + vec2f(-axis.y,axis.x)*u(6u), u(7u)-x);
     if (u(3u)>0.5) { p = vec3f(-x,y,u(6u)); }
     let hit = oc_map(p);
-    _ = oc_slice_color(hit.id,p,hit.d,u(38u)*half_height);"#,
+    _ = oc_slice_color(hit.id,p,hit.d,u(66u)*half_height);"#,
         )
     };
     format!(
@@ -29,7 +29,7 @@ fn rune_param(i: u32) -> f32 {{ return params[i]; }}
 {scene}
 @compute @workgroup_size(1)
 fn pick() {{
-    let uv = vec2<f32>(u(36u), u(37u));
+    let uv = vec2<f32>(u(64u), u(65u));
     {render}
     result = tissue;
 }}"#
@@ -73,14 +73,14 @@ pub fn tiles(body: &str, preview: bool) -> String {
 @group(0) @binding(0) var<storage,read> params:array<f32>;
 @group(0) @binding(1) var<storage,read_write> pixels:array<u32>;
 fn rune_param(i:u32)->f32{{return params[i];}}
-fn dimensions()->vec2f{{return vec2f(params[36],params[37]);}}
+fn dimensions()->vec2f{{return vec2f(params[64],params[65]);}}
 {scene}
 @compute @workgroup_size(8,8)
 fn render_tile(@builtin(global_invocation_id) xy:vec3u){{
-    if(xy.x>=u32(params[36]) || xy.y>=u32(params[39])){{return;}}
-    let uv=(vec2f(xy.xy)+vec2f(0.5,0.5+params[38]))/dimensions();
+    if(xy.x>=u32(params[64]) || xy.y>=u32(params[67])){{return;}}
+    let uv=(vec2f(xy.xy)+vec2f(0.5,0.5+params[66]))/dimensions();
     {sample}
-    pixels[xy.y*u32(params[36])+xy.x]=pack4x8unorm(vec4f(rgb,0.)) | (u32(id+1)<<24u);
+    pixels[xy.y*u32(params[64])+xy.x]=pack4x8unorm(vec4f(rgb,0.)) | (u32(id+1)<<24u);
 }}"#
     )
 }
