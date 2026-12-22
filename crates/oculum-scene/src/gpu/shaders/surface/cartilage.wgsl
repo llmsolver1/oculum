@@ -8,7 +8,7 @@ fn detail(r: Rest, m: Material) -> Look {
   let bare = smoothstep(.60, .70, loss);
   let nap = fibres(r, r.t, m.feature, 14., 0.);
   let tuft = cells(r.p / 1.7 + mottle.yzw * .16, r.px / 1.7);
-  look.albedo = m.albedo * (1. + .035 * broad.x);
+  look.albedo = m.albedo * (1. + .05 * broad.x + .03 * mottle.x) * mix(vec3f(1.), vec3f(1.05, 1., .92), saturate(broad.x * 1.5));
   // Thin cartilage lets the bone below show through.
   look.albedo = mix(look.albedo, vec3f(.80, .70, .56), exp(-r.thick * .9) * .45);
   let torn = mix(vec3f(.76, .66, .46), vec3f(.62, .46, .30), saturate(.5 + mottle.x));

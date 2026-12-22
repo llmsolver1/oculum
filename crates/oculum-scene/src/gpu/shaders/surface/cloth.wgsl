@@ -23,7 +23,7 @@ fn detail(r: Rest, m: Material) -> Look {
   let slub = flow(r.p / (f * 2.), r.px / (f * 2.));
   let bent = r.p + (crumple.yzw * .25 + slub.yzw * .02) * f;
   let thread = weave(vec2f(dot(bent, u), dot(bent, w)) / f, r.px / f);
-  let s = seen(f * .9, r.px);
+  let s = seen(f * .6, r.px);
   look.albedo = mix(m.accent, m.albedo, mix(.80, thread.w, s)) * (1. + .10 * broad.x + .10 * slub.x * s);
   look.slope = (u * thread.y + w * thread.z) * -.42 * s + crumple.yzw * .05;
   look.cavity = mix(.95, .62 + .38 * thread.w, s);

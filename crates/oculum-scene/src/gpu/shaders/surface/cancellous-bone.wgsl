@@ -62,16 +62,16 @@ fn detail(r: Rest, m: Material) -> Look {
     // The rounded edges of the struts turn the light; the sawn face itself is flat.
     let e = .06;
     let s = vec2f(sponge(q + r.t * e, px, dense), sponge(q + r.b * e, px, dense)) - top;
-    let edge = (1. - smoothstep(.0, .11, abs(top - .015))) * detailed;
+    let edge = (1. - smoothstep(.0, .11, abs(top - .015))) * detailed * detailed;
     look.slope = (r.t * s.x + r.b * s.y) / e * edge * .55;
   }
-  look.slope += saw.yzw * .020 * seen(.34, r.px) * bone + speck.yzw * .10 * filled * (1. - bone);
+  look.slope += saw.yzw * .020 * seen(.34, r.px) * bone + speck.yzw * .05 * filled * (1. - bone) * detailed;
   // A narrow deep space gets little light, most of all next to its walls.
   let hidden = mix(.30, .95, smoothstep(.0, .42, -top)) * mix(1., .72, saturate(fall));
   look.cavity = mix(1., mix(hidden, 1., bone), detailed);
-  look.wet = mix(1., m.wet * saturate(.75 + .5 * tone.x), bone);
+  look.wet = mix(.7, m.wet * saturate(.75 + .5 * tone.x), bone);
   look.rough = mix(.35, m.roughness, bone);
-  look.film = mix(1., .6, bone);
+  look.film = mix(.6, .5, bone);
   look.scatter = m.scatter * mix(.6, 1., bone);
   return look;
 }

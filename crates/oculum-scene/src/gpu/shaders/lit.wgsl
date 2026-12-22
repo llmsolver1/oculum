@@ -292,7 +292,7 @@ fn light(in: Varying, front: bool) -> Lit {
   if (!front) {
     // Seen through an open cut: the raw inside of the part.
     look = from_material(m);
-    look.albedo = vec3f(.22, .03, .02);
+    look.albedo = m.accent * .6;
     look.metal = 0.;
   }
 
@@ -316,7 +316,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let noise = dither(in.at.xy);
   var sun = shade(in.world.xyz, n0, dot(n0, l), noise);
   // Shadows of what is inside would only soil the glass.
-  sun.open = mix(1., sun.open, body);
+  sun = Shade(mix(1., sun.open, body), sun.depth * body);
   let near = mix(1., contacts(in.at.xy, depth), step(.5, part.opacity));
   let ao = min(rest.open, near) * mix(1., max(rest.open, near), .5) * look.cavity;
 
