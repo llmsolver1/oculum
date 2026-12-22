@@ -132,6 +132,21 @@ impl Quat {
             Quat::ID
         }
     }
+    /// From the columns of a rotation matrix.
+    pub fn from_columns([a, b, c]: [V3; 3]) -> Quat {
+        // The largest of the four sums keeps the division safe.
+        let sums = [a.x + b.y + c.z, a.x - b.y - c.z, b.y - a.x - c.z, c.z - a.x - b.y];
+        let i = (0..4).max_by(|&i, &j| sums[i].total_cmp(&sums[j])).unwrap();
+        let r = (sums[i] + 1.).max(0.).sqrt();
+        let k = 0.5 / r.max(1e-9);
+        let (v, w) = match i {
+            0 => (v3(b.z - c.y, c.x - a.z, a.y - b.x) * k, r * 0.5),
+            1 => (v3(r * 0.5, (a.y + b.x) * k, (c.x + a.z) * k), (b.z - c.y) * k),
+            2 => (v3((a.y + b.x) * k, r * 0.5, (b.z + c.y) * k), (c.x - a.z) * k),
+            _ => (v3((c.x + a.z) * k, (b.z + c.y) * k, r * 0.5), (a.y - b.x) * k),
+        };
+        Quat { v, w }.unit()
+    }
     pub fn inverse(self) -> Quat {
         Quat { v: -self.v, w: self.w }
     }
@@ -184,6 +199,112 @@ impl Rigid {
     }
 }
 
+/// Symmetric 3x3 matrix: a stretch along three perpendicular axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    /// xx, yy, zz.
+    pub diagonal: V3,
+    /// xy, xz, yz.
+    pub off: V3,
+}
+impl Default for Stretch {
+    fn default() -> Self {
+        Stretch::NONE
+    }
+}
+impl Stretch {
+    pub const NONE: Stretch = Stretch { diagonal: v3(1., 1., 1.), off: V3::ZERO };
+    /// By `factors` along the x, y and z axes turned by `axes`.
+    pub fn along(axes: Quat, factors: V3) -> Stretch {
+        let a = [V3::X, V3::Y, V3::Z].map(|v| axes.rotate(v));
+        let f = factors.arr();
+        let sum = |g: fn(V3) -> f32| (0..3).map(|i| g(a[i]) * f[i]).sum::<f32>();
+        Stretch {
+            diagonal: v3(sum(|a| a.x * a.x), sum(|a| a.y * a.y), sum(|a| a.z * a.z)),
+            off: v3(sum(|a| a.x * a.y), sum(|a| a.x * a.z), sum(|a| a.y * a.z)),
+        }
+    }
+    fn columns(self) -> [V3; 3] {
+        let (d, o) = (self.diagonal, self.off);
+        [v3(d.x, o.x, o.y), v3(o.x, d.y, o.z), v3(o.y, o.z, d.z)]
+    }
+    pub fn apply(self, v: V3) -> V3 {
+        let [a, b, c] = self.columns();
+        a * v.x + b * v.y + c * v.z
+    }
+    /// Direction of a surface normal after the stretch. Not unit length.
+    pub fn normal(self, n: V3) -> V3 {
+        let [a, b, c] = self.columns();
+        b.cross(c) * n.x + c.cross(a) * n.y + a.cross(b) * n.z
+    }
+    pub fn undo(self, v: V3) -> V3 {
+        let [a, b, c] = self.columns();
+        let volume = a.dot(b.cross(c));
+        v3(v.dot(b.cross(c)), v.dot(c.cross(a)), v.dot(a.cross(b))) * (1. / volume)
+    }
+}
+
+/// Stretch about the origin, then rotation, then translation.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Affine {
+    pub q: Quat,
+    pub s: Stretch,
+    pub p: V3,
+}
+impl From<Rigid> for Affine {
+    fn from(r: Rigid) -> Self {
+        Affine { q: r.q, s: Stretch::NONE, p: r.p }
+    }
+}
+impl Affine {
+    pub const ID: Affine = Affine { q: Quat::ID, s: Stretch::NONE, p: V3::ZERO };
+    /// Stretches and rotates about `pivot`, then moves by `shift`.
+    pub fn about(pivot: V3, q: Quat, s: Stretch, shift: V3) -> Affine {
+        Affine { q, s, p: pivot + shift - q.rotate(s.apply(pivot)) }
+    }
+    pub fn apply(self, v: V3) -> V3 {
+        self.direction(v) + self.p
+    }
+    /// A direction in the surface, such as a tangent. Not unit length.
+    pub fn direction(self, v: V3) -> V3 {
+        self.q.rotate(self.s.apply(v))
+    }
+    /// Unit normal of a surface that had the normal `n`.
+    pub fn normal(self, n: V3) -> V3 {
+        self.q.rotate(self.s.normal(n)).unit_or(n)
+    }
+    /// The point that `apply` moves to `v`.
+    pub fn undo(self, v: V3) -> V3 {
+        self.s.undo(self.q.inverse().rotate(v - self.p))
+    }
+    /// `self` after `inner`.
+    pub fn then_inner(self, inner: Affine) -> Affine {
+        let p = self.apply(inner.p);
+        if self.s == Stretch::NONE {
+            return Affine { q: (self.q * inner.q).unit(), s: inner.s, p };
+        }
+        let (q, s) = polar([V3::X, V3::Y, V3::Z].map(|v| self.direction(inner.direction(v))));
+        Affine { q, s, p }
+    }
+}
+/// Splits a matrix, given by columns, into a rotation after a stretch.
+fn polar(m: [V3; 3]) -> (Quat, Stretch) {
+    let mut r = m;
+    // Averages the matrix with its inverse transpose until it is a rotation.
+    for _ in 0..12 {
+        let [a, b, c] = r;
+        let k = 0.5 / a.dot(b.cross(c));
+        r = [a * 0.5 + b.cross(c) * k, b * 0.5 + c.cross(a) * k, c * 0.5 + a.cross(b) * k];
+    }
+    let q = Quat::from_columns(r);
+    let back = m.map(|c| q.inverse().rotate(c));
+    let s = Stretch {
+        diagonal: v3(back[0].x, back[1].y, back[2].z),
+        off: v3((back[0].y + back[1].x) * 0.5, (back[0].z + back[2].x) * 0.5, (back[1].z + back[2].y) * 0.5),
+    };
+    (q, s)
+}
+
 /// Smooth 0 to 1 ramp.
 pub fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -229,6 +350,33 @@ mod tests {
         let r = Rigid::about(pivot, Quat::axis_deg(V3::X, 90.), V3::ZERO);
         assert!(close(r.apply(pivot), pivot));
         assert!(close(r.inverse().apply(r.apply(v3(1., 2., 3.))), v3(1., 2., 3.)));
+    }
+    #[test]
+    fn a_stretched_joint_keeps_its_pivot_and_its_children_follow() {
+        let axes = Quat::axis_deg(v3(1., 1., 0.), 40.);
+        let pivot = v3(10., 20., -5.);
+        let s = Stretch::along(axes, v3(0.8, 0.9, 1.3));
+        let wall = Affine::about(pivot, Quat::axis_deg(V3::Z, 25.), s, v3(1., 0., 0.));
+        assert!(close(wall.apply(pivot), pivot + V3::X));
+        // Along its own axis a length changes by that factor.
+        let along = axes.rotate(V3::Z);
+        assert!((wall.direction(along).len() - 1.3).abs() < 1e-5);
+        assert!(close(wall.undo(wall.apply(v3(3., -7., 11.))), v3(3., -7., 11.)));
+        let child = Affine::about(v3(-4., 2., 8.), Quat::axis_deg(V3::Y, 70.), Stretch::along(Quat::ID, v3(1.1, 0.7, 1.)), V3::ZERO);
+        let both = wall.then_inner(child);
+        for p in [v3(1., 2., 3.), v3(-30., 5., 60.), V3::ZERO] {
+            assert!(close(both.apply(p), wall.apply(child.apply(p))), "{p:?}");
+        }
+    }
+    #[test]
+    fn normals_stay_square_to_the_surface_when_it_stretches() {
+        let a = Affine::about(V3::ZERO, Quat::axis_deg(v3(1., 2., 3.), 50.), Stretch::along(Quat::axis_deg(V3::X, 30.), v3(0.5, 1., 2.)), V3::ZERO);
+        for i in 0..50 {
+            let n = v3((i as f32).sin(), (i as f32 * 1.7).cos(), (i as f32 * 0.6).sin()).unit();
+            let t = n.cross(v3(0.3, 0.8, 0.5)).unit();
+            assert!(a.normal(n).dot(a.direction(t).unit()).abs() < 1e-5);
+            assert!(a.normal(n).dot(a.q.rotate(n)) > 0., "still points outwards");
+        }
     }
     #[test]
     fn octahedral_normals_survive_packing() {

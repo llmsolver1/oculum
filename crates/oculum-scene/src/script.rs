@@ -1,7 +1,7 @@
 //! What a guide shows at each step, as data. `Script::frame` is a pure function of the step and
 //! time, so the browser, the native preview and the tests always agree.
 use crate::format::{MAX_JOINTS, Scene};
-use crate::math::{Quat, Rigid, V3, smooth, v3};
+use crate::math::{Affine, Quat, Stretch, V3, smooth, v3};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -38,6 +38,8 @@ pub struct Step {
     pub motion: Vec<Track>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cuts: Vec<Cut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flow: Vec<Flow>,
     /// Named groups for labels, highlighting and picking.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
@@ -92,6 +94,9 @@ pub struct Key {
     /// Movement in mm.
     #[serde(default)]
     pub shift: V3,
+    /// Factors along the joint's own axes, about its pivot, before it turns and moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stretch: Option<[f32; 3]>,
     /// Move at constant speed to this key instead of easing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linear: bool,
@@ -113,11 +118,29 @@ pub struct Cut {
     pub progress: Vec<[f32; 2]>,
 }
 
+/// How far the pattern on moving blood has travelled along the tangents.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flow {
+    pub parts: Vec<String>,
+    /// `(time, mm)`, in order of time.
+    pub keys: Vec<[f32; 2]>,
+}
+/// The travelling pattern looks the same after this many mm. A loop that travels a whole number of
+/// them restarts without a jump.
+pub const FLOW_PERIOD: f32 = 20.;
+
 /// Movement of a joint before its parent is applied.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Local {
     q: Quat,
     shift: V3,
+    stretch: V3,
+}
+impl Default for Local {
+    fn default() -> Self {
+        Local { q: Quat::ID, shift: V3::ZERO, stretch: v3(1., 1., 1.) }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -133,12 +156,14 @@ pub struct FrameCut {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
     /// Rest pose to world, one per scene joint.
-    pub joints: Vec<Rigid>,
+    pub joints: Vec<Affine>,
     /// One per part: 0 hidden to 1 solid.
     pub opacity: Vec<f32>,
     /// One per part: index into `cuts`, or `u32::MAX`.
     pub cut: Vec<u32>,
     pub cuts: Vec<FrameCut>,
+    /// One per part: mm travelled by its flow pattern.
+    pub flow: Vec<f32>,
     /// One per part: index into the step's labels plus one, or 0.
     pub label: Vec<u32>,
     pub camera: Camera,
@@ -169,6 +194,8 @@ impl Track {
         let local = |k: &Key| Local {
             q: k.turn.map_or(Quat::ID, |[x, y, z, d]| Quat::axis_deg(v3(x, y, z), d)),
             shift: k.shift,
+            // A factor of zero or less would turn the tissue inside out.
+            stretch: k.stretch.map_or(v3(1., 1., 1.), |s| V3::from(s).max(v3(0.01, 0.01, 0.01))),
         };
         match self.keys.iter().position(|k| k.t > t) {
             Some(0) => local(&self.keys[0]),
@@ -191,7 +218,7 @@ fn has_null(v: &serde_json::Value) -> bool {
     }
 }
 fn blend(a: Local, b: Local, t: f32) -> Local {
-    Local { q: a.q.slerp(b.q, t), shift: a.shift.lerp(b.shift, t) }
+    Local { q: a.q.slerp(b.q, t), shift: a.shift.lerp(b.shift, t), stretch: a.stretch.lerp(b.stretch, t) }
 }
 
 impl Camera {
@@ -246,7 +273,7 @@ impl Script {
                 out.push(format!("{}: a number is not finite", s.key));
             }
             let lists = s.ghost.iter().map(|g| &g.parts).chain(s.labels.iter().map(|l| &l.parts));
-            for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain([&s.show, &s.hide]).flatten() {
+            for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain(s.flow.iter().map(|f| &f.parts)).chain([&s.show, &s.hide]).flatten() {
                 if !scene.parts.iter().any(|q| matches(p, &q.key)) {
                     out.push(format!("{}: no part matches `{p}`", s.key));
                 }
@@ -268,8 +295,22 @@ impl Script {
                     continue;
                 }
                 let (a, b) = (t.at(0.), t.at(s.seconds));
-                if !s.once && t.keys.len() > 1 && ((a.shift - b.shift).len() > 0.05 || (a.q.v - b.q.v).len() > 1e-3) {
+                if !s.once && t.keys.len() > 1 && ((a.shift - b.shift).len() > 0.05 || (a.q.v - b.q.v).len() > 1e-3 || (a.stretch - b.stretch).len() > 1e-3) {
                     out.push(format!("{}: `{}` jumps when the loop restarts", s.key, t.joint));
+                }
+            }
+            for f in &s.flow {
+                if f.keys.is_empty() || !f.keys.is_sorted_by(|a, b| a[0] < b[0]) {
+                    out.push(format!("{}: flow of `{}` is not in order", s.key, f.parts.join(" ")));
+                } else if !s.once {
+                    let travel = (sample(&f.keys, s.seconds) - sample(&f.keys, 0.)) / FLOW_PERIOD;
+                    if (travel - travel.round()).abs() * FLOW_PERIOD > 0.2 {
+                        out.push(format!(
+                            "{}: flow of `{}` jumps when the loop restarts; it must travel a multiple of {FLOW_PERIOD} mm",
+                            s.key,
+                            f.parts.join(" ")
+                        ));
+                    }
                 }
             }
             if s.still < 0. || s.still > s.seconds {
@@ -332,9 +373,10 @@ impl Script {
             }
             camera = self.steps[old].camera.blend(camera, u);
         }
-        let mut joints: Vec<Rigid> = Vec::with_capacity(locals.len());
+        let mut joints: Vec<Affine> = Vec::with_capacity(locals.len());
         for (l, j) in locals.iter().zip(&scene.joints) {
-            let own = Rigid::about(j.pivot, l.q, l.shift);
+            let stretch = if l.stretch == v3(1., 1., 1.) { Stretch::NONE } else { Stretch::along(j.axes, l.stretch) };
+            let own = Affine::about(j.pivot, l.q, stretch, l.shift);
             joints.push(j.parent.map_or(own, |p| joints[p as usize].then_inner(own)));
         }
         let cuts: Vec<FrameCut> = s
@@ -358,7 +400,12 @@ impl Script {
             .iter()
             .map(|p| s.labels.iter().position(|l| any(&l.parts, &p.key)).map_or(0, |i| i as u32 + 1))
             .collect();
-        Frame { joints, opacity, cut, cuts, label, camera }
+        let flow = scene
+            .parts
+            .iter()
+            .map(|p| s.flow.iter().find(|f| any(&f.parts, &p.key)).map_or(0., |f| sample(&f.keys, t)))
+            .collect();
+        Frame { joints, opacity, cut, cuts, flow, label, camera }
     }
 }
 
@@ -401,6 +448,44 @@ mod tests {
         let mut once = s.clone();
         once.steps[1].once = true;
         assert_eq!(once.local_time(1, 99.), 4., "a procedure holds its result");
+    }
+    #[test]
+    fn a_wall_squeezes_and_what_hangs_on_it_follows() {
+        let (mut s, mut scene) = (script(), tetrahedron());
+        let pivot = scene.joints[0].pivot;
+        scene.joints[0].axes = Quat::axis_deg(V3::Z, 90.);
+        s.steps[1].motion.push(Track {
+            joint: scene.joints[0].key.clone(),
+            keys: vec![
+                Key::default(),
+                Key { t: 2., stretch: Some([0.5, 1., 1.]), ..Default::default() },
+                Key { t: 4., ..Default::default() },
+            ],
+        });
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let f = s.frame(&scene, 1, 2., None);
+        // The joint's own x axis points along y here.
+        assert!((f.joints[0].apply(pivot + V3::Y * 10.) - (pivot + V3::Y * 5.)).len() < 1e-4);
+        assert!((f.joints[0].apply(pivot + V3::X * 10.) - (pivot + V3::X * 10.)).len() < 1e-4);
+        let hinge = scene.joints[1].pivot;
+        assert!((f.joints[1].apply(hinge) - f.joints[0].apply(hinge)).len() < 1e-4);
+        // Halfway through the ease.
+        let quarter = s.frame(&scene, 1, 1., None).joints[0].apply(pivot + V3::Y * 10.);
+        assert!((quarter - (pivot + V3::Y * 7.5)).len() < 1e-4);
+        s.steps[1].motion.last_mut().unwrap().keys.pop();
+        assert!(s.problems(&scene).iter().any(|p| p.contains("jumps")));
+    }
+    #[test]
+    fn flow_travels_with_time_and_must_close_its_loop() {
+        let (mut s, scene) = (script(), tetrahedron());
+        s.steps[1].flow = vec![Flow { parts: vec!["te*".into()], keys: vec![[0., 0.], [1., 0.], [4., 40.]] }];
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        assert_eq!(s.frame(&scene, 1, 0.5, None).flow, [0.]);
+        assert_eq!(s.frame(&scene, 1, 2.5, None).flow, [20.]);
+        s.steps[1].flow[0].keys[2][1] = 47.;
+        assert!(s.problems(&scene).iter().any(|p| p.contains("multiple of 20 mm")));
+        s.steps[1].once = true;
+        assert_eq!(s.problems(&scene), Vec::<String>::new(), "a run does not restart");
     }
     #[test]
     fn a_transition_starts_and_ends_exactly_on_its_steps() {

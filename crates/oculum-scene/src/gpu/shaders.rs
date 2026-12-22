@@ -26,11 +26,13 @@ impl Counts {
 }
 /// Mip level of the studio picture for the roughest surface.
 pub const STUDIO_LEVELS: u32 = 5;
+/// The same as `script::FLOW_PERIOD`; `job.rs` checks that.
+pub const FLOW_PERIOD: f32 = 20.;
 
 const TONE: &str = include_str!("shaders/tone.wgsl");
 const SCENE: &str = include_str!("shaders/scene.wgsl");
 /// One detail function per `Surface`, by its number.
-pub const SURFACES: [(&str, &str); 18] = [
+pub const SURFACES: [(&str, &str); 19] = [
     ("plain", include_str!("shaders/surface/plain.wgsl")),
     ("cortical-bone", include_str!("shaders/surface/cortical-bone.wgsl")),
     ("cancellous-bone", include_str!("shaders/surface/cancellous-bone.wgsl")),
@@ -49,13 +51,15 @@ pub const SURFACES: [(&str, &str); 18] = [
     ("cement", include_str!("shaders/surface/cement.wgsl")),
     ("cloth", include_str!("shaders/surface/cloth.wgsl")),
     ("overlay", include_str!("shaders/surface/overlay.wgsl")),
+    ("blood", include_str!("shaders/surface/blood.wgsl")),
 ];
 
 fn constants(c: Counts) -> String {
     format!(
         "const SHADOW_TAPS = {};\nconst BLOCKER_TAPS = {};\nconst MARROW_STEPS = {};\n\
          const AO_SLICES = {};\nconst AO_STEPS = {};\nconst SOFT_TAPS = {};\n\
-         const SCATTER = {};\nconst STUDIO_LEVELS = {}.;\n",
+         const SCATTER = {};\nconst STUDIO_LEVELS = {}.;\n\
+         const FLOW_PERIOD = {FLOW_PERIOD:.1};\n",
         c.shadow, c.blockers, c.marrow, c.ao_slices, c.ao_steps, c.soft, c.scatter, STUDIO_LEVELS
     )
 }

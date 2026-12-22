@@ -1,6 +1,6 @@
 //! A scene on the GPU.
 use super::pipelines::Pipelines;
-use super::pose::{Reach, reach};
+use super::pose::{JointRow, Reach, reach};
 use crate::format::{MAX_JOINTS, Scene, VERTEX_BYTES};
 use std::sync::atomic::{AtomicU64, Ordering};
 use wgpu::*;
@@ -8,7 +8,7 @@ use wgpu::*;
 pub const MAX_CUTS: usize = 16;
 /// Size of `Frame` in `scene.wgsl`.
 pub const FRAME_BYTES: u64 = 2 * 64 + 16 * 16;
-pub const PART_BYTES: u64 = 48;
+pub const PART_BYTES: u64 = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -88,7 +88,7 @@ impl SceneGpu {
         let materials = buffer("materials", size_of_val(&rows[..]) as u64, BufferUsages::STORAGE);
         queue.write_buffer(&materials, 0, bytemuck::cast_slice(&rows));
         let frame = buffer("frame", FRAME_BYTES, BufferUsages::UNIFORM);
-        let joints = buffer("joints", 32 * MAX_JOINTS as u64, BufferUsages::UNIFORM);
+        let joints = buffer("joints", size_of::<JointRow>() as u64 * MAX_JOINTS as u64, BufferUsages::UNIFORM);
         let table = buffer("parts", PART_BYTES * scene.parts.len().max(1) as u64, BufferUsages::STORAGE);
         let cuts = buffer("cuts", 48 * MAX_CUTS as u64, BufferUsages::UNIFORM);
         let group = dev.create_bind_group(&BindGroupDescriptor {

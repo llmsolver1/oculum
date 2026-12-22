@@ -7,11 +7,12 @@ Without a GPU, point `VK_ICD_FILENAMES` at the SwiftShader driver that ships wit
 oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png          every step at its `still` time
 oculum-preview materials OUT.png                                every material preset
-oculum-preview test  NAME STEP TIME WxH OUT.png                 built-in scenes: tissue, bone, bend, materials
+oculum-preview test  NAME STEP TIME WxH OUT.png                 built-in scenes: tissue, bone, bend, heart-parts, materials
 oculum-preview shaders DIR                                      every shader module, to try in a browser
 ```
 
-`STEP` is a key or a number, `TIME` is seconds or `still`. Options:
+`STEP` is a key or a number, `TIME` is seconds or `still`. Several times, as in
+`0,0.2,0.4`, make one picture with a cell for each, to judge a movement. Options:
 
 | Option | Meaning |
 |---|---|

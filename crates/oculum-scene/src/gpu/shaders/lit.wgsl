@@ -28,13 +28,13 @@ struct Varying {
   let n = octahedral(v.normal);
   let t = octahedral(v.tangent);
   let rest = opened(part.lo + part.size * v.place.xyz, n, part.cut);
-  let world = turn(pose.turn, rest) + pose.shift;
+  let world = move_point(pose, rest);
   var out: Varying;
   out.at = frame.view_proj * vec4f(world, 1.);
   out.rest = vec4f(rest, v.place.w);
   out.world = vec4f(world, v.baked.x);
-  out.normal = vec4f(turn(pose.turn, n), v.baked.y);
-  out.tangent = vec4f(turn(pose.turn, t), v.baked.z);
+  out.normal = vec4f(move_normal(pose, n), v.baked.y);
+  out.tangent = vec4f(normalize(move_direction(pose, t)), v.baked.z);
   out.rest_normal = n;
   out.rest_tangent = t;
   out.part = v.part;
@@ -68,6 +68,7 @@ struct Rest {
   thick: f32,          // mm
   curve: f32,
   wear: f32,
+  flow: f32,           // mm the pattern has travelled along `t`
 };
 // What it decides.
 struct Look {
@@ -283,7 +284,16 @@ fn holder(in: Varying, top: vec4u) -> Held {
   }
   let j = joints[top[best]];
   let shift = 2. * (j.dual.xyz * j.real.w - j.real.xyz * j.dual.w + cross(j.real.xyz, j.dual.xyz));
-  return Held(back(j.real, in.world.xyz - shift), j.real);
+  var p = back(j.real, in.world.xyz - shift);
+  if (j.diagonal.w > 0.) {
+    // Undo the joint's own stretch, so its tissue carries the pattern along.
+    let a = vec3f(j.diagonal.x, j.off.x, j.off.y);
+    let b = vec3f(j.off.x, j.diagonal.y, j.off.z);
+    let c = vec3f(j.off.y, j.off.z, j.diagonal.z);
+    let volume = dot(a, cross(b, c));
+    p = vec3f(dot(p, cross(b, c)), dot(p, cross(c, a)), dot(p, cross(a, b))) / volume;
+  }
+  return Held(p, j.real);
 }
 // Relief can tip a normal past the horizon, where the light equations blow up.
 fn towards(n: vec3f, v: vec3f) -> vec3f {
@@ -326,7 +336,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let held = holder(in, unpack4xU8(part.top));
   let rest = Rest(in.rest.xyz, held.p, back(held.turn, t0), back(held.turn, b0), max(world_px, 1e-4),
     part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
-    dot(sin(in.rest.zxy * vec3f(.021, .017, .026) + vec3f(0., 1.7, 4.1)), vec3f(.5)), baked.x, baked.y * 20., baked.z, baked.w);
+    dot(sin(in.rest.zxy * vec3f(.021, .017, .026) + vec3f(0., 1.7, 4.1)), vec3f(.5)), baked.x, baked.y * 20., baked.z, baked.w, part.flow);
   var look = detail(rest, m);
   // A faint part is smooth glass: fine relief on it would only be noise over what is inside.
   let body = smoothstep(.45, 1., part.opacity);
@@ -350,7 +360,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let rough = sqrt(sqrt(saturate(square(look.rough * look.rough) + spread)));
   let cdx = dpdx(nc);
   let cdy = dpdy(nc);
-  let film_rough = sqrt(sqrt(square(square(mix(.30, .10, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
+  let film_rough = sqrt(sqrt(square(square(mix(.30, .085, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
   // Only here: browsers reject derivatives after a branch that depends on the pixel.
   if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., false, 0.); }
 

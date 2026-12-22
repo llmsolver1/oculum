@@ -1,6 +1,6 @@
 //! Skinning, bounds, camera and light set-up on the CPU. `scene.wgsl` repeats `blend` exactly.
 use crate::format::{Scene, VERTEX_BYTES};
-use crate::math::{Quat, Rigid, V3, v3};
+use crate::math::{Affine, Quat, Rigid, Stretch, V3, v3};
 
 /// Rotation, then the dual part that carries the translation: `[x, y, z, w]` each.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,10 +22,10 @@ impl DualQuat {
 }
 /// A quaternion and its negative are the same rotation. Each joint takes the sign closest to its
 /// parent, so tissue between them never blends the long way round, even past 180° in total.
-pub fn dual_quats(joints: &[Rigid], parents: &[Option<u8>]) -> Vec<DualQuat> {
+pub fn dual_quats(joints: &[Affine], parents: &[Option<u8>]) -> Vec<DualQuat> {
     let mut out: Vec<DualQuat> = Vec::with_capacity(joints.len());
     for (i, joint) in joints.iter().enumerate() {
-        let own = DualQuat::new(*joint);
+        let own = DualQuat::new(Rigid { q: joint.q, p: joint.p });
         let flip = match parents.get(i).copied().flatten() {
             Some(p) => dot(own.real, out[p as usize].real) < 0.,
             None => own.real[3] < 0.,
@@ -34,10 +34,29 @@ pub fn dual_quats(joints: &[Rigid], parents: &[Option<u8>]) -> Vec<DualQuat> {
     }
     out
 }
+/// One joint as `scene.wgsl` reads it.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct JointRow {
+    real: [f32; 4],
+    dual: [f32; 4],
+    /// xx, yy, zz, and 1 when there is any stretch.
+    diagonal: [f32; 4],
+    /// xy, xz, yz.
+    off: [f32; 4],
+}
+pub fn rows_of(joints: &[Affine], parents: &[Option<u8>]) -> Vec<JointRow> {
+    let row = |(q, j): (DualQuat, &Affine)| {
+        let (d, o) = (j.s.diagonal, j.s.off);
+        let any = if j.s == Stretch::NONE { 0. } else { 1. };
+        JointRow { real: q.real, dual: q.dual, diagonal: [d.x, d.y, d.z, any], off: [o.x, o.y, o.z, 0.] }
+    };
+    dual_quats(joints, parents).into_iter().zip(joints).map(row).collect()
+}
 /// The movement of a vertex: normalised sum of dual quaternions, which keeps volume at a bend.
 /// The shader does this for drawing; the tests check the maths here.
 #[cfg(test)]
-pub fn blend(pose: &[DualQuat], joints: [u8; 4], weights: [f32; 4]) -> Rigid {
+pub fn blend(pose: &[DualQuat], stretch: &[Stretch], joints: [u8; 4], weights: [f32; 4]) -> Affine {
     let lead = pose[joints[0] as usize].real;
     let (mut real, mut dual) = ([0f32; 4], [0f32; 4]);
     for (j, w) in joints.into_iter().zip(weights) {
@@ -51,7 +70,13 @@ pub fn blend(pose: &[DualQuat], joints: [u8; 4], weights: [f32; 4]) -> Rigid {
     let l = dot(real, real).sqrt().max(1e-9);
     let (r, d) = (real.map(|v| v / l), dual.map(|v| v / l));
     let (rv, dv) = (v3(r[0], r[1], r[2]), v3(d[0], d[1], d[2]));
-    Rigid { q: Quat { v: rv, w: r[3] }, p: (dv * r[3] - rv * d[3] + rv.cross(dv)) * 2. }
+    // The stretch comes first, so it blends on its own.
+    let mut s = Stretch { diagonal: V3::ZERO, off: V3::ZERO };
+    for (j, w) in joints.into_iter().zip(weights) {
+        let one = stretch[j as usize];
+        s = Stretch { diagonal: s.diagonal + one.diagonal * w, off: s.off + one.off * w };
+    }
+    Affine { q: Quat { v: rv, w: r[3] }, s, p: (dv * r[3] - rv * d[3] + rv.cross(dv)) * 2. }
 }
 
 /// Which joints move a part, and the rest-pose box of the vertices each one moves.
@@ -121,7 +146,7 @@ impl Bounds {
     }
 }
 impl Reach {
-    pub fn bounds(&self, joints: &[Rigid]) -> Bounds {
+    pub fn bounds(&self, joints: &[Affine]) -> Bounds {
         let mut out = Bounds::NONE;
         for (j, min, max) in &self.joints {
             for c in (Bounds { min: *min, max: *max }).corners() {
@@ -196,27 +221,28 @@ pub fn fit_light(toward: V3, scene: Bounds, focus: (V3, f32), texels: f32) -> Li
 mod tests {
     use super::*;
     use crate::format::{Joint, Vertex};
+    const NONE: [Stretch; 4] = [Stretch::NONE; 4];
     fn apply(m: Mat4, p: V3) -> [f32; 4] {
         std::array::from_fn(|r| m[0][r] * p.x + m[1][r] * p.y + m[2][r] * p.z + m[3][r])
     }
     #[test]
     fn one_joint_moves_rigidly_and_a_double_turn_is_no_turn() {
         let r = Rigid::about(v3(3., 40., -5.), Quat::axis_deg(v3(1., 0.2, 0.), 130.), v3(1., 2., 3.));
-        let q = dual_quats(&[r], &[None]);
-        let b = blend(&q, [0; 4], [1., 0., 0., 0.]);
+        let q = dual_quats(&[r.into()], &[None]);
+        let b = blend(&q, &NONE, [0; 4], [1., 0., 0., 0.]);
         let p = v3(10., 20., 30.);
         assert!((b.apply(p) - r.apply(p)).len() < 1e-3);
         // The same pose written with the opposite sign must blend to the same place.
         let minus = Rigid { q: Quat { v: -r.q.v, w: -r.q.w }, p: r.p };
-        let two = dual_quats(&[r, minus], &[None, Some(0)]);
-        let b = blend(&two, [0, 1, 0, 0], [0.5, 0.5, 0., 0.]);
+        let two = dual_quats(&[r.into(), minus.into()], &[None, Some(0)]);
+        let b = blend(&two, &NONE, [0, 1, 0, 0], [0.5, 0.5, 0., 0.]);
         assert!((b.apply(p) - r.apply(p)).len() < 1e-3);
     }
     /// Cross-section area of a tube at a 90° bend, compared with the straight tube.
     #[test]
     fn a_right_angle_bend_keeps_its_volume() {
         let bend = Rigid::about(V3::ZERO, Quat::axis_deg(V3::X, 90.), V3::ZERO);
-        let pose = dual_quats(&[Rigid::ID, bend], &[None, Some(0)]);
+        let pose = dual_quats(&[Affine::ID, bend.into()], &[None, Some(0)]);
         let radius = 20.;
         let ring = |skin: &dyn Fn(V3) -> V3| -> f32 {
             let p: Vec<V3> = (0..64)
@@ -229,18 +255,31 @@ mod tests {
             (0..64).map(|i| (p[i] - centre).cross(p[(i + 1) % 64] - centre).len() * 0.5).sum()
         };
         let straight = ring(&|p| p);
-        let dual = ring(&|p| blend(&pose, [0, 1, 0, 0], [0.5, 0.5, 0., 0.]).apply(p));
+        let dual = ring(&|p| blend(&pose, &NONE, [0, 1, 0, 0], [0.5, 0.5, 0., 0.]).apply(p));
         let linear = ring(&|p| p.lerp(bend.apply(p), 0.5));
         assert!(dual / straight > 0.99, "{}", dual / straight);
         assert!(linear / straight < 0.75, "linear blending would collapse: {}", linear / straight);
+    }
+    #[test]
+    fn a_stretched_joint_moves_its_vertices_exactly() {
+        let j = Affine::about(v3(5., 6., 7.), Quat::axis_deg(V3::X, 35.), Stretch::along(Quat::axis_deg(V3::Y, 20.), v3(0.7, 1.2, 0.9)), v3(0., 3., 0.));
+        let pose = dual_quats(&[Affine::ID, j], &[None, Some(0)]);
+        let s = [Stretch::NONE, j.s];
+        let p = v3(12., -4., 30.);
+        assert!((blend(&pose, &s, [1, 0, 0, 0], [1., 0., 0., 0.]).apply(p) - j.apply(p)).len() < 1e-3);
+        // Between a still and a squeezing joint without rotation, the middle moves half as far.
+        let squeeze = Affine::about(v3(5., 6., 7.), Quat::ID, Stretch::along(Quat::ID, v3(0.6, 1., 1.)), V3::ZERO);
+        let pose = dual_quats(&[Affine::ID, squeeze], &[None, Some(0)]);
+        let half = blend(&pose, &[Stretch::NONE, squeeze.s], [0, 1, 0, 0], [0.5, 0.5, 0., 0.]);
+        assert!((half.apply(p) - p.lerp(squeeze.apply(p), 0.5)).len() < 1e-3);
     }
     #[test]
     fn neighbours_past_half_a_turn_blend_the_short_way() {
         // Hip 120°, then knee 130°: 250° in total, but only 130° between neighbours.
         let hip = Rigid { q: Quat::axis_deg(V3::X, 120.), p: V3::ZERO };
         let knee = hip.then_inner(Rigid { q: Quat::axis_deg(V3::X, 130.), p: V3::ZERO });
-        let pose = dual_quats(&[Rigid::ID, hip, knee], &[None, Some(0), Some(1)]);
-        let half = blend(&pose, [1, 2, 0, 0], [0.5, 0.5, 0., 0.]);
+        let pose = dual_quats(&[Affine::ID, hip.into(), knee.into()], &[None, Some(0), Some(1)]);
+        let half = blend(&pose, &NONE, [1, 2, 0, 0], [0.5, 0.5, 0., 0.]);
         let want = Quat::axis_deg(V3::X, 185.);
         assert!((half.q.rotate(V3::Y) - want.rotate(V3::Y)).len() < 1e-3);
     }
@@ -279,14 +318,14 @@ mod tests {
     fn a_part_knows_which_joints_move_it() {
         let mut s = Scene::new("t");
         for (key, parent) in [("a", None), ("b", Some(0))] {
-            s.joints.push(Joint { key: key.into(), parent, pivot: V3::ZERO });
+            s.joints.push(Joint { key: key.into(), parent, ..Default::default() });
         }
         let v = |y: f32, w: f32| Vertex { pos: v3(1., y, 0.), weights: [1. - w, w, 0., 0.], joints: [0, 1, 0, 0], ..Default::default() };
         s.push("p", 0, "modelled", &[v(0., 0.), v(5., 1.), v(9., 1.)], &[0, 1, 2]);
         let r = reach(&s, 0);
         assert_eq!((r.top, r.joints.len()), ([1, 0, 1, 1], 2));
         let up = Rigid { q: Quat::ID, p: v3(0., 100., 0.) };
-        let b = r.bounds(&[Rigid::ID, up]);
+        let b = r.bounds(&[Affine::ID, up.into()]);
         assert!((b.min.y - 0.).abs() < 0.01 && (b.max.y - 109.).abs() < 0.01, "{b:?}");
     }
 }

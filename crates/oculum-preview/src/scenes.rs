@@ -1,6 +1,6 @@
 //! Test scenes for judging the renderer by eye.
 use crate::shape::*;
-use oculum_scene::script::{Camera, Cut, Ghost, Key, Label, Script, Step, Track};
+use oculum_scene::script::{Camera, Cut, Flow, Ghost, Key, Label, Script, Step, Track};
 use oculum_scene::{Joint, Scene, V3, math::v3, presets};
 
 fn camera(eye: V3, target: V3, fov: f32) -> Camera {
@@ -48,7 +48,9 @@ pub fn materials() -> (Scene, Script) {
             },
         );
     }
-    let mut s = step("all", &["*"], camera(v3(0., 0., 640.), V3::ZERO, 16.));
+    let rows = all.len().div_ceil(columns) as f32;
+    let middle = v3(0., 60. - (rows - 1.) * 20., 0.);
+    let mut s = step("all", &["*"], camera(middle + v3(0., 0., 152. * rows.max(4.)), middle, 16.));
     s.labels = all.iter().map(|m| Label { key: m.key.clone(), parts: vec![m.key.clone()] }).collect();
     (stage.scene, script(vec![s]))
 }
@@ -252,8 +254,8 @@ pub fn bone() -> (Scene, Script) {
         ellipsoid(p, v3(c.x, 0., c.z), v3(2.6, 46., 7.))
     };
     stage.add("ligament", ids[8], &bound(&cord, v3(-42., -48., -16.), v3(-30., 48., 10.), 0.6, &no_wear));
-    stage.scene.joints.push(Joint { key: "slab".into(), parent: Some(0), pivot: V3::ZERO });
-    stage.scene.joints.push(Joint { key: "saw".into(), parent: Some(0), pivot: V3::ZERO });
+    stage.scene.joints.push(Joint { key: "slab".into(), parent: Some(0), ..Default::default() });
+    stage.scene.joints.push(Joint { key: "saw".into(), parent: Some(0), ..Default::default() });
     let mut scene = stage.scene;
     for (part, joint) in [("slab", 1u8), ("slab-face", 1), ("cartilage", 1), ("saw", 2)] {
         attach(&mut scene, part, joint);
@@ -307,7 +309,7 @@ fn attach(scene: &mut Scene, part: &str, joint: u8) {
 pub fn bend() -> (Scene, Script) {
     let mut stage = Stage::new("bend");
     let (skin, muscle, bone) = (stage.preset("skin"), stage.preset("muscle"), stage.preset("cortical-bone"));
-    stage.scene.joints.push(Joint { key: "knee".into(), parent: Some(0), pivot: v3(0., 0., -4.) });
+    stage.scene.joints.push(Joint { key: "knee".into(), parent: Some(0), pivot: v3(0., 0., -4.), ..Default::default() });
     let weigh = |p: V3| {
         let w = oculum_scene::math::smooth(0.5 - p.y / 60.);
         ([0, 1, 0, 0], [1. - w, w, 0., 0.])
@@ -344,4 +346,128 @@ pub fn bend() -> (Scene, Script) {
     g.show = vec!["muscle".into(), "bone".into()];
     g.ghost = vec![Ghost { parts: vec!["skin".into()], opacity: 0.25 }];
     (stage.scene, script(vec![s, g]))
+}
+
+/// Pieces of a beating heart: a ventricle ring that squeezes and thickens, cut open, with blood,
+/// leaflets and cords inside, and an open vessel with streaming blood.
+pub fn heart_parts() -> (Scene, Script) {
+    let mut stage = Stage::new("heart-parts");
+    for key in ["outer", "inner", "valve"] {
+        stage.scene.joints.push(Joint { key: key.into(), parent: Some(0), ..Default::default() });
+    }
+    // The outside of the wall follows one joint and the inside another, so it thickens.
+    let depth = |p: V3| ((29. - v3(p.x, 0., p.z).len()) / 11.).clamp(0., 1.);
+    let wall_skin = |p: V3| ([1, 2, 0, 0], [1. - depth(p), depth(p), 0., 0.]);
+    let inner_skin = |_: V3| ([2, 0, 0, 0], [1., 0., 0., 0.]);
+    let valve_skin = |p: V3| {
+        let w = ((14. - p.y) / 12.).clamp(0., 1.);
+        ([2, 3, 0, 0], [1. - w, w, 0., 0.])
+    };
+    let around = |p: V3| v3(-p.z, 8. * (p.y * 0.1).sin(), p.x);
+    let cup = |p: V3, r: f32| {
+        let q = v3(p.x, (p.y + 6.).min(0.) * 0.8, p.z);
+        q.len() - r
+    };
+    let open = |p: V3| p.z - 3. - 0.5 * lumps(p, 9.);
+    let wall = |p: V3| {
+        let bumps = 0.9 * lumps(p, 5.);
+        smax(smax(smax(cup(p, 29.), -(cup(p, 18.6) + bumps), 1.), p.y - 24., 1.5), open(p), 0.6)
+    };
+    let (lo, hi) = (v3(-32., -46., -32.), v3(32., 28., 8.));
+    let myocardium = stage.preset("myocardium");
+    stage.add("wall", myocardium, &Build { field: &wall, min: lo, max: hi, cell: 0.7, tangent: &around, wear: &no_wear, skin: &wall_skin });
+    let lining = |p: V3| {
+        let bumps = 0.9 * lumps(p, 5.);
+        let d = cup(p, 18.6) + bumps;
+        smax(smax(smax(d - 0.2, -(d + 0.8), 0.3), p.y - 23.6, 0.6), open(p) + 0.1, 0.4)
+    };
+    let endocardium = stage.preset("endocardium");
+    stage.add("lining", endocardium, &Build { field: &lining, min: lo, max: hi, cell: 0.55, tangent: &around, wear: &no_wear, skin: &wall_skin });
+    let pad = |p: V3| {
+        let d = smax(cup(p, 30.6) - 1.1 * lumps(p, 4.), -(cup(p, 28.6)), 0.8);
+        smax(smax(d, ellipsoid(p, v3(24., 14., 0.), v3(16., 13., 30.)), 2.), open(p), 0.6)
+    };
+    let fat = stage.preset("epicardial-fat");
+    stage.add("fat", fat, &Build { field: &pad, min: lo, max: hi, cell: 0.6, tangent: &around, wear: &no_wear, skin: &wall_skin });
+    // Blood fills the lower half and stands out of the cut a little.
+    let pool = |p: V3| {
+        let body = smax(cup(p, 16.6), p.y + 3. - 1.2 * lumps(p, 8.), 5.);
+        smax(body, p.z - 7. - 1.6 * lumps(p, 8.), 5.)
+    };
+    let arterial = stage.preset("blood-arterial");
+    let down = |p: V3| v3(0.35 * (p.y * 0.2).sin(), -1., 0.2);
+    let jet = |p: V3, _: V3| (1. - (p - v3(0., -3., 6.)).len() / 13.).clamp(0., 1.);
+    stage.add("pool", arterial, &Build { field: &pool, min: lo, max: v3(32., 28., 14.), cell: 0.55, tangent: &down, wear: &jet, skin: &inner_skin });
+    // Two leaflets hang from the rim, with cords to the wall.
+    let leaflet = |p: V3, side: f32| {
+        let q = v3(p.x * side, p.y, p.z);
+        let along = ((20. - q.y) / 16.).clamp(0., 1.);
+        let sheet = q.x - (15.5 - 12. * along * along) + 0.5 * lumps(q, 6.);
+        let shape = smax(sheet.abs() - 0.55, 5. - q.y + 1.5 * (q.z * 0.7).sin(), 0.5);
+        smax(smax(shape, q.y - 20., 0.6), (q.z + 7.).abs() - 9.5, 0.8)
+    };
+    let both = |p: V3| leaflet(p, 1.).min(leaflet(p, -1.)) * 0.8;
+    let valve = stage.preset("valve-leaflet");
+    stage.add("leaflets", valve, &Build { field: &both, min: v3(-20., 1., -20.), max: v3(20., 23., 5.), cell: 0.4, tangent: &|_| V3::Y, wear: &no_wear, skin: &valve_skin });
+    let cords = |p: V3| {
+        (0..10)
+            .map(|i| {
+                let (side, z) = (if i % 2 == 0 { 1. } else { -1. }, -14. + 1.7 * i as f32);
+                let (a, b) = (v3(side * 3.6, 6., z), v3(side * 13.5, -13. - (i % 3) as f32 * 2., -8. + z * 0.2));
+                capsule(p, a, b, 0.42, 0.62)
+            })
+            .fold(f32::MAX, |a, b| smin(a, b, 0.5))
+    };
+    let chorda = stage.preset("chorda");
+    let cord_way = |p: V3| v3(p.x.signum() * 10., -20., 0.);
+    stage.add("cords", chorda, &Build { field: &cords, min: v3(-18., -20., -18.), max: v3(18., 8., 6.), cell: 0.3, tangent: &cord_way, wear: &no_wear, skin: &valve_skin });
+    // A vessel that arches over, opened along its front.
+    let line = |t: f32| v3(62. + 26. * (t * 3.4 - 0.4).cos(), -14. + 34. * (t * 3.4 - 0.4).sin().max(-0.5) + 26. * (0.25 - t).max(0.) * -3., 0.);
+    let nearest = move |p: V3| {
+        let one = |t: f32| ((p - line(t)).len(), t);
+        let rough = (0..=48).map(|i| one(i as f32 / 48.)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        (-6..=6).map(|i| one((rough.1 + i as f32 / 300.).clamp(0., 1.))).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+    };
+    let way = move |p: V3| {
+        let t = nearest(p).1;
+        line((t + 0.01).min(1.)) - line((t - 0.01).max(0.))
+    };
+    let ends = move |p: V3| {
+        let t = nearest(p).1;
+        (0.04 - t).max(t - 0.96) * 90.
+    };
+    let tube = move |p: V3| {
+        let d = nearest(p).0;
+        smax(smax(smax(d - 13., -(d - 10.8), 0.5), p.z - 4. - 0.4 * lumps(p, 7.), 0.6), ends(p), 0.6)
+    };
+    let (tlo, thi) = (v3(18., -52., -15.), v3(104., 38., 14.));
+    let aorta = stage.preset("aorta-wall");
+    stage.add("vessel", aorta, &Build { field: &tube, min: tlo, max: thi, cell: 0.75, tangent: &way, wear: &no_wear, skin: &still });
+    let venous = stage.preset("blood-venous");
+    let column = move |p: V3| {
+        let d = nearest(p).0;
+        smax(d - 9.6 - 0.9 * lumps(p, 9.), ends(p) + 2., 4.)
+    };
+    let fresh = move |p: V3, _: V3| (0.9 - nearest(p).1 * 3.2).clamp(0., 1.);
+    stage.add("stream", venous, &Build { field: &column, min: tlo, max: thi, cell: 0.7, tangent: &way, wear: &fresh, skin: &still });
+    let beat = |factors: [f32; 3]| {
+        let key = |t, on: bool| Key { t, stretch: on.then_some(factors), ..Default::default() };
+        vec![key(0., false), key(0.32, true), key(0.42, true), key(0.8, false), key(1., false)]
+    };
+    let track = |joint: &str, keys| Track { joint: joint.into(), keys };
+    let mut s = step("beat", &["*"], camera(v3(-20., 40., 330.), v3(30., -7., 0.), 22.));
+    s.seconds = 1.;
+    s.still = 0.38;
+    s.motion = vec![track("outer", beat([0.94, 0.90, 0.94])), track("inner", beat([0.74, 0.88, 0.74])), track("valve", beat([0.55, 0.96, 0.9]))];
+    s.flow = vec![
+        Flow { parts: vec!["stream".into()], keys: vec![[0., 0.], [0.08, 0.5], [0.35, 34.], [0.55, 40.], [1., 40.]] },
+        Flow { parts: vec!["pool".into()], keys: vec![[0., 0.], [0.35, 4.], [0.5, 5.], [0.8, 18.], [1., 20.]] },
+    ];
+    let mut close = s.clone();
+    close.key = "close".into();
+    close.camera = camera(v3(-10., 25., 170.), v3(4., -6., 0.), 22.);
+    let mut stream = s.clone();
+    stream.key = "stream".into();
+    stream.camera = camera(v3(70., 20., 170.), v3(64., 2., 0.), 24.);
+    (stage.scene, script(vec![s, close, stream]))
 }

@@ -29,7 +29,7 @@ mod native {
     pub const USAGE: &str = "\
 oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png [options]
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step, WxH each
-oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
+oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend heart-parts
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview shaders DIR                                           every shader module as text
@@ -121,6 +121,12 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         let samples = args.number("samples", 1.)? as u32;
         let single = |scene: &Scene, script: &Script, name: &str, time: &str, wh: &str, out: &str| {
             let i = step(script, name)?;
+            if time.contains(',') {
+                // Moments next to each other show how something moves.
+                let times = time.split(',').map(|t| t.parse().map_err(|_| "bad time"));
+                let cells = times.map(|t| t.map(|t| (i, t))).collect::<Result<Vec<_>, _>>()?;
+                return sheet(&args, scene, script, &cells, size(wh)?, out, samples);
+            }
             let time: f32 = if time == "still" { script.steps[i].still } else { time.parse().map_err(|_| "bad time")? };
             let (width, height) = size(wh)?;
             let view = view(&args, script, i)?;
@@ -161,7 +167,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             }
             "materials" => {
                 let (scene, script) = scenes::materials();
-                single(&scene, &script, "all", "0", "1960x1160", args.at(1)?)
+                single(&scene, &script, "all", "0", "1960x1680", args.at(1)?)
             }
             "test" => {
                 let (scene, script) = match args.at(1)? {
@@ -169,6 +175,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                     "tissue" => scenes::tissue(),
                     "bone" => scenes::bone(),
                     "bend" => scenes::bend(),
+                    "heart-parts" => scenes::heart_parts(),
                     other => return Err(format!("no test scene `{other}`")),
                 };
                 single(&scene, &script, args.at(2)?, args.at(3)?, args.at(4)?, args.at(5)?)
@@ -190,25 +197,34 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             }
             "sheet" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?)?;
-                sheet(&args, &scene, &script, size(args.at(3)?)?, args.at(4)?, samples)
+                let cells: Vec<(usize, f32)> = script.steps.iter().enumerate().map(|(i, s)| (i, s.still)).collect();
+                sheet(&args, &scene, &script, &cells, size(args.at(3)?)?, args.at(4)?, samples)
             }
             other => Err(format!("unknown command `{other}`")),
         }
     }
-    fn sheet(args: &Args, scene: &Scene, script: &Script, (w, h): (u32, u32), out: &str, samples: u32) -> Result<(), String> {
-        let count = script.steps.len() as u32;
+    /// One picture for each step and time.
+    fn sheet(
+        args: &Args,
+        scene: &Scene,
+        script: &Script,
+        cells: &[(usize, f32)],
+        (w, h): (u32, u32),
+        out: &str,
+        samples: u32,
+    ) -> Result<(), String> {
+        let count = cells.len() as u32;
         let columns = (count as f32).sqrt().ceil() as u32;
         let rows = count.div_ceil(columns);
         let mut all = vec![0u8; (w * columns * h * rows * 4) as usize];
         let studio = draw::Studio::new();
         let gpu = studio.upload(scene, &view(args, script, 0)?);
         let canvas = studio.canvas(w, h);
-        for i in 0..count {
-            let still = script.steps[i as usize].still;
-            let view = view(args, script, i as usize)?;
-            studio.draw(&gpu, &script.frame(scene, i as usize, still, None), &view, &canvas, samples);
+        for (i, &(step, time)) in cells.iter().enumerate() {
+            let view = view(args, script, step)?;
+            studio.draw(&gpu, &script.frame(scene, step, time, None), &view, &canvas, samples);
             let pixels = studio.read(canvas.color());
-            let (x, y) = (i % columns * w, i / columns * h);
+            let (x, y) = (i as u32 % columns * w, i as u32 / columns * h);
             for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
                 let at = (((y + row as u32) * w * columns + x) * 4) as usize;
                 all[at..at + line.len()].copy_from_slice(line);

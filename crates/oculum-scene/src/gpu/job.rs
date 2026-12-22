@@ -3,25 +3,26 @@ use super::canvas::{Canvas, Shot};
 use super::ids::IdMap;
 use super::pipelines::{Key, Post, Studio};
 use super::plan::{Draw, FAINT, HIDDEN, OVERLAY, Order, Piece, SOLID, Work, cover, group_ghosts, overlaps};
-use super::pose::{Bounds, Mat4, dual_quats, fit_light, view_projection};
+use super::pose::{Bounds, Mat4, fit_light, rows_of, view_projection};
 use super::readback::{Readback, TimeRead};
 use super::targets::{Shape, Targets};
 use super::upload::{FRAME_BYTES, MAX_CUTS, PART_BYTES, SceneGpu};
 use super::{Core, Quality, View, ids};
-use crate::math::{Rigid, V3, v3};
-use crate::script::{Frame, FrameCut};
+use crate::math::{Affine, V3, v3};
+use crate::script::{FLOW_PERIOD, Frame, FrameCut};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use wgpu::*;
 
 pub const VIGNETTE: f32 = 0.30;
+const _: () = assert!(FLOW_PERIOD == super::shaders::FLOW_PERIOD);
 
 /// Everything the shadow map depends on.
 #[derive(Clone, PartialEq)]
 pub struct ShadowKey {
     scene: u64,
     matrix: Mat4,
-    joints: Vec<Rigid>,
+    joints: Vec<Affine>,
     /// Part and opacity of each caster.
     casters: Vec<(u32, f32)>,
     cuts: Vec<FrameCut>,
@@ -253,8 +254,7 @@ pub fn begin(
     ];
     let mut uniform: Vec<f32> = Vec::with_capacity(FRAME_BYTES as usize / 4);
     uniform.extend(view_proj.iter().chain(&light.matrix).chain(&rows).flatten());
-    let pose = dual_quats(&frame.joints, &scene.parents);
-    let joints: Vec<f32> = pose.iter().flat_map(|q| q.real.into_iter().chain(q.dual)).collect();
+    let joints = rows_of(&frame.joints, &scene.parents);
     let mut table: Vec<u32> = Vec::with_capacity(scene.parts.len() * PART_BYTES as usize / 4);
     for (i, part) in scene.parts.iter().enumerate() {
         let [min, max] = scene.boxes[i];
@@ -267,6 +267,9 @@ pub fn begin(
         table.push((i as u32 + 1) | label << 16);
         table.push(frame.opacity.get(i).copied().unwrap_or(0.).to_bits());
         table.extend([mark.to_bits(), cut.unwrap_or(u32::MAX), u32::from_le_bytes(part.reach.top)]);
+        // Whole periods look the same; the rest keeps its precision.
+        let flow = frame.flow.get(i).copied().unwrap_or(0.).rem_euclid(FLOW_PERIOD);
+        table.extend([flow.to_bits(), 0, 0, 0]);
     }
     let mut cuts: Vec<[f32; 4]> = vec![];
     for c in frame.cuts.iter().take(MAX_CUTS) {
