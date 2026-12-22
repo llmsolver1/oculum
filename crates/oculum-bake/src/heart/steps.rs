@@ -58,7 +58,7 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
         }
         let show = if long { list(&["long-*", "blood-left-*"]) } else { list(&["*"]) };
         let hide = if long { vec![] } else { hide };
-        Step { key: key.into(), show, hide, camera, seconds, still: still(at), motion: motion.clone(), flow: flow.clone(), labels, ..Default::default() }
+        Step { key: key.into(), show, hide, camera, seconds, still: still(at), moves_like: (key != "blood-route").then(|| "blood-route".into()), motion: motion.clone(), flow: flow.clone(), labels, ..Default::default() }
     };
     let [tri, mit, pul] = valves;
     let near = |r: super::parts::Ring, d: V3, far: f32| cam(r.at + r.out * 8. + d.unit() * far, r.at + r.out * 8., 26.);
