@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use ajika::{Database, DatabaseOptions, Db, Inputs, Retention};
 use oculum_optics::{EyeInput, SchematicEye, TraceOptions, evaluate_eye, trace_fan};
 use oculum_vision::{
-    AuraMode, Eye, MonocularEye, ScenarioId, ScenarioFrameOptions, Side, binocular_metrics,
+    AuraMode, Eye, MonocularEye, ScenarioFrame, ScenarioFrameOptions, ScenarioId, Side, binocular_metrics,
     field_metrics, frame_for_scenario, scenario_by_id,
 };
 
@@ -95,14 +95,6 @@ fn parse_aura(s: &str) -> AuraMode {
     }
 }
 
-fn parse_eye(s: &str) -> Eye {
-    match s.to_ascii_uppercase().as_str() {
-        "OS" => Eye::OS,
-        "OU" => Eye::OU,
-        _ => Eye::OD,
-    }
-}
-
 fn parse_monocular(s: &str) -> MonocularEye {
     if s.eq_ignore_ascii_case("OS") {
         MonocularEye::OS
@@ -134,6 +126,16 @@ fn scenario_info(db: &Db<'_>, key: String) -> ajika::Result<ScenarioInfo> {
     })
 }
 
+/// Everything the 3D views draw for a frame: marks, a blocked vessel and haze in each eye, and the
+/// one wave or loss on the visual cortex.
+fn overlay_count(frame: &ScenarioFrame) -> u32 {
+    let in_eye = |eye| {
+        let o = frame.overlay(eye);
+        o.marks.len() as u32 + u32::from(o.vessel.is_some()) + u32::from(o.haze > 0.0)
+    };
+    in_eye(MonocularEye::OD) + in_eye(MonocularEye::OS) + u32::from(frame.cortex.is_some())
+}
+
 /// The expensive field frame + metrics; reads all clock/eye inputs and depends on scenario_info.
 #[ajika::query]
 fn frame_report(db: &Db<'_>, key: String) -> ajika::Result<FrameReport> {
@@ -161,7 +163,7 @@ fn frame_report(db: &Db<'_>, key: String) -> ajika::Result<FrameReport> {
         tier: sc.tier.label().to_string(),
         caption: report.caption.clone(),
         time_label: report.time_label.clone(),
-        overlay_count: [MonocularEye::OD, MonocularEye::OS].map(|e| report.overlay(e).marks.len() as u32).iter().sum(),
+        overlay_count: overlay_count(&report),
         od_central30: od.central30_loss_pct,
         os_central30: os.central30_loss_pct,
         ou_central30: ou.central30_loss_pct,
@@ -251,6 +253,15 @@ fn set_optics_inputs(db: &mut Database, axial: f64, accommodation: f64, light: f
     .map_err(|e| e.to_string())
 }
 
+/// Name under which results are saved. It changes with every build: Ajika cannot see that the
+/// engine crates were edited, and would hand out numbers of the old engine.
+fn epoch() -> Result<String, String> {
+    let program = std::env::current_exe().and_then(|p| p.metadata()).map_err(|e| e.to_string())?;
+    let built = program.modified().map_err(|e| e.to_string())?;
+    let since = built.duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?;
+    Ok(format!("oculum-ajika-{}-{}", since.as_nanos(), program.len()))
+}
+
 fn open_db(memory: bool) -> Result<Database, String> {
     let limits = Retention {
         max_entries: 20_000,
@@ -263,7 +274,7 @@ fn open_db(memory: bool) -> Result<Database, String> {
     } else {
         let dir = PathBuf::from(".ajika-cache/oculum-ajika");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        Database::open(&dir, "oculum-ajika-v1", Inputs::default(), (), options).map_err(|e| e.to_string())
+        Database::open(&dir, &epoch()?, Inputs::default(), (), options).map_err(|e| e.to_string())
     }
 }
 
@@ -323,7 +334,7 @@ fn cmd_optics(db: &mut Database, args: &[String]) -> Result<(), String> {
         r.paraxial_focus_mm, r.defocus_mm, r.retinal_rms_spot_um, r.ray_count
     );
     println!(
-        "  reduced    {} · refraction {:+.2} D · blur {:.1} µm · acuity {} (logMAR {:.2})",
+        "  readout    {} · refraction {:+.2} D · blur {:.1} µm · acuity {} (logMAR {:.2})",
         r.classification, r.refraction_d, r.blur_um, r.snellen, r.log_mar
     );
     println!(
@@ -420,4 +431,27 @@ fn main() {
     }
     // Keep parse_i64 referenced for future argument parsing without warnings.
     let _ = parse_i64("0");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(id: ScenarioId, t: f64) -> (u32, usize) {
+        let f = frame_for_scenario(id, t, &ScenarioFrameOptions::default());
+        let marks = [MonocularEye::OD, MonocularEye::OS].map(|e| f.overlay(e).marks.len()).iter().sum();
+        (overlay_count(&f), marks)
+    }
+
+    #[test]
+    fn overlays_are_more_than_marks_on_the_retina() {
+        assert_eq!(count(ScenarioId::Healthy, 0.0), (0, 0));
+        let (all, marks) = count(ScenarioId::Baseline, 2026.0);
+        assert_eq!(all as usize, marks);
+        // The aura adds nothing to the retina, but one wave on the cortex.
+        let (all, marks) = count(ScenarioId::MigraineAura, 600.0);
+        assert_eq!(all as usize, marks + 1);
+        // The spasm is a patch and a narrowed artery in one eye.
+        assert_eq!(count(ScenarioId::Vasospasm, 240.0), (2, 1));
+    }
 }

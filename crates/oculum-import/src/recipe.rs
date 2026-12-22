@@ -13,7 +13,8 @@
 //!     bone between two places.
 //!   - `drape <object> + ...; <x> <y> <z> <width>; <x> <y> <z> <width>; <x> <y> <z>; <thickness>`: a
 //!     band pulled tight over those objects from one place to another, laid on along a direction.
-//!   - `tube <x> <y> <z> <radius>; ...`: a vessel through these points, between two known ones.
+//!   - `tube <x> <y> <z> <radius>; ...`: a vessel through these points, between two known ones. `/` starts
+//!     another one.
 //! - `skin <name>`: an area of the dermatome or nerve territory map.
 //! - `contact <bone>; <muscle>[; only x|y|z <from> <to>]`: the bone surface a muscle touches. The
 //!   muscle is an object, `bp3d <id>` or `part <id>`: another line of the table.
@@ -30,10 +31,7 @@ use crate::{
     tri::Tri,
 };
 use rayon::prelude::*;
-use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
-};
+use std::sync::{Mutex, OnceLock};
 
 pub const TENDON: u8 = 1;
 /// Faces more than this apart form a real edge. Just below a right angle: the borders of thick
@@ -303,20 +301,28 @@ impl<'a> Library<'a> {
                 patch(&b, &inside).ok_or_else(|| format!("{name} is not at this spot"))?
             }
             "tube" => {
-                let mut points = vec![];
-                for s in std::iter::once(name).chain(steps.by_ref()) {
-                    let [x, y, z, radius] = numbers(Some(s))?;
-                    points.push(curve::Point {
-                        at: [x, y, z],
-                        radius,
-                    });
+                let all: Vec<&str> = std::iter::once(name).chain(steps.by_ref()).collect();
+                for one in all.split(|s| *s == "/") {
+                    let points = one
+                        .iter()
+                        .map(|s| {
+                            let [x, y, z, radius] = numbers(Some(s))?;
+                            Ok(curve::Point {
+                                at: [x, y, z],
+                                radius,
+                            })
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    if points.len() < 2 {
+                        return Err("a tube needs two points".into());
+                    }
+                    let line = curve::Line {
+                        points,
+                        cyclic: false,
+                        mat: 0,
+                    };
+                    lines.push(line.smooth(8));
                 }
-                let line = curve::Line {
-                    points,
-                    cyclic: false,
-                    mat: 0,
-                };
-                lines.push(line.smooth(8));
                 Tri::default()
             }
             "contact" => {
@@ -649,8 +655,8 @@ fn split(mesh: &Tri, side: &[f64]) -> (Tri, HashMap<u32, u32>) {
         pos: mesh.pos.clone(),
         ..Default::default()
     };
-    let mut made: HashMap<(u32, u32), u32> = HashMap::new();
-    let mut open: HashMap<u32, u32> = HashMap::new();
+    let mut made: HashMap<(u32, u32), u32> = HashMap::default();
+    let mut open: HashMap<u32, u32> = HashMap::default();
     for (t, g) in mesh.tris.iter().zip(&mesh.tag) {
         let mut ring = vec![];
         let (mut leave, mut enter) = (None, None);

@@ -17,6 +17,7 @@ import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { dataFiles, namedFiles } from './files.ts';
 import { LIMITS } from './limits.ts';
 
 const { values: opt, positionals } = parseArgs({
@@ -113,13 +114,6 @@ async function first(stage: string, data: string) {
   return place.trim().split(' ').map(Number);
 }
 
-/** Data files of the site. JSON is compiled into the program, except what a mesh guide or a film loads itself. */
-async function dataFiles(): Promise<string[]> {
-  const all = (await readdir(web, { recursive: true, withFileTypes: true }))
-    .filter(e => e.isFile()).map(e => relative(web, join(e.parentPath, e.name)).replaceAll('\\', '/'));
-  return all.filter(p => /^(anatomy|packs)\//.test(p) && (!p.endsWith('.json') || /\/(guide|film\/manifest)\.json$/.test(p)) && !/(^|\/)\./.test(p)).sort();
-}
-
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('base64');
 async function walk(folder: string): Promise<string[]> {
   return (await readdir(folder, { recursive: true, withFileTypes: true })).filter(e => e.isFile())
@@ -162,7 +156,9 @@ for (const name of await walk(stage)) {
   const bytes = await Bun.file(join(stage, name)).bytes();
   files[name] = [sha(bytes), bytes.length];
 }
-const paths = await dataFiles();
+const paths = await dataFiles(web);
+const absent = (await namedFiles(web)).filter(p => !paths.includes(p));
+if (absent.length) throw new Error(`Named by a pack but not there: ${absent.join(', ')}`);
 const source = async (path: string) => {
   const made = join(data, path);
   return await Bun.file(made).exists() ? made : join(web, path);

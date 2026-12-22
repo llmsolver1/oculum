@@ -5,6 +5,10 @@
     "url": "https://github.com/Z-Anatomy/Models-of-human-anatomy/blob/6271cab1422c5b7baf7ee2a16ac21695da1bb295/Z-Anatomy.zip",
     "file": "Z-Anatomy.zip",
     "sha256": "e029688545627bd0214b269e1063143abb580aad72b2c2445d6d8a9a0d9da736",
+    "unpacked": {
+      "file": "Z-Anatomy/Startup.blend",
+      "sha256": "9f08a17ea0115fed80b2a73ecdf0a1bc2ab2f6956f37c593ce23d513ea35afcd"
+    },
     "license": "CC-BY-SA-4.0"
   },
   "bodyparts3d": {

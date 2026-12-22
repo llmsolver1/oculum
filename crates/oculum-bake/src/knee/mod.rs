@@ -6,6 +6,7 @@ pub mod check;
 pub mod implants;
 pub mod plan;
 pub mod rig;
+pub mod limb;
 pub mod parts;
 pub mod steps;
 pub mod tissue;

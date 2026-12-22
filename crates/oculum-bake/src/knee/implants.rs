@@ -23,11 +23,8 @@ pub struct Implants {
     /// Hole for the keel in the tibia, in the scene.
     pub keel_hole: Solid,
     pub peg_holes: Solid,
-    /// Thickness of the insert between tray and lowest contact.
-    pub insert_mm: f32,
     /// Distance between the bone cuts in extension with the implant in place.
     pub gap: f32,
-    pub half_width: f32,
     /// Femoral frame Z over the lowest point of the dish in full extension.
     pub contact_z: [f32; 2],
     /// Height and depth of the cam in the femoral frame.
@@ -238,9 +235,7 @@ impl Implants {
             box_cut: p.femur.place(box_cut),
             keel_hole: p.tibia.place(keel_hole),
             peg_holes: p.patella.place(holes),
-            insert_mm,
             gap,
-            half_width,
             contact_z: [contact, dish_z],
             cam: [cam_y, cam_z],
             keel_cover,

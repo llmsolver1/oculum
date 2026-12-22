@@ -1,6 +1,7 @@
 //! Repacks the public-domain pictures: six cryosections and the plates of Gray's Anatomy.
+use crate::geom::HashMap;
 use crate::{blend::Result, fetch};
-use std::{collections::HashMap, fmt::Write, fs, path::Path};
+use std::{fmt::Write, fs, path::Path};
 
 const SECTIONS: &str = "https://www.nlm.nih.gov/research/visible/image/png_mri";
 const COMMONS: &str = "https://commons.wikimedia.org/wiki/Special:FilePath";
@@ -91,7 +92,7 @@ pub fn sections(originals: &Path, web: &Path) -> Result<()> {
 
 /// Split the colours into at most 256 groups, always halving the one with the widest spread.
 fn palette(rgb: &[[u8; 3]]) -> Vec<[u8; 3]> {
-    let mut count: HashMap<[u8; 3], usize> = HashMap::new();
+    let mut count: HashMap<[u8; 3], usize> = HashMap::default();
     rgb.iter().for_each(|c| *count.entry(*c).or_default() += 1);
     let mut all: Vec<_> = count.into_iter().collect();
     all.sort_unstable();
@@ -146,7 +147,7 @@ fn indexed(p: &Picture) -> Result<Vec<u8>> {
             .map(|k| (i32::from(a[k]) - i32::from(b[k])).pow(2))
             .sum()
     };
-    let mut known: HashMap<[u8; 3], u8> = HashMap::new();
+    let mut known: HashMap<[u8; 3], u8> = HashMap::default();
     let mut out = vec![];
     out.extend(u16::try_from(p.width)?.to_le_bytes());
     out.extend(u16::try_from(p.height)?.to_le_bytes());

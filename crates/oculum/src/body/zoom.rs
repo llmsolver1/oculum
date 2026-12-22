@@ -814,6 +814,24 @@ pub(super) fn jump(s: &mut AppState, chain: usize, level: usize) {
 
 /// Opens a chain at `level` (the card's link opens the first, a rail link any), arriving with
 /// the usual dive.
+/// Guides and their steps that match all words of `query`: chain, level, title, and what it is.
+pub(crate) fn find_guides(query: &str) -> Vec<(usize, usize, String, String)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let has = |text: &str| {
+        let text = text.to_lowercase();
+        !words.is_empty() && words.iter().all(|w| text.contains(w.as_str()))
+    };
+    let mut found = Vec::new();
+    for (i, c) in chains().iter().enumerate().filter(|(_, c)| c.guide) {
+        if has(&format!("{} {}", c.organ, c.target.stems.join(" "))) {
+            found.push((i, 0, c.organ.to_owned(), format!("Guide · {} steps", c.levels.len())));
+        }
+        let steps = c.levels.iter().enumerate().filter(|(_, l)| has(l.title));
+        found.extend(steps.map(|(k, l)| (i, k, l.title.to_owned(), c.organ.to_owned())));
+    }
+    found
+}
+
 pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
     let Some(c) = chains().get(chain) else { return };
     station::back(&mut s.body);

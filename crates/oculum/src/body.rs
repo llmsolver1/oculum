@@ -40,7 +40,7 @@ mod march;
 mod menu;
 mod micro;
 mod zoom;
-pub(crate) use zoom::calm;
+pub(crate) use zoom::{calm, find_guides};
 mod muscles;
 mod notes;
 pub(crate) mod offline;
@@ -947,7 +947,7 @@ impl Body {
     /// The open view is not on the stage yet.
     fn awaits_picture(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
-        return link::waits().is_some_and(|(_, ms)| ms > 250.);
+        return !first::ready() && link::waits().is_some_and(|(_, ms)| ms > 250.);
         #[cfg(not(target_arch = "wasm32"))]
         !self.current_frame()
     }
@@ -2884,7 +2884,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 cx,
             );
             if resting {
-                if !crate::web::handheld() {
+                if !crate::web::handheld() && !crate::web::no_gpu() {
                     crate::eye::tiles::prepare();
                     crate::eye::tiles::warm(s, cx, w, h);
                 }
@@ -3043,7 +3043,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             }
             tx.instant();
         });
-    let mut root = el().key("app-root").w_full().h_full().fill(BG).child(stage);
+    let mut root = hole(el().key("app-root").w_full().h_full(), BG).child(stage);
     if s.ui.clean {
         // Clean mode: full-bleed stage only; the shell overlay provides the restore pill.
         return root;
@@ -3885,6 +3885,12 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// Opens a guide at one of its steps, from anywhere.
+pub(crate) fn open_guide(s: &mut AppState, chain: usize, level: usize) {
+    show_body(s);
+    zoom::open_at(s, chain, level);
+}
+
 pub(crate) fn search_catalog(query: &str, limit: usize) -> Vec<(usize, String, String)> {
     let q = query.trim().to_ascii_lowercase();
     if q.is_empty() {
@@ -4121,6 +4127,20 @@ pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
     if let Some(level)=&m.ladder {level.restore(s);}
     if let Some(key)=&m.station && s.body.only.is_some() {station::open(&mut s.body,key);}
     if let Some(diagram)=&m.diagram {micro::restore(s,diagram);}
+}
+
+/// A section through the open view, for tests.
+#[cfg(test)]
+pub(crate) fn section_example(s: &mut AppState) {
+    let b = &mut s.body;
+    b.flight = None;
+    b.angles = [0.3, -0.2];
+    (b.plane, b.cut, b.anim_t) = (2, 14.5, 3.25);
+}
+/// Ends a camera flight at its target, for tests.
+#[cfg(test)]
+pub(crate) fn land(s: &mut AppState) {
+    s.body.flight = None;
 }
 
 /// A classic view with everything a moment has to keep, for tests.

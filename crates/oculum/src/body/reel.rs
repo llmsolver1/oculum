@@ -52,7 +52,8 @@ pub(super) struct Reel {
     context: OffscreenCanvasRenderingContext2d,
     sets: HashMap<String, Set>,
     show: Option<Rc<Show>>,
-    active: bool,
+    /// The most pictures to have now. 0: the live source does without.
+    most: usize,
     shown: Option<Shown>,
     fading: Option<(Shown, f64, f64)>,
     /// What the canvas looks like, to leave it alone when nothing changes.
@@ -72,7 +73,7 @@ pub(super) fn open(canvas: OffscreenCanvas) {
         context,
         sets: HashMap::new(),
         show: None,
-        active: false,
+        most: 0,
         shown: None,
         fading: None,
         drawn: None,
@@ -132,7 +133,7 @@ impl Reel {
                 if let Some(set) = r.sets.get_mut(&url) {
                     set.manifest = Some(manifest);
                 }
-                r.load();
+                r.fill();
             });
             super::stage::arrived();
         });
@@ -154,14 +155,24 @@ impl Reel {
         let index = nearest(&manifest, &look, t, moves, |i| matches!(pictures.get(&i), Some(State::Ready(_))))?;
         Some((Shown { set: look.set.clone(), index }, look, manifest))
     }
+    /// Loads up to `most` pictures from now on.
+    pub(super) fn load(&mut self, most: usize) {
+        if std::mem::replace(&mut self.most, most) != most {
+            self.fill();
+        }
+    }
+    /// The live source has the stage: frees the memory.
+    pub(super) fn forget(&mut self) {
+        self.sets.values_mut().for_each(|s| s.pictures.retain(|_, p| matches!(p, State::Loading | State::Failed)));
+    }
     /// Starts the most useful downloads and forgets what is no longer useful.
-    fn load(&mut self) {
-        let Some(show) = self.show.clone().filter(|_| self.active) else { return };
+    fn fill(&mut self) {
+        let Some(show) = self.show.clone().filter(|_| self.most > 0) else { return };
         let Some(Ok(manifest)) = self.manifest(&show).cloned() else { return };
         let Some(look) = look(&show, Some(&manifest)) else { return };
         let (t, moves) = Self::time(&show, super::worker::wall());
         let mut order = wanted(&manifest, &look, t, moves);
-        order.truncate(affordable(&manifest, &order, if show.handheld { MEMORY_HANDHELD } else { MEMORY }));
+        order.truncate(affordable(&manifest, &order, if show.handheld { MEMORY_HANDHELD } else { MEMORY }).min(self.most));
         // What is on the canvas stays until something else is.
         let kept: Vec<usize> = [&self.shown, &self.fading.as_ref().map(|f| f.0.clone())]
             .into_iter()
@@ -185,7 +196,7 @@ impl Reel {
                     if let Some(set) = r.sets.get_mut(&key) {
                         set.pictures.insert(index, state);
                     }
-                    r.load();
+                    r.fill();
                 });
                 super::stage::arrived();
             });
@@ -198,7 +209,7 @@ impl Reel {
         if let Some(show) = self.show.clone() {
             self.ask(&show);
         }
-        self.load();
+        self.fill();
     }
     fn draw(&self, what: &Shown, look: &Look, alpha: f64, stage: [f32; 2]) {
         let Some(State::Ready(bitmap)) = self.sets.get(&what.set).and_then(|s| s.pictures.get(&what.index)) else { return };
@@ -220,11 +231,11 @@ async fn decode(url: &str) -> Option<ImageBitmap> {
 impl PictureSource<Show> for Reel {
     fn show(&mut self, view: &Rc<Show>, active: bool, _now: f64) {
         self.show = Some(view.clone());
-        self.active = active;
         if active {
+            self.most = usize::MAX;
             self.ask(view);
-            self.load();
         }
+        self.fill();
     }
     fn ready(&self, now: f64) -> bool {
         self.pick(now).is_some()
@@ -277,7 +288,7 @@ impl PictureSource<Show> for Reel {
             self.fading = None;
         }
         // The next picture of the motion, or a side that should be loaded for a new camera.
-        self.load();
+        self.fill();
         share < 1. || moving
     }
 }

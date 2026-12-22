@@ -42,6 +42,8 @@ const PATIENCE: f64 = 1_000.;
 /// It may try again after this long, and after twice as long each time it fails again.
 const RETRY: f64 = 30_000.;
 const LONGEST_RETRY: f64 = 480_000.;
+/// A new try is shown after it has kept up for this long.
+const TRIAL: f64 = 300.;
 /// Keeping up for this long means that the trouble is over.
 const PROVEN: f64 = 20_000.;
 
@@ -55,10 +57,12 @@ pub(crate) struct Chooser {
     /// It gave up, until then.
     until: f64,
     pause: f64,
+    /// It gave up, and has not kept up since.
+    trial: bool,
 }
 impl Default for Chooser {
     fn default() -> Self {
-        Self { adapter: Adapter::Unknown, late: None, good: None, until: 0., pause: RETRY }
+        Self { adapter: Adapter::Unknown, late: None, good: None, until: 0., pause: RETRY, trial: false }
     }
 }
 impl Chooser {
@@ -68,6 +72,7 @@ impl Chooser {
         if !late {
             self.late = None;
             let since = *self.good.get_or_insert(now);
+            self.trial &= now - since < TRIAL;
             if now - since > PROVEN {
                 self.pause = RETRY;
             }
@@ -79,7 +84,13 @@ impl Chooser {
             self.until = now + self.pause;
             self.pause = (self.pause * 2.).min(LONGEST_RETRY);
             self.late = None;
+            self.trial = true;
         }
+    }
+    /// Whether the live pictures may be seen. After giving up, a new try stays behind the film
+    /// until it has kept up for a moment, so that a failed one is not noticed.
+    pub(crate) fn shows_live(&self, live_ready: bool, film_ready: bool) -> bool {
+        live_ready && (!self.trial || !film_ready)
     }
     /// The source for a view. `film`: there are pictures of it.
     pub(crate) fn choose(&self, film: bool, now: f64) -> Kind {
@@ -89,6 +100,31 @@ impl Chooser {
             Adapter::Unknown | Adapter::Hardware => now >= self.until || !film,
         };
         if live { Kind::Live } else { Kind::Film }
+    }
+}
+
+/// How much of a film to load while the live source prepares its first picture of a view: its
+/// models can still be downloading. A device that is ready soon never needs any.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Bridge {
+    /// The live source has had nothing to show since then.
+    since: Option<f64>,
+}
+impl Bridge {
+    /// After this long (ms) the nearest pictures, and after `ALL` the movement too.
+    const FIRST: f64 = 250.;
+    const ALL: f64 = 1_500.;
+    /// The number of pictures to have at `now`.
+    pub(crate) fn step(&mut self, live_shown: bool, now: f64) -> usize {
+        if live_shown {
+            self.since = None;
+            return 0;
+        }
+        match now - *self.since.get_or_insert(now) {
+            t if t < Self::FIRST => 0,
+            t if t < Self::ALL => 2,
+            _ => usize::MAX,
+        }
     }
 }
 
@@ -116,6 +152,10 @@ impl Cover {
         };
         self.opacity += (goal - self.opacity).clamp(-passed, passed);
         self.opacity
+    }
+    /// Something of the film is seen.
+    pub(crate) fn visible(&self) -> bool {
+        self.opacity > 0.
     }
     pub(crate) fn changing(&self) -> bool {
         self.opacity > 0. && self.opacity < 1.
@@ -149,6 +189,7 @@ mod tests {
         c.measured(true, 2_600.);
         assert_eq!(c.choose(true, 2_600.), Kind::Film);
         assert_eq!(c.choose(false, 2_600.), Kind::Live, "a view without a film");
+        assert!(!c.shows_live(true, true) && c.shows_live(true, false));
         assert_eq!(c.choose(true, 2_600. + RETRY), Kind::Live, "another try");
         // It fails again: the next try is twice as far away.
         let t = 40_000.;
@@ -159,10 +200,35 @@ mod tests {
         // It keeps up for a while: a later problem starts from the beginning.
         let t = 200_000.;
         c.measured(false, t);
+        assert!(!c.shows_live(true, true), "one good picture proves nothing");
         c.measured(false, t + PROVEN + 1.);
+        assert!(c.shows_live(true, true));
         c.measured(true, t + 30_000.);
         c.measured(true, t + 31_001.);
         assert_eq!(c.choose(true, t + 31_001. + RETRY), Kind::Live);
+    }
+
+    /// Opening a guide: its film stands in while the models are on their way.
+    #[test]
+    fn a_film_bridges_the_time_until_the_first_live_picture() {
+        let (mut bridge, mut cover) = (Bridge::default(), Cover::default());
+        let mut shown = |now: f64, live: bool| {
+            let most = bridge.step(live, now);
+            // Each picture takes 100 ms to load.
+            let film = most > 0 && now > 350.;
+            (most, cover.step(Kind::Live, live, film, now))
+        };
+        assert_eq!(shown(0., false), (0, 0.));
+        assert_eq!(shown(200., false).0, 0, "a quick device downloads nothing");
+        assert_eq!(shown(260., false).0, 2);
+        assert_eq!(shown(700., false).1, 1.);
+        assert_eq!(shown(2_000., false), (usize::MAX, 1.));
+        // The first live picture: the film fades out and is not needed any more.
+        assert_eq!(shown(2_016., true).0, 0);
+        assert_eq!(shown(2_300., true).1, 0.);
+        // The next step is drawn at once.
+        assert_eq!(shown(5_000., false), (0, 0.));
+        assert_eq!(shown(5_020., true), (0, 0.));
     }
 
     #[test]

@@ -1,6 +1,5 @@
 //! The Z-Anatomy scene: every object as a world-space mesh in the app's frame.
 use crate::{blend::*, curve, geom::*, poly::*};
-use std::collections::HashMap;
 
 /// Blender is Z up with the front towards -Y. The app is Y up with the front towards +Z.
 /// Both use metres and X towards the subject's left.
@@ -38,7 +37,7 @@ pub enum Level {
 
 /// All anatomy objects. Text labels, their lines and empties are skipped.
 pub fn objects(file: &Blend) -> Vec<Object<'_>> {
-    let (mut up, mut names) = (HashMap::new(), HashMap::new());
+    let (mut up, mut names) = (HashMap::default(), HashMap::default());
     let groups: Vec<_> = file.all(b"GR").collect();
     for g in &groups {
         names.insert(g.addr(), g.id());
@@ -46,7 +45,7 @@ pub fn objects(file: &Blend) -> Vec<Object<'_>> {
             up.insert(c.ptr("collection"), g.addr());
         }
     }
-    let mut member: HashMap<u64, Vec<String>> = HashMap::new();
+    let mut member: HashMap<u64, Vec<String>> = HashMap::default();
     for g in &groups {
         let (mut path, mut at) = (g.id(), g.addr());
         while let Some(p) = up.get(&at) {
@@ -187,7 +186,7 @@ fn skin_lines(m: &Rec) -> Vec<curve::Line> {
             next[b].push(a);
         }
     }
-    let mut used = std::collections::HashSet::new();
+    let mut used = HashSet::default();
     let mut out = vec![];
     // Start at ends and forks, so every chain is walked once.
     let mut starts: Vec<usize> = (0..pos.len()).filter(|&i| next[i].len() != 2).collect();
@@ -284,7 +283,7 @@ fn array(p: &mut Poly, m: &Rec) {
         k.sort_unstable();
         k
     };
-    let mut seen: HashMap<Vec<u32>, usize> = HashMap::new();
+    let mut seen: HashMap<Vec<u32>, usize> = HashMap::default();
     p.faces
         .iter()
         .for_each(|f| *seen.entry(set(f)).or_default() += 1);

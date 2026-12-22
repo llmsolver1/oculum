@@ -3,106 +3,106 @@ name: Pages
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: always
+  BUN_VERSION: 1.4.5
+  PLAYWRIGHT_VERSION: 1.66.0
+
 jobs:
+  # Everything that can fail without a browser. Nothing is published unless this passes.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust, as pinned in rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Tests of every crate
+        run: cargo test --locked --workspace --exclude oculum-import
+      # Goes through every shipped mesh, so it needs an optimised build.
+      - name: Sources and overviews of the anatomy data
+        run: cargo test --locked --release -p oculum-import
+      - name: Lints
+        run: scripts/lint.sh
+      - name: Shaders
+        run: cargo run --locked -q -p oculum-wgslcheck
+      - name: Service worker and scripts
+        run: bun test scripts/test
+
   build:
-    if: github.repository == 'llmsolver1/oculum'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v4
+      - name: Rust, as pinned in rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
         with:
-          targets: wasm32-unknown-unknown
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+          shared-key: site
+      - uses: oven-sh/setup-bun@v2
         with:
-          workspaces: ". -> target"
-
-      - name: Install matching wasm-bindgen CLI
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: wasm-bindgen and Binaryen, pinned by hash
         run: |
-          if ! command -v wasm-bindgen >/dev/null 2>&1 || [ "$(wasm-bindgen --version)" != "wasm-bindgen 0.2.130" ]; then
-            cargo install wasm-bindgen-cli --version 0.2.130 --locked
-          fi
-          wasm-bindgen --version
-          rustc --version
-          cargo --version
-
-      - name: Native domain tests
-        run: cargo test -p oculum-content -p oculum-mesh -p oculum-first -p oculum-core -p oculum-optics -p oculum-vision
-
-      - name: Validate WGSL shaders (naga)
-        run: cargo run -q -p oculum-wgslcheck
-
-      - name: Install pinned Binaryen
-        run: |
-          curl --fail --location --retry 3 https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz -o "$RUNNER_TEMP/binaryen.tar.gz"
-          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP" binaryen-version_134.a/bin/wasm-opt
-          echo "$RUNNER_TEMP/binaryen-version_134.a/bin" >> "$GITHUB_PATH"
-
-      - name: Optimize the initial download (SIMD, fat LTO, Binaryen Oz)
+          cd "$RUNNER_TEMP"
+          get() { curl --fail --location --retry 3 --silent --show-error "$1" -o "$2"; echo "$3  $2" | sha256sum --check; }
+          get https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz bindgen.tar.gz 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+          get https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz binaryen.tar.gz 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+          mkdir tools
+          tar -xzf bindgen.tar.gz -C tools --strip-components=1 wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen
+          tar -xzf binaryen.tar.gz -C tools --strip-components=2 binaryen-version_134.a/bin/wasm-opt
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: Build. Fails when a first download is over its limit (scripts/limits.ts)
         run: scripts/web.sh build
-
-      - name: Sanity check bundle
+      - name: Playwright, for the browser checks
         run: |
-          test -s apps/web/dist/index.html
-          test -s apps/web/dist/app.js
-          test -s apps/web/dist/app_bg.wasm
-          test -s apps/web/dist/first.wasm
-          test -s apps/web/dist/first.js
-          test -s apps/web/dist/render.js
-          test -s apps/web/dist/vision.js
-          test "$(find apps/web/dist/anatomy/sections -name '*.rgb' | wc -l)" -eq 6
-          test "$(find apps/web/dist/anatomy/exams -name '*.bin' | wc -l)" -eq 3
-          test -s apps/web/dist/offline.txt
-          test "$(find apps/web/dist/anatomy/volumes -name '*.ctz' | wc -l)" -eq 12
-          test "$(find apps/web/dist/anatomy/archive -name '*.idx' | wc -l)" -eq 48
-          test "$(find apps/web/dist/anatomy/radiograph -name '*.gray' | wc -l)" -eq 11
-          test "$(find apps/web/dist/anatomy/voxels -name '*.vox' | wc -l)" -eq 6
-          test -s apps/web/dist/anatomy/volumes/abdomen.bin
-          test -s apps/web/dist/anatomy/mr-male.bin
-          test -s apps/web/dist/anatomy/mr-female.bin
-          test "$(find apps/web/dist/anatomy/scans -name '*.bin' | wc -l)" -eq 3
-          test -s apps/web/dist/anatomy/survey-home.mesh
-          test -s apps/web/dist/anatomy/survey-systems.mesh
-          test -s apps/web/dist/anatomy/respiratory-context.mesh
-          test -s apps/web/dist/packs/zoom-lung/scenes/model.wgsl
-          test -s apps/web/dist/packs/explore/scenes/heart.wgsl
-          test "$(find apps/web/dist/packs -name '*.wgsl' | wc -l)" -eq "$(find apps/web/packs -name '*.wgsl' | wc -l)"
-          test "$(find apps/web/dist/anatomy -name '*.mesh' | wc -l)" -eq 39
-          test -s apps/web/dist/anatomy/ATTRIBUTION.md
-          for mesh in apps/web/dist/anatomy/{,detail/,extras/}*.mesh; do gzip -t < "$mesh"; done
-          grep -q "boot-fill" apps/web/dist/index.html
-          ls -lh apps/web/dist
-
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
+          mkdir -p "$RUNNER_TEMP/playwright" && cd "$RUNNER_TEMP/playwright"
+          echo '{}' > package.json
+          bun add --exact "playwright-core@$PLAYWRIGHT_VERSION"
+          echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/playwright/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: The site starts and reacts, on desktop and phone
+        run: bun scripts/startup.ts apps/web/dist --smoke
+      - name: An update never mixes two builds, and the view returns
+        run: bun scripts/update.ts apps/web/dist
+      - name: Nothing large is loaded unasked, and the offline copy is complete
+        run: bun scripts/downloads.ts apps/web/dist
+      - name: No study blocks the interface
+        run: bun scripts/studies.ts apps/web/dist --limit 200
+      - name: The stage follows the reader, with a simulated render worker
+        run: |
+          bun scripts/pages.ts apps/web/dist --port 5199 --net none &
+          bun scripts/workers.ts --url http://localhost:5199/ --out "$RUNNER_TEMP/workers"
+      - name: Keep the site for the deploy job
+        if: github.repository == 'llmsolver1/oculum' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/dist
 
   deploy:
-    needs: build
-    # Only the main branch publishes the site (workflow_dispatch from other branches only builds).
-    if: github.repository == 'llmsolver1/oculum' && github.ref == 'refs/heads/main'
+    needs: [check, build]
+    # Only the main branch publishes the site.
+    if: github.repository == 'llmsolver1/oculum' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

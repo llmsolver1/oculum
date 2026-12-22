@@ -21,6 +21,9 @@ pub struct Recipe {
     pub wear: Box<dyn Fn(V3) -> f32 + Sync>,
     /// The uncut bone. Faces inside it are saw cuts and become `<key>-cut` in cancellous bone.
     pub whole: Option<Solid>,
+    /// The undivided solid. Where the surface is still its surface, it is shaded like it, so that
+    /// two halves that touch show no seam.
+    pub like: Vec<Solid>,
     /// Faces that become a part of their own: ending of its key, material, and which points.
     pub split: Vec<(&'static str, &'static str, Box<dyn Fn(V3) -> bool + Sync>)>,
     pub source: &'static str,
@@ -38,6 +41,7 @@ impl Recipe {
             tangent: Box::new(|_| V3::Y),
             wear: Box::new(|_| 0.),
             whole: None,
+            like: vec![],
             split: vec![],
             source: "modelled",
         }
@@ -60,6 +64,10 @@ impl Recipe {
     }
     pub fn sawn(mut self, whole: &Solid) -> Recipe {
         self.whole = Some(whole.clone());
+        self
+    }
+    pub fn like(mut self, whole: &Solid) -> Recipe {
+        self.like.push(whole.clone());
         self
     }
     pub fn split(mut self, name: &'static str, material: &'static str, which: impl Fn(V3) -> bool + Sync + 'static) -> Recipe {
@@ -134,6 +142,9 @@ fn fingerprint(r: &Recipe) -> u64 {
         (s.at(q) * 512.).round().to_bits()
     }).collect();
     values.hash(&mut h);
+    if !r.like.is_empty() {
+        r.like.len().hash(&mut h);
+    }
     h.finish()
 }
 fn bake(r: &Recipe) -> (Vec<Baked>, Vec<u32>) {
@@ -169,8 +180,9 @@ fn surface(r: &Recipe) -> (Vec<Baked>, Vec<u32>) {
         println!("  warning: {} has {open} open edges", r.key);
     }
     let (points, idx) = corners(&m, &r.solid, r.h * 0.3);
-    let s = &r.solid;
     let baked = points.par_iter().map(|&(p, n)| {
+        let same = r.like.iter().filter(|w| w.at(p).abs() < 0.35).map(|w| (w, w.grad(p, r.h * 0.3).unit_or(n))).find(|(_, g)| g.dot(n) > 0.4);
+        let (s, n) = same.unwrap_or((&r.solid, n));
         // Directions over the hemisphere for ambient visibility within 9 mm.
         let side = n.cross(if n.y.abs() < 0.9 { V3::Y } else { V3::X }).unit();
         let up = n.cross(side);
@@ -235,6 +247,19 @@ pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
             v.push(x);
             v.len() as u32 - 1
         })).collect();
+        if key.ends_with("-cut") {
+            // A sawn face is flat up to its rim: its light comes from its own triangles only.
+            let mut n = vec![V3::ZERO; v.len()];
+            for t in i.chunks_exact(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|k| v[k as usize].pos);
+                for &k in t {
+                    n[k as usize] = n[k as usize] + (b - a).cross(c - a);
+                }
+            }
+            for (v, n) in v.iter_mut().zip(n) {
+                v.normal = n.unit_or(v.normal);
+            }
+        }
         scene.push(key, material(mat), r.source, &v, &i);
     };
     let mut tris: Vec<[u32; 3]> = idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();

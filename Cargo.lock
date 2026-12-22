@@ -1908,6 +1908,7 @@ name = "oculum-bake"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "oculum-physiology",
  "oculum-scene",
  "png",
  "rayon",
@@ -1953,6 +1954,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "zstd",
+]
+
+[[package]]
+name = "oculum-inspect"
+version = "0.1.0"
+dependencies = [
+ "oculum-scene",
+ "png",
+ "rayon",
+ "serde_json",
 ]
 
 [[package]]

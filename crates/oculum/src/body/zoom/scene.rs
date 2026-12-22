@@ -46,6 +46,8 @@ struct State {
     /// The level on the stage.
     shown: Option<Shot>,
     points: Vec<Seen>,
+    /// The moment they were found at: a guide's camera can move with time.
+    at: f64,
     /// Labels under every point of a guide's picture, for picking.
     grid: Option<Grid>,
     of: Option<Shot>,
@@ -154,7 +156,7 @@ pub(in crate::body) fn shown(shot: Shot, news: News, ids: Option<Vec<u16>>) {
             s.points.clear();
         }
         if let Some(points) = news.anchors {
-            s.points = points;
+            (s.points, s.at) = (points, news.t);
         }
         if let (Some(labels), Some(size)) = (ids, news.ids) {
             s.grid = Some(Grid { labels, size });
@@ -201,7 +203,7 @@ pub(in crate::body) fn visible(z: &super::Ladder, w: f32, h: f32, offset: f32) -
             return Vec::new();
         }
         let guide = z.chain().mesh.is_some();
-        let camera = guide.then(|| guide::camera(z, w, h, offset)).flatten();
+        let camera = guide.then(|| guide::camera(z, w, h, offset, s.at as f32)).flatten();
         s.points
             .iter()
             .filter_map(|p| {

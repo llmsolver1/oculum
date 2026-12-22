@@ -16,6 +16,7 @@ members = [
     "crates/oculum-wgslcheck",
     "crates/oculum-scene",
     "crates/oculum-bake",
+    "crates/oculum-inspect",
     "crates/oculum-preview",
 ]
 

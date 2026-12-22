@@ -11,15 +11,14 @@ export OCULUM_IMPORT_CACHE=.tmp/import   # optional: finished parts are kept her
 alias import='cargo run --release -p oculum-import --'
 
 import build Startup.blend isa_BP3D_4.0_obj_99.zip VH_F_United.glb apps/web report.tsv
-import survey apps/web
 import check apps/web
 import voxels apps/web
 import landmarks apps/web crates/oculum/src/body/landmarks/anchors.rs
-import blocks apps/web crates/oculum/src/blocks/manifest.rs
+import sources apps/web
 ```
 
-Run them in this order: each step reads what the ones before it wrote. The first build takes about
-half an hour on four cores. With the cache, a later build only repeats changed parts.
+Run them in this order: each step reads what the ones before it wrote. `build` also makes the
+overviews. The first one takes about half an hour on four cores. With the cache, a later build only repeats changed parts.
 
 These do not depend on the meshes. They download their originals into the given folder once and
 accept them only with the pinned SHA-256:
@@ -52,7 +51,13 @@ the original, why. The recipe language is described at the top of [`src/recipe.r
   parts that both have.
 - **Names in Z-Anatomy can be wrong.** Compare position and shape with a textbook. The notes in `parts.tsv`
   record what was found.
+- **Builds repeat.** The same originals and code give the same bytes. Compare two builds with `cmp` to see
+  what a change in the code really changed. Raise `VERSION` in `src/pack.rs` when geometry code changes, or
+  the cache returns old parts.
 - **`check` is strict.** It tests sides, orientation, attachments, joints, valves, vessels, body size and
   the skin. What an original lacks is listed in `KNOWN` in `src/check.rs`, with the reason.
+- **`sources` looks for strangers.** Every data file needs a licence entry in a pack, every part a line in
+  `parts.tsv`. It also runs as a test. `build` refuses originals with another digest than in
+  `detail/sources.json`.
 - **`survey` also checks itself.** It fails if a vertex of the overview does not belong to its part.
 - Detail is a distance in millimetres, set per system by `fineness` in `src/pack.rs`.

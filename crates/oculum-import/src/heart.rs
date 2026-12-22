@@ -2,7 +2,6 @@
 //! These are estimates for shading, not measurements.
 use crate::{bvh::Bvh, geom::*, pack::Ready};
 use rayon::prelude::*;
-use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
@@ -70,7 +69,7 @@ fn tree(parts: &[&Ready]) -> Bvh {
 
 /// Mean over a vertex and its neighbours. Copies at a crease share their value.
 fn smooth(r: &Ready, value: &[f64]) -> Vec<f64> {
-    let mut at: HashMap<[u64; 3], usize> = HashMap::new();
+    let mut at: HashMap<[u64; 3], usize> = HashMap::default();
     let same: Vec<usize> = r
         .mesh
         .pos

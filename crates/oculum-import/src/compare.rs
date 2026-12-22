@@ -1,7 +1,7 @@
 //! Matches shipped parts to objects of the original by name and by distance.
 use crate::{atlas::*, blend::Result, bvh::Bvh, curve, geom::*, shipped};
 use rayon::prelude::*;
-use std::{collections::HashMap, fmt::Write, fs, path::Path};
+use std::{fmt::Write, fs, path::Path};
 
 pub const LAYERS: [&str; 16] = [
     "skeletal",
@@ -107,7 +107,7 @@ pub fn run(objects: &[Object], base: &Path, out: &Path) -> Result<()> {
             }
         })
         .collect();
-    let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut by_name: HashMap<String, Vec<usize>> = HashMap::default();
     for (i, s) in sources.iter().enumerate() {
         for t in titles(&s.name) {
             by_name.entry(t).or_default().push(i);

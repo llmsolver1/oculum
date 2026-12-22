@@ -3,7 +3,7 @@
 use super::{
     jobs::Id,
     live, reel,
-    source::{Adapter, Chooser, Cover, Kind, PictureSource},
+    source::{Adapter, Bridge, Chooser, Cover, Kind, PictureSource},
     wire::*,
     worker::{run, tell, wall},
 };
@@ -22,6 +22,7 @@ struct Stage {
     show: Option<Rc<Show>>,
     chooser: Chooser,
     chosen: Option<Kind>,
+    bridge: Bridge,
     cover: Cover,
     /// The page knows that this view is shown by a film, or cannot be shown.
     told: Id,
@@ -81,9 +82,7 @@ fn choose(new: bool) {
         let weak = matches!(s.chooser.adapter, Adapter::None | Adapter::Software);
         // While it is not known whether there is a film, a weak device waits for the answer.
         let film = reel::with(|r| {
-            if weak || s.chooser.choose(true, now) == Kind::Film {
-                r.ask(&show);
-            }
+            r.ask(&show);
             r.has(&show)
         });
         let film = film.unwrap_or(Some(false)).unwrap_or(weak);
@@ -142,11 +141,21 @@ pub(super) fn hidden() -> bool {
 
 /// Returns whether the next display frame will look different by itself.
 fn paint(now: f64) -> bool {
+    let mut bridging = false;
     let Some((chosen, opacity)) = STAGE.with_borrow_mut(|s| {
         let show = s.show.clone()?;
         let chosen = s.chosen?;
         let ready = [live::with(|l| l.ready(now)), reel::with(|r| r.ready(now)).unwrap_or(false)];
-        let opacity = s.cover.step(chosen, ready[0], ready[1], now);
+        let live_shown = s.chooser.shows_live(ready[0], ready[1]);
+        let most = if chosen == Kind::Film { usize::MAX } else { s.bridge.step(live_shown, now) };
+        reel::with(|r| r.load(most));
+        // A film that is not needed any more stays until the live picture is there.
+        let film_ready = ready[1] && (most > 0 || !live_shown && s.cover.visible());
+        let opacity = s.cover.step(chosen, live_shown, film_ready, now);
+        if opacity <= 0. && most == 0 {
+            reel::with(reel::Reel::forget);
+        }
+        bridging = chosen == Kind::Live && !live_shown && reel::with(|r| r.has(&show)).flatten() == Some(true);
         // Often enough while the reader turns it, but not for every display frame.
         let due = s.news.0 != show.subject || now - s.news.1 > 200.;
         if opacity >= 1. && s.told != show.id && ready[1] && due {
@@ -159,7 +168,7 @@ fn paint(now: f64) -> bool {
     }) else {
         return false;
     };
-    let mut again = STAGE.with_borrow(|s| s.cover.changing());
+    let mut again = bridging || STAGE.with_borrow(|s| s.cover.changing());
     if opacity < 1. {
         again |= live::with(|l| l.paint(1., now));
     }

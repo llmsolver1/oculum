@@ -5,7 +5,7 @@ use super::bones::Bones;
 use super::plan::{Frame, Plan, size::*};
 use crate::field::{Bounds, smax};
 use crate::solid::{Plane, Solid};
-use oculum_scene::math::{Quat, Rigid, V3, v3};
+use oculum_scene::math::{Quat, Rigid, V3, smooth, v3};
 use std::collections::HashMap;
 
 /// A flat steel strip bent along `path`; `side` is its width direction.
@@ -50,6 +50,8 @@ pub struct Tools {
     pub solids: HashMap<&'static str, Solid>,
     /// Pins and how deep each one sits in bone, for the checks.
     pub pins: Vec<(&'static str, V3, V3)>,
+    /// Where the mallet meets the impactor.
+    pub strike: V3,
 }
 
 /// The saw: `tip` is the middle of the cutting edge, the blade runs back along `-forward`.
@@ -296,9 +298,52 @@ impl Tools {
 
         // ---- impactor for the femoral component, pushing along the femoral axis
         let head = Solid::block(v3(24., 7., 15.), 4.).moved(v3(0., -18., mid));
-        let shaft = Solid::rod(v3(0., -24., mid), v3(0., -150., mid), 8., 2.);
-        let cap = Solid::rod(v3(0., -146., mid), v3(0., -170., mid), 15., 3.);
+        let shaft = Solid::rod(v3(0., -24., mid), v3(0., -92., mid), 8., 2.);
+        let cap = Solid::rod(v3(0., -88., mid), v3(0., -104., mid), 15., 3.);
+        let strike = f.world(v3(0., -104., mid));
         s.insert("impactor", f.place(head.join(shaft, 4.).or(cap)));
-        Tools { solids: s, pins }
+
+        // ---- instruments that are placed by their joint: modelled at the origin
+        // Bowl for removed bone, opening upwards.
+        s.insert("bowl", Solid::new(Bounds::new(v3(-68., -36., -68.), v3(68., 4., 68.)), |q| {
+            let r = q.x.hypot(q.z);
+            // A flat base that curves into a flared wall.
+            let wall = 40. + 22. * (1. - (1. - ((q.y + 34.) / 34.).clamp(0., 1.)).powi(3)).max(0.);
+            let inside = smax(r - wall, -34. - q.y, 14.);
+            let shell = smax(inside.abs() - 0.7, q.y, 0.3);
+            shell.min((r - 62.6).hypot(q.y) - 1.7)
+        }));
+        // Mallet: the striking face is at the origin and hits along -Y. The grip leads along +X.
+        let face = |y: f32| Solid::rod(v3(0., y, 0.), v3(0., y + 15., 0.), 18., 2.5);
+        let head = face(0.).or(face(47.)).join(Solid::rod(v3(0., 8., 0.), v3(0., 54., 0.), 14.5, 2.), 2.);
+        s.insert("mallet", head.join(Solid::cone(v3(8., 31., 0.), v3(96., 31., 0.), 7., 5.5, 1.), 3.));
+        s.insert("mallet-grip", Solid::new(Bounds::new(v3(88., 18., -13.), v3(214., 44., 13.)), |q| {
+            let r = (q.y - 31.).hypot(q.z);
+            let swell = 9.6 + 1.8 * ((q.x - 90.) / 38.).sin().powi(2) - 0.5 * smax(((q.x / 5.).rem_euclid(1.) - 0.5).abs() - 0.2, 0., 0.05);
+            smax(r - swell, (q.x - 151.).abs() - 60., 4.)
+        }));
+        // Needle holder: the jaws meet at the origin and the shanks lead along +Y.
+        let shank = |d: f32| {
+            let way = [v3(0.9 * d, 2., 0.), v3(1.7 * d, 26., 0.), v3(-3.2 * d, 44., 0.), v3(-9. * d, 96., 0.), v3(-14. * d, 128., 0.)];
+            let arm = Solid::all(way.windows(2).enumerate().map(|(i, w)| Solid::cone(w[0], w[1], [1.5, 2.5, 2.8, 2.5][i], [2.5, 2.8, 2.5, 2.2][i], 0.4)));
+            let ring = Solid::new(Bounds::new(v3(-32., 124., -3.), v3(32., 158., 3.)), move |q| {
+                let r = ((q.x + 17. * d) / 0.8).hypot(q.y - 141.) - 12.5;
+                r.hypot(q.z) - 2.3
+            });
+            arm.join(ring, 1.5)
+        };
+        s.insert("needle-holder", shank(1.).or(shank(-1.)).join(Solid::rod(v3(0., 36., -2.6), v3(0., 36., 2.6), 4.4, 0.5), 0.8));
+        // Half a circle of needle with its thread.
+        s.insert("needle", Solid::new(Bounds::new(v3(-1., -13., -13.), v3(1., 13., 13.)), |q| {
+            let a = q.z.atan2(-q.y);
+            let end = (a.abs() - 1.7).max(0.) * 10.;
+            (q.y.hypot(q.z) - 11.).hypot(q.x).hypot(end) - 0.55 + 0.35 * smooth((a - 1.) / 0.7)
+        }));
+        // Cement gun: the nozzle ends at the origin and the barrel leads along +Y.
+        s.insert("cement-gun-nozzle", Solid::cone(V3::ZERO, v3(0., 58., 0.), 3.4, 6., 0.6).or(Solid::cone(v3(0., 56., 0.), v3(0., 70., 0.), 6., 15., 1.)));
+        let barrel = Solid::rod(v3(0., 68., 0.), v3(0., 176., 0.), 17., 2.);
+        let grip = Solid::block(v3(9., 11., 42.), 6.).moved(v3(0., 172., -44.));
+        s.insert("cement-gun", barrel.join(grip, 5.).join(Solid::rod(v3(0., 172., 0.), v3(0., 236., 0.), 4., 1.), 2.));
+        Tools { solids: s, pins, strike }
     }
 }

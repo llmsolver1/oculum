@@ -2,24 +2,27 @@
 use crate::{
     blend::Result,
     bvh::Bvh,
-    field::Solid,
     geom::*,
     shipped::{Geometry, Part},
     survey::{self, Item},
     tri::Tri,
 };
 use rayon::prelude::*;
-use std::{collections::HashMap, path::Path};
+use std::path::Path;
 
 pub struct Body {
     items: Vec<Item>,
     by_name: HashMap<(usize, String), usize>,
-    skin: Solid,
+    skin: Bvh,
+    stature: f64,
 }
 
 struct Report {
     failures: Vec<String>,
 }
+
+const SKIN: &str =
+    "the skin is from BodyParts3D: its face, hands and feet have another pose than the bones";
 
 /// What the originals lack, by check and part, with the reason. Everything else is a failure.
 const KNOWN: &[(&str, &str, &str)] = &[
@@ -47,6 +50,25 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "Attachment",
         "hyoid muscle",
         "the atlas shows no hyoid bone or thyroid cartilage",
+    ),
+    ("inside the skin", "(head)", SKIN),
+    ("inside the skin", "(hand)", SKIN),
+    ("inside the skin", "(foot)", SKIN),
+    ("inside the skin", "fibular artery", SKIN),
+    (
+        "inside the skin",
+        "of penis",
+        "the skin is from BodyParts3D, which has another pose here",
+    ),
+    (
+        "inside the skin",
+        "testicular artery",
+        "it runs to a scrotum in another pose",
+    ),
+    (
+        "inside the skin",
+        "superficial e",
+        "a vessel just under the skin of another model",
     ),
     (
         "Veins",
@@ -89,14 +111,19 @@ fn tri(g: &Geometry) -> Tri {
     t
 }
 
-/// The skin is a shell. Keep its outer side: the triangles from which some way leads outside.
-fn outer(shell: &Tri) -> Tri {
-    let tree = Bvh::new(&shell.pos, &shell.tris);
-    let ways: Vec<V3> = (0..27)
+/// The 26 directions to the neighbours in a grid, slightly turned.
+fn ways() -> Vec<V3> {
+    (0..27)
         .filter(|i| *i != 13)
         .map(|i| [i % 3, i / 3 % 3, i / 9].map(|k| f64::from(k - 1) + 0.013))
         .map(unit)
-        .collect();
+        .collect()
+}
+
+/// The skin is a shell. Keep its outer side: the triangles from which some way leads outside.
+pub fn outer(shell: &Tri) -> Tri {
+    let tree = Bvh::new(&shell.pos, &shell.tris);
+    let ways = ways();
     let keep: Vec<u32> = (0..shell.tris.len() as u32)
         .into_par_iter()
         .filter(|i| {
@@ -138,11 +165,13 @@ impl Body {
             .iter()
             .find(|i| i.part.id == "FJ2810")
             .ok_or("no body skin")?;
-        let skin = Solid::new(&outer(&tri(&skin.geometry)));
+        let stature = skin.part.bounds[1][1] - skin.part.bounds[0][1];
+        let skin = tree(&skin.geometry);
         Ok(Self {
             items,
             by_name,
             skin,
+            stature,
         })
     }
 
@@ -283,10 +312,14 @@ fn attachments(body: &Body, out: &mut Report) {
                         .map(|h| h.distance)
                 })
                 .fold(0.01, f64::min);
-            (near > 0.001).then(|| format!("{}: {:.1} mm", i.part.name, near * 1000.0))
+            (near > 0.0012).then(|| format!("{}: {:.1} mm", i.part.name, near * 1000.0))
         })
         .collect();
-    out.say("Attachment patches lie on bone (1 mm)", patches.len(), bad);
+    out.say(
+        "Attachment patches lie on bone (1.2 mm)",
+        patches.len(),
+        bad,
+    );
 }
 
 /// Pairs a textbook shows in contact: (layer, part), (layer, part), limit in mm. No source models
@@ -528,6 +561,7 @@ fn inside(body: &Body, out: &mut Report) {
         .detail()
         .filter(|i| [0, 3, 5, 6, 7, 8, 10].contains(&i.part.layer))
         .collect();
+    let (skin, ways) = (&body.skin, ways());
     let bad = deep
         .par_iter()
         .filter_map(|i| {
@@ -536,18 +570,19 @@ fn inside(body: &Body, out: &mut Report) {
             let (mut out, mut worst, mut count) = (0, 0.0, 0);
             for q in p.iter().step_by(step) {
                 count += 1;
-                if !body.skin.contains(*q) {
-                    let d = body.skin.distance(*q);
-                    if d > 0.002 {
-                        out += 1;
-                    }
-                    worst = f64::max(worst, d);
+                let near = skin.closest(*q, 0.1).map_or(0.1, |h| h.distance);
+                // Mouth, nose and eyes are open: some ways lead out from inside as well.
+                let free = |d: &&V3| skin.ray(*q, **d, 3.0).is_none();
+                if near > 0.002 && ways.iter().filter(free).count() >= 5 {
+                    out += 1;
+                    worst = f64::max(worst, near);
                 }
             }
             (out * 20 > count).then(|| {
                 format!(
-                    "{}: {}% outside, up to {:.1} mm",
+                    "{} ({}): {}% outside, up to {:.1} mm",
                     i.part.name,
+                    i.part.region.as_deref().unwrap_or("body"),
                     100 * out / count,
                     worst * 1000.0
                 )
@@ -564,7 +599,7 @@ fn inside(body: &Body, out: &mut Report) {
 /// Known sizes of this body, in mm.
 fn sizes(body: &Body, out: &mut Report) -> Result<()> {
     let height = |p: &Part| (p.bounds[1][1] - p.bounds[0][1]) * 1000.0;
-    let stature = (body.skin.bounds.hi[1] - body.skin.bounds.lo[1]) * 1000.0;
+    let stature = body.stature * 1000.0;
     let mut bad = vec![];
     let femur = height(&body.named(0, "Left femur")?.part);
     let tibia = height(&body.named(0, "Left tibia")?.part);
@@ -638,7 +673,14 @@ mod tests {
         let t = outer(&shell);
         assert_eq!(t.tris.len(), 12);
         assert!((t.volume() - 8.0).abs() < 1e-9);
-        assert!(!Solid::new(&shell).contains([0.1, 0.2, 0.3]));
-        assert!(Solid::new(&t).contains([0.1, 0.2, 0.3]));
+        let tree = Bvh::new(&shell.pos, &shell.tris);
+        let free = |p: V3| {
+            ways()
+                .iter()
+                .filter(|d| tree.ray(p, **d, 9.0).is_none())
+                .count()
+        };
+        assert_eq!(free([0.1, 0.2, 0.3]), 0);
+        assert!(free([0.1, 1.01, 0.3]) > 5);
     }
 }

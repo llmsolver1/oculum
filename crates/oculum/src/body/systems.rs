@@ -491,10 +491,10 @@ mod tests {
                     assert!(has("Body of uterus") && has("Right ovary") && has("Left ovary"))
                 }
                 "Vessels and ureters" => assert!(has("Left ureter") && has("Right uterine artery")),
-                "Peritoneum and pouch of Douglas" => assert!(has("Recto-uterine pouch")),
-                "Perineal muscles" => assert!(has("Levator ani") && b.angles[1] < -1.),
-                "All" => assert_eq!(ids.len(), 83),
-                _ => assert!(ids.len() < 83),
+                "Vesico-uterine pouch" => assert!(has("Vesico-uterine pouch") && has("Urinary bladder")),
+                "Pelvic floor" => assert!(has("Levator ani") && b.angles[1] < -1.),
+                "All" => assert_eq!(ids.len(), 57),
+                _ => assert!(ids.len() < 57),
             }
         });
     }

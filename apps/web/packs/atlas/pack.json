@@ -951,18 +951,6 @@
           "any": ["vagina"]
         },
         {
-          "title": "@atlas.system.reproductive.entry.clitoris",
-          "variant": "female",
-          "layers": ["female"],
-          "any": ["clitoris"]
-        },
-        {
-          "title": "@atlas.system.reproductive.entry.vestibular-bulbs",
-          "variant": "female",
-          "layers": ["female"],
-          "any": ["bulb of vestibule", "vestibule"]
-        },
-        {
           "title": "@atlas.system.reproductive.entry.pelvic-floor",
           "variant": "female",
           "layers": ["female"],
@@ -1392,7 +1380,7 @@
     {"key": "auditory-tube", "layers": ["sensory"], "words": ["auditory tube"], "text": "@atlas.summary.auditory-tube"},
     {"key": "tarsus", "layers": ["muscular"], "words": ["tarsus"], "text": "@atlas.summary.tarsus"},
     {"key": "bursa", "layers": ["muscular"], "words": ["bursa"], "text": "@atlas.summary.bursa"},
-    {"key": "tendon-sheath", "layers": ["muscular"], "words": ["tendon sheath", "digital flexor sheath"], "text": "@atlas.summary.tendon-sheath"},
+    {"key": "tendon-sheath", "layers": ["muscular"], "words": ["tendon sheath"], "text": "@atlas.summary.tendon-sheath"},
     {"key": "fat-pad", "words": ["infrapatellar fat pad"], "text": "@atlas.summary.fat-pad"},
     {"key": "menisci", "words": ["menisci and cruciate"], "text": "@atlas.summary.menisci"},
     {"key": "plantar", "words": ["plantar aponeurosis"], "text": "@atlas.summary.plantar"},
@@ -1422,7 +1410,7 @@
     {"key": "ear", "layers": ["sensory"], "words": ["ear"], "text": "@atlas.summary.ear"},
     {"key": "skin", "layers": ["integumentary"], "words": ["skin", "hair", "eyebrow", "lip"], "system": "integumentary"},
     {"key": "skeleton", "layers": ["skeletal"], "words": ["bone", "bones", "skeleton", "skull", "femur", "vertebra", "rib", "humerus"], "system": "skeletal"},
-    {"key": "connective", "layers": ["muscular", "connective"], "words": ["ligament", "ligaments", "tendon", "fascia", "aponeurosis", "retinaculum", "tendinous ring", "tendinous arch", "linea alba", "trochlea", "pulley", "expansion"], "system": "connective"},
+    {"key": "connective", "layers": ["muscular", "connective"], "words": ["ligament", "ligaments", "tendon", "fascia", "aponeurosis", "retinaculum", "tendinous ring", "tendinous arch", "linea alba", "trochlea"], "system": "connective"},
     {"key": "muscles", "layers": ["muscular"], "words": ["muscle", "muscles"], "text": "@atlas.summary.muscles"},
     {"key": "nerves", "layers": ["peripheral", "sensory"], "words": ["nerve", "nerves"], "text": "@atlas.summary.nerves"},
     {"key": "vessels", "layers": ["arterial", "venous"], "words": ["artery", "arteries", "vein", "veins", "aorta", "aortic arch", "vena cava"], "text": "@atlas.summary.vessels"}
@@ -1444,7 +1432,7 @@
     {"key": "thymus", "layers": ["lymphatic"], "words": ["thymus"], "title": "@atlas.title.thymus"},
     {"key": "tonsils", "layers": ["lymphatic"], "words": ["palatine tonsil"], "title": "@atlas.title.tonsils"},
     {"key": "male-reproductive-organs", "layers": ["reproductive"], "title": "@atlas.title.reproductive-organs"},
-    {"key": "female-reproductive-organs", "layers": ["female"], "words": ["uterus", "uterine tube", "ovary", "uterosacral ligament", "vagina", "vaginal orifice", "clitoris", "labium majus", "labium minus", "vestibule", "mons pubis"], "title": "@atlas.title.reproductive-organs"}
+    {"key": "female-reproductive-organs", "layers": ["female"], "words": ["uterus", "uterine tube", "ovary", "uterosacral ligament", "vagina"], "title": "@atlas.title.reproductive-organs"}
   ],
   "atlas_explore": [
     {
@@ -4784,13 +4772,7 @@
                   "terms": [
                     {
                       "exact": "vagina"
-                    },
-                    "vaginal orifice",
-                    "vestibule of vagina",
-                    "labium",
-                    "clitoris",
-                    "bulb of vestibule",
-                    "mons pubis"
+                    }
                   ]
                 }
               ],
@@ -4839,13 +4821,11 @@
               "angles": [-0.28, 0.35]
             },
             {
-              "scene": "@atlas.menu.peritoneum-and-pouch-of-douglas",
+              "scene": "@atlas.menu.vesico-uterine-pouch",
               "rules": [
                 {
                   "pack": "female",
                   "terms": [
-                    "pelvic peritoneum",
-                    "recto-uterine pouch",
                     "vesico-uterine pouch",
                     "urinary bladder",
                     {
@@ -4864,34 +4844,11 @@
               "angles": [1.25, 0.65]
             },
             {
-              "scene": "@atlas.menu.vulva-and-perineum",
+              "scene": "@atlas.menu.pelvic-floor",
               "rules": [
                 {
                   "pack": "female",
-                  "terms": [
-                    "clitoris",
-                    "labium",
-                    "bulb of vestibule",
-                    "vestibule of vagina",
-                    "vaginal orifice",
-                    "external urethral orifice",
-                    "mons pubis",
-                    "anal canal"
-                  ]
-                },
-                {
-                  "pack": "female",
-                  "set": "perineal-muscles"
-                }
-              ],
-              "angles": [0.0, -1.5]
-            },
-            {
-              "scene": "@atlas.menu.perineal-muscles",
-              "rules": [
-                {
-                  "pack": "female",
-                  "set": "perineal-muscles"
+                  "terms": ["levator ani", "external anal sphincter"]
                 }
               ],
               "angles": [0.0, -1.5]
@@ -5240,25 +5197,12 @@
       "key": "pelvic-organs",
       "terms": [
         "urinary bladder",
-        "female urethra",
         {
           "exact": "vagina"
         },
         {
           "exact": "rectum"
-        },
-        "anal canal"
-      ]
-    },
-    {
-      "key": "perineal-muscles",
-      "terms": [
-        "bulbospongiosus",
-        "ischiocavernosus",
-        "levator ani",
-        "transverse perineal muscle",
-        "external anal sphincter",
-        "perineal body"
+        }
       ]
     }
   ],

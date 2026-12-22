@@ -13,7 +13,7 @@ pub struct Report {
 }
 impl Report {
     /// Records a value that must lie in `lo..=hi`.
-    fn within(&mut self, what: &str, v: f32, lo: f32, hi: f32) {
+    pub fn within(&mut self, what: &str, v: f32, lo: f32, hi: f32) {
         let ok = v >= lo && v <= hi;
         self.failed += usize::from(!ok);
         self.lines.push(format!("{} {what}: {v:.2} (allowed {lo} to {hi})", if ok { "ok  " } else { "FAIL" }));
@@ -40,7 +40,7 @@ fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -
     let mut hidden = vec![];
     for (i, part) in scene.parts.iter().enumerate().filter(|(i, _)| frame.opacity[*i] > 0.) {
         let outer = part.key.starts_with("skin-");
-        if ["drape", "wound", "staples"].iter().any(|n| part.key.starts_with(n)) {
+        if ["wound", "stitch"].iter().any(|n| part.key.starts_with(n)) {
             continue;
         }
         let v: Vec<Vertex> = (0..part.vertices).map(|n| scene.vertex(&scene.parts[i], n)).filter(|v| v.pos.y.abs() < 92.).collect();
@@ -67,7 +67,7 @@ fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -
 
 /// The largest movement of any visible point between two frames at 60 Hz, and between the end and
 /// the start of a step that repeats. Returns mm, the part and the time.
-fn jumps(scene: &Scene, script: &Script, index: usize) -> [(f32, String, f32); 2] {
+pub fn jumps(scene: &Scene, script: &Script, index: usize) -> [(f32, String, f32); 2] {
     let step = &script.steps[index];
     let picks: Vec<Vec<Vertex>> = scene.parts.iter().map(|p| {
         let n = p.vertices.min(60);
@@ -103,20 +103,19 @@ fn jumps(scene: &Scene, script: &Script, index: usize) -> [(f32, String, f32); 2
     [worst, seam]
 }
 
-pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
+pub fn run(k: &Knee, scene: &Scene, script: &Script, skin: &Solid) -> Report {
     let mut r = Report { lines: vec![], failed: 0 };
     let (p, im, rig, bones) = (&k.plan, &k.implants, &k.rig, &k.bones);
 
     // ---- anatomy
-    let outside = ["implant", "trial", "cement", "guide", "pins", "saw", "knife", "retractor", "tensioner", "probe", "impactor", "tracker", "skin", "long", "tourniquet", "drape", "axis", "centres", "plane", "staples", "wound", "scar", "ink"];
-    let skin = &k.tissue.skin;
-    for part in scene.parts.iter().filter(|q| !outside.iter().any(|o| q.key.starts_with(o))) {
+    let outside = ["implant", "trial", "cement", "guide", "pins", "saw", "knife", "retractor", "tensioner", "probe", "impactor", "tracker", "skin", "long", "tourniquet", "bowl", "mallet", "needle", "stitch", "deep-stitch", "axis", "centres", "plane", "wound", "scar", "ink"];
+    for part in scene.parts.iter().filter(|q| !outside.iter().any(|o| q.key.starts_with(o)) && !q.key.starts_with("far")) {
         let worst = (0..part.vertices).map(|i| scene.vertex(part, i).pos).filter(|v| v.y.abs() < 110.).map(|v| skin.at(v)).fold(f32::MIN, f32::max);
         if worst > -1.2 {
             r.within(&format!("{} lies under the skin", part.key), worst, -999., -1.2);
         }
     }
-    for (key, worst, at) in shows_through(k, scene, script, "closure", 7.4) {
+    for (key, worst, at) in shows_through(k, scene, script, "closure", 16.6) {
         if worst > -0.3 {
             r.within(&format!("{key} hidden by the closed skin at {:.0} {:.0} {:.0}", at.x, at.y, at.z), worst, -99., -0.3);
         }
@@ -199,6 +198,10 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
         let pat = rig.patella_tracking(flex, true);
         r.within(&format!("button on the metal groove at {flex}°, mm"), nearest(&button, &im.femoral, |q| pat.apply(q)), -0.6, 4.);
     }
+    // The repaired capsule covers the implant.
+    let band = scene.parts.iter().find(|q| q.key == "retinaculum-medial").expect("a retinaculum");
+    let over = (0..band.vertices).map(|i| scene.vertex(band, i).pos).map(|v| im.femoral.at(v)).fold(f32::MAX, f32::min);
+    r.within("inner retinaculum above the metal, mm", over, 0.3, 30.);
     // Neutral leg after the operation: hip, knee and ankle in line.
     let ankle = rig.leg_implanted(0.).apply(p.ankle);
     let (a, b) = (p.femur.local(p.hip), p.femur.local(ankle));

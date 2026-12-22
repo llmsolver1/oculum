@@ -105,6 +105,6 @@ the centre of the combined bounds. Keep titles and study text in `text/en.json`.
 
 ## After changing geometry
 
-`oculum-import survey apps/web` rebuilds the overview meshes, `oculum-import manifest apps/web` the sizes
-and digests, and `oculum-import blocks` the preload list. The
+`oculum-import survey apps/web` rebuilds the overview meshes, and
+`oculum-import manifest apps/web` the sizes and digests. The
 [README of oculum-import](../oculum-import/README.md) has the full order.

@@ -415,6 +415,21 @@ mod tests {
     }
 
     #[test]
+    fn a_system_returns_with_its_camera_section_and_clock() {
+        let mut s = AppState::new();
+        crate::body::atlas_open_system(&mut s, 1);
+        crate::body::section_example(&mut s);
+        let saved = SavedMoment::capture(1, &s, "Section".into(), String::new(), "08:00".into());
+        let view = saved.atlas.clone().unwrap();
+        assert_eq!((view.section, view.clock), ((2, 14.5), 3.25));
+        let back: SavedMoment = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        let mut other = AppState::new();
+        back.restore(&mut other);
+        crate::body::land(&mut other);
+        assert_eq!(crate::body::atlas_moment(&other.body), view);
+    }
+
+    #[test]
     fn the_classic_workspace_returns_with_its_system_structure_and_section() {
         let mut s = AppState::new();
         crate::body::atlas_open_classic(&mut s);

@@ -1,0 +1,5 @@
+# Their order changes with every run, and with it the built files.
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "use geom::HashMap" },
+  { path = "std::collections::HashSet", reason = "use geom::HashSet" },
+]
