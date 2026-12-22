@@ -118,7 +118,7 @@ fn alike(a: &Frame, b: &Frame) -> bool {
     let (c, d) = (a.camera, b.camera);
     let camera = (c.eye - d.eye).len() < 0.05 && (c.target - d.target).len() < 0.05 && (c.fov - d.fov).abs() < 0.005;
     let opacity = a.opacity.iter().zip(&b.opacity).all(|(a, b)| (a - b).abs() < 0.004);
-    joints && cuts && flow && camera && opacity
+    joints && cuts && flow && camera && opacity && a.motes == b.motes
 }
 /// For each frame, the first one that looks the same. Loops that go out and back need half the
 /// pictures.

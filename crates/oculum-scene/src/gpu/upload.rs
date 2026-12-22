@@ -1,7 +1,8 @@
 //! A scene on the GPU.
-use super::pipelines::Pipelines;
+use super::pipelines::{MOTE_BYTES, Pipelines};
 use super::pose::{JointRow, Reach, reach};
 use crate::format::{MAX_JOINTS, Scene, VERTEX_BYTES};
+use crate::spray::MAX_MOTES;
 use std::sync::atomic::{AtomicU64, Ordering};
 use wgpu::*;
 
@@ -46,6 +47,7 @@ pub struct SceneGpu {
     pub(super) joints: Buffer,
     pub(super) table: Buffer,
     pub(super) cuts: Buffer,
+    pub(super) motes: Buffer,
     pub(super) group: BindGroup,
     sent: usize,
     total: usize,
@@ -107,6 +109,7 @@ impl SceneGpu {
             joints,
             table,
             cuts,
+            motes: buffer("motes", MOTE_BYTES * MAX_MOTES as u64, BufferUsages::VERTEX),
             group,
             sent: 0,
             total: vertex_bytes + index_bytes,

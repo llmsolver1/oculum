@@ -2,6 +2,7 @@
 //! time, so the browser, the native preview and the tests always agree.
 use crate::format::{MAX_JOINTS, Scene};
 use crate::math::{Affine, Quat, Stretch, V3, smooth, v3};
+use crate::spray::{Mote, Spray, motes};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -45,6 +46,8 @@ pub struct Step {
     pub flow: Vec<Flow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fades: Vec<Fade>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sprays: Vec<Spray>,
     /// Named groups for labels, highlighting and picking.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
@@ -190,6 +193,8 @@ pub struct Frame {
     pub cuts: Vec<FrameCut>,
     /// One per part: mm travelled by its flow pattern.
     pub flow: Vec<f32>,
+    /// Chips and droplets in the air.
+    pub motes: Vec<Mote>,
     /// One per part: index into the step's labels plus one, or 0.
     pub label: Vec<u32>,
     pub camera: Camera,
@@ -216,6 +221,14 @@ fn sample_with(keys: &[[f32; 2]], t: f32, ease: fn(f32) -> f32) -> f32 {
             let (a, b) = (keys[i - 1], keys[i]);
             a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0]).max(1e-6))
         }
+    }
+}
+impl Local {
+    /// The movement relative to the parent.
+    fn affine(&self, joint: &crate::format::Joint) -> Affine {
+        let none = self.stretch == v3(1., 1., 1.);
+        let stretch = if none { Stretch::NONE } else { Stretch::along(joint.axes, self.stretch) };
+        Affine::about(joint.pivot, self.q, stretch, self.shift)
     }
 }
 impl Track {
@@ -372,6 +385,14 @@ impl Script {
                     out.push(format!("{}: label `{}` has no visible part", s.key, l.key));
                 }
             }
+            for p in &s.sprays {
+                if scene.joint(&p.joint).is_none() {
+                    out.push(format!("{}: spray from unknown joint `{}`", s.key, p.joint));
+                }
+                if p.rate <= 0. || p.to <= p.from {
+                    out.push(format!("{}: spray from `{}` throws nothing", s.key, p.joint));
+                }
+            }
             for t in &s.motion {
                 if scene.joint(&t.joint).is_none() {
                     out.push(format!("{}: unknown joint `{}`", s.key, t.joint));
@@ -428,6 +449,14 @@ impl Script {
         }
         out
     }
+    /// Where one joint is at any time, also outside the step's length in a loop.
+    pub(crate) fn joint_at(&self, scene: &Scene, step: usize, t: f32, joint: usize) -> Affine {
+        let t = self.local_time(step, t);
+        let j = &scene.joints[joint];
+        let track = self.steps[step].motion.iter().rfind(|track| track.joint == j.key);
+        let own = track.map(|track| track.at(t)).unwrap_or_default().affine(j);
+        j.parent.map_or(own, |p| self.joint_at(scene, step, t, p as usize).then_inner(own))
+    }
     fn opacities(&self, scene: &Scene, step: usize, t: f32) -> Vec<f32> {
         let s = &self.steps[step];
         scene
@@ -477,8 +506,7 @@ impl Script {
         }
         let mut joints: Vec<Affine> = Vec::with_capacity(locals.len());
         for (l, j) in locals.iter().zip(&scene.joints) {
-            let stretch = if l.stretch == v3(1., 1., 1.) { Stretch::NONE } else { Stretch::along(j.axes, l.stretch) };
-            let own = Affine::about(j.pivot, l.q, stretch, l.shift);
+            let own = l.affine(j);
             joints.push(j.parent.map_or(own, |p| joints[p as usize].then_inner(own)));
         }
         let cuts: Vec<FrameCut> = s
@@ -507,7 +535,8 @@ impl Script {
             .iter()
             .map(|p| s.flow.iter().find(|f| any(&f.parts, &p.key)).map_or(0., |f| sample(&f.keys, t)))
             .collect();
-        Frame { joints, opacity, cut, cuts, flow, label, camera }
+        let motes = motes(self, scene, step, t);
+        Frame { joints, opacity, cut, cuts, flow, motes, label, camera }
     }
 }
 

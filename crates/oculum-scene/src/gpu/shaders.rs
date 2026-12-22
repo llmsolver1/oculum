@@ -79,13 +79,16 @@ pub fn post(counts: Counts) -> String {
 pub fn warp() -> String {
     [TONE, include_str!("shaders/warp.wgsl")].join("\n")
 }
+pub fn motes() -> String {
+    [SCENE, include_str!("shaders/motes.wgsl")].join("\n")
+}
 pub fn studio() -> String {
     include_str!("shaders/studio.wgsl").into()
 }
 /// Every module at every quality, for checking.
 #[allow(dead_code)]
 pub fn all() -> Vec<(String, String)> {
-    let mut out = vec![("depth".into(), depth()), ("studio".into(), studio()), ("warp".into(), warp())];
+    let mut out = vec![("depth".into(), depth()), ("studio".into(), studio()), ("warp".into(), warp()), ("motes".into(), motes())];
     for (name, counts) in [("high", Counts::HIGH), ("medium", Counts::MEDIUM), ("film", Counts::FILM), ("low", Counts::LOW)] {
         out.push((format!("post {name}"), post(counts)));
         out.extend((0..SURFACES.len()).map(|k| (format!("{} {name}", SURFACES[k].0), surface(k, counts))));

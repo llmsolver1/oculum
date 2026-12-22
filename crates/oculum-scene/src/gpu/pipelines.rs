@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use wgpu::*;
 
+/// One instance for `motes.wgsl`.
+pub const MOTE_BYTES: u64 = 48;
 pub const HDR: TextureFormat = TextureFormat::Rgba16Float;
 pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 pub const NORMAL: TextureFormat = TextureFormat::Rgb10a2Unorm;
@@ -46,6 +48,8 @@ pub enum Key {
     Ids,
     Surface { kind: u32, cut: bool, ghost: bool, samples: u32, counts: Counts },
     Backdrop { samples: u32, soft: bool },
+    /// Chips and droplets in the air.
+    Motes { samples: u32, soft: bool },
     Post(Post, Counts),
     Studio(Studio),
     Copy(TextureFormat),
@@ -57,6 +61,7 @@ enum Module {
     Depth,
     Studio,
     Warp,
+    Motes,
     Post(Counts),
     Surface(u32, Counts),
 }
@@ -198,6 +203,7 @@ impl Pipelines {
                 Module::Depth => shaders::depth(),
                 Module::Studio => shaders::studio(),
                 Module::Warp => shaders::warp(),
+                Module::Motes => shaders::motes(),
                 Module::Post(c) => shaders::post(c),
                 Module::Surface(kind, c) => shaders::surface(kind as usize, c),
             };
@@ -285,6 +291,12 @@ impl Pipelines {
             array_stride: VERTEX_BYTES as u64,
             step_mode: VertexStepMode::Vertex,
             attributes: &attributes,
+        })];
+        let air = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
+        let motes = [Some(VertexBufferLayout {
+            array_stride: MOTE_BYTES,
+            step_mode: VertexStepMode::Instance,
+            attributes: &air,
         })];
         let plain = |format: TextureFormat| Some(ColorTargetState::from(format));
         let l = &self.layouts;
@@ -379,6 +391,15 @@ impl Pipelines {
                     ..base
                 }
             }
+            Key::Motes { samples, soft } => Plan {
+                module: Module::Motes,
+                layout: &l.lit_pipe,
+                fragment: Some(if soft { "mote_soft" } else { "mote" }),
+                targets: vec![plain(HDR); 1 + soft as usize],
+                samples,
+                cull: None,
+                ..base
+            },
             Key::Backdrop { samples, soft } => Plan {
                 module: Module::Post(Counts::LOW),
                 layout: &l.depth_pipe,
@@ -431,7 +452,11 @@ impl Pipelines {
                 module: &module,
                 entry_point: Some(plan.vertex),
                 compilation_options: Default::default(),
-                buffers: if plan.mesh { &mesh } else { &[] },
+                buffers: match plan.module {
+                    Module::Motes => &motes,
+                    _ if plan.mesh => &mesh,
+                    _ => &[],
+                },
             },
             primitive: PrimitiveState { cull_mode: plan.cull, ..Default::default() },
             depth_stencil: plan.depth.map(|(write, compare)| DepthStencilState {
