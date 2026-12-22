@@ -129,7 +129,10 @@ impl Targets {
         let ids = make("ids", shape.ids, 1, IDS, TextureUsages::COPY_SRC);
         let blank = view("blank", one, 1, HDR);
         let clamp = dev.create_sampler(&linear(AddressMode::ClampToEdge));
-        let wrap = dev.create_sampler(&linear(AddressMode::Repeat));
+        let wrap = dev.create_sampler(&SamplerDescriptor {
+            mipmap_filter: MipmapFilterMode::Nearest,
+            ..linear(AddressMode::Repeat)
+        });
         let test = dev.create_sampler(&SamplerDescriptor {
             label: Some("shadow"),
             compare: Some(CompareFunction::LessEqual),

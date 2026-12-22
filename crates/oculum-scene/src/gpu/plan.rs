@@ -261,6 +261,7 @@ impl Work {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::v3;
     fn draw(part: u32, from: u32, to: u32) -> Draw {
         Draw {
             part,

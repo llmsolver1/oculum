@@ -69,6 +69,7 @@ renderer.warp(&device, &queue, &canvas, &camera_now, &surface_view, format);
   `IdMap::spots` finds an anchor per label, `Anchor` follows it while the scene moves, and
   `IdMap::pick` answers taps. See-through parts are ignored there.
 - **Quality** is one struct: `Quality::DESKTOP`, `Quality::PHONE`, `Quality::LIGHT`, or your own.
+  `Quality::FILM` is the cheapest way to a finished average; one sample of it is too noisy to show.
 - `fov` is vertical. In portrait, move the camera back to fit a wide subject.
 
 ## How a picture is made

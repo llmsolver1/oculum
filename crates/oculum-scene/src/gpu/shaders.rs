@@ -17,6 +17,9 @@ impl Counts {
         Counts { shadow: 14, blockers: 8, marrow: 9, ao_slices: 2, ao_steps: 4, soft: 6, scatter: true };
     pub const MEDIUM: Counts =
         Counts { shadow: 8, blockers: 6, marrow: 6, ao_slices: 1, ao_steps: 4, soft: 4, scatter: true };
+    /// For averages of several samples only: each sample is rough, the average is not.
+    pub const FILM: Counts =
+        Counts { shadow: 5, blockers: 4, marrow: 7, ao_slices: 1, ao_steps: 3, soft: 5, scatter: true };
     /// Without the diffusion pass: soft light edges are approximated in the surface shader.
     pub const LOW: Counts =
         Counts { shadow: 7, blockers: 5, marrow: 5, ao_slices: 1, ao_steps: 4, soft: 4, scatter: false };
@@ -75,7 +78,7 @@ pub fn studio() -> String {
 #[allow(dead_code)]
 pub fn all() -> Vec<(String, String)> {
     let mut out = vec![("depth".into(), depth()), ("studio".into(), studio()), ("warp".into(), warp())];
-    for (name, counts) in [("high", Counts::HIGH), ("medium", Counts::MEDIUM), ("low", Counts::LOW)] {
+    for (name, counts) in [("high", Counts::HIGH), ("medium", Counts::MEDIUM), ("film", Counts::FILM), ("low", Counts::LOW)] {
         out.push((format!("post {name}"), post(counts)));
         out.extend((0..SURFACES.len()).map(|k| (format!("{} {name}", SURFACES[k].0), surface(k, counts))));
     }
