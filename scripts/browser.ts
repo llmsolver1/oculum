@@ -27,45 +27,50 @@ export async function launch(gpu = true) {
   });
 }
 
-/** Answers the body renderer's jobs with flat frames after `ms`, and reports a hardware GPU: the
- * logic of a fast device without its pixels. Runs in the page before anything else. */
+/** Puts a simple render worker in place of the real one: flat pictures after `ms`, no downloads.
+ * For the logic of the page on a machine without a GPU. Runs in the page before anything else.
+ * The messages are those of crates/oculum/src/body/wire.rs; scripts/workers.ts has a full one. */
 export function fastGpu(ms: number) {
-  const info = { vendor: 'nvidia', architecture: 'lovelace', device: '', description: 'Simulated', subgroupMinSize: 4, subgroupMaxSize: 128, isFallbackAdapter: false };
-  try {
-    Object.defineProperty(GPUAdapter.prototype, 'info', { get: () => info });
-    Object.defineProperty(GPUAdapter.prototype, 'isFallbackAdapter', { get: () => false });
-  } catch {}
-  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
-  const float = (bits: number) => { u32[0] = bits; return f32[0]; };
-  const bits = (value: number) => { f32[0] = value; return u32[0]; };
   const Real = window.Worker;
-  let until = 0;
-  window.Worker = class extends Real {
-    constructor(url: string | URL, options?: WorkerOptions) {
-      super(url, options);
-      const real = super.postMessage.bind(this) as (m: unknown, t?: Transferable[]) => void;
-      let resident = false;
-      if (options?.name === 'OCULUM body renderer') this.addEventListener('message', e => {
-        // A frame needs the survey, as on a real device: wait until the worker reports a model.
-        if (Array.isArray(e.data) && e.data[1] === 6 && (e.data[2][0] || e.data[2][1])) resident = true;
-      });
-      this.postMessage = (m: any, t?: any) => {
-        if (options?.name !== 'OCULUM body renderer' || !Array.isArray(m) || m[0] !== 'body' || m[1] !== 1) return real(m, t);
-        const [a, v] = [m[3], m[4]], [w, h] = a;
-        const answer = () => {
-          if (!resident) { setTimeout(answer, 5); return; }
-          const at = Math.max(performance.now(), until) + ms;
-          until = at;
-          setTimeout(() => {
-            const pixels = new Uint8Array(w * h * 4).fill(90), ids = new Uint8Array(w * h * 4);
-            ids[0] = 1;
-            const meta = new Uint32Array([w, h, a[8], a[9], a[12], a[13], a[14], a[15], bits(ms), a[18], a[19]]);
-            const camera = new Float32Array([v[4], v[5], v[0], v[1], v[2], v[3], v[4], v[5], v[12], v[13], float(a[2]), float(a[3])]);
-            this.dispatchEvent(new MessageEvent('message', { data: ['body', 2, m[2], meta, camera, pixels.buffer, ids.buffer] }));
-          }, at - performance.now());
-        };
-        answer();
-      };
+  class Fake extends EventTarget {
+    onmessage: ((e: MessageEvent) => void) | null = null;
+    onerror: unknown = null;
+    canvas: OffscreenCanvas | null = null;
+    tell(message: unknown, ...parts: unknown[]) {
+      this.onmessage?.(new MessageEvent('message', { data: [JSON.stringify(message), ...parts] }));
     }
-  } as typeof Worker;
+    terminate() { this.onmessage = null; }
+    postMessage(data: any) {
+      if (data instanceof WebAssembly.Module) {
+        setTimeout(() => { this.tell('Ready'); this.tell({ Adapter: { label: 'Simulated GPU', software: false } }); }, ms);
+        return;
+      }
+      if (data[0] === 'file') return; // The survey of the page.
+      const m = JSON.parse(data[0]);
+      if (m === 'Canvas') this.canvas = data[1];
+      else if (m.Packs || m.Preview) {
+        const view = (m.Packs ?? m.Preview).mask;
+        setTimeout(() => this.tell({ Packs: { resident: Number.MAX_SAFE_INTEGER, generation: 1, failed: 0, view, progress: null, loading: false, downloading: false } }), ms);
+      } else if (m.Show) {
+        const { id, size: [w, h], scene } = m.Show, ids = scene.Body?.ids ?? null;
+        setTimeout(() => {
+          if (this.canvas) {
+            Object.assign(this.canvas, { width: w, height: h });
+            const g = this.canvas.getContext('2d')!;
+            g.fillStyle = '#7a4a3a';
+            g.fillRect(w * .3, h * .1, w * .4, h * .8);
+          }
+          const news = { t: m.Show.clock.t, ids, anchors: scene.March || scene.Guide ? [] : null, pixels: w * h, samples: 4, gpu_ms: null };
+          this.tell({ Shown: { id, news } }, ...(ids ? [new Uint16Array(ids[0] * ids[1]).fill(1).buffer] : []));
+        }, ms);
+      } else if (m.Job) {
+        const [kind, work] = Object.entries(m.Job.work)[0] as [string, any];
+        setTimeout(() => kind === 'Warm' ? this.tell({ Done: { id: m.Job.id, outcome: 'Warm' } })
+          : this.tell({ Done: { id: m.Job.id, outcome: { Pixels: [work.width, work.height] } } }, new Uint8Array(work.width * work.height * 4).fill(120).buffer), ms);
+      }
+    }
+  }
+  window.Worker = function (url: string | URL, options?: WorkerOptions) {
+    return options?.name === 'OCULUM renderer' ? new Fake() : new Real(url, options);
+  } as unknown as typeof Worker;
 }

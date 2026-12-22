@@ -38,7 +38,8 @@ fn main() -> std::io::Result<()> {
         code,
     )
 }
-// Embed only Markdown notices listed by packs. `Registry::licences()` determines display order.
+// Embed the notices (Markdown) and licence texts (plain text) listed by packs.
+// `Registry::licences()` determines display order.
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -74,12 +75,12 @@ fn notices() {
             .flatten()
             .flat_map(|l| l["files"].as_array().into_iter().flatten())
             .filter_map(|f| f.as_str())
-            .filter(|f| f.ends_with(".md"));
+            .filter(|f| f.ends_with(".md") || f.ends_with(".txt"));
         for file in files {
             let path = dir.join(file);
             if let Ok(path) = path.canonicalize()
                 && allowed.iter().any(|base| path.starts_with(base))
-                && path.extension().is_some_and(|ext| ext == "md")
+                && path.extension().is_some_and(|ext| ext == "md" || ext == "txt")
                 && std::fs::read_to_string(&path).is_ok()
             {
                 notes.insert((id.to_owned(), file.to_owned()), path);
