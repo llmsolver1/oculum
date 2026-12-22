@@ -181,6 +181,14 @@ mod tests {
         let home = Plan::plan(&s.body);
         assert_eq!(home.files.iter().filter(|(n, _)| *n == Need::Next).count(), 1, "from home only the simplified systems are one click away");
         assert!(home.files.iter().all(|(n, _)| *n != Need::System));
+        // Scenes are large. The first view asks for none, a view that links to one asks for all of it.
+        assert!(home.files.iter().all(|(_, f)| !f.ends_with(".osc.gz")));
+        let knee = zoom::chain_index("knee-surgery").expect("the knee guide");
+        let mut next = Plan { chains: vec![], files: vec![], need: Need::Next };
+        next.chain(knee);
+        for file in ["packs/zoom-knee-surgery/guide.json", "packs/zoom-knee-surgery/knee.osc.gz"] {
+            assert!(has(&next, Need::Next, file), "{file}");
+        }
         assert!((0..ATLAS_SYSTEMS.len()).all(|i| {
             let other = Plan::other(0, i);
             !other.files.is_empty() && other.files.iter().all(|(n, _)| *n == Need::Rest)
