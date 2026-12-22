@@ -239,6 +239,11 @@ impl Local {
     }
 }
 impl Track {
+    /// Pose at a time of a joint that turns about `pivot`, without its stretch.
+    pub fn pose(&self, pivot: V3, t: f32) -> crate::math::Rigid {
+        let l = self.at(t);
+        crate::math::Rigid::about(pivot, l.q, l.shift)
+    }
     fn at(&self, t: f32) -> Local {
         let local = |k: &Key| Local {
             q: k.turn.map_or(Quat::ID, |[x, y, z, d]| Quat::axis_deg(v3(x, y, z), d)),
