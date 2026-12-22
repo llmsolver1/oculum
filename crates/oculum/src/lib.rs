@@ -1156,7 +1156,11 @@ pub fn start() {
         title: "OCULUM — Anatomy atlas",
         size: (1280.0, 860.0),
         min_size: Some((320.0, 480.0)),
-        init: AppState::new,
+        init: || {
+            let mut s = AppState::new();
+            shell::resume(&mut s);
+            s
+        },
         view,
         scenes: &[],
         fonts: FONTS,
@@ -1171,5 +1175,10 @@ pub fn start() {
         perf::frame();
         body::quality::presented(perf::now());
     });
+    #[cfg(target_arch = "wasm32")]
+    {
+        let handle = app.handle();
+        web::before_update(move || handle.update(|s, _| shell::keep_for_update(s)));
+    }
     app.run();
 }

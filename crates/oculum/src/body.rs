@@ -4119,6 +4119,13 @@ pub struct AtlasMoment {
     pub hidden_layers: u32,
     /// Camera: pivot xyz, half-height, yaw, pitch, pan xy.
     pub pose: Option<[f32; 8]>,
+    /// Classic workspace: the system (`SYSTEMS` title), the layers shown and hidden parts.
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub study: Option<(String, u32, Vec<String>)>,
+    /// Section plane (signed axis, 0 for none) and its distance from the pivot in millimetres.
+    pub section: (i32, f32),
+    /// Time of the breathing and beating body, in seconds.
+    pub clock: f64,
 }
 
 fn atlas_system_index(key: &str) -> Option<usize> {
@@ -4142,10 +4149,21 @@ fn part_index(id: &str) -> Option<usize> {
 
 /// Snapshot of the atlas view for a saved moment.
 pub(crate) fn atlas_moment(b: &Body) -> AtlasMoment {
-    if !b.overview {
-        return AtlasMoment { classic: true, variant: b.variant, ..AtlasMoment::default() };
-    }
     let parts = &catalog().parts;
+    if !b.overview {
+        let ids = |list: &[usize]| list.iter().filter_map(|&i| parts.get(i)).map(|p| p.id.clone()).collect();
+        return AtlasMoment {
+            classic: true,
+            variant: b.variant,
+            study: SYSTEMS.get(b.system).map(|(name, ..)| ((*name).to_string(), b.mask, ids(&b.hidden))),
+            group: ids(b.only.as_deref().unwrap_or_default()),
+            selected: b.selected.and_then(|i| parts.get(i)).map(|p| p.id.clone()),
+            pose: Some(b.pose()),
+            section: (b.plane, b.cut),
+            clock: b.anim_t,
+            ..AtlasMoment::default()
+        };
+    }
     let system_key = |i: usize| ATLAS_SYSTEMS.get(i).map(|sys| sys.key.to_string());
     let part_id = |i: usize| parts.get(i).map(|p| p.id.clone());
     let saved=b.zoom.saved.as_ref().filter(|_|b.zoom.active);
@@ -4165,13 +4183,43 @@ pub(crate) fn atlas_moment(b: &Body) -> AtlasMoment {
         title: if inside { saved.map_or(&b.atlas_title,|v|&v.title).clone() } else { None },
         hidden_layers: b.atlas_hidden_layers,
         pose: Some(saved.map_or_else(||b.focused.as_ref().map_or_else(||b.pose(),|f|f.origin),zoom::Saved::pose)),
+        study: None,
+        section: if b.zoom.active { (0, 0.) } else { (b.plane, b.cut) },
+        clock: b.anim_t,
     }
 }
 
 /// Return to a saved atlas view; the camera flies there from wherever it is.
 pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
+    let section = |b: &mut Body| {
+        if m.section.0.abs() <= 3 && m.section.1.is_finite() {
+            (b.plane, b.cut) = m.section;
+        }
+        if m.clock.is_finite() && m.clock > 0. {
+            b.anim_t = m.clock;
+        }
+    };
     if m.classic {
         atlas_open_classic(s);
+        let b = &mut s.body;
+        b.variant = m.variant.min(1);
+        let ids = |list: &[String]| list.iter().filter_map(|id| part_index(id)).collect::<Vec<_>>();
+        if let Some((system, mask, hidden)) = &m.study {
+            if let Some(i) = SYSTEMS.iter().position(|(name, ..)| name == system) {
+                b.system = i;
+                b.mask = *mask;
+            }
+            b.hidden = ids(hidden);
+        }
+        b.only = Some(ids(&m.group)).filter(|g| !g.is_empty());
+        b.selected = m.selected.as_deref().and_then(part_index);
+        if let Some([x, y, z, half, yaw, pitch, px, py]) = m.pose.filter(|p| p.iter().all(|v| v.is_finite())) {
+            b.pivot = [x, y, z];
+            b.half = half.clamp(ATLAS_ZOOM.0, ATLAS_ZOOM.1);
+            b.angles = [yaw, pitch];
+            b.pan = [px, py];
+        }
+        section(b);
         return;
     }
     let from = s.body.pose();
@@ -4203,10 +4251,23 @@ pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
         b.pan = [px, py];
         b.fly_from(from);
     }
+    section(b);
     b.key = 0;
     if let Some(level)=&m.ladder {level.restore(s);}
     if let Some(key)=&m.station && s.body.only.is_some() {station::open(&mut s.body,key);}
     if let Some(diagram)=&m.diagram {micro::restore(s,diagram);}
+}
+
+/// A classic view with everything a moment has to keep, for tests.
+#[cfg(test)]
+pub(crate) fn classic_example(s: &mut AppState) {
+    let b = &mut s.body;
+    b.system = 2;
+    b.mask = 1 << 2 | 1;
+    b.hidden = vec![5];
+    b.selected = Some(3);
+    (b.pivot, b.half, b.angles, b.pan) = ([0.1, 1.2, 0.], 0.4, [0.5, -0.1], [0.2, 0.]);
+    (b.plane, b.cut, b.anim_t) = (2, 14.5, 3.25);
 }
 
 /// Title and context line for a saved moment of the body atlas.

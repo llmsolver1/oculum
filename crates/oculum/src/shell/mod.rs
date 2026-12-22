@@ -23,7 +23,9 @@ use rune::TextEdit;
 
 use crate::state::{AppState, Mode};
 
-pub use saved::SavedMoment;
+pub use saved::{SavedMoment, resume};
+#[cfg(target_arch = "wasm32")]
+pub use saved::keep_for_update;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -75,7 +77,6 @@ pub struct UiState {
     pub credits_section: usize,
     pub reader_section: usize,
     pub saved: Vec<SavedMoment>,
-    pub next_saved: u32,
     /// Read-aloud / synthesized sound toggle mirrored from `AppState::sound`.
     pub sound_notice: bool,
     /// Deferred sheet close deadline (clock seconds). Keyboard closes while a Rune text field is
@@ -100,7 +101,6 @@ impl Default for UiState {
 impl UiState {
     pub fn new() -> Self {
         let saved = saved::load();
-        let next_saved = saved.iter().map(|m| m.id).max().unwrap_or(0) + 1;
         Self {
             sheet: None,
             rail_folded: false,
@@ -112,7 +112,6 @@ impl UiState {
             credits_section: 0,
             reader_section: 0,
             saved,
-            next_saved,
             sound_notice: false,
             close_at: None,
             atlas_labels: false,
@@ -152,6 +151,10 @@ impl AppState {
         if sheet == SheetKind::Search {
             self.ui.search_query = TextEdit::new("");
         }
+        if sheet == SheetKind::Saved {
+            // Another tab may have changed the list.
+            self.ui.saved = saved::load();
+        }
     }
 
     pub fn close_sheet(&mut self) {
@@ -165,8 +168,9 @@ impl AppState {
         }
     }
 
-    /// Save a snapshot of the current workspace into the browser-local moments list.
-    pub fn save_moment(&mut self) -> u32 {
+    /// Save the current view in this browser. Returns its id, or `None` if it was not saved. The
+    /// reader is told either way.
+    pub fn save_moment(&mut self) -> Option<u32> {
         let (title, detail) = if self.body.active {
             crate::body::atlas_moment_label(self)
         } else {
@@ -178,20 +182,25 @@ impl AppState {
             let detail = format!("{} · {}", self.mode.label(), self.scenario().short_title);
             (title, detail)
         };
-        let id = self.ui.next_saved;
-        self.ui.next_saved = self.ui.next_saved.wrapping_add(1).max(1);
         let created = self.time_label();
-        let m = SavedMoment::capture(id, self, title, detail, created);
-        self.ui.saved.insert(0, m);
-        self.ui.saved.truncate(24);
-        saved::store(&self.ui.saved);
-        self.push_toast(crate::state::ToastKind::Info, "Saved this moment", None, None);
-        id
+        match saved::add(SavedMoment::capture(0, self, title, detail, created)) {
+            Ok((id, list)) => {
+                self.ui.saved = list;
+                self.push_toast(crate::state::ToastKind::Info, "Saved this moment", None, None);
+                Some(id)
+            }
+            Err(why) => {
+                self.push_toast(crate::state::ToastKind::Error, format!("Not saved. {why}."), None, None);
+                None
+            }
+        }
     }
 
     pub fn delete_saved(&mut self, id: u32) {
-        self.ui.saved.retain(|m| m.id != id);
-        saved::store(&self.ui.saved);
+        match saved::delete(id) {
+            Ok(list) => self.ui.saved = list,
+            Err(why) => self.push_toast(crate::state::ToastKind::Error, format!("Not deleted. {why}."), None, None),
+        }
     }
 
     pub fn queue_sheet_close(&mut self, tx: &mut rune::Tx) {
@@ -306,8 +315,8 @@ mod tests {
         s.open_sheet(SheetKind::Search);
         assert_eq!(s.ui.sheet, Some(SheetKind::Search));
         let id = s.save_moment();
-        assert_eq!(s.ui.saved.first().map(|m| m.id), Some(id));
-        assert!(s.ui.next_saved > id);
+        assert!(id.is_some());
+        assert_eq!(s.ui.saved.first().map(|m| m.id), id);
         s.close_sheet();
         assert!(s.ui.sheet.is_none());
         s.ui.saved.clear();
