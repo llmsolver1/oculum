@@ -9,7 +9,6 @@ publish = false
 review = []
 
 [dependencies]
-rune.workspace = true
 oculum-mesh.workspace = true
 oculum-content.workspace = true
 oculum-core.workspace = true
@@ -17,16 +16,21 @@ oculum-optics.workspace = true
 oculum-vision.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 lz4_flex = { version = "0.14.2", default-features = false, features = ["std","safe-encode","safe-decode"] }
 
+# In the browser: no spare fonts, spell checker, developer tools or image decoders. The browser
+# decodes images and draws the few characters our fonts lack (scripts/test/glyphs.test.ts).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+rune = { workspace = true, features = ["web-browser", "web-video"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
 web-sys = { version = "0.3", features = ["AudioContext", "AudioDestinationNode", "AudioBuffer", "AudioBufferSourceNode", "Window", "Response", "Headers", "console", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent", "DedicatedWorkerGlobalScope", "Storage"] }
 js-sys = "0.3"
-flate2 = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rune = { workspace = true, features = ["default"] }
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 
 [build-dependencies]
 serde_json = "1"
