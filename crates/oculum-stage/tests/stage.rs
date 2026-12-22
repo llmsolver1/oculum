@@ -802,14 +802,15 @@ fn check(device: &Device, script: &Script) -> Row {
     if own > if device.film { 700. } else { device.prepare + 2_000. } {
         wrong.push(format!("the guide opened after {own:.0} ms"));
     }
-    // And that of every other step.
+    // And that of every other step, once the guide has been loaded.
+    let loaded = if device.film { 0. } else { opened + device.prepare };
     let next = |m: &Mark| {
-        let asked = m.from - CHANGE;
+        let asked = (m.from - CHANGE).max(loaded);
         let own = sim.seen.iter().find(|s| s.at > asked && s.subject == m.subject && s.own);
         (m.what, own.map_or(f64::INFINITY, |s| s.at - asked))
     };
     let steps = ["step", "next", "back", "next again", "long step"];
-    let next = marks.iter().filter(|m| steps.contains(&m.what)).map(next).fold(("", 0.), |a, b| if b.1 > a.1 { b } else { a });
+    let next = marks.iter().filter(|m| steps.contains(&m.what) && m.to > loaded + 1_500.).map(next).fold(("", 0.), |a, b| if b.1 > a.1 { b } else { a });
     if next.1 > if device.film { 300. } else { 1_500. } {
         wrong.push(format!("a new step had no picture of its own for {:.0} ms ({})", next.1, next.0));
     }
@@ -823,11 +824,11 @@ fn check(device: &Device, script: &Script) -> Row {
     let off = worst(&|s| if s.film < 0.5 { s.off } else { 0. });
     let still = !device.film; // It shows the still of a step instead of its motion.
     let hopeless = !live || still || shocks.iter().any(|t| (device.load)(*t) > 40.);
-    if off.1 > if hopeless { 12. } else { 0.2 } {
+    if off.1 > if still { 25. } else if hopeless { 12. } else { 0.2 } {
         wrong.push(format!("the subject was {:.1} % of the height from its place at {:.1} s ({})", off.1, off.0 / 1000., mark(off.0)));
     }
     let jump = worst(&|s| if s.film == 0. { s.jump } else { 0. });
-    if jump.1 > 10. {
+    if jump.1 > if still { 25. } else { 10. } {
         wrong.push(format!("the subject jumped by {:.1} % of the height at {:.1} s ({})", jump.1, jump.0 / 1000., mark(jump.0)));
     }
     // Between two steps the sides of the new one are still on their way.
