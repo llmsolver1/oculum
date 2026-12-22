@@ -243,13 +243,51 @@ fn array(p: &mut Poly, m: &Rec) {
         _ => (m.num("length") / l + 1e-6) as usize + 1,
     };
     let one = p.clone();
-    for i in 1..count.min(4000) {
+    let n = one.pos.len() as u32;
+    // A slice starts where the one before it ends: use the same vertices there.
+    let joined: Vec<Option<u32>> = one
+        .pos
+        .iter()
+        .map(|b| {
+            let end = add(*b, step);
+            let near = |a: &V3| dist(*a, end) < l * 1e-3;
+            one.pos.iter().position(near).map(|a| a as u32)
+        })
+        .collect();
+    for i in 1..count.min(4000) as u32 {
         let mut copy = one.clone();
-        copy.pos
-            .iter_mut()
-            .for_each(|q| *q = mad(*q, step, i as f64));
+        for q in &mut copy.pos {
+            *q = mad(*q, step, f64::from(i));
+        }
         p.append(copy);
     }
+    for f in &mut p.faces {
+        for v in f {
+            while *v >= n
+                && let Some(a) = joined[(*v % n) as usize]
+            {
+                *v = *v / n * n - n + a;
+            }
+        }
+    }
+    // The end caps between two slices now appear twice, back to back.
+    let set = |f: &Vec<u32>| {
+        let mut k = f.clone();
+        k.sort_unstable();
+        k
+    };
+    let mut seen: HashMap<Vec<u32>, usize> = HashMap::new();
+    p.faces
+        .iter()
+        .for_each(|f| *seen.entry(set(f)).or_default() += 1);
+    let keep: Vec<bool> = p.faces.iter().map(|f| seen[&set(f)] == 1).collect();
+    let mut it = keep.iter();
+    p.faces.retain(|_| *it.next().unwrap());
+    let mut it = keep.iter();
+    p.smooth.retain(|_| *it.next().unwrap());
+    let mut it = keep.iter();
+    p.mat.retain(|_| *it.next().unwrap());
+    p.compact();
 }
 
 /// Curve modifier along +Z. The only curve used this way lies in the median plane, so its frame
@@ -289,6 +327,11 @@ const REALTIME: i64 = 1;
 const RENDER: i64 = 2;
 
 impl Object<'_> {
+    pub fn is_array(&self) -> bool {
+        let m = self.rec.list("modifiers");
+        m.iter().any(|m| m.kind() == "ArrayModifierData")
+    }
+
     pub fn matrix(&self) -> M4 {
         TO_APP.times(&M4::from(&self.rec.nums("obmat")))
     }

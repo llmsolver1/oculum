@@ -2364,21 +2364,6 @@
       "key": "by",
       "text": "@atlas.credit.by",
       "url": "https://creativecommons.org/licenses/by/4.0/"
-    },
-    {
-      "key": "imaging",
-      "text": "@atlas.credit.imaging",
-      "url": "https://easyanat.com/scenes-radio"
-    },
-    {
-      "key": "dissection",
-      "text": "@atlas.credit.dissection",
-      "url": "https://easyanat.com/dissection"
-    },
-    {
-      "key": "credits",
-      "text": "@atlas.credit.credits",
-      "url": "https://easyanat.com/credits"
     }
   ],
   "atlas_orbit": [

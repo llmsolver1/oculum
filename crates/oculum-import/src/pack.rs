@@ -64,23 +64,75 @@ pub fn table(path: &Path) -> Result<Vec<Row>> {
         .collect()
 }
 
-/// Allowed distance to the detailed surface. A part fills the screen when it is opened, so the
-/// limit follows its size: about half a pixel at that zoom, within fixed bounds.
-fn allowed(size: f64) -> f64 {
-    (size * 0.0005).clamp(0.000_025, 0.000_15)
+/// How far a packed surface may lie from the detailed one, in metres.
+#[derive(Clone, Copy, PartialEq)]
+struct Fineness {
+    /// Share of the part's size. An opened part fills the screen, so 0.0005 is half a pixel.
+    share: f64,
+    least: f64,
+    most: f64,
+    /// Share of a thin piece's own thickness.
+    thin: f64,
 }
 
-fn body(made: &Made, lit: bool) -> (Tri, Tri) {
+const FINE: Fineness = Fineness {
+    share: 0.0005,
+    least: 0.000_025,
+    most: 0.000_15,
+    thin: 0.12,
+};
+
+fn fineness(row: &Row) -> Fineness {
+    let base = !row.id.starts_with("ZA-");
+    match row.layer {
+        // Reference copies, shown only in the library. Skin and urinary organs are the real ones.
+        l if base && l != 9 && l != 14 => Fineness {
+            share: 0.0014,
+            least: 0.000_06,
+            most: 0.0004,
+            thin: 0.25,
+        },
+        _ if base => FINE,
+        1 => Fineness {
+            share: 0.0006,
+            least: 0.000_04,
+            most: 0.0002,
+            thin: 0.15,
+        },
+        // Gyri and nuclei are seen together, not one by one.
+        6 => Fineness {
+            share: 0.001,
+            least: 0.000_05,
+            most: 0.000_15,
+            thin: 0.25,
+        },
+        14 => Fineness {
+            share: 0.0008,
+            least: 0.000_05,
+            most: 0.000_12,
+            thin: 0.25,
+        },
+        _ => FINE,
+    }
+}
+
+fn body(made: &Made, lit: bool, fine: Fineness) -> (Tri, Tri) {
+    let Fineness {
+        share,
+        least,
+        most,
+        thin,
+    } = fine;
     let b = Bounds::of(&made.mesh.pos);
-    let error = allowed(dist(b.lo, b.hi));
+    let error = (dist(b.lo, b.hi) * share).clamp(least, most);
     if !made.lines.is_empty() {
         let mut t = Tri::default();
         for l in &made.lines {
             let widest = l.points.iter().map(|p| p.radius).fold(0.0, f64::max);
             let detail = curve::Detail {
-                // Small vessels need a tighter limit to stay round, down to 20 micrometres.
-                error: error.min((widest * 0.12).max(0.000_02)),
-                min_sides: 6,
+                // Small vessels need a tighter limit to stay round, down to 30 micrometres.
+                error: error.min((widest * 0.2).max(0.000_03)),
+                min_sides: if widest < 0.0003 { 5 } else { 6 },
                 max_sides: 28,
             };
             let mut l = l.clone();
@@ -103,7 +155,7 @@ fn body(made: &Made, lit: bool) -> (Tri, Tri) {
             error,
             // The heart carries its lighting per vertex.
             edge: if lit { 0.003 } else { 0.03 },
-            thin: 0.12,
+            thin,
         },
     );
     (coarse, fine)
@@ -212,7 +264,7 @@ fn grid(x: f64) -> f64 {
 
 pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
     let layer = row.layer;
-    let (coarse, fine) = body(&made, crate::heart::drawn(&row.id));
+    let (coarse, fine) = body(&made, crate::heart::drawn(&row.id), fineness(row));
     let mut mesh = shade(&coarse, &fine, CREASE);
     let off = {
         let tree = crate::bvh::Bvh::new(&coarse.pos, &coarse.tris);
@@ -314,18 +366,18 @@ fn renumber(path: &Path, vertices: usize, first: usize) -> Result<()> {
 
 /// Part of the cache key. Raise it when the geometry code changes.
 const VERSION: u32 = 1;
-/// The same for vessels, nerves and ducts, which are tessellated from their centre lines.
-const TUBES: u32 = 2;
 
 /// Finished parts by recipe, so a rebuild only repeats what changed. The folder is optional.
 struct Cache(Option<std::path::PathBuf>);
 
 impl Cache {
-    fn path(&self, row: &Row, heart: bool, tube: bool) -> Option<std::path::PathBuf> {
+    fn path(&self, row: &Row, heart: bool, code: &str) -> Option<std::path::PathBuf> {
         use sha2::{Digest, Sha256};
         let mut key = format!("{VERSION}|{}|{}|{}|{heart}", row.id, row.name, row.source);
-        if tube {
-            key.push_str(&format!("|{TUBES}"));
+        key.push_str(code);
+        let f = fineness(row);
+        if f != FINE {
+            key.push_str(&format!("|{},{},{},{}", f.share, f.least, f.most, f.thin));
         }
         let hash: String = Sha256::digest(key)[..10]
             .iter()
@@ -334,13 +386,13 @@ impl Cache {
         Some(self.0.as_ref()?.join(format!("{hash}.json.gz")))
     }
 
-    fn get(&self, row: &Row, heart: bool, tube: bool) -> Option<Ready> {
-        let data = fs::read(self.path(row, heart, tube)?).ok()?;
+    fn get(&self, row: &Row, heart: bool, code: &str) -> Option<Ready> {
+        let data = fs::read(self.path(row, heart, code)?).ok()?;
         serde_json::from_slice(&gunzip(&data).ok()?).ok()
     }
 
-    fn put(&self, row: &Row, heart: bool, tube: bool, ready: &Ready) -> Result<()> {
-        if let Some(path) = self.path(row, heart, tube) {
+    fn put(&self, row: &Row, heart: bool, code: &str, ready: &Ready) -> Result<()> {
+        if let Some(path) = self.path(row, heart, code) {
             let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
             e.write_all(&serde_json::to_vec(ready)?)?;
             fs::write(path, e.finish()?)?;
@@ -407,12 +459,12 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
         let name = r.source.strip_prefix("object ").unwrap_or("");
         let heart =
             hearts.contains(name.split("; ").next().unwrap_or("")) || r.id.starts_with("ZA-5-");
-        let tube = library.is_curve(name.split("; ").next().unwrap_or(""));
-        if let Some(done) = cache.get(r, heart, tube) {
+        let code = library.version(name.split("; ").next().unwrap_or(""));
+        if let Some(done) = cache.get(r, heart, code) {
             return Ok(done);
         }
         let ready = finish(r, library.make(&r.source)?, heart)?;
-        cache.put(r, heart, tube, &ready)?;
+        cache.put(r, heart, code, &ready)?;
         Ok(ready)
     };
     let results: Vec<(&Row, Result<Ready>)> = rows
@@ -513,7 +565,11 @@ fn write_layers(
         .ok_or("sources: base, detail, MR eye, extras")?;
     for m in models.iter_mut() {
         let layer = m["layer"].as_u64().ok_or("no layer")? as usize;
-        let name = layer_name(layer);
+        // Layer 14 of the base source is the skin.
+        let name = match (source, layer) {
+            (0, 14) => "integumentary",
+            _ => layer_name(layer),
+        };
         // Join small regions first, so the file list is stable.
         let mut size: BTreeMap<String, usize> = BTreeMap::new();
         for r in ready.iter().filter(|r| r.part.layer == layer) {

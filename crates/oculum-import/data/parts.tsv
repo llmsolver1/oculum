@@ -249,12 +249,12 @@ ZA-0-246	Vertebra T9	object Vertebra T9
 ZA-0-247	Vertebra T10	object Vertebra T10	
 ZA-0-248	Vertebra T11	object Vertebra T11	
 ZA-0-249	Vertebra T12	object Vertebra T12	
-ZA-1-0	Left aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.l; tag tendon	tendon faces of the muscle
-ZA-1-1	Right aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.r; tag tendon	tendon faces of the muscle
-ZA-1-2	Left articularis genus muscle	retired	not in any open source
-ZA-1-3	Right articularis genus muscle	retired	not in any open source
-ZA-1-4	Left external abdominal oblique muscle	object External abdominal oblique muscle.l; tag muscle	fleshy part
-ZA-1-5	Right external abdominal oblique muscle	object External abdominal oblique muscle.r; tag muscle	fleshy part
+ZA-1-0	Left aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.l; under 0.265 0.043 0 0.0736; all tendon	medial to the line from the ninth costal cartilage to the anterior superior iliac spine
+ZA-1-1	Right aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.r; under -0.265 0.043 0 0.0736; all tendon	medial to the line from the ninth costal cartilage to the anterior superior iliac spine
+ZA-1-2	Left articularis genus muscle	strip Femur.l; 0.093 0.620 0.014; 0.085 0.553 0.018; 0.0022	no source has it: modelled from its textbook course, from the front of the lower femur to the suprapatellar bursa
+ZA-1-3	Right articularis genus muscle	strip Femur.r; -0.093 0.620 0.014; -0.085 0.553 0.018; 0.0022	no source has it: modelled from its textbook course, from the front of the lower femur to the suprapatellar bursa
+ZA-1-4	Left external abdominal oblique muscle	object External abdominal oblique muscle.l; over 0.265 0.043 0 0.0736; above 0.955	fleshy part: lateral to the line from the ninth costal cartilage to the anterior superior iliac spine
+ZA-1-5	Right external abdominal oblique muscle	object External abdominal oblique muscle.r; over -0.265 0.043 0 0.0736; above 0.955	fleshy part: lateral to the line from the ninth costal cartilage to the anterior superior iliac spine
 ZA-1-6	Left internal abdominal oblique muscle	object Internal abdominal oblique muscle.l	
 ZA-1-7	Right internal abdominal oblique muscle	object Internal abdominal oblique muscle.r	
 ZA-1-8	Linea alba	object Linea alba	
@@ -643,8 +643,8 @@ ZA-1-390	Left opponens digiti minimi muscle of hand	object Opponens digiti minim
 ZA-1-391	Right opponens digiti minimi muscle of hand	object Opponens digiti minimi muscle of hand.r	
 ZA-1-392	Left opponens pollicis muscle	object Opponens pollicis muscle.l	
 ZA-1-393	Right opponens pollicis muscle	object Opponens pollicis muscle.r	
-ZA-1-394	Left palmar interossei muscles	object Palmar interossei muscles.l	
-ZA-1-395	Right palmar interossei muscles	object Palmar interossei muscles.r	
+ZA-1-394	Left palmar interossei muscles	bp3d FJ1511M	the original has only one of the three
+ZA-1-395	Right palmar interossei muscles	bp3d FJ1511	the original has only one of the three
 ZA-1-396	Left superficial head of flexor pollicis brevis	object Superficial head of flexor pollicis brevis.l	
 ZA-1-397	Right superficial head of flexor pollicis brevis	object Superficial head of flexor pollicis brevis.r	
 ZA-1-398	Left transverse head of adductor pollicis	object Transverse head of adductor pollicis.l	
@@ -3289,16 +3289,16 @@ ZA-14-713	Origin · Right Plantar aponeurosis	contact Calcaneus.r; Plantar apone
 ZA-14-714	Insertion · Right Plantar aponeurosis	contact Fifth metatarsal bone.r; Plantar aponeurosis.r	no original patch: the bone surface next to the muscle
 ZA-14-715	Origin · Right Flexor retinaculum of ankle	contact Tibia.r; Flexor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
 ZA-14-716	Insertion · Right Flexor retinaculum of ankle	contact Calcaneus.r; Flexor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
-ZA-14-717	Origin · Right Inferior extensor retinaculum of ankle	contact Calcaneus.r; Inferior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
+ZA-14-717	Origin · Right Inferior extensor retinaculum of ankle	retired	no original patch, and the original structure does not reach this bone
 ZA-14-718	Insertion · Right Inferior extensor retinaculum of ankle	contact Tibia.r; Inferior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
 ZA-14-719	Origin · Right Superior extensor retinaculum of ankle	contact Tibia.r; Superior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
 ZA-14-720	Insertion · Right Superior extensor retinaculum of ankle	contact Fibula.r; Superior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
-ZA-14-721	Origin · Right Superior fibular retinaculum	contact Fibula.r; Superior fibular retinaculum.r	no original patch: the bone surface next to the muscle
+ZA-14-721	Origin · Right Superior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
 ZA-14-722	Insertion · Right Superior fibular retinaculum	contact Calcaneus.r; Superior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-723	Origin · Right Inferior fibular retinaculum	contact Calcaneus.r; Inferior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-724	Insertion · Right Inferior fibular retinaculum	contact Calcaneus.r; Inferior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-725	Insertion · Right Inferior fibular retinaculum	contact Calcaneus.r; Inferior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-726	Origin · Right Fibularis longus muscle	contact Tibia.r; Fibularis longus muscle.r	no original patch: the bone surface next to the muscle
+ZA-14-723	Origin · Right Inferior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
+ZA-14-724	Insertion · Right Inferior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
+ZA-14-725	Insertion · Right Inferior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
+ZA-14-726	Origin · Right Fibularis longus muscle	retired	no original patch, and the original structure does not reach this bone
 ZA-14-727	Insertion · Right Fibularis longus muscle	contact First metatarsal bone.r; Fibularis longus muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-728	Insertion · Right Fibularis longus muscle	contact Medial cuneiform bone.r; Fibularis longus muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-729	Origin · Right Tibialis posterior muscle	contact Tibia.r; Tibialis posterior muscle.r	no original patch: the bone surface next to the muscle
@@ -3322,11 +3322,11 @@ ZA-14-746	Insertion · Right Lateral head of flexor hallucis brevis	contact Sesa
 ZA-14-747	Origin · Right Oblique head of adductor hallucis	contact Lateral cuneiform bone.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
 ZA-14-748	Origin · Right Oblique head of adductor hallucis	contact Second metatarsal bone.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
 ZA-14-749	Origin · Right Oblique head of adductor hallucis	contact Third metatarsal bone.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
-ZA-14-750	Insertion · Right Oblique head of adductor hallucis	contact Proximal phalanx of first finger of foot.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
+ZA-14-750	Insertion · Right Oblique head of adductor hallucis	retired	no original patch, and the original structure does not reach this bone
 ZA-14-751	Insertion · Right Extensor hallucis brevis	contact Proximal phalanx of first finger of foot.r; Extensor hallucis brevis.r	no original patch: the bone surface next to the muscle
 ZA-14-752	Origin · Right Extensor digitorum brevis	contact Calcaneus.r; Extensor digitorum brevis.r	no original patch: the bone surface next to the muscle
 ZA-14-753	Origin · Right Flexor digiti minimi of foot	contact Fifth metatarsal bone.r; Flexor digiti minimi of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-754	Origin · Right Opponens digiti minimi muscle of foot	contact Cuboid bone.r; (Opponens digiti minimi muscle of foot).r	no original patch: the bone surface next to the muscle
+ZA-14-754	Origin · Right Opponens digiti minimi muscle of foot	retired	no original patch, and the original structure does not reach this bone
 ZA-14-755	Origin · Right Quadratus plantae muscle	contact Calcaneus.r; Quadratus plantae muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-756	Origin · Right Quadratus plantae muscle	contact Calcaneus.r; Quadratus plantae muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-757	Insertion · Right Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.r; Flexor digitorum brevis.r	no original patch: the bone surface next to the muscle
@@ -3347,16 +3347,16 @@ ZA-14-771	Origin · Left Plantar aponeurosis	contact Calcaneus.l; Plantar aponeu
 ZA-14-772	Insertion · Left Plantar aponeurosis	contact Fifth metatarsal bone.l; Plantar aponeurosis.l	no original patch: the bone surface next to the muscle
 ZA-14-773	Origin · Left Flexor retinaculum of ankle	contact Tibia.l; Flexor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
 ZA-14-774	Insertion · Left Flexor retinaculum of ankle	contact Calcaneus.l; Flexor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
-ZA-14-775	Origin · Left Inferior extensor retinaculum of ankle	contact Calcaneus.l; Inferior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
+ZA-14-775	Origin · Left Inferior extensor retinaculum of ankle	retired	no original patch, and the original structure does not reach this bone
 ZA-14-776	Insertion · Left Inferior extensor retinaculum of ankle	contact Tibia.l; Inferior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
 ZA-14-777	Origin · Left Superior extensor retinaculum of ankle	contact Tibia.l; Superior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
 ZA-14-778	Insertion · Left Superior extensor retinaculum of ankle	contact Fibula.l; Superior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
-ZA-14-779	Origin · Left Superior fibular retinaculum	contact Fibula.l; Superior fibular retinaculum.l	no original patch: the bone surface next to the muscle
+ZA-14-779	Origin · Left Superior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
 ZA-14-780	Insertion · Left Superior fibular retinaculum	contact Calcaneus.l; Superior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-781	Origin · Left Inferior fibular retinaculum	contact Calcaneus.l; Inferior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-782	Insertion · Left Inferior fibular retinaculum	contact Calcaneus.l; Inferior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-783	Insertion · Left Inferior fibular retinaculum	contact Calcaneus.l; Inferior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-784	Origin · Left Fibularis longus muscle	contact Tibia.l; Fibularis longus muscle.l	no original patch: the bone surface next to the muscle
+ZA-14-781	Origin · Left Inferior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
+ZA-14-782	Insertion · Left Inferior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
+ZA-14-783	Insertion · Left Inferior fibular retinaculum	retired	no original patch, and the original structure does not reach this bone
+ZA-14-784	Origin · Left Fibularis longus muscle	retired	no original patch, and the original structure does not reach this bone
 ZA-14-785	Insertion · Left Fibularis longus muscle	contact First metatarsal bone.l; Fibularis longus muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-786	Insertion · Left Fibularis longus muscle	contact Medial cuneiform bone.l; Fibularis longus muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-787	Origin · Left Tibialis posterior muscle	contact Tibia.l; Tibialis posterior muscle.l	no original patch: the bone surface next to the muscle
@@ -3380,11 +3380,11 @@ ZA-14-804	Insertion · Left Lateral head of flexor hallucis brevis	contact Sesam
 ZA-14-805	Origin · Left Oblique head of adductor hallucis	contact Lateral cuneiform bone.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
 ZA-14-806	Origin · Left Oblique head of adductor hallucis	contact Second metatarsal bone.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
 ZA-14-807	Origin · Left Oblique head of adductor hallucis	contact Third metatarsal bone.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
-ZA-14-808	Insertion · Left Oblique head of adductor hallucis	contact Proximal phalanx of first finger of foot.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
+ZA-14-808	Insertion · Left Oblique head of adductor hallucis	retired	no original patch, and the original structure does not reach this bone
 ZA-14-809	Insertion · Left Extensor hallucis brevis	contact Proximal phalanx of first finger of foot.l; Extensor hallucis brevis.l	no original patch: the bone surface next to the muscle
 ZA-14-810	Origin · Left Extensor digitorum brevis	contact Calcaneus.l; Extensor digitorum brevis.l	no original patch: the bone surface next to the muscle
 ZA-14-811	Origin · Left Flexor digiti minimi of foot	contact Fifth metatarsal bone.l; Flexor digiti minimi of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-812	Origin · Left Opponens digiti minimi muscle of foot	contact Cuboid bone.l; (Opponens digiti minimi muscle of foot).l	no original patch: the bone surface next to the muscle
+ZA-14-812	Origin · Left Opponens digiti minimi muscle of foot	retired	no original patch, and the original structure does not reach this bone
 ZA-14-813	Origin · Left Quadratus plantae muscle	contact Calcaneus.l; Quadratus plantae muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-814	Origin · Left Quadratus plantae muscle	contact Calcaneus.l; Quadratus plantae muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-815	Insertion · Left Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.l; Flexor digitorum brevis.l	no original patch: the bone surface next to the muscle
@@ -3401,18 +3401,18 @@ ZA-14-825	Insertion · Left Dorsal interossei muscles of foot	contact Proximal p
 ZA-14-826	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
 ZA-14-827	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of third finger of foot.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
 ZA-14-828	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of fourth finger of foot.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-829	Origin · Right Palmar interossei muscles	contact Second metacarpal bone.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-830	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of second finger of hand.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-831	Origin · Right Palmar interossei muscles	contact Fourth metacarpal bone.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-832	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-833	Origin · Right Palmar interossei muscles	contact Fifth metacarpal bone.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-834	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-835	Origin · Left Palmar interossei muscles	contact Second metacarpal bone.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-836	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of second finger of hand.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-837	Origin · Left Palmar interossei muscles	contact Fourth metacarpal bone.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-838	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-839	Origin · Left Palmar interossei muscles	contact Fifth metacarpal bone.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-840	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
+ZA-14-829	Origin · Right Palmar interossei muscles	contact Second metacarpal bone.r; bp3d FJ1511	no original patch: the bone surface next to the muscle
+ZA-14-830	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of second finger of hand.r; bp3d FJ1511	no original patch: the bone surface next to the muscle
+ZA-14-831	Origin · Right Palmar interossei muscles	contact Fourth metacarpal bone.r; bp3d FJ1511	no original patch: the bone surface next to the muscle
+ZA-14-832	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.r; bp3d FJ1511	no original patch: the bone surface next to the muscle
+ZA-14-833	Origin · Right Palmar interossei muscles	contact Fifth metacarpal bone.r; bp3d FJ1511	no original patch: the bone surface next to the muscle
+ZA-14-834	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.r; bp3d FJ1511	no original patch: the bone surface next to the muscle
+ZA-14-835	Origin · Left Palmar interossei muscles	contact Second metacarpal bone.l; bp3d FJ1511M	no original patch: the bone surface next to the muscle
+ZA-14-836	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of second finger of hand.l; bp3d FJ1511M	no original patch: the bone surface next to the muscle
+ZA-14-837	Origin · Left Palmar interossei muscles	contact Fourth metacarpal bone.l; bp3d FJ1511M	no original patch: the bone surface next to the muscle
+ZA-14-838	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.l; bp3d FJ1511M	no original patch: the bone surface next to the muscle
+ZA-14-839	Origin · Left Palmar interossei muscles	contact Fifth metacarpal bone.l; bp3d FJ1511M	no original patch: the bone surface next to the muscle
+ZA-14-840	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.l; bp3d FJ1511M	no original patch: the bone surface next to the muscle
 ZA-15-0	Left communicating branch of median nerve with ulnar nerve	object (Communicating branch of median nerve with ulnar nerve).l	
 ZA-15-1	Right communicating branch of median nerve with ulnar nerve	object (Communicating branch of median nerve with ulnar nerve).r	
 ZA-15-2	Left abducens nerve (VI)	object Abducens nerve (VI).l	

@@ -290,7 +290,8 @@ impl Tri {
     }
 
     /// How far flat triangles stay from the smooth surface they stand for: the 90th percentile
-    /// of (edge length * dihedral angle / 8), leaving out real creases.
+    /// of (width across the edge * dihedral angle / 8), leaving out real creases. The width, not
+    /// the length: a long edge along a thin tube is no reason to subdivide.
     pub fn facet_error(&self, crease: f64) -> f64 {
         let mut d: Vec<f64> = self
             .edges()
@@ -299,8 +300,9 @@ impl Tri {
             .filter_map(|(e, f)| {
                 let n = |i: u32| unit(area_normal(self.corners(self.tris[i as usize])));
                 let a = dot(n(f[0]), n(f[1])).clamp(-1.0, 1.0).acos();
-                let l = dist(self.pos[e.0 as usize], self.pos[e.1 as usize]);
-                (a < crease).then_some(l * a / 8.0)
+                let area = |i: u32| len(area_normal(self.corners(self.tris[i as usize])));
+                let l = dist(self.pos[e.0 as usize], self.pos[e.1 as usize]).max(1e-12);
+                (a < crease).then_some((area(f[0]) + area(f[1])) / l * a / 8.0)
             })
             .collect();
         if d.is_empty() {
@@ -667,10 +669,13 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
                 let before = (0..3)
                     .map(|k| dist(old[k], old[(k + 1) % 3]))
                     .fold(0.0, f64::max);
-                // Needle: height below 1/25 of the longest side, unless it was one already.
+                // Needle: height below 1/25 of the longest side. Along a thin tube they are right,
+                // so one may get up to twice as long at a time.
                 let thin = |n: V3, l: f64| 2.0 * len(n) / (l * l).max(1e-300);
                 let needle = thin(n1, longest);
-                dot(unit(n0), unit(n1)) < 0.5 || (needle < 0.04 && needle < thin(n0, before))
+                dot(unit(n0), unit(n1)) < 0.5
+                    || needle < 0.008
+                    || (needle < 0.04 && needle < 0.5 * thin(n0, before))
             })
         });
         if bad {

@@ -98,24 +98,6 @@ fn spread(t: &Tri, fan: &[Vec<u32>], tree: &Bvh, seeds: &[V3]) -> Vec<f64> {
     d
 }
 
-/// Even out the distances over about a centimetre. All areas get the same treatment, so they
-/// still fit together.
-fn smooth(t: &Tri, fan: &[Vec<u32>], d: &mut Vec<f64>) {
-    for _ in 0..12 {
-        let next = (0..d.len())
-            .map(|v| {
-                let (mut s, mut n) = (0.0, 0.0);
-                for w in fan[v].iter().flat_map(|f| t.tris[*f as usize]) {
-                    s += d[w as usize];
-                    n += 1.0;
-                }
-                if n > 0.0 { s / n } else { d[v] }
-            })
-            .collect();
-        *d = next;
-    }
-}
-
 /// The outside of the skin. The source is a shell whose inner surface joins the outer one at the
 /// mouth and the eyelids, so only a line of sight tells them apart.
 fn outside(skin: &Tri) -> Tri {
@@ -222,7 +204,9 @@ fn seeds(line: &str, sign: f64, skin: &Bvh, bound: &Bounds) -> Result<Vec<V3>> {
 
 impl Maps {
     pub fn new(skin: &Tri) -> Result<Self> {
-        let outer = outside(skin);
+        let mut outer = outside(skin);
+        // Triangles on the back are up to a centimetre wide, bands only two or three.
+        outer.refine(1, std::f64::consts::PI);
         let halves = [half(&outer, 1.0), half(&outer, -1.0)];
         let mut far = HashMap::new();
         for (h, t) in halves.iter().enumerate() {
@@ -236,9 +220,7 @@ impl Maps {
             for line in SEEDS.lines().filter(|l| !l.starts_with('#')) {
                 let (name, chains) = line.split_once('\t').ok_or("bad seed line")?;
                 let s = seeds(chains, sign, &tree, &bound)?;
-                let mut d = spread(t, &fan, &tree, &s);
-                smooth(t, &fan, &mut d);
-                far.insert((h, name.to_string()), d);
+                far.insert((h, name.to_string()), spread(t, &fan, &tree, &s));
             }
         }
         Ok(Self { halves, far })

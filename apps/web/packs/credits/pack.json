@@ -42,19 +42,18 @@
         "../../anatomy/detail/sources.json"
       ],
       "spdx": "CC-BY-SA-4.0",
-      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; Easy Anat; BodyParts3D, Kousaku Okubo; Cranial Nerves and Foramina, University of Dundee · CAHID",
-      "source": "https://www.z-anatomy.com/"
+      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; BodyParts3D, The Database Center for Life Science, Kousaku Okubo; Brain for Blender, Anderson M. Winkler; Cranial Nerves and Foramina, University of Dundee · CAHID",
+      "source": "https://github.com/Z-Anatomy/Models-of-human-anatomy"
     },
     {
       "files": [
         "../../anatomy/extras/README.md",
         "../../anatomy/extras/catalog.json",
-        "../../anatomy/extras/*.mesh",
-        "../../anatomy/extras/sources.json"
+        "../../anatomy/extras/*.mesh"
       ],
       "spdx": "CC-BY-SA-4.0",
-      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; Easy Anat; BodyParts3D, Kousaku Okubo; Cranial Nerves and Foramina, University of Dundee · CAHID",
-      "source": "https://github.com/Z-Anatomy/Models-of-human-anatomy"
+      "attribution": "BodyParts3D, The Database Center for Life Science, Kousaku Okubo; HuBMAP Human Reference Atlas, Visible Human Female v1.1, Kristen Browne and others; Z-Anatomy, Gauthier Kervyn and contributors",
+      "source": "https://github.com/llmsolver1/oculum/blob/main/apps/web/anatomy/extras/README.md"
     },
     {
       "files": [
@@ -91,7 +90,7 @@
         "../../anatomy/voxels/*.vox"
       ],
       "spdx": "CC-BY-SA-4.0",
-      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; BodyParts3D, Kousaku Okubo; Cranial Nerves and Foramina, University of Dundee · CAHID; Easy Anat"
+      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; BodyParts3D, Kousaku Okubo; Brain for Blender, Anderson M. Winkler; Cranial Nerves and Foramina, University of Dundee · CAHID"
     },
     {
       "files": [
