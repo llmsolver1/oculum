@@ -1,5 +1,6 @@
 //! Builds the mesh scenes. `cargo run -p oculum-bake -- help`
 mod cache;
+mod emit;
 mod field;
 mod image;
 mod import;
@@ -192,11 +193,85 @@ fn implants(scan: &str, body: &str, out: &str) {
     println!("closest metal to polyethylene {close:.2} mm; {deep} points deeper than 0.3 mm");
 }
 
+/// Materials of the scene: presets plus a few of its own.
+fn materials() -> Vec<oculum_scene::Material> {
+    use oculum_scene::presets;
+    let like = |key: &str, from: &str, albedo: [f32; 3]| oculum_scene::Material { key: key.into(), albedo, ..presets::material(from).unwrap() };
+    let mut all = presets::all();
+    all.push(like("scar", "skin", [0.60, 0.22, 0.17]));
+    all.push(like("ink", "instrument-black", [0.09, 0.03, 0.16]));
+    all.push(like("trial-plastic", "glove-blue", [0.03, 0.17, 0.33]));
+    all.push(like("tracker-ball", "instrument-black", [0.62, 0.63, 0.64]));
+    all
+}
+
+/// Builds the scene file and its script. With `only`, just the parts whose key contains it.
+fn bake(scan: &str, body: &str, out: &str, only: Option<&str>) {
+    use rayon::prelude::*;
+    let start = std::time::Instant::now();
+    let k = knee::parts::Knee::build(scan, body);
+    let author = knee::steps::Author::new(&k);
+    let mut scene = oculum_scene::Scene::new("knee-replacement");
+    scene.materials = materials();
+    scene.joints = author.joints();
+    let recipes: Vec<_> = k.recipes(body).into_iter().filter(|r| only.is_none_or(|o| r.key.contains(o))).collect();
+    let names: Vec<String> = scene.materials.iter().map(|m| m.key.clone()).collect();
+    let index = |m: &str| names.iter().position(|n| n == m).unwrap_or_else(|| panic!("material {m}")) as u16;
+    // Parts are meshed on their own, then joined in recipe order.
+    let made: Vec<oculum_scene::Scene> = recipes.par_iter().map(|r| {
+        let mut one = oculum_scene::Scene::new("part");
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| emit::emit(&mut one, r, &index)));
+        if ok.is_err() {
+            println!("FAILED: {}", r.key);
+            one = oculum_scene::Scene::new("part");
+        }
+        one
+    }).collect();
+    for one in &made {
+        for p in &one.parts {
+            let v: Vec<_> = (0..p.vertices).map(|i| one.vertex(p, i)).collect();
+            let i = &one.indices[p.first_index as usize..(p.first_index + p.indices) as usize];
+            scene.push(&p.key, p.material, &p.source, &v, i);
+        }
+    }
+    scene.points = vec![("knee".into(), k.plan.knee), ("hip".into(), k.plan.hip), ("ankle".into(), k.plan.ankle), ("flexion-medial".into(), k.plan.flexion[0]), ("flexion-lateral".into(), k.plan.flexion[1])];
+    let bytes = scene.write();
+    let check = oculum_scene::Scene::read(&bytes).expect("the written scene reads back");
+    fs::create_dir_all(out).unwrap();
+    fs::write(format!("{out}/knee.osc"), &bytes).unwrap();
+    let mut zip = flate2::write::GzEncoder::new(vec![], flate2::Compression::best());
+    std::io::Write::write_all(&mut zip, &bytes).unwrap();
+    let zip = zip.finish().unwrap();
+    fs::write(format!("{out}/knee.osc.gz"), &zip).unwrap();
+    let script = author.script();
+    if only.is_none() {
+        for p in script.problems(&check) {
+            println!("script: {p}");
+        }
+    }
+    fs::write(format!("{out}/guide.json"), serde_json::to_string(&script).unwrap()).unwrap();
+    let mut big: Vec<_> = scene.parts.iter().map(|p| (p.indices / 3, p.key.as_str())).collect();
+    big.sort_unstable_by(|a, b| b.cmp(a));
+    println!("{} parts, {} triangles, {:.1} MB, {:.1} MB packed, {:.0} s", scene.parts.len(), scene.indices.len() / 3, bytes.len() as f32 / 1e6, zip.len() as f32 / 1e6, start.elapsed().as_secs_f32());
+    println!("largest: {:?}", &big[..big.len().min(14)]);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["slices", dir, out] => slices(dir, out),
         ["implants", scan, body, out] => implants(scan, body, out),
+        ["bake", scan, body, out] => bake(scan, body, out, None),
+        ["bake", scan, body, out, only] => bake(scan, body, out, Some(only)),
+        ["script", scan, body, out] => {
+            let k = knee::parts::Knee::build(scan, body);
+            let script = knee::steps::Author::new(&k).script();
+            let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
+            for p in script.problems(&scene) {
+                println!("script: {p}");
+            }
+            fs::write(format!("{out}/guide.json"), serde_json::to_string(&script).unwrap()).unwrap();
+        }
         ["plan", scan, body] => plan(scan, body),
         ["zoom", scan, out, ref cuts @ ..] => zoom(scan, out, cuts),
         ["look", scan, body, out] => look(scan, body, out),

@@ -5,5 +5,7 @@ pub mod bones;
 pub mod implants;
 pub mod plan;
 pub mod rig;
+pub mod parts;
+pub mod steps;
 pub mod tissue;
 pub mod tools;
