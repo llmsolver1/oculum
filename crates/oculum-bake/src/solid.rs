@@ -176,9 +176,10 @@ impl Solid {
     pub fn moved(self, by: V3) -> Solid {
         self.placed(Rigid { q: Quat::ID, p: by })
     }
-    pub fn within(mut self, b: Bounds) -> Solid {
-        self.b = self.b.clip(b);
-        self
+    /// Cuts to a box, leaving closed ends.
+    pub fn within(self, b: Bounds) -> Solid {
+        let (c, s) = ((b.min + b.max) * 0.5, (b.max - b.min) * 0.5);
+        self.and(&Solid::block(s, 0.).moved(c))
     }
     /// Samples the solid once so later evaluations are cheap.
     pub fn baked(self, h: f32) -> Solid {

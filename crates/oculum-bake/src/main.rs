@@ -135,10 +135,69 @@ fn look(scan: &str, body: &str, out: &str) {
     view::sheet(&pics, 4).save(out);
 }
 
+/// Prints the measurements of the plan.
+fn plan(scan: &str, body: &str) {
+    let a = knee::atlas::Atlas::open(scan);
+    let b = knee::bones::Bones::build(&a, body);
+    let t = knee::tissue::Tissue::build(&a, &b);
+    let p = knee::plan::Plan::new(&b, &t, body);
+    for (k, v) in &p.notes {
+        println!("{k:40} {v:7.1}");
+    }
+    println!("hip {:?} knee {:?} ankle {:?}", p.hip, p.knee, p.ankle);
+    println!("femur frame {:?}\ntibia frame {:?}\npatella frame {:?}", p.femur, p.tibia, p.patella);
+    println!("flexion {:?}\nepicondyles {:?}", p.flexion, p.epicondyles);
+}
+
+/// Implants alone and seated on the cut bones.
+fn implants(scan: &str, body: &str, out: &str) {
+    use oculum_scene::math::Rigid;
+    let a = knee::atlas::Atlas::open(scan);
+    let b = knee::bones::Bones::build(&a, body);
+    let t = knee::tissue::Tissue::build(&a, &b);
+    let p = knee::plan::Plan::new(&b, &t, body);
+    let i = knee::implants::Implants::build(&p, &b.tibia);
+    let femur = [p.distal_femur, p.anterior_femur, p.posterior_femur, p.anterior_chamfer, p.posterior_chamfer].into_iter().fold(b.femur.clone(), solid::Solid::cut).minus(&i.box_cut).within(field::Bounds::new(v3(-90., -60., -90.), v3(90., 80., 90.)));
+    let tibia = b.tibia.clone().cut(p.tibial).minus(&i.keel_hole).within(field::Bounds::new(v3(-90., -90., -90.), v3(90., 0., 90.)));
+    let patella = b.patella.clone().cut(p.patellar).minus(&i.peg_holes);
+    let (steel, poly, cement, bone) = ([0.62, 0.64, 0.68], [0.9, 0.9, 0.88], [0.55, 0.6, 0.5], [0.78, 0.66, 0.48]);
+    let mesh = |s: &solid::Solid| { let m = s.mesh(0.42, 0.02); println!("{:6} triangles, open {}, {:.1} cm3", m.f.len(), m.open_edges(), m.volume() / 1000.); m };
+    let f = [(mesh(&femur), bone), (mesh(&i.femoral), steel), (mesh(&i.cement_femur), cement)];
+    let l = [(mesh(&tibia), bone), (mesh(&i.tray), steel), (mesh(&i.insert), poly), (mesh(&i.cement_tibia), cement), (mesh(&b.fibula), bone)];
+    let k = [(mesh(&patella), bone), (mesh(&i.button), poly), (mesh(&i.cement_patella), cement)];
+    let show = |set: &[&(surface::Mesh, [f32; 3])], d: V3, at: V3, mm: f32| {
+        let items: Vec<_> = set.iter().map(|(m, c)| view::Item::new(m, *c)).collect();
+        view::picture(&items, d, if d.y.abs() > 0.9 { V3::Z } else { V3::Y }, at, mm, 460, 460)
+    };
+    // The leg brought to full extension under the femoral component.
+    let seat = Rigid { p: p.femur.world(v3(0., -i.gap, i.contact_z[0] - i.contact_z[1])), ..p.femur.rigid() }.then_inner(p.tibia.rigid().inverse());
+    let moved: Vec<(surface::Mesh, [f32; 3])> = l.iter().map(|(m, c)| (surface::Mesh { v: m.v.iter().map(|&v| seat.apply(v)).collect(), f: m.f.clone() }, *c)).collect();
+    let (fo, to) = (p.femur.o, p.tibia.o);
+    let all: Vec<_> = f.iter().chain(&moved).collect();
+    let pics = vec![
+        show(&[&f[1]], v3(0.35, -0.25, 1.), fo, 90.), show(&[&f[1]], v3(0.5, 0.5, -1.), fo, 90.), show(&[&f[0]], v3(0.4, -0.7, 0.7), fo, 100.), show(&[&f[0], &f[1], &f[2]], V3::X, fo, 100.),
+        show(&[&l[1]], v3(0.5, 0.6, 0.8), to, 100.), show(&[&l[2]], v3(0.4, 0.8, 0.7), to, 100.), show(&[&l[0], &l[1]], V3::Y, to, 100.), show(&[&k[0], &k[1], &k[2]], v3(0.9, 0.3, -0.3), p.patella.o, 60.),
+        show(&all, V3::Z, fo, 150.), show(&all, V3::X, fo, 150.), show(&all, v3(-0.7, 0.2, 0.7), fo, 150.), show(&all, -V3::Z, fo, 150.),
+    ];
+    view::sheet(&pics, 4).save(out);
+    // Clearance between metal and polyethylene in extension, sampled on the insert.
+    let mut close = f32::MAX;
+    let mut deep = 0;
+    for v in &moved[2].0.v {
+        let d = i.femoral.at(*v);
+        close = close.min(d);
+        if d < -0.3 { deep += 1; if deep % 40 == 1 { println!("  overlap {d:.2} at femoral {:?}", p.femur.local(*v)); } }
+    }
+    println!("cuts at z {:.1} and {:.1}; bone around the keel {:.1} mm", p.anterior, p.posterior, i.keel_cover);
+    println!("closest metal to polyethylene {close:.2} mm; {deep} points deeper than 0.3 mm");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["slices", dir, out] => slices(dir, out),
+        ["implants", scan, body, out] => implants(scan, body, out),
+        ["plan", scan, body] => plan(scan, body),
         ["zoom", scan, out, ref cuts @ ..] => zoom(scan, out, cuts),
         ["look", scan, body, out] => look(scan, body, out),
         _ => println!("slices <atlas dir> <out.png>"),
