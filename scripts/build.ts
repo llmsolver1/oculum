@@ -175,13 +175,13 @@ const page = await Bun.file(join(web, 'index.html')).text();
 const worker = await Bun.file(join(web, 'sw.js')).text();
 const build = createHash('sha256').update(JSON.stringify([files, page, worker, place])).digest('hex').slice(0, 16);
 const [left, top, width, height] = place;
-const preload = (await modules(stage)).map(m => `<link rel="modulepreload" href="b/${build}/${m}">`).join('\n  ');
 const html = page
   .replaceAll('__BUILD_ID__', build)
-  .replace('<!-- modules -->', () => preload)
+  .replaceAll('__MODULES__', (await modules(stage)).join(' '))
   .replaceAll('__SURVEY__', `anatomy/survey-home.mesh?v=${encodeURIComponent(files['anatomy/survey-home.mesh'][0])}`)
   .replaceAll('__POSTER_LEFT__', String(left)).replaceAll('__POSTER_TOP__', String(top))
   .replaceAll('__POSTER_WIDTH__', String(width)).replaceAll('__POSTER_HEIGHT__', String(height))
+  .replaceAll('__SURVEY_BYTES__', String(files['anatomy/survey-home.mesh'][1]))
   .replaceAll('__WASM_BYTES__', String(files['app_bg.wasm'][1]))
   .replaceAll('__WASM_BR_BYTES__', String(files['app_bg.wasm.br']?.[1] ?? 0));
 if (/__[A-Z_]+__/.test(html)) throw new Error(`Unfilled mark in index.html: ${/__[A-Z_]+__/.exec(html)![0]}`);

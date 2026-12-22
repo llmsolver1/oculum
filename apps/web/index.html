@@ -9,8 +9,10 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%2305070a'/%3E%3Cg fill='none' stroke='%23fff9f0' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2.4 12.6C5.5 7.3 9 5.5 12 5.5s6.5 1.8 9.6 7.1'/%3E%3Cpath d='M4.2 13.9c2.6 3.1 5.2 4.6 7.8 4.6s5.2-1.5 7.8-4.6'/%3E%3Ccircle cx='12' cy='12.1' r='3.9'/%3E%3C/g%3E%3Ccircle cx='12' cy='12.1' r='1.7' fill='%23edb694'/%3E%3C/svg%3E" />
   <script>
     window.__oculumStart = performance.now();
-    // Start the downloads of the first view before the rest of the page is read. The program is
-    // compiled while it arrives. Browsers that can unpack Brotli get the smaller copy.
+    // Start the downloads of the first view before the rest of the page is read. The survey has the
+    // line to itself, so the body can be turned soon; the program is asked for just before the
+    // survey ends and is compiled while it arrives. Browsers that can unpack Brotli get the
+    // smaller copy.
     window.__oculumBoot = (() => {
       const get = (url, options) => fetch(url, { priority: 'high', ...options })
         .then(r => r.ok ? r : Promise.reject(Object.assign(new Error('HTTP ' + r.status + ' for ' + url), { status: r.status })));
@@ -21,17 +23,37 @@
       const count = () => new TransformStream({ transform(chunk, out) { boot.received += chunk.byteLength; out.enqueue(chunk); } });
       const compile = stream => WebAssembly.compileStreaming(new Response(stream, { headers: { 'Content-Type': 'application/wasm' } }));
       boot.program = 'app_bg.wasm' + (small ? '.br' : '');
-      boot.survey = get('__SURVEY__').then(r => r.arrayBuffer());
-      boot.module = get('b/__BUILD_ID__/' + boot.program).then(r => {
+      let next;
+      boot.free = new Promise(resolve => { next = resolve; });
+      // All scripts of the program at once, not one after the other as they name each other.
+      boot.free.then(() => {
+        for (const name of '__MODULES__'.split(' ')) {
+          const link = document.createElement('link');
+          link.rel = 'modulepreload';
+          link.href = 'b/__BUILD_ID__/' + name;
+          document.head.append(link);
+        }
+      });
+      boot.survey = get('__SURVEY__').then(async r => {
+        const bytes = new Uint8Array(Number('__SURVEY_BYTES__')), reader = r.body.getReader();
+        for (let at = 0;;) {
+          const { value, done } = await reader.read();
+          if (done) { if (at !== bytes.length) throw new Error('Survey cut short'); return bytes.buffer; }
+          bytes.set(value, at);
+          at += value.length;
+          if (bytes.length - at < 100000) next();
+        }
+      });
+      boot.survey.catch(() => {}).then(next);
+      boot.module = boot.free.then(() => get('b/__BUILD_ID__/' + boot.program)).then(r => {
         const counted = r.body.pipeThrough(count());
         return compile(small ? counted.pipeThrough(small) : counted);
       });
       boot.plain = () => { boot.received = 0; boot.total = Number('__WASM_BYTES__'); return get('b/__BUILD_ID__/app_bg.wasm', { cache: 'reload' }).then(r => compile(r.body.pipeThrough(count()))); };
-      boot.module.catch(() => {}); boot.survey.catch(() => {});
+      boot.module.catch(() => {});
       return boot;
     })();
   </script>
-  <!-- modules -->
   <style>
     :root { --stage:#05070a; --ink:#fff9f0; --soft:#ded5cb; --muted:#bdb2a8; --peach:#edb694; --ivory:#f2c2a4; --dim:rgba(255,239,216,.16); }
     * { box-sizing: border-box; }
@@ -150,7 +172,8 @@
       const context = canvas.getContext('2d');
       host.attachShadow({ mode: 'closed' }).append(canvas);
       const worker = new Worker('b/__BUILD_ID__/first.js');
-      let active = true, busy = false, wanted = null, drag = null, byApp = false;
+      // Busy until the worker has the survey: a request before that, from a resize, waits.
+      let active = true, busy = true, wanted = null, drag = null, byApp = false;
       const send = () => {
         if (!active || busy || !wanted) return;
         busy = true;
@@ -214,7 +237,7 @@
       };
       window.addEventListener('resize', home);
       const sha = new URL('__SURVEY__', location.href).searchParams.get('v');
-      start.survey.then(bytes => { worker.postMessage({ bytes, sha }, [bytes]); home(); }).catch(first.stop);
+      start.survey.then(bytes => { worker.postMessage({ bytes, sha }, [bytes]); busy = false; home(); }).catch(first.stop);
     }
     try { preview(); } catch { first.draw = null; first.stop ??= () => {}; first.give(null); }
     const setProgress = (p, label, stepName) => {
@@ -333,7 +356,7 @@
       let mod, module;
       try {
         [mod, module] = await Promise.all([
-          import('./b/__BUILD_ID__/app.js').catch(async () => { await sleep(400); return import('./b/__BUILD_ID__/app.js?r=1'); }),
+          start.free.then(() => import('./b/__BUILD_ID__/app.js')).catch(async () => { await sleep(400); return import('./b/__BUILD_ID__/app.js?r=1'); }),
           start.module.catch(async () => { await sleep(400); return start.plain(); }),
         ]);
       } catch (error) {

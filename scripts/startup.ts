@@ -1,21 +1,24 @@
 #!/usr/bin/env bun
 // Opens a built site as a first visit and measures what a reader waits for.
-//   bun scripts/startup.ts DIR [--net 4g,slow4g] [--screen desktop,phone] [--gpu fast,real] [--runs 3]
+//   bun scripts/startup.ts DIR [--net 4g,slow4g] [--screen desktop,phone] [--gpu none,fast,real] [--runs 3]
 //   bun scripts/startup.ts DIR --smoke     check that the site starts and reacts, for CI
 //
 // first picture  a body is on the screen, taken from recorded screen images, not from the DOM
 // turn           dragging changes the picture
 // press          pressing a button of the app has an effect
 // body           the first frame of the GPU renderer ("fast" answers its jobs after 30 ms)
+// Chrome's software GPU slows the whole page. "none" runs without it: the app cannot start, but
+// picture and turn come from the CPU preview and are measured undisturbed.
 import { parseArgs } from 'node:util';
 import { fastGpu, launch } from './browser.ts';
-import { type NETS, serve } from './pages.ts';
+import { type NETS, prepare, serve } from './pages.ts';
 
 const { values: opt, positionals: [dir] } = parseArgs({ allowPositionals: true, options: {
   net: { type: 'string', default: '4g' }, screen: { type: 'string', default: 'desktop,phone' }, gpu: { type: 'string', default: 'fast' },
   runs: { type: 'string', default: '3' }, port: { type: 'string', default: '5481' }, smoke: { type: 'boolean', default: false }, json: { type: 'string' },
 } });
 if (!dir) { console.error('usage: bun scripts/startup.ts DIR [--net 4g,slow4g,none] [--screen desktop,phone] [--gpu fast,real] [--runs 3] [--smoke]'); process.exit(2); }
+await prepare(dir);
 const SCREENS: Record<string, any> = {
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
@@ -57,7 +60,7 @@ const coloured = (judge: any, jpeg: string): Promise<number> => judge.evaluate(a
 async function visit(net: keyof typeof NETS, screen: string, gpu: string, act: 'turn' | 'press'): Promise<Result> {
   const port = Number(opt.port);
   const server = serve(dir, port, net);
-  const browser = await launch();
+  const browser = await launch(gpu !== 'none');
   const context = await browser.newContext(SCREENS[screen]);
   const frames: { at: number; data: string }[] = [];
   let began = 0;
@@ -88,13 +91,14 @@ async function visit(net: keyof typeof NETS, screen: string, gpu: string, act: '
     const { width, height } = SCREENS[screen].viewport;
     const centre = [width * .5, height * .5];
     if (act === 'turn') { await page.mouse.move(centre[0], centre[1]); }
-    let step = 0;
+    let step = 0, seen = '';
     let button: { x: number; y: number; width: number; height: number } | null = null;
     while (since() < LIMITS[net]) {
       const state = await within(5000, page.evaluate(() => {
         const w = window as any;
         return { frames: w.__oculumFirst?.frames ?? 0, app: w.__oculum?.frames > 0, body: w.__oculum?.firstBodyMs ?? 0, sheet: w.__oculum?.ui?.sheet ?? 0 };
       }));
+      if (process.env.VERBOSE && JSON.stringify(state) !== seen) note(`${since()} ${seen = JSON.stringify(state)} step ${step}`);
       if (state) {
         if (state.body && !result.body) { result.body = since(); result.bytes.body = await count(); }
         if (act === 'turn' && !result.turn) {
@@ -114,6 +118,7 @@ async function visit(net: keyof typeof NETS, screen: string, gpu: string, act: '
             if (button) await within(3000, page.mouse.click(button.x + button.width / 2, button.y + button.height / 2));
           }
         }
+        if (gpu === 'none' && result.turn) break;
         if (result.body && (act === 'turn' ? result.turn || state.frames === 0 : result.press)) break;
       }
       await Bun.sleep(60);
@@ -155,7 +160,10 @@ if (opt.smoke) {
 const table: Record<string, unknown>[] = [];
 for (const net of opt.net!.split(',') as (keyof typeof NETS)[]) for (const screen of opt.screen!.split(',')) for (const gpu of opt.gpu!.split(',')) {
   const turns: Result[] = [], presses: Result[] = [];
-  for (let i = 0; i < Number(opt.runs); i++) { turns.push(await visit(net, screen, gpu, 'turn')); presses.push(await visit(net, screen, gpu, 'press')); }
+  for (let i = 0; i < Number(opt.runs); i++) {
+    turns.push(await visit(net, screen, gpu, 'turn'));
+    if (gpu !== 'none') presses.push(await visit(net, screen, gpu, 'press'));
+  }
   const all = [...turns, ...presses];
   const row = {
     net, screen, gpu, picture: middle(all.map(r => r.picture)), turn: middle(turns.map(r => r.turn)), press: middle(presses.map(r => r.press)),
