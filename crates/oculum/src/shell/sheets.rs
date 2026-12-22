@@ -311,7 +311,7 @@ fn search_sheet(s: &AppState, w: f32, h: f32) -> El {
         .radius(20.0)
         .clip_rounded(20.0)
         .fill(Color::srgb(0x191b20).alpha(0.985))
-        .backdrop_blur(28.0)
+        .backdrop_blur(crate::body::quality::blur(28.0))
         .border(1.0, Color::srgb(0xf2e8da).alpha(0.085))
         .shadow(6.0, 32.0, Color::srgb(0x000000).alpha(0.50))
         .padding(16.0)
@@ -574,7 +574,7 @@ fn help_sheet(s: &AppState, w: f32, h: f32) -> El {
             .radius(19.0)
             .clip_rounded(19.0)
             .fill(Color::srgb(0x1d1e24).alpha(0.94))
-            .backdrop_blur(32.0)
+            .backdrop_blur(crate::body::quality::blur(32.0))
             .border(1.0, Color::srgb(0xffffff).alpha(0.10))
             .shadow(4.0, 28.0, Color::srgb(0x000000).alpha(0.40))
             .child(scrolling("help-scroll".to_string(), body));
@@ -665,7 +665,7 @@ fn body_layers_sheet(s: &AppState, w: f32, h: f32) -> El {
             .radius(20.0)
             .clip_rounded(20.0)
             .fill(Color::srgb(0x1b1c21).alpha(0.96))
-            .backdrop_blur(28.0)
+            .backdrop_blur(crate::body::quality::blur(28.0))
             .border(1.0, rim_border())
             .shadow(4.0, 26.0, Color::srgb(0x000000).alpha(0.45));
         el()

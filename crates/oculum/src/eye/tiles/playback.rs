@@ -50,7 +50,7 @@ pub(super) fn poll(active: bool, tx: &mut Tx) -> bool {
 
 pub(crate) fn surface(
     chapter: usize,
-    mut params: [f32; 36],
+    mut params: [f32; PARAMS],
     cells: bool,
     playing: bool,
     w: f32,

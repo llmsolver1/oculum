@@ -9,6 +9,9 @@ pub struct Solid {
     pub bounds: Bounds,
 }
 
+/// Lines close together: one may run along an edge or through a hole.
+const NEAR: [[f64; 2]; 3] = [[0.0, 0.0], [3e-5, 1e-5], [-1e-5, 3e-5]];
+
 impl Solid {
     pub fn new(t: &Tri) -> Self {
         Self {
@@ -25,14 +28,31 @@ impl Solid {
     }
 
     pub fn contains(&self, p: V3) -> bool {
-        (0..3).all(|k| p[k] >= self.bounds.lo[k] && p[k] <= self.bounds.hi[k])
-            && self
-                .crossings(p[0], p[2])
-                .iter()
-                .filter(|y| **y > p[1])
-                .count()
-                % 2
-                == 1
+        if !(0..3).all(|k| p[k] >= self.bounds.lo[k] && p[k] <= self.bounds.hi[k]) {
+            return false;
+        }
+        // A line through a hole in the surface crosses it an odd number of times: try another.
+        for [x, z] in NEAR {
+            let c = self.crossings(p[0] + x, p[2] + z);
+            if c.len().is_multiple_of(2) {
+                return c.iter().filter(|y| **y > p[1]).count() % 2 == 1;
+            }
+        }
+        self.behind(p)
+    }
+
+    /// Whether the nearest triangle faces away from the point.
+    fn behind(&self, p: V3) -> bool {
+        self.tree.closest(p, f64::INFINITY).is_some_and(|h| {
+            let [a, b, c] = self.tris[h.triangle as usize];
+            dot(cross(sub(b, a), sub(c, a)), sub(p, h.point)) < 0.0
+        })
+    }
+
+    /// Distance to the surface, positive inside.
+    pub fn depth(&self, p: V3) -> f64 {
+        let d = self.distance(p);
+        if self.contains(p) { d } else { -d }
     }
 
     /// Heights where the vertical line through (x, z) crosses the surface. A point is inside
@@ -94,12 +114,20 @@ pub fn surface(
             let mut slice = vec![0.0; n[0] * n[1]];
             for i in 0..n[0] {
                 let p = at(i, 0, k);
-                let cross: Vec<Vec<f64>> = solids.iter().map(|s| s.crossings(p[0], p[2])).collect();
+                let cross: Vec<[Vec<f64>; 3]> = solids
+                    .iter()
+                    .map(|s| NEAR.map(|[x, z]| s.crossings(p[0] + x, p[2] + z)))
+                    .collect();
                 for j in 0..n[1] {
                     let p = at(i, j, k);
                     let inside: Vec<bool> = cross
                         .iter()
-                        .map(|c| (c.len() - c.partition_point(|y| *y < p[1])) % 2 == 1)
+                        .map(|c| {
+                            let odd = |c: &&Vec<f64>| {
+                                (c.len() - c.partition_point(|y| *y < p[1])) % 2 == 1
+                            };
+                            c.iter().filter(odd).count() >= 2
+                        })
                         .collect();
                     slice[j * n[0] + i] = f(p, &inside);
                 }
@@ -107,6 +135,13 @@ pub fn surface(
             slice
         })
         .collect();
+    nets(&value, n, |p| std::array::from_fn(|k| lo[k] + p[k] * cell))
+}
+
+/// The surface between positive and other values on a grid, x fastest. `place` turns grid
+/// coordinates into positions.
+pub fn nets(value: &[f64], n: [usize; 3], place: impl Fn(V3) -> V3) -> Tri {
+    let at = |i: usize, j: usize, k: usize| place([i as f64, j as f64, k as f64]);
     let id = |i: usize, j: usize, k: usize| (k * n[1] + j) * n[0] + i;
     let mut vertex = vec![u32::MAX; value.len()];
     let mut out = Tri::default();

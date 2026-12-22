@@ -344,7 +344,10 @@
       return true;
     };
     try {
-      if (!navigator.gpu) throw new Error('This browser has no WebGPU, which the atlas needs. Current versions of Chrome, Edge, Safari and Firefox have it.');
+      // What draws the interface: a GPU, or without one the CPU (`start` in lib.rs). A browser that
+      // takes long to answer has one.
+      const gpu = Promise.race([sleep(2500).then(() => 'some'),
+        (async () => (await navigator.gpu?.requestAdapter()) ? 'some' : 'none')().catch(() => 'none')]);
       setProgress(8, 'Loading the atlas', 'LOADING');
       const watch = setInterval(() => {
         const part = Math.min(1, start.received / (start.total || 1));
@@ -361,6 +364,7 @@
         throw error;
       } finally { clearInterval(watch); }
       setProgress(90, 'Starting the atlas', 'STARTING');
+      window.__oculumGpu = await gpu;
       await mod.default({ module_or_path: module });
       // The page is covered only until the app has drawn. It shows the body itself from then on.
       const done = () => {

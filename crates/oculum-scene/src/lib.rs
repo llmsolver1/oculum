@@ -1,4 +1,5 @@
 //! Rigged mesh scenes. See `README.md`.
+mod codec;
 pub mod format;
 #[cfg(feature = "gpu")]
 pub mod gpu;

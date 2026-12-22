@@ -43,7 +43,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 fn notices() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    // Read when the script runs. `env!` keeps the folder it was compiled in, which is another
+    // checkout when several share one target folder.
+    let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .join("../..")
         .canonicalize()
         .unwrap();

@@ -6,6 +6,7 @@
 
 use oculum_content::{Registry, Text, catalogue, tr};
 
+use crate::baseline::{BASELINE_YEAR_MAX, BASELINE_YEAR_MIN};
 use crate::pack::ScenarioDef;
 use crate::types::*;
 
@@ -51,7 +52,7 @@ const fn program(id: ScenarioId) -> (TimeModel, bool) {
         TimeModel { kind, min, max, default_t, unit: "", play_speed, label: "" }
     }
     let still = time(TimeKind::Static, 0.0, 1.0, 0.0, 0.0);
-    let years = time(TimeKind::Year, 2014.0, 2026.0, 2026.0, 0.55);
+    let years = time(TimeKind::Year, BASELINE_YEAR_MIN, BASELINE_YEAR_MAX, BASELINE_YEAR_MAX, 0.55);
     match id {
         ScenarioId::Healthy => (still, false),
         ScenarioId::Baseline => (years, false),

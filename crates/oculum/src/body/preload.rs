@@ -36,6 +36,10 @@ impl Plan {
         let c = &zoom::chains()[index];
         self.chains.push(index);
         self.file(c.wgsl);
+        if let Some(files) = &c.mesh {
+            self.file(&files.script);
+            self.file(&files.scene);
+        }
         self.meshes(mesh_mask(&c.cut_parts, false));
         for path in c.levels.iter().filter_map(|l| l.photograph.as_deref()) {
             self.file(path);
@@ -113,7 +117,7 @@ impl Plan {
 #[cfg(target_arch = "wasm32")]
 mod runtime {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::Cell;
 
     #[derive(Clone, Copy, PartialEq)]
     struct Selection {
@@ -124,7 +128,8 @@ mod runtime {
         chain: Option<usize>,
     }
     thread_local! {
-        static CURRENT: RefCell<Option<Selection>> = const { RefCell::new(None) };
+        /// What is open, and the scene most likely to be opened next.
+        static CURRENT: Cell<Option<(Selection, Option<usize>)>> = const { Cell::new(None) };
     }
 
     pub(in crate::body) fn update(b: &Body) {
@@ -135,17 +140,26 @@ mod runtime {
             station: b.focused.as_ref().map(|f| f.station.key.as_str()),
             chain: b.zoom.active.then_some(b.zoom.chain),
         };
-        if CURRENT.replace(Some(selection)) == Some(selection) { return; }
+        let first = CURRENT.get().filter(|(s, _)| *s == selection).map(|(_, first)| first);
+        if let Some(first) = first {
+            // The likeliest scene compiles while the reader looks at the organ.
+            if !b.zoom.active && b.selected.is_some() && b.flight.is_none() && let Some(chain) = first {
+                zoom::warm(chain);
+            }
+            return;
+        }
         if b.zoom.active && !crate::web::metered() {
             zoom::photo::warm(b.zoom.chain());
         }
-        crate::downloads::plan(Plan::plan(b).files);
+        let plan = Plan::plan(b);
+        CURRENT.set(Some((selection, plan.chains.first().copied())));
+        crate::downloads::plan(plan.files);
         // The other systems follow one by one, so that no single step takes long.
         let others = (0..super::super::ATLAS_SYSTEMS.len()).filter(move |i| Some(*i) != selection.system);
         wasm_bindgen_futures::spawn_local(async move {
             for system in others {
                 crate::web::sleep(300).await;
-                if CURRENT.with_borrow(|c| *c != Some(selection)) { return; }
+                if CURRENT.get().is_none_or(|(s, _)| s != selection) { return; }
                 crate::downloads::add(Plan::other(selection.variant, system).files);
             }
         });

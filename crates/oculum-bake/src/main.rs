@@ -2,6 +2,7 @@
 mod cache;
 mod emit;
 mod field;
+mod heart;
 mod image;
 mod import;
 mod knee;
@@ -27,6 +28,52 @@ fn colour(label: i16) -> Option<[u8; 3]> {
         95..=98 => [225, 190, 140],
         _ => [255, 0, 255],
     })
+}
+
+fn heart(body: &str, out: &str, only: Option<&str>) {
+    let h = heart::parts::Heart::build(body);
+    let cycle = oculum_physiology::CardiacCycle::RESTING;
+    let rig = std::sync::Arc::new(heart::rig::Rig::build(&h, &cycle));
+    let (joints, script) = heart::steps::script(&h, &rig, &cycle);
+    write(["heart", "heart", "beat"], joints, h.recipes(&rig), vec![], &script, out, only);
+}
+
+/// Slices through every closed solid of the heart, to see how they fit.
+fn heart_slices(body: &str, out: &str) {
+    let s = heart::source::Source::new(body);
+    let parts: [(&str, [u8; 3]); 22] = [
+        ("wall-of-ventricle", [150, 60, 70]), ("wall-of-left-atrium", [190, 110, 90]), ("wall-of-right-atrium", [110, 90, 150]),
+        ("cavity-of-left-ventricle", [255, 60, 50]), ("cavity-of-right-ventricle", [60, 90, 220]),
+        ("cavity-of-left-atrium", [255, 130, 110]), ("cavity-of-right-atrium", [110, 150, 255]),
+        ("anterior-leaflet-of-mitral-valve", [255, 255, 160]), ("posterior-leaflet-of-mitral-valve", [230, 230, 90]),
+        ("anterior-leaflet-of-tricuspid-valve", [200, 255, 200]), ("posterior-leaflet-of-tricuspid-valve", [120, 230, 120]), ("septal-leaflet-of-tricuspid-valve", [60, 200, 90]),
+        ("lateral-papillary-muscle-of-left-ventricle", [255, 150, 0]), ("region-of-papillary-muscle-of-left-ventricle", [255, 190, 60]),
+        ("anterior-papillary-muscle-of-right-ventricle", [255, 120, 200]), ("posterior-papillary-muscle-of-right-ventricle", [230, 60, 180]), ("septal-papillary-muscle-of-right-ventricle", [200, 100, 220]),
+        ("anterior-cusp-of-aortic-valve", [255, 255, 255]), ("ascending-aorta", [255, 170, 170]), ("pulmonary-trunk", [150, 200, 255]), ("superior-vena-cava", [90, 90, 160]), ("inferior-vena-cava", [90, 90, 160]),
+    ];
+    let fields: Vec<_> = parts.iter().map(|(k, c)| (s.field(k, 0.8, 0.), *c)).collect();
+    let (n, step) = (330usize, 0.5f32);
+    let mut img = image::Rgb::new(n * 5, n * 2);
+    for i in 0..10 {
+        let k = i as f32 - 4.5;
+        for y in 0..n {
+            for x in 0..n {
+                let (u, v) = ((x as f32 - n as f32 * 0.5) * step, (n as f32 * 0.5 - y as f32) * step);
+                // Top row: from front to back. Bottom row: from left to right.
+                let p = if i < 5 { v3(u, v, (2. - i as f32) * 16.) } else { v3((i as f32 - 7.) * 17., v, u) };
+                let mut c = [12u8, 14, 18];
+                for (f, col) in &fields {
+                    let d = f.at(p);
+                    if d < 0. {
+                        c = if d > -0.6 { col.map(|v| v / 3) } else { *col };
+                    }
+                }
+                img.set((i % 5) * n + x, i / 5 * n + y, c);
+            }
+        }
+        let _ = k;
+    }
+    img.save(out);
 }
 
 /// Slices of the MRI with the labels drawn over the right half of each pair.
@@ -198,6 +245,16 @@ fn materials() -> Vec<oculum_scene::Material> {
     use oculum_scene::presets;
     let like = |key: &str, from: &str, albedo: [f32; 3]| oculum_scene::Material { key: key.into(), albedo, ..presets::material(from).unwrap() };
     let mut all = presets::all();
+    // Heart tissue, until the renderer has its own presets.
+    for (key, from, albedo) in [
+        ("myocardium", "muscle", [0.30, 0.055, 0.06]), ("epicardium", "muscle", [0.36, 0.10, 0.085]), ("endocardium", "capsule", [0.40, 0.13, 0.12]),
+        ("valve-leaflet", "ligament", [0.78, 0.68, 0.55]), ("aorta-wall", "capsule", [0.72, 0.42, 0.38]), ("epicardial-fat", "fat", [0.72, 0.52, 0.2]),
+        ("blood-venous", "artery", [0.12, 0.004, 0.012]), ("blood-arterial", "artery", [0.38, 0.006, 0.008]),
+    ] {
+        if presets::material(key).is_none() {
+            all.push(like(key, from, albedo));
+        }
+    }
     all.push(like("scar", "skin", [0.60, 0.22, 0.17]));
     all.push(like("ink", "instrument-black", [0.09, 0.03, 0.16]));
     all.push(like("trial-plastic", "glove-blue", [0.03, 0.17, 0.33]));
@@ -205,18 +262,25 @@ fn materials() -> Vec<oculum_scene::Material> {
     all
 }
 
-/// Builds the scene file and its script. With `only`, just the parts whose key contains it.
+/// Builds the knee and its script. With `only`, just the parts whose key contains it.
 fn bake(scan: &str, body: &str, out: &str, only: Option<&str>) {
-    use rayon::prelude::*;
-    let start = std::time::Instant::now();
     let k = knee::parts::Knee::build(scan, body);
     let author = knee::steps::Author::new(&k);
-    let mut scene = oculum_scene::Scene::new("knee-replacement");
+    let recipes = k.recipes(body);
+    let points = vec![("knee".into(), k.plan.knee), ("hip".into(), k.plan.hip), ("ankle".into(), k.plan.ankle), ("flexion-medial".into(), k.plan.flexion[0]), ("flexion-lateral".into(), k.plan.flexion[1])];
+    write(["knee-replacement", "knee", "guide"], author.joints(), recipes, points, &author.script(), out, only);
+}
+
+/// Meshes the recipes and writes scene and script. `names`: key, scene file, script file.
+fn write(names: [&str; 3], joints: Vec<oculum_scene::Joint>, recipes: Vec<emit::Recipe>, points: Vec<(String, V3)>, script: &oculum_scene::Script, out: &str, only: Option<&str>) {
+    use rayon::prelude::*;
+    let start = std::time::Instant::now();
+    let mut scene = oculum_scene::Scene::new(names[0]);
     scene.materials = materials();
-    scene.joints = author.joints();
-    let recipes: Vec<_> = k.recipes(body).into_iter().filter(|r| only.is_none_or(|o| r.key.contains(o))).collect();
-    let names: Vec<String> = scene.materials.iter().map(|m| m.key.clone()).collect();
-    let index = |m: &str| names.iter().position(|n| n == m).unwrap_or_else(|| panic!("material {m}")) as u16;
+    scene.joints = joints;
+    let recipes: Vec<_> = recipes.into_iter().filter(|r| only.is_none_or(|o| r.key.contains(o))).collect();
+    let keys: Vec<String> = scene.materials.iter().map(|m| m.key.clone()).collect();
+    let index = |m: &str| keys.iter().position(|n| n == m).unwrap_or_else(|| panic!("material {m}")) as u16;
     // Parts are meshed on their own, then joined in recipe order.
     let made: Vec<oculum_scene::Scene> = recipes.par_iter().map(|r| {
         let mut one = oculum_scene::Scene::new("part");
@@ -234,22 +298,21 @@ fn bake(scan: &str, body: &str, out: &str, only: Option<&str>) {
             scene.push(&p.key, p.material, &p.source, &v, i);
         }
     }
-    scene.points = vec![("knee".into(), k.plan.knee), ("hip".into(), k.plan.hip), ("ankle".into(), k.plan.ankle), ("flexion-medial".into(), k.plan.flexion[0]), ("flexion-lateral".into(), k.plan.flexion[1])];
+    scene.points = points;
     let bytes = scene.write();
     let check = oculum_scene::Scene::read(&bytes).expect("the written scene reads back");
     fs::create_dir_all(out).unwrap();
-    fs::write(format!("{out}/knee.osc"), &bytes).unwrap();
+    fs::write(format!("{out}/{}.osc", names[1]), &bytes).unwrap();
     let mut zip = flate2::write::GzEncoder::new(vec![], flate2::Compression::best());
     std::io::Write::write_all(&mut zip, &bytes).unwrap();
     let zip = zip.finish().unwrap();
-    fs::write(format!("{out}/knee.osc.gz"), &zip).unwrap();
-    let script = author.script();
+    fs::write(format!("{out}/{}.osc.gz", names[1]), &zip).unwrap();
     if only.is_none() {
         for p in script.problems(&check) {
             println!("script: {p}");
         }
     }
-    fs::write(format!("{out}/guide.json"), serde_json::to_string(&script).unwrap()).unwrap();
+    fs::write(format!("{out}/{}.json", names[2]), serde_json::to_string(script).unwrap()).unwrap();
     let mut big: Vec<_> = scene.parts.iter().map(|p| (p.indices / 3, p.key.as_str())).collect();
     big.sort_unstable_by(|a, b| b.cmp(a));
     println!("{} parts, {} triangles, {:.1} MB, {:.1} MB packed, {:.0} s", scene.parts.len(), scene.indices.len() / 3, bytes.len() as f32 / 1e6, zip.len() as f32 / 1e6, start.elapsed().as_secs_f32());
@@ -259,6 +322,9 @@ fn bake(scan: &str, body: &str, out: &str, only: Option<&str>) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["heart", body, out] => heart(body, out, None),
+        ["heart", body, out, only] => heart(body, out, Some(only)),
+        ["heart-slices", body, out] => heart_slices(body, out),
         ["slices", dir, out] => slices(dir, out),
         ["implants", scan, body, out] => implants(scan, body, out),
         ["bake", scan, body, out] => bake(scan, body, out, None),
@@ -271,6 +337,33 @@ fn main() {
                 println!("script: {p}");
             }
             fs::write(format!("{out}/guide.json"), serde_json::to_string(&script).unwrap()).unwrap();
+        }
+        ["check", scan, body, out] => {
+            let k = knee::parts::Knee::build(scan, body);
+            let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
+            let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/guide.json")).unwrap()).unwrap();
+            let r = knee::check::run(&k, &scene, &script);
+            for l in &r.lines {
+                println!("{l}");
+            }
+            println!("{} checks, {} failed", r.lines.len(), r.failed);
+            std::process::exit(i32::from(r.failed > 0));
+        }
+        ["leg", body] => {
+            // Where the body atlas skin lies relative to its own right femur.
+            let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
+            let f = import::obj(format!("{body}/right-leg/bone--femur.r.obj"));
+            for (n, m) in [("skin", &m), ("femur", &f)] {
+                let b = m.v.iter().fold(field::Bounds::new(m.v[0], m.v[0]), |b, &p| b.union(field::Bounds::new(p, p)));
+                println!("{n}: {} vertices, {:?} to {:?}, open edges {}", m.v.len(), b.min, b.max, m.open_edges());
+            }
+            let region = field::Bounds::new(v3(-260., -5., -170.), v3(8., 800., 190.));
+            let raw = import::field(&m, Some(region), 2.);
+            let far = import::filled(&m, Some(region), 2., v3(-255., 700., 180.));
+            for y in [100., 200., 300., 400., 450., 500., 600., 700., 780.] {
+                let row = |f: &field::Field| (0..14).map(|i| format!("{:5.0}", f.at(v3(-240. + i as f32 * 19., y, -20.)))).collect::<String>();
+                println!("y {y}: raw {}\n      filled {}", row(&raw), row(&far));
+            }
         }
         ["plan", scan, body] => plan(scan, body),
         ["zoom", scan, out, ref cuts @ ..] => zoom(scan, out, cuts),

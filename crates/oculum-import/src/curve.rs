@@ -56,7 +56,15 @@ fn bezier(a: &Knot, b: &Knot, t: f64) -> V3 {
 
 /// Centre lines of a curve object in its own space. `resolution` is samples per segment.
 pub fn lines(curve: &Rec, resolution: usize) -> Vec<Line> {
-    let depth = curve.num("ext2");
+    sample(curve, resolution, curve.num("ext2"))
+}
+
+/// The same for a path that other objects follow: its radius is the factor for their width.
+pub fn paths(curve: &Rec, resolution: usize) -> Vec<Line> {
+    sample(curve, resolution, 1.0)
+}
+
+fn sample(curve: &Rec, resolution: usize, depth: f64) -> Vec<Line> {
     curve
         .list("nurb")
         .iter()

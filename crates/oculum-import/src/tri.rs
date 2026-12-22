@@ -192,6 +192,33 @@ impl Tri {
         self.pos = pos;
     }
 
+    /// Average a value per vertex with its neighbours, `times` times.
+    pub fn soften(&self, value: &mut [f64], times: usize) {
+        let rings = Rings::new(self, &HashSet::new());
+        for _ in 0..times {
+            let old = value.to_vec();
+            for (v, ring) in value.iter_mut().zip(&rings.all) {
+                let sum: f64 = ring.iter().map(|i| old[*i as usize]).sum();
+                *v = 0.5 * *v + 0.5 * sum / ring.len().max(1) as f64;
+            }
+        }
+    }
+
+    /// Even out the vertices. Open borders stay.
+    pub fn relax(&mut self, times: usize) {
+        let open = self
+            .edges()
+            .iter()
+            .filter(|(_, f)| f.len() == 1)
+            .map(|(e, _)| e)
+            .collect();
+        let rings = Rings::new(self, &open);
+        for _ in 0..times {
+            let now = rings.mix(&self.pos, |n| 0.5 / n, 0.0);
+            self.pos = now;
+        }
+    }
+
     pub fn open_edges(&self) -> usize {
         self.edges().iter().filter(|(_, f)| f.len() == 1).count()
     }
@@ -290,7 +317,8 @@ impl Tri {
     }
 
     /// How far flat triangles stay from the smooth surface they stand for: the 90th percentile
-    /// of (edge length * dihedral angle / 8), leaving out real creases.
+    /// of (width across the edge * dihedral angle / 8), leaving out real creases. The width, not
+    /// the length: a long edge along a thin tube is no reason to subdivide.
     pub fn facet_error(&self, crease: f64) -> f64 {
         let mut d: Vec<f64> = self
             .edges()
@@ -299,8 +327,9 @@ impl Tri {
             .filter_map(|(e, f)| {
                 let n = |i: u32| unit(area_normal(self.corners(self.tris[i as usize])));
                 let a = dot(n(f[0]), n(f[1])).clamp(-1.0, 1.0).acos();
-                let l = dist(self.pos[e.0 as usize], self.pos[e.1 as usize]);
-                (a < crease).then_some(l * a / 8.0)
+                let area = |i: u32| len(area_normal(self.corners(self.tris[i as usize])));
+                let l = dist(self.pos[e.0 as usize], self.pos[e.1 as usize]).max(1e-12);
+                (a < crease).then_some((area(f[0]) + area(f[1])) / l * a / 8.0)
             })
             .collect();
         if d.is_empty() {
@@ -324,9 +353,10 @@ impl Tri {
             .collect()
     }
 
-    /// Loop subdivision. The control points are first moved so that the smooth surface passes
-    /// close to the original vertices: plain subdivision would shrink the shape. The result lies
-    /// on that smooth surface.
+    /// Loop subdivision. Plain subdivision would shrink the shape, so the control points are first
+    /// moved to bring the smooth surface back to the original. What a point misses is shared with
+    /// its neighbours: the surface follows the shape, but not each single vertex, which would bring
+    /// back the facets.
     pub fn refine(&mut self, levels: usize, crease: f64) {
         if levels == 0 {
             return;
@@ -334,10 +364,12 @@ impl Tri {
         let mut sharp = self.sharp_edges(crease);
         let want = self.pos.clone();
         let rings = Rings::new(self, &sharp);
-        for _ in 0..6 {
+        for _ in 0..5 {
             let now = rings.limit(&self.pos);
-            for ((q, w), n) in self.pos.iter_mut().zip(&want).zip(now) {
-                *q = mad(*q, sub(*w, n), 0.8);
+            let miss: Vec<V3> = want.iter().zip(now).map(|(w, n)| sub(*w, n)).collect();
+            let miss = rings.mix(&miss, |n| 0.5 / n, 0.25);
+            for (q, m) in self.pos.iter_mut().zip(miss) {
+                *q = add(*q, m);
             }
         }
         for _ in 0..levels {
@@ -476,7 +508,9 @@ impl Quadric {
 }
 
 /// How many replaced points a vertex remembers: the farthest ones.
-const WITNESSES: usize = 12;
+const WITNESSES: usize = 10;
+/// Most neighbours a vertex may get. Keeps triangles compact.
+const NEIGHBOURS: usize = 14;
 
 struct Move {
     cost: f64,
@@ -602,16 +636,16 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
         .filter_map(|e| plan(e.0, e.1, &pos, &q, &stamp))
         .collect();
     drop(edges);
-    let around = |v: u32, fan: &[Vec<u32>], tris: &[[u32; 3]]| -> Vec<u32> {
-        let mut r: Vec<u32> = fan[v as usize]
-            .iter()
-            .flat_map(|t| tris[*t as usize])
-            .filter(|x| *x != v)
-            .collect();
-        r.sort_unstable();
-        r.dedup();
-        r
+    // Neighbours of a vertex, sorted. The buffers are reused: this runs for every candidate.
+    let around = |v: u32, fan: &[Vec<u32>], tris: &[[u32; 3]], out: &mut Vec<u32>| {
+        out.clear();
+        for t in &fan[v as usize] {
+            out.extend(tris[*t as usize].iter().filter(|x| **x != v));
+        }
+        out.sort_unstable();
+        out.dedup();
     };
+    let (mut ra, mut rb, mut near, mut seen) = (vec![], vec![], vec![], vec![]);
     while let Some(m) = heap.pop() {
         let (a, b) = (m.a, m.b);
         if fan[a as usize].is_empty()
@@ -621,22 +655,26 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
         {
             continue;
         }
-        let shared: Vec<u32> = fan[a as usize]
+        let mut shared = [0u32; 3];
+        let mut count = 0;
+        for t in fan[a as usize]
             .iter()
-            .copied()
-            .filter(|t| tris[*t as usize].contains(&b))
-            .collect();
-        // Two border vertices joined by an inner edge would pinch the sheet.
-        if shared.is_empty()
-            || shared.len() > 2
-            || (border[a as usize] && border[b as usize] && shared.len() == 2)
+            .filter(|t| tris[**t as usize].contains(&b))
         {
+            shared[count.min(2)] = *t;
+            count += 1;
+        }
+        // Two border vertices joined by an inner edge would pinch the sheet.
+        if count == 0 || count > 2 || (border[a as usize] && border[b as usize] && count == 2) {
             continue;
         }
-        let (ra, rb) = (around(a, &fan, &tris), around(b, &fan, &tris));
+        let shared = &shared[..count];
+        around(a, &fan, &tris, &mut ra);
+        around(b, &fan, &tris, &mut rb);
         let common = ra.iter().filter(|v| rb.binary_search(v).is_ok()).count();
         // Link condition: the collapse must not weld separate parts of the surface.
-        if common != shared.len() || ra.len() + rb.len() < 8 {
+        let after = ra.len() + rb.len() - 2 - common;
+        if common != count || ra.len() + rb.len() < 8 || after > NEIGHBOURS {
             continue;
         }
         if ra
@@ -661,37 +699,52 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
                 let before = (0..3)
                     .map(|k| dist(old[k], old[(k + 1) % 3]))
                     .fold(0.0, f64::max);
-                // Needle: height below 1/25 of the longest side, unless it was one already.
+                // Needle: height below 1/25 of the longest side. Along a thin tube they are right,
+                // so one may get up to twice as long at a time.
                 let thin = |n: V3, l: f64| 2.0 * len(n) / (l * l).max(1e-300);
                 let needle = thin(n1, longest);
-                dot(unit(n0), unit(n1)) < 0.5 || (needle < 0.04 && needle < thin(n0, before))
+                dot(unit(n0), unit(n1)) < 0.5
+                    || needle < 0.008
+                    || (needle < 0.04 && needle < 0.5 * thin(n0, before))
             })
         });
         if bad {
             continue;
         }
-        let near: Vec<[V3; 3]> = [a, b]
-            .iter()
-            .flat_map(|v| fan[*v as usize].iter().map(|t| (*v, tris[*t as usize])))
-            .filter(|(_, t)| !(t.contains(&a) && t.contains(&b)))
-            .map(|(v, t)| t.map(|x| if x == v { m.to } else { pos[x as usize] }))
-            .collect();
+        near.clear();
+        for v in [a, b] {
+            for t in &fan[v as usize] {
+                let t = tris[*t as usize];
+                if !(t.contains(&a) && t.contains(&b)) {
+                    let t = t.map(|x| if x == v { m.to } else { pos[x as usize] });
+                    near.push((t, unit(area_normal(t))));
+                }
+            }
+        }
         let off = |p: V3| {
             near.iter()
-                .map(|t| dist(p, crate::bvh::closest_on(p, *t)))
-                .fold(f64::INFINITY, f64::min)
+                .fold(f64::INFINITY, |best, (t, n): &([V3; 3], V3)| {
+                    // The plane is never farther than the triangle.
+                    if dot(sub(p, t[0]), *n).abs() >= best {
+                        return best;
+                    }
+                    best.min(dist(p, crate::bvh::closest_on(p, *t)))
+                })
         };
-        let mut seen: Vec<(f64, V3)> = [a, b]
-            .iter()
-            .flat_map(|v| &witness[*v as usize])
-            .map(|p| (off(*p), *p))
-            .collect();
-        if seen.iter().any(|s| s.0 > limit.error * 2.0) {
+        seen.clear();
+        for p in witness[a as usize].iter().chain(&witness[b as usize]) {
+            let d = off(*p);
+            if d > limit.error * 2.0 {
+                break;
+            }
+            seen.push((d, *p));
+        }
+        if seen.len() < witness[a as usize].len() + witness[b as usize].len() {
             continue;
         }
         seen.sort_unstable_by(|x, y| y.0.total_cmp(&x.0));
         seen.truncate(WITNESSES);
-        for t in &shared {
+        for t in shared {
             dead[*t as usize] = true;
             for v in tris[*t as usize] {
                 fan[v as usize].retain(|x| x != t);
@@ -707,18 +760,20 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
         }
         fan[a as usize].extend(moved);
         pos[a as usize] = m.to;
-        witness[a as usize] = seen.into_iter().map(|s| s.1).collect();
+        witness[a as usize].clear();
+        witness[a as usize].extend(seen.iter().map(|s| s.1));
         witness[b as usize] = vec![];
         q[a as usize] = q[a as usize].sum(&q[b as usize]);
         border[a as usize] |= border[b as usize];
         stamp[a as usize] += 1;
         // Neighbours keep their own quadric, so only the edges at `a` need a new plan.
-        for v in around(a, &fan, &tris) {
-            heap.extend(plan(a, v, &pos, &q, &stamp));
-        }
+        around(a, &fan, &tris, &mut ra);
+        heap.extend(ra.iter().filter_map(|v| plan(a, *v, &pos, &q, &stamp)));
     }
-    let mut out = Tri::default();
-    out.pos = pos;
+    let mut out = Tri {
+        pos,
+        ..Default::default()
+    };
     for (i, t) in tris.iter().enumerate() {
         if !dead[i] {
             out.tris.push(*t);
@@ -730,7 +785,7 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
 }
 
 /// A mesh ready to pack: vertices split at creases, one normal each.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Shaded {
     pub pos: Vec<V3>,
     pub normal: Vec<V3>,

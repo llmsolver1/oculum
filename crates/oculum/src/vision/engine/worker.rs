@@ -28,6 +28,7 @@ impl Job {
                         Eye::ALL.iter().position(|&eye| eye == k.eye).unwrap() as f64,
                         k.fov as f64,
                         need_maps as u8 as f64,
+                        k.shimmer,
                     ][..],
                 )
             }
@@ -61,6 +62,7 @@ pub fn vision_job(p: Vec<f64>) -> Array {
         },
         eye: Eye::ALL[p[5] as usize],
         fov: p[6] as i32,
+        shimmer: p[8],
     };
     let (field, maps) = key.compute(p[7] != 0.);
     plane(field);

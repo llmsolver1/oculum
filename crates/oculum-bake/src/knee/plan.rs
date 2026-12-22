@@ -8,14 +8,16 @@ use oculum_scene::math::{Quat, Rigid, V3, v3};
 /// Implant and cement dimensions in mm.
 pub mod size {
     /// Metal at the distal and posterior condyles.
-    pub const FEMORAL_METAL: f32 = 8.5;
+    pub const FEMORAL_METAL: f32 = 9.;
     pub const ANTERIOR_METAL: f32 = 6.;
-    pub const CEMENT: f32 = 1.5;
+    /// Radius of the condyles of the femoral component at the back.
+    pub const ROUND: f32 = 21.;
+    pub const CEMENT: f32 = 1.;
     /// Bone removed from the distal femur, cartilage included.
     pub const DISTAL_CUT: f32 = FEMORAL_METAL + CEMENT;
     /// Below the unworn lateral plateau, cartilage included.
-    pub const TIBIAL_CUT: f32 = 9.;
-    pub const TRAY: f32 = 3.;
+    pub const TIBIAL_CUT: f32 = 10.;
+    pub const TRAY: f32 = 2.5;
     pub const PATELLA_LEFT: f32 = 14.5;
     pub const BUTTON: f32 = 8.5;
     /// External rotation of the femoral component to the posterior condylar line, degrees.
@@ -203,9 +205,29 @@ impl Plan {
 
         // Knee centre between the condyles at the joint; mechanical axis from there to the hip.
         let first_up = (hip - v3(1., 0., 0.)).unit();
-        let ends = [true, false].map(|m| extreme(&side(&fem, m, &|p| p.y < 5.), -first_up));
-        let knee = (ends[0] + ends[1]) * 0.5 + first_up * 8.;
+        // The slopes into the notch do not count.
+        let lowest = |down: V3| [true, false].map(|m| extreme(&side(&fem, m, &|p| p.y < 5. && (p.x - 2.).abs() > 11.), down));
+        let ends = lowest(-first_up);
+        // Side to side it is the middle of the notch, not of the lowest points.
+        let notch = {
+            let level = (ends[0] + ends[1]) * 0.5;
+            let mut mid = vec![];
+            for i in 0..6 {
+                for j in 0..5 {
+                    let q = |x: f32| v3(x, level.y + 6. + i as f32 * 2., -14. + j as f32 * 3.);
+                    let wall = |s: f32| (0..56).map(|k| k as f32 * 0.5 * s).find(|&x| bones.femur.at(q(x)) < 0.);
+                    if let (Some(a), Some(b)) = (wall(1.), wall(-1.)) && a - b > 8. {
+                        mid.push((a + b) * 0.5);
+                    }
+                }
+            }
+            assert!(mid.len() > 8, "the notch was not found");
+            mid.sort_by(f32::total_cmp);
+            mid[mid.len() / 2]
+        };
+        let knee = V3 { x: notch, ..(ends[0] + ends[1]) * 0.5 } + first_up * 8.;
         let up = (hip - knee).unit();
+        let ends = lowest(-up);
         let posterior = [true, false].map(|m| extreme(&side(&fem, m, &|p| p.y < 22.), v3(0., 0., -1.)));
         let line = (posterior[0] - posterior[1]).unit();
         // Turned outward (lateral side back) from the posterior condylar line. In a right knee
@@ -218,7 +240,13 @@ impl Plan {
         // Centre on the bone between the condyles.
         let xs: Vec<f32> = fem.iter().map(|&p| f0.local(p)).filter(|p| p.y.abs() < 6.).map(|p| p.x).collect();
         let (lo, hi) = xs.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
-        o = f0.world(v3((lo + hi) * 0.5, 0., 0.));
+        // The component covers the bone, but stays within 3 mm of the notch.
+        o = f0.world(v3(((lo + hi) * 0.5).clamp(-3., 3.), 0., 0.));
+        note("bone centre beside the notch", (lo + hi) * 0.5);
+        for (name, e) in ["medial", "lateral"].into_iter().zip(ends) {
+            note(&format!("distal bone removed, {name}"), -f0.local(e).y);
+            note(&format!("lowest point from the middle, {name}"), f0.local(e).x);
+        }
         let femur = Frame { o, ..f0 };
         note("femur width at the distal cut", hi - lo);
         // Posterior cut: metal plus cement in front of the average posterior condyle.
@@ -257,8 +285,29 @@ impl Plan {
         // Turned to the inner third of the tibial tubercle.
         let tubercle = extreme(&tib.iter().copied().filter(|p| p.y < -44. && p.y > -58.).collect::<Vec<_>>(), V3::Z) + v3(5., 0., 0.);
         let to_tubercle = tubercle - c;
-        let front_t = (to_tubercle - tib_up * to_tubercle.dot(tib_up)).unit().lerp(front, 0.5);
+        let front_t = (to_tubercle - tib_up * to_tubercle.dot(tib_up)).unit().lerp(front, 0.6);
         let tibia = Frame::new(c, tib_up, front_t);
+        // Middle of the cut surface from side to side, moved up to 3 mm towards the axis.
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for i in -100..=100 {
+            for k in -40..=40 {
+                let x = i as f32 * 0.5;
+                if bones.tibia.at(tibia.world(v3(x, -0.5, k as f32 * 0.75))) < 0. {
+                    (lo, hi) = (lo.min(x), hi.max(x));
+                }
+            }
+        }
+        let middle = (lo + hi) * 0.5;
+        let shift = middle + (tibia.local(ankle).x - middle).clamp(-3., 3.);
+        note("shin width at the cut", hi - lo);
+        note("middle of the shin beside the first guess", middle);
+        let tibia = Frame { o: tibia.world(v3(shift, 0., 0.)), ..tibia };
+        note("ankle from the axis of the tray", tibia.local(ankle).x);
+
+        note("tray turned from the inner third of the tubercle, degrees", {
+            let q = tibia.local(tubercle);
+            q.x.atan2(q.z).to_degrees()
+        });
 
         // Patella: flat cut parallel to its front surface.
         let pat = bones.patella.dual(1.);

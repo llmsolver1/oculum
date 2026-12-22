@@ -160,6 +160,13 @@ impl Band {
         }
         self.smoothed(4)
     }
+    /// Drops stations at the lower end until the band is at most `most` mm long.
+    pub fn no_longer(mut self, most: f32) -> Band {
+        while self.length() > most && self.s.len() > 4 {
+            self.s.remove(0);
+        }
+        self
+    }
     pub fn bounds(&self) -> Bounds {
         self.s.iter().fold(Bounds::new(v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)), |b, s| {
             let r = s.wide.max(s.thin);

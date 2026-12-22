@@ -2,6 +2,7 @@
 pub mod atlas;
 pub mod band;
 pub mod bones;
+pub mod check;
 pub mod implants;
 pub mod plan;
 pub mod rig;

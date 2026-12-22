@@ -3,7 +3,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use oculum_optics::{EMMETROPE, TraceOptions, evaluate_reduced_eye, trace_fan};
+use oculum_optics::{EMMETROPE, SchematicEye, TraceOptions, evaluate_eye, trace_fan};
 use oculum_vision::{
     AuraMode, MonocularEye, ScenarioFrameOptions, ScenarioId, binocular_metrics, evaluate_field,
     field_metrics, frame_for_scenario, sample_binocular, sample_field,
@@ -81,13 +81,13 @@ fn main() {
     bench("frame_for_scenario immune 2026 (seeded micro-scotomas)", 10, || {
         black_box(frame_for_scenario(ScenarioId::Immune, 2026.0, &ScenarioFrameOptions::default()));
     });
-    bench("trace_fan (17 rays, 4 spherical surfaces)", 2000, || {
-        let mut o = TraceOptions::new(24.0, 0.0, 2.5);
-        o.ray_count = Some(17);
+    bench("trace_fan (17 rays, 4 conic surfaces)", 2000, || {
+        let mut o = TraceOptions::new(SchematicEye::new(24.0, 0.0), 2.5);
+        o.ray_count = 17;
         black_box(trace_fan(&o));
     });
-    bench("evaluate_reduced_eye (emmetrope)", 500_000, || {
-        black_box(evaluate_reduced_eye(&EMMETROPE));
+    bench("evaluate_eye (emmetrope)", 500_000, || {
+        black_box(evaluate_eye(&EMMETROPE));
     });
 
     let od26m = field_metrics(&od26.od, 0.0);

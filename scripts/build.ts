@@ -113,11 +113,11 @@ async function first(stage: string, data: string) {
   return place.trim().split(' ').map(Number);
 }
 
-/** Data files of the site: everything but JSON, which is compiled into the program. */
+/** Data files of the site. JSON is compiled into the program, except what a mesh guide or a film loads itself. */
 async function dataFiles(): Promise<string[]> {
   const all = (await readdir(web, { recursive: true, withFileTypes: true }))
     .filter(e => e.isFile()).map(e => relative(web, join(e.parentPath, e.name)).replaceAll('\\', '/'));
-  return all.filter(p => /^(anatomy|packs)\//.test(p) && !p.endsWith('.json') && !/(^|\/)\./.test(p)).sort();
+  return all.filter(p => /^(anatomy|packs)\//.test(p) && (!p.endsWith('.json') || /\/(guide|film\/manifest)\.json$/.test(p)) && !/(^|\/)\./.test(p)).sort();
 }
 
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('base64');

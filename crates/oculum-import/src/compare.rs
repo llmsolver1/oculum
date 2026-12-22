@@ -21,11 +21,15 @@ pub const LAYERS: [&str; 16] = [
     "attachments",
     "peripheral",
 ];
+/// File name of a layer, in `detail` below 16 and in `extras` from there.
+pub fn layer_name(layer: usize) -> &'static str {
+    LAYERS.get(layer).unwrap_or_else(|| &EXTRAS[layer - 16])
+}
 pub const EXTRAS: [&str; 5] = ["dermatomes", "territories", "female", "ear", "pelvis"];
 
 /// Names compare without case, side suffix, brackets around the whole name or copy numbers.
 fn plain(s: &str) -> String {
-    let s = s.trim().to_lowercase().replace('(', " ").replace(')', " ");
+    let s = s.trim().to_lowercase().replace(['(', ')'], " ");
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

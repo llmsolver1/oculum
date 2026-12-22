@@ -1,8 +1,5 @@
 // A paired section, then a journey from a muscular artery to an erythrocyte.
-fn beat(x:f32)->f32 {
-    let c=cos(6.7*T()-1.6*x);
-    return pow(0.5+0.5*c,4.);
-}
+fn beat(x:f32)->f32 { return pulse(0.25*x); }
 
 // Short samples viewed along the lumina. The vein is compressed dorsoventrally.
 fn pair_section(p:vec3f)->vec2f {

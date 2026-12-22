@@ -21,7 +21,7 @@ export function expect(path) {
 const sha256 = async bytes =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
 
-async function read(url, init) {
+async function read(url, init, progress) {
   const stop = new AbortController();
   let timer;
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), STALL); };
@@ -40,6 +40,7 @@ async function read(url, init) {
       alive();
       chunks.push(value);
       length += value.length;
+      progress?.(length);
     }
     const bytes = new Uint8Array(length);
     let at = 0;
@@ -79,9 +80,12 @@ const unpack = {
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Resolves to {buffer, width?, height?}. Rejects with {gone: true} when the site no longer has
+/** Whether this build has the file. */
+export const known = async path => path in await files();
+
+// Resolves to {buffer, width?, height?}. `progress` gets the share that has arrived. Rejects with {gone: true} when the site no longer has
 // this build's version of the file: only a reload of the page helps then.
-export async function load(path, kind = 'raw', priority = 'auto') {
+export async function load(path, kind = 'raw', priority = 'auto', progress) {
   const early = given.get(path);
   if (early) {
     given.delete(path);
@@ -97,7 +101,7 @@ export async function load(path, kind = 'raw', priority = 'auto') {
       const url = new URL(path, site);
       url.searchParams.set('v', entry[0]);
       if (attempt) url.searchParams.set('attempt', attempt);
-      const bytes = await read(url, { priority, cache: attempt ? 'reload' : 'default' });
+      const bytes = await read(url, { priority, cache: attempt ? 'reload' : 'default' }, progress && (n => progress(n / entry[1])));
       if (await sha256(bytes) !== entry[0]) {
         // The right length with other content is another version, not a damaged transfer.
         throw Object.assign(new Error(`Another version of ${path}`), { gone: bytes.length === entry[1] || attempt === 2 });

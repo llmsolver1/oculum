@@ -9,6 +9,10 @@ extern "C" {
     /// Downloads, checks and unpacks a file in this thread (`apps/web/loader.js`).
     #[wasm_bindgen(js_name = load, catch)]
     async fn load_file(path: &str, kind: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = load, catch)]
+    async fn load_told(path: &str, kind: &str, priority: &str, progress: &Function) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = known, catch)]
+    async fn known_file(path: &str) -> Result<JsValue, JsValue>;
 }
 
 fn get(target: &JsValue, key: &str) -> Option<JsValue> {
@@ -97,10 +101,22 @@ pub fn first_stop() {
 
 /// A file for the body renderer: downloaded, checked against this build and unpacked, here.
 pub async fn load(path: &str, kind: &str) -> Result<Uint8Array, String> {
-    let file = load_file(path, kind).await.map_err(|e| {
+    contents(load_file(path, kind).await)
+}
+/// The same for a large file: `progress` gets the share that has arrived.
+pub async fn load_with(path: &str, kind: &str, progress: impl Fn(f64) + 'static) -> Result<Uint8Array, String> {
+    let progress = wasm_bindgen::closure::Closure::<dyn Fn(f64)>::new(progress);
+    contents(load_told(path, kind, "auto", progress.as_ref().unchecked_ref()).await)
+}
+fn contents(file: Result<JsValue, JsValue>) -> Result<Uint8Array, String> {
+    let file = file.map_err(|e| {
         get(&e, "message").and_then(|m| m.as_string()).unwrap_or_else(|| "download failed".into())
     })?;
     Ok(Uint8Array::new(&get(&file, "buffer").ok_or("empty file")?))
+}
+/// Whether this build has the file.
+pub async fn known(path: &str) -> bool {
+    known_file(path).await.is_ok_and(|v| v.is_truthy())
 }
 
 /// The same with the size of an image, for a window without a loader worker.
@@ -324,6 +340,25 @@ pub fn metered() -> bool {
         )
 }
 
+/// The browser has no WebGPU (found out by index.html before the app starts). The interface is
+/// then drawn on the CPU and the stage shows pictures made at build time.
+pub fn no_gpu() -> bool {
+    get(&js_sys::global(), "__oculumGpu").and_then(|v| v.as_string()).as_deref() == Some("none")
+}
+/// Milliseconds on a clock that the page and its workers share.
+pub fn wall() -> f64 {
+    let performance = get(&js_sys::global(), "performance");
+    let part = |name: &str| performance.as_ref().and_then(|p| get(p, name)).and_then(|v| v.as_f64());
+    let now = performance.as_ref().and_then(|p| call(p, "now", &[])).and_then(|v| v.as_f64());
+    now.unwrap_or(0.) + part("timeOrigin").unwrap_or(0.)
+}
+/// Calls `f` with the next display frame, also in a worker. Without such frames, soon.
+pub fn next_frame(f: &Function) {
+    let global = js_sys::global();
+    if call(&global, "requestAnimationFrame", &[f.as_ref()]).is_none() {
+        call(&global, "setTimeout", &[f.as_ref(), &16.into()]);
+    }
+}
 /// Resolves after `ms` milliseconds.
 pub async fn sleep(ms: i32) {
     let promise = Promise::new(&mut |resolve, _| {

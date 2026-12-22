@@ -249,12 +249,12 @@ ZA-0-246	Vertebra T9	object Vertebra T9
 ZA-0-247	Vertebra T10	object Vertebra T10	
 ZA-0-248	Vertebra T11	object Vertebra T11	
 ZA-0-249	Vertebra T12	object Vertebra T12	
-ZA-1-0	Left aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.l; tag tendon	tendon faces of the muscle
-ZA-1-1	Right aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.r; tag tendon	tendon faces of the muscle
-ZA-1-2	Left articularis genus muscle	retired	not in any open source
-ZA-1-3	Right articularis genus muscle	retired	not in any open source
-ZA-1-4	Left external abdominal oblique muscle	object External abdominal oblique muscle.l; tag muscle	fleshy part
-ZA-1-5	Right external abdominal oblique muscle	object External abdominal oblique muscle.r; tag muscle	fleshy part
+ZA-1-0	Left aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.l; under 0.265 0.043 0 0.0736; all tendon	medial to the line from the ninth costal cartilage to the anterior superior iliac spine
+ZA-1-1	Right aponeurosis of external abdominal oblique muscle	object External abdominal oblique muscle.r; under -0.265 0.043 0 0.0736; all tendon	medial to the line from the ninth costal cartilage to the anterior superior iliac spine
+ZA-1-2	Left articularis genus muscle	strip Femur.l; 0.093 0.620 0.014; 0.085 0.553 0.018; 0.0022	no source has it: modelled from its textbook course, from the front of the lower femur to the suprapatellar bursa
+ZA-1-3	Right articularis genus muscle	strip Femur.r; -0.093 0.620 0.014; -0.085 0.553 0.018; 0.0022	no source has it: modelled from its textbook course, from the front of the lower femur to the suprapatellar bursa
+ZA-1-4	Left external abdominal oblique muscle	object External abdominal oblique muscle.l; over 0.265 0.043 0 0.0736; above 0.955	fleshy part: lateral to the line from the ninth costal cartilage to the anterior superior iliac spine
+ZA-1-5	Right external abdominal oblique muscle	object External abdominal oblique muscle.r; over -0.265 0.043 0 0.0736; above 0.955	fleshy part: lateral to the line from the ninth costal cartilage to the anterior superior iliac spine
 ZA-1-6	Left internal abdominal oblique muscle	object Internal abdominal oblique muscle.l	
 ZA-1-7	Right internal abdominal oblique muscle	object Internal abdominal oblique muscle.r	
 ZA-1-8	Linea alba	object Linea alba	
@@ -481,8 +481,8 @@ ZA-1-229	Left extensor digitorum longus	object Extensor digitorum longus.l
 ZA-1-228	Left tendon of extensor digitorum longus	object Tendon of extensor digitorum longus.l	
 ZA-1-231	Right extensor digitorum longus	object Extensor digitorum longus.r	
 ZA-1-230	Right tendon of extensor digitorum longus	object Tendon of extensor digitorum longus.r	
-ZA-1-232	Left extensor hallucis longus	object Extensor hallucis longus.l	
-ZA-1-233	Right extensor hallucis longus	object Extensor hallucis longus.r	
+ZA-1-232	Left extensor hallucis longus	object Extensor hallucis longus.l; and drape Proximal phalanx of first finger of foot.l + Distal phalanx of first finger of foot.l, 0.0765 0.027 0.097 0.0045, 0.081 0.021 0.1115 0.007, 0 -1 0, 0.0014	the original tendon stops 8 mm short of the distal phalanx: led on to its base
+ZA-1-233	Right extensor hallucis longus	object Extensor hallucis longus.r; and drape Proximal phalanx of first finger of foot.r + Distal phalanx of first finger of foot.r, -0.0765 0.027 0.097 0.0045, -0.081 0.021 0.1115 0.007, 0 -1 0, 0.0014	the original tendon stops 8 mm short of the distal phalanx: led on to its base
 ZA-1-234	Left fibularis tertius muscle	object Fibularis tertius muscle.l	
 ZA-1-235	Right fibularis tertius muscle	object Fibularis tertius muscle.r	
 ZA-1-236	Left tibialis anterior muscle	object Tibialis anterior muscle.l	
@@ -553,8 +553,8 @@ ZA-1-300	Left lateral head of flexor hallucis brevis	object Lateral head of flex
 ZA-1-301	Right lateral head of flexor hallucis brevis	object Lateral head of flexor hallucis brevis.r	
 ZA-1-302	Left medial head of flexor hallucis brevis	object Medial head of flexor hallucis brevis.l	
 ZA-1-303	Right medial head of flexor hallucis brevis	object Medial head of flexor hallucis brevis.r	
-ZA-1-304	Left first lumbrical muscle of foot	bp3d FJ1383M	the original has one mesh for all four
-ZA-1-305	Right first lumbrical muscle of foot	bp3d FJ1383	the original has one mesh for all four
+ZA-1-304	Left first lumbrical muscle of foot	bp3d FJ1383M@foot.l	the original has one mesh for all four
+ZA-1-305	Right first lumbrical muscle of foot	bp3d FJ1383@foot.r	the original has one mesh for all four
 ZA-1-306	Left plantar interossei muscles	object Plantar interossei muscles.l	
 ZA-1-307	Right plantar interossei muscles	object Plantar interossei muscles.r	
 ZA-1-308	Left quadratus plantae muscle	object Quadratus plantae muscle.l	
@@ -643,8 +643,8 @@ ZA-1-390	Left opponens digiti minimi muscle of hand	object Opponens digiti minim
 ZA-1-391	Right opponens digiti minimi muscle of hand	object Opponens digiti minimi muscle of hand.r	
 ZA-1-392	Left opponens pollicis muscle	object Opponens pollicis muscle.l	
 ZA-1-393	Right opponens pollicis muscle	object Opponens pollicis muscle.r	
-ZA-1-394	Left palmar interossei muscles	object Palmar interossei muscles.l	
-ZA-1-395	Right palmar interossei muscles	object Palmar interossei muscles.r	
+ZA-1-394	Left palmar interossei muscles	bp3d FJ1511M@hand.l	the original has only one of the three
+ZA-1-395	Right palmar interossei muscles	bp3d FJ1511@hand.r	the original has only one of the three
 ZA-1-396	Left superficial head of flexor pollicis brevis	object Superficial head of flexor pollicis brevis.l	
 ZA-1-397	Right superficial head of flexor pollicis brevis	object Superficial head of flexor pollicis brevis.r	
 ZA-1-398	Left transverse head of adductor pollicis	object Transverse head of adductor pollicis.l	
@@ -738,44 +738,44 @@ ZA-1-486	Left patellar tendon	object Rectus femoris muscle.l; below 0.444	same b
 ZA-1-487	Right patellar tendon	object Rectus femoris muscle.r; below 0.444	same band from mid patella to the tibial tuberosity
 ZA-1-488	Left quadriceps tendon	object Rectus femoris muscle.l; above 0.444; below 0.5	tendon from the muscle to mid patella
 ZA-1-489	Right quadriceps tendon	object Rectus femoris muscle.r; above 0.444; below 0.5	tendon from the muscle to mid patella
-ZA-1-490	Left plantar aponeurosis	object Plantar aponeurosis.l	
-ZA-1-491	Right plantar aponeurosis	object Plantar aponeurosis.r	
-ZA-1-492	Left extensor retinaculum of wrist	object Extensor retinaculum of wrist.l	
-ZA-1-493	Right extensor retinaculum of wrist	object Extensor retinaculum of wrist.r	
-ZA-1-494	Left flexor retinaculum of ankle	object Flexor retinaculum of ankle.l	
-ZA-1-495	Right flexor retinaculum of ankle	object Flexor retinaculum of ankle.r	
-ZA-1-496	Left flexor retinaculum of wrist	object Flexor retinaculum of wrist.l	
-ZA-1-497	Right flexor retinaculum of wrist	object Flexor retinaculum of wrist.r	
-ZA-1-498	Left inferior extensor retinaculum of ankle	object Inferior extensor retinaculum of ankle.l	
-ZA-1-499	Right inferior extensor retinaculum of ankle	object Inferior extensor retinaculum of ankle.r	
-ZA-1-500	Left inferior fibular retinaculum	object Inferior fibular retinaculum.l	
-ZA-1-501	Right inferior fibular retinaculum	object Inferior fibular retinaculum.r	
-ZA-1-502	Left lateral patellar retinaculum	object Lateral patellar retinaculum.l	
-ZA-1-503	Right lateral patellar retinaculum	object Lateral patellar retinaculum.r	
-ZA-1-504	Left medial patellar retinaculum	object Medial patellar retinaculum.l	
-ZA-1-505	Right medial patellar retinaculum	object Medial patellar retinaculum.r	
+ZA-1-490	Left plantar aponeurosis	object Plantar aponeurosis.l; all tendon	
+ZA-1-491	Right plantar aponeurosis	object Plantar aponeurosis.r; all tendon	
+ZA-1-492	Left extensor retinaculum of wrist	object Extensor retinaculum of wrist.l; all tendon	
+ZA-1-493	Right extensor retinaculum of wrist	object Extensor retinaculum of wrist.r; all tendon	
+ZA-1-494	Left flexor retinaculum of ankle	object Flexor retinaculum of ankle.l; all tendon	
+ZA-1-495	Right flexor retinaculum of ankle	object Flexor retinaculum of ankle.r; all tendon	
+ZA-1-496	Left flexor retinaculum of wrist	drape Trapezium bone.l + Scaphoid bone.l + Pisiform bone.l + Hamate bone.l + Humero-ulnar head of flexor digitorum superficialis.l + Radial head of flexor digitorum superficialis.l + Flexor digitorum profundus.l + Flexor pollicis longus.l + Median nerve.l; 0.279 0.848 0.033 0.012; 0.2465 0.8455 0.036 0.009; 0 0 -1; 0.0015	the original's band lies on the forearm, over the palmaris longus: modelled from its textbook course, from trapezium and scaphoid to pisiform and hamate over the carpal tunnel
+ZA-1-497	Right flexor retinaculum of wrist	drape Trapezium bone.r + Scaphoid bone.r + Pisiform bone.r + Hamate bone.r + Humero-ulnar head of flexor digitorum superficialis.r + Radial head of flexor digitorum superficialis.r + Flexor digitorum profundus.r + Flexor pollicis longus.r + Median nerve.r; -0.279 0.848 0.033 0.012; -0.2465 0.8455 0.036 0.009; 0 0 -1; 0.0015	the original's band lies on the forearm, over the palmaris longus: modelled from its textbook course, from trapezium and scaphoid to pisiform and hamate over the carpal tunnel
+ZA-1-498	Left inferior extensor retinaculum of ankle	object Inferior extensor retinaculum of ankle.l + Superior fibular retinaculum.l + Inferior fibular retinaculum.l; all tendon	the Y-shaped band and its lateral end carry the names of the fibular retinacula in the original
+ZA-1-499	Right inferior extensor retinaculum of ankle	object Inferior extensor retinaculum of ankle.r + Superior fibular retinaculum.r + Inferior fibular retinaculum.r; all tendon	the Y-shaped band and its lateral end carry the names of the fibular retinacula in the original
+ZA-1-500	Left inferior fibular retinaculum	drape Fibula.l + Calcaneus.l + Fibularis longus muscle.l + Fibularis brevis muscle.l; 0.101 0.049 -0.031 0.01; 0.091 0.029 -0.042 0.01; -1 0 0; 0.0008	no source has it (the original gives its name to another band): modelled from its textbook course, on the lateral side of the calcaneus over the fibular tendons
+ZA-1-501	Right inferior fibular retinaculum	drape Fibula.r + Calcaneus.r + Fibularis longus muscle.r + Fibularis brevis muscle.r; -0.101 0.049 -0.031 0.01; -0.091 0.029 -0.042 0.01; 1 0 0; 0.0008	no source has it (the original gives its name to another band): modelled from its textbook course, on the lateral side of the calcaneus over the fibular tendons
+ZA-1-502	Left lateral patellar retinaculum	object Lateral patellar retinaculum.l; all tendon	
+ZA-1-503	Right lateral patellar retinaculum	object Lateral patellar retinaculum.r; all tendon	
+ZA-1-504	Left medial patellar retinaculum	object Medial patellar retinaculum.l; all tendon	
+ZA-1-505	Right medial patellar retinaculum	object Medial patellar retinaculum.r; all tendon	
 ZA-1-506	Left superficial transverse metatarsal ligament	object Superficial transverse metatarsal ligament.l	
 ZA-1-507	Right superficial transverse metatarsal ligament	object Superficial transverse metatarsal ligament.r	
-ZA-1-508	Left superior extensor retinaculum of ankle	object Superior extensor retinaculum of ankle.l	
-ZA-1-509	Right superior extensor retinaculum of ankle	object Superior extensor retinaculum of ankle.r	
-ZA-1-510	Left superior fibular retinaculum	object Superior fibular retinaculum.l	
-ZA-1-511	Right superior fibular retinaculum	object Superior fibular retinaculum.r	
-ZA-1-512	Right common tendon sheath of fibularis muscles	object Common tendon sheath of fibularis muscles.r	
-ZA-1-513	Left common tendon sheath of fibularis muscles	object Common tendon sheath of fibularis muscles.l	
-ZA-1-514	Right plantar tendon sheath of fibularis longus muscle	object Plantar tendon sheath of fibularis longus muscle.r	
-ZA-1-515	Left plantar tendon sheath of fibularis longus muscle	object Plantar tendon sheath of fibularis longus muscle.l	
-ZA-1-516	Right tendon sheath of flexor digitorum longus	object Tendon sheath of flexor digitorum longus.r	
-ZA-1-517	Left tendon sheath of flexor digitorum longus	object Tendon sheath of flexor digitorum longus.l	
-ZA-1-518	Right tendon sheath of flexor hallucis longus	object Tendon sheath of flexor hallucis longus.r	
-ZA-1-519	Left tendon sheath of flexor hallucis longus	object Tendon sheath of flexor hallucis longus.l	
-ZA-1-520	Right tendon sheath of tibialis posterior muscle	object Tendon sheath of tibialis posterior muscle.r	
-ZA-1-521	Left tendon sheath of tibialis posterior muscle	object Tendon sheath of tibialis posterior muscle.l	
-ZA-1-522	Right tendon sheath of tibialis anterior	object Tendon sheath of tibialis anterior.r	
-ZA-1-523	Left tendon sheath of tibialis anterior	object Tendon sheath of tibialis anterior.l	
-ZA-1-524	Right tendon sheath of extensor digitorum longus	object Tendon sheath of extensor digitorum longus.r	
-ZA-1-525	Left tendon sheath of extensor digitorum longus	object Tendon sheath of extensor digitorum longus.l	
-ZA-1-526	Right tendon sheath of extensor hallucis longus	object Tendon sheath of extensor hallucis longus.r	
-ZA-1-527	Left tendon sheath of extensor hallucis longus	object Tendon sheath of extensor hallucis longus.l	
+ZA-1-508	Left superior extensor retinaculum of ankle	object Superior extensor retinaculum of ankle.l; all tendon	
+ZA-1-509	Right superior extensor retinaculum of ankle	object Superior extensor retinaculum of ankle.r; all tendon	
+ZA-1-510	Left superior fibular retinaculum	drape Fibula.l + Calcaneus.l + Fibularis longus muscle.l + Fibularis brevis muscle.l; 0.107 0.067 -0.053 0.012; 0.09 0.042 -0.066 0.016; -1 0 0.7; 0.0008	no source has it (the original gives its name to another band): modelled from its textbook course, from the lateral malleolus to the calcaneus over the fibular tendons
+ZA-1-511	Right superior fibular retinaculum	drape Fibula.r + Calcaneus.r + Fibularis longus muscle.r + Fibularis brevis muscle.r; -0.107 0.067 -0.053 0.012; -0.09 0.042 -0.066 0.016; 1 0 0.7; 0.0008	no source has it (the original gives its name to another band): modelled from its textbook course, from the lateral malleolus to the calcaneus over the fibular tendons
+ZA-1-512	Right common tendon sheath of fibularis muscles	object Common tendon sheath of fibularis muscles.r; all tendon	
+ZA-1-513	Left common tendon sheath of fibularis muscles	object Common tendon sheath of fibularis muscles.l; all tendon	
+ZA-1-514	Right plantar tendon sheath of fibularis longus muscle	object Plantar tendon sheath of fibularis longus muscle.r; all tendon	
+ZA-1-515	Left plantar tendon sheath of fibularis longus muscle	object Plantar tendon sheath of fibularis longus muscle.l; all tendon	
+ZA-1-516	Right tendon sheath of flexor digitorum longus	object Tendon sheath of flexor digitorum longus.r; all tendon	
+ZA-1-517	Left tendon sheath of flexor digitorum longus	object Tendon sheath of flexor digitorum longus.l; all tendon	
+ZA-1-518	Right tendon sheath of flexor hallucis longus	object Tendon sheath of flexor hallucis longus.r; all tendon	
+ZA-1-519	Left tendon sheath of flexor hallucis longus	object Tendon sheath of flexor hallucis longus.l; all tendon	
+ZA-1-520	Right tendon sheath of tibialis posterior muscle	object Tendon sheath of tibialis posterior muscle.r; all tendon	
+ZA-1-521	Left tendon sheath of tibialis posterior muscle	object Tendon sheath of tibialis posterior muscle.l; all tendon	
+ZA-1-522	Right tendon sheath of tibialis anterior	object Tendon sheath of tibialis anterior.r; all tendon	
+ZA-1-523	Left tendon sheath of tibialis anterior	object Tendon sheath of tibialis anterior.l; all tendon	
+ZA-1-524	Right tendon sheath of extensor digitorum longus	object Tendon sheath of extensor digitorum longus.r; all tendon	
+ZA-1-525	Left tendon sheath of extensor digitorum longus	object Tendon sheath of extensor digitorum longus.l; all tendon	
+ZA-1-526	Right tendon sheath of extensor hallucis longus	object Tendon sheath of extensor hallucis longus.r; all tendon	
+ZA-1-527	Left tendon sheath of extensor hallucis longus	object Tendon sheath of extensor hallucis longus.l; all tendon	
 ZA-1-528	Right plantar digital flexor sheath of hallux	retired	not in any open source: made by the previous supplier
 ZA-1-529	Left plantar digital flexor sheath of hallux	retired	not in any open source: made by the previous supplier
 ZA-1-530	Right plantar digital flexor sheath of second toe	retired	not in any open source: made by the previous supplier
@@ -786,16 +786,16 @@ ZA-1-534	Right plantar digital flexor sheath of fourth toe	retired	not in any op
 ZA-1-535	Left plantar digital flexor sheath of fourth toe	retired	not in any open source: made by the previous supplier
 ZA-1-536	Right plantar digital flexor sheath of fifth toe	retired	not in any open source: made by the previous supplier
 ZA-1-537	Left plantar digital flexor sheath of fifth toe	retired	not in any open source: made by the previous supplier
-ZA-1-538	Right subtendinous calcaneal bursa	object Subtendinous calcaneal bursa.r	
-ZA-1-539	Left subtendinous calcaneal bursa	object Subtendinous calcaneal bursa.l	
-ZA-1-540	Right subcutaneous calcaneal bursa	object Subcutaneous calcaneal bursa.r	
-ZA-1-541	Left subcutaneous calcaneal bursa	object Subcutaneous calcaneal bursa.l	
-ZA-1-542	Right subcutaneous bursa of medial malleolus	object Subcutaneous bursa of medial malleolus.r	
-ZA-1-543	Left subcutaneous bursa of medial malleolus	object Subcutaneous bursa of medial malleolus.l	
-ZA-1-544	Right subcutaneous bursa of lateral malleolus	object Subcutaneous bursa of lateral malleolus.r	
-ZA-1-545	Left subcutaneous bursa of lateral malleolus	object Subcutaneous bursa of lateral malleolus.l	
-ZA-1-546	Right subtendinous bursa of tibialis anterior	object Subtendinous bursa of tibialis anterior.r	
-ZA-1-547	Left subtendinous bursa of tibialis anterior	object Subtendinous bursa of tibialis anterior.l	
+ZA-1-538	Right subtendinous calcaneal bursa	object Subtendinous calcaneal bursa.r; all tendon	
+ZA-1-539	Left subtendinous calcaneal bursa	object Subtendinous calcaneal bursa.l; all tendon	
+ZA-1-540	Right subcutaneous calcaneal bursa	object Subcutaneous calcaneal bursa.r; all tendon	
+ZA-1-541	Left subcutaneous calcaneal bursa	object Subcutaneous calcaneal bursa.l; all tendon	
+ZA-1-542	Right subcutaneous bursa of medial malleolus	object Subcutaneous bursa of medial malleolus.r; all tendon	
+ZA-1-543	Left subcutaneous bursa of medial malleolus	object Subcutaneous bursa of medial malleolus.l; all tendon	
+ZA-1-544	Right subcutaneous bursa of lateral malleolus	object Subcutaneous bursa of lateral malleolus.r; all tendon	
+ZA-1-545	Left subcutaneous bursa of lateral malleolus	object Subcutaneous bursa of lateral malleolus.l; all tendon	
+ZA-1-546	Right subtendinous bursa of tibialis anterior	object Subtendinous bursa of tibialis anterior.r; all tendon	
+ZA-1-547	Left subtendinous bursa of tibialis anterior	object Subtendinous bursa of tibialis anterior.l; all tendon	
 ZA-1-548	Right annular pulley a1 of hallux	retired	not in any open source: made by the previous supplier
 ZA-1-549	Left annular pulley a1 of hallux	retired	not in any open source: made by the previous supplier
 ZA-1-550	Right cruciform pulley c1 of hallux	retired	not in any open source: made by the previous supplier
@@ -854,12 +854,12 @@ ZA-1-602	Right annular pulley a3 of fifth toe	retired	not in any open source: ma
 ZA-1-603	Left annular pulley a3 of fifth toe	retired	not in any open source: made by the previous supplier
 ZA-1-604	Right annular pulley a4 of fifth toe	retired	not in any open source: made by the previous supplier
 ZA-1-605	Left annular pulley a4 of fifth toe	retired	not in any open source: made by the previous supplier
-ZA-1-606	Right second lumbrical muscle of foot	bp3d FJ1385	the original has one mesh for all four
-ZA-1-607	Left second lumbrical muscle of foot	bp3d FJ1385M	the original has one mesh for all four
-ZA-1-608	Right third lumbrical muscle of foot	bp3d FJ1387	the original has one mesh for all four
-ZA-1-609	Left third lumbrical muscle of foot	bp3d FJ1387M	the original has one mesh for all four
-ZA-1-610	Right fourth lumbrical muscle of foot	bp3d FJ1389	the original has one mesh for all four
-ZA-1-611	Left fourth lumbrical muscle of foot	bp3d FJ1389M	the original has one mesh for all four
+ZA-1-606	Right second lumbrical muscle of foot	bp3d FJ1385@foot.r	the original has one mesh for all four
+ZA-1-607	Left second lumbrical muscle of foot	bp3d FJ1385M@foot.l	the original has one mesh for all four
+ZA-1-608	Right third lumbrical muscle of foot	bp3d FJ1387@foot.r	the original has one mesh for all four
+ZA-1-609	Left third lumbrical muscle of foot	bp3d FJ1387M@foot.l	the original has one mesh for all four
+ZA-1-610	Right fourth lumbrical muscle of foot	bp3d FJ1389@foot.r	the original has one mesh for all four
+ZA-1-611	Left fourth lumbrical muscle of foot	bp3d FJ1389M@foot.l	the original has one mesh for all four
 ZA-1-612	Right first intermetatarsal bursa	retired	not in any open source: made by the previous supplier
 ZA-1-613	Left first intermetatarsal bursa	retired	not in any open source: made by the previous supplier
 ZA-1-614	Right second intermetatarsal bursa	retired	not in any open source: made by the previous supplier
@@ -1085,8 +1085,8 @@ ZA-2-199	Left lateral meniscus	object Lateral meniscus.l
 ZA-2-200	Right lateral meniscus	object Lateral meniscus.r	
 ZA-2-201	Left lateral talocalcaneal ligament	object Lateral talocalcaneal ligament.l	
 ZA-2-202	Right lateral talocalcaneal ligament	object Lateral talocalcaneal ligament.r	
-ZA-2-203	Left lateral temporomandibular ligament	object Lateral temporomandibular ligament.l	
-ZA-2-204	Right lateral temporomandibular ligament	object Lateral temporomandibular ligament.r	
+ZA-2-203	Left lateral temporomandibular ligament	object Lateral temporomandibular ligament.r	the original has the sides swapped
+ZA-2-204	Right lateral temporomandibular ligament	object Lateral temporomandibular ligament.l	the original has the sides swapped
 ZA-2-205	Left lateral thyrohyoid ligament	object Lateral thyrohyoid ligament.l	
 ZA-2-206	Right lateral thyrohyoid ligament	object Lateral thyrohyoid ligament.r	
 ZA-2-207	Left ligament of head of femur	object Ligament of head of femur.l	
@@ -1310,7 +1310,7 @@ ZA-3-15	Left anterior cerebral artery	object Anterior cerebral artery.l
 ZA-3-16	Right anterior cerebral artery	object Anterior cerebral artery.r	
 ZA-3-17	Left anterior circumflex humeral artery	object Anterior circumflex humeral artery.l	
 ZA-3-18	Right anterior circumflex humeral artery	object Anterior circumflex humeral artery.r	
-ZA-3-19	Anterior communicating artery	object Anterior communicating artery	
+ZA-3-19	Anterior communicating artery	tube 0.0085 1.6062 0.0262 0.00065; 0.0036 1.6078 0.025 0.00065; 0 1.6083 0.0246 0.00065; -0.0036 1.6078 0.025 0.00065; -0.0085 1.6062 0.0262 0.00065	the original's piece reaches neither anterior cerebral artery: a tube between the two
 ZA-3-20	Left anterior deep temporal artery	object Anterior deep temporal artery.l	
 ZA-3-21	Right anterior deep temporal artery	object Anterior deep temporal artery.r	
 ZA-3-22	Left anterior division of internal iliac artery	object Anterior division of internal iliac artery.l	
@@ -1358,8 +1358,8 @@ ZA-3-63	Left branch to angular gyrus	object Branch to angular gyrus.l
 ZA-3-64	Right branch to angular gyrus	object Branch to angular gyrus.r	
 ZA-3-65	Left buccal artery	object Buccal artery.l	
 ZA-3-66	Right buccal artery	object Buccal artery.r	
-ZA-3-67	Left calcaneal branches of fibular artery	object Calcaneal branches of fibular artery.l	
-ZA-3-68	Right calcaneal branches of fibular artery	object Calcaneal branches of fibular artery.r	
+ZA-3-67	Left calcaneal branches of fibular artery	object Calcaneal branches of fibular artery.l; reach Fibular artery.l	the original stops short of the vessel it belongs to
+ZA-3-68	Right calcaneal branches of fibular artery	object Calcaneal branches of fibular artery.r; reach Fibular artery.r	the original stops short of the vessel it belongs to
 ZA-3-69	Left calcaneal branches of posterior tibial artery	object Calcaneal branches of posterior tibial artery.l	
 ZA-3-70	Right calcaneal branches of posterior tibial artery	object Calcaneal branches of posterior tibial artery.r	
 ZA-3-71	Left callosomarginal artery	object Callosomarginal artery.l	
@@ -1479,8 +1479,8 @@ ZA-3-184	Left internal pudendal artery	object Internal pudendal artery.l
 ZA-3-185	Right internal pudendal artery	object Internal pudendal artery.r	
 ZA-3-186	Left internal thoracic artery	object Internal thoracic artery.l	
 ZA-3-187	Right internal thoracic artery	object Internal thoracic artery.r	
-ZA-3-188	Intrarenal arteries of left kidney	object Intrarenal arteries of left kidney	
-ZA-3-189	Intrarenal arteries of right kidney	object Intrarenal arteries of right kidney	
+ZA-3-188	Intrarenal arteries of left kidney	object Intrarenal arteries of left kidney; reach Anterior branch of renal artery.l; reach Posterior branch of renal artery.l	the original stops short of the vessel it belongs to
+ZA-3-189	Intrarenal arteries of right kidney	object Intrarenal arteries of right kidney; reach Anterior branch of renal artery.r; reach Posterior branch of renal artery.r	the original stops short of the vessel it belongs to
 ZA-3-190	Left lacrimal artery	object Lacrimal artery.l	
 ZA-3-191	Right lacrimal artery	object Lacrimal artery.r	
 ZA-3-192	Lateral basal segmental artery of left lung	object Lateral basal segmental artery of left lung	
@@ -1508,8 +1508,8 @@ ZA-3-213	Left pulmonary artery	object Left pulmonary artery
 ZA-3-214	Left renal artery	object Left renal artery	
 ZA-3-215	Left subclavian artery	object Left subclavian artery	
 ZA-3-216	Left testicular artery	object Left testicular artery	
-ZA-3-217	Left long posterior ciliary arteries	object Long posterior ciliary arteries.l	
-ZA-3-218	Right long posterior ciliary arteries	object Long posterior ciliary arteries.r	
+ZA-3-217	Left long posterior ciliary arteries	object Long posterior ciliary arteries.l; reach each Sclera.l	the original stops short of the eyeball
+ZA-3-218	Right long posterior ciliary arteries	object Long posterior ciliary arteries.r; reach each Sclera.r	the original stops short of the eyeball
 ZA-3-219	Left lumbar arteries	object Lumbar arteries.l	
 ZA-3-220	Right lumbar arteries	object Lumbar arteries.r	
 ZA-3-221	Left lumbar branch of iliolumbar artery	object Lumbar branch of iliolumbar artery.l	
@@ -1528,7 +1528,7 @@ ZA-3-233	Right medial plantar artery	object Medial plantar artery.r
 ZA-3-234	Left medial pontine branches of basilar artery	object Medial pontine branches of basilar artery.l	
 ZA-3-235	Right medial pontine branches of basilar artery	object Medial pontine branches of basilar artery.r	
 ZA-3-236	Medial segmental artery of right lung	object Medial segmental artery of right lung	
-ZA-3-237	Median sacral artery	object Median sacral artery	
+ZA-3-237	Median sacral artery	object Median sacral artery; reach Abdominal aorta	the original stops short of the vessel it belongs to
 ZA-3-238	Left mental branch of inferior alveolar artery	object Mental branch of inferior alveolar artery.l	
 ZA-3-239	Right mental branch of inferior alveolar artery	object Mental branch of inferior alveolar artery.r	
 ZA-3-240	Left middle cerebral artery (m1-segment)	object Middle cerebral artery (M1-segment).l	
@@ -1646,8 +1646,8 @@ ZA-3-351	Right second posterior intercostal artery	object Second posterior inter
 ZA-3-352	Septal branches of anterior interventricular artery	object Septal branches of anterior interventricular artery	
 ZA-3-353	Left septal branches of posterior ethmoidal artery	object Septal branches of posterior ethmoidal artery.l	
 ZA-3-354	Right septal branches of posterior ethmoidal artery	object Septal branches of posterior ethmoidal artery.r	
-ZA-3-355	Left short posterior ciliary arteries	object Short posterior ciliary arteries.l	
-ZA-3-356	Right short posterior ciliary arteries	object Short posterior ciliary arteries.r	
+ZA-3-355	Left short posterior ciliary arteries	object Short posterior ciliary arteries.l; reach each Sclera.l	the original stops short of the eyeball
+ZA-3-356	Right short posterior ciliary arteries	object Short posterior ciliary arteries.r; reach each Sclera.r	the original stops short of the eyeball
 ZA-3-357	Sigmoid arteries	object Sigmoid arteries	
 ZA-3-358	Left spinal branch of iliolumbar artery	object Spinal branch of iliolumbar artery.l	
 ZA-3-359	Right spinal branch of iliolumbar artery	object Spinal branch of iliolumbar artery.r	
@@ -1785,7 +1785,7 @@ ZA-4-65	Left great saphenous vein	object Great saphenous vein.l
 ZA-4-66	Right great saphenous vein	object Great saphenous vein.r	
 ZA-4-67	Hemi-azygos vein	object Hemi-azygos vein	
 ZA-4-68	Hepatic portal vein	object Hepatic portal vein	
-ZA-4-69	Hepatic veins	object Hepatic veins	
+ZA-4-69	Hepatic veins	object Hepatic veins; reach each Inferior vena cava (thoracic part)	the original stops short of the vessel it belongs to
 ZA-4-70	Left iliolumbar vein	object Iliolumbar vein.l	
 ZA-4-71	Right iliolumbar vein	object Iliolumbar vein.r	
 ZA-4-72	Inferior basal vein of left lung	object Inferior basal vein of left lung	
@@ -1802,7 +1802,7 @@ ZA-4-82	Left inferior ophthalmic vein	object Inferior ophthalmic vein.l
 ZA-4-83	Right inferior ophthalmic vein	object Inferior ophthalmic vein.r	
 ZA-4-84	Left inferior petrosal sinus	object Inferior petrosal sinus.l	
 ZA-4-85	Right inferior petrosal sinus	object Inferior petrosal sinus.r	
-ZA-4-86	Inferior sagittal sinus	object Inferior sagittal sinus	
+ZA-4-86	Inferior sagittal sinus	object Inferior sagittal sinus; reach Straight sinus	the original stops short of the vessel it belongs to
 ZA-4-87	Inferior vein of left ventricle (//Posterior '')	object Inferior vein of left ventricle (//Posterior '')	
 ZA-4-88	Inferior vein of left ventricle	object Inferior vein of left ventricle	
 ZA-4-89	Inferior vena cava (abdominal part)	object Inferior vena cava (abdominal part)	
@@ -1964,8 +1964,8 @@ ZA-5-13	Right semilunar leaflet of pulmonary valve	object Right semilunar leafle
 ZA-5-14	Right ventricle	object Right ventricle	
 ZA-5-15	Septal leaflet of right atrioventricular valve	object Septal leaflet of right atrioventricular valve	
 ZA-5-16	Septal papillary muscle of right ventricle	object Septal papillary muscle of right ventricle	
-ZA-5-17	Anterior leaflet of left atrioventricular valve	bp3d FJ2420	missing in the original
-ZA-5-18	Anterior leaflet of right atrioventricular valve	bp3d FJ2421	missing in the original
+ZA-5-17	Anterior leaflet of left atrioventricular valve	bp3d FJ2420@heart	missing in the original
+ZA-5-18	Anterior leaflet of right atrioventricular valve	bp3d FJ2421@heart	missing in the original
 ZA-6-0	Left posterior transverse collateral sulcus	object  Posterior transverse collateral sulcus.l	
 ZA-6-1	Right posterior transverse collateral sulcus	object  Posterior transverse collateral sulcus.r	
 ZA-6-2	Left accessory nucleus of oculomotor nerve	object Accessory nucleus of oculomotor nerve.l	
@@ -2242,8 +2242,8 @@ ZA-6-272	Left vestibular nuclei	object Vestibular nuclei.l
 ZA-6-273	Right vestibular nuclei	object Vestibular nuclei.r	
 ZA-6-279	Left wing of central lobule	object Wing of central lobule.l	
 ZA-6-280	Right wing of central lobule	object Wing of central lobule.r	
-ZA-6-281	Left interventricular foramen	bp3d FJ1752; left	the original has no such part
-ZA-6-282	Right interventricular foramen	bp3d FJ1752; right	the original has no such part
+ZA-6-281	Left interventricular foramen	bp3d FJ1752@brain; left	the original has no such part
+ZA-6-282	Right interventricular foramen	bp3d FJ1752@brain; right	the original has no such part
 ZA-7-0	(Anteromedial basal segmental bronchus of left lung)	object (Anteromedial basal segmental bronchus of left lung)	
 ZA-7-1	Anterior basal segmental bronchus of left lung (BVIII)	object Anterior basal segmental bronchus of left lung (BVIII)	
 ZA-7-2	Anterior basal segmental bronchus of right lung (BVIII)	object Anterior basal segmental bronchus of right lung (BVIII)	
@@ -2306,8 +2306,8 @@ ZA-7-58	Right lateral process of nasal septal cartilage	object Lateral process o
 ZA-7-59	Left lateral process of nasal septal cartilage	object Lateral process of nasal septal cartilage.l	
 ZA-7-60	Right major alar cartilage	object Major alar cartilage.r	
 ZA-7-61	Left major alar cartilage	object Major alar cartilage.l	
-ZA-7-62	Right vocal fold	bp3d FJ2805 + FJ2806; coat 0.0004	vocal ligament and vocalis under a thin mucosa
-ZA-7-63	Left vocal fold	bp3d FJ2787 + FJ2788; coat 0.0004	vocal ligament and vocalis under a thin mucosa
+ZA-7-62	Right vocal fold	bp3d FJ2805@larynx + FJ2806@larynx; coat 0.0004	vocal ligament and vocalis under a thin mucosa
+ZA-7-63	Left vocal fold	bp3d FJ2787@larynx + FJ2788@larynx; coat 0.0004	vocal ligament and vocalis under a thin mucosa
 ZA-8-0	Left accessory parotid gland	object (Accessory parotid gland).l	
 ZA-8-1	Right accessory parotid gland	object (Accessory parotid gland).r	
 ZA-8-2	Accessory pancreatic duct	object Accessory pancreatic duct	
@@ -2345,7 +2345,7 @@ ZA-8-33	Posterior medial segment of liver (VIII)	object Posterior medial segment
 ZA-8-34	Posterior segment of liver (I)	object Posterior segment of liver (I)	
 ZA-8-35	Sigmoid colon	object Descending colon; under 1 1 0 1.0	the loop from the pelvic brim to the rectum
 ZA-8-36	Soft palate	object Soft palate	
-ZA-8-37	Stomach	object Stomach	
+ZA-8-37	Stomach	object Stomach; fill	the original has a round window in the front wall: closed
 ZA-8-38	Left sublingual gland	object Sublingual gland.l	
 ZA-8-39	Right sublingual gland	object Sublingual gland.r	
 ZA-8-40	Left submandibular duct	object Submandibular duct.l	
@@ -2556,7 +2556,7 @@ ZA-12-34	Left suspensory ligament of eyeball	object Suspensory ligament of eyeba
 ZA-12-35	Right suspensory ligament of eyeball	object Suspensory ligament of eyeball.r	
 ZA-12-40	Left vitreous body	object Vitreous body.l	
 ZA-12-41	Right vitreous body	object Vitreous body.r	
-ZA-12-42	Left zonular fibres	object Zonular fibres.l	
+ZA-12-42	Left zonular fibres	object Zonular fibres.r; mirror	only the right one is complete in the original
 ZA-12-43	Right zonular fibres	object Zonular fibres.r	
 ZA-13-0	Corpus cavernosum of penis	object Corpus cavernosum of penis	
 ZA-13-1	Corpus spongiosum of penis	object Corpus spongiosum of penis	
@@ -2582,9 +2582,9 @@ ZA-14-6	Origin · Right Transverse head of adductor hallucis	object Transverse h
 ZA-14-7	Insertion · Right Fibularis brevis muscle	object Fibularis brevis muscle.er	
 ZA-14-8	Insertion · Right Fibularis tertius muscle	object Fibularis tertius muscle.er	
 ZA-14-9	Insertion · Right Opponens digiti minimi muscle of foot	object (Opponens digiti minimi muscle of foot).or	
-ZA-14-10	Origin · Left Lateral head of flexor hallucis brevis	object Lateral head of flexor hallucis brevis.o1l	
+ZA-14-10	Origin · Left Lateral head of flexor hallucis brevis	spot Lateral cuneiform bone.l; 0.088 0.041 0.0105 0.0045	textbook location: the original muscle ends on the medial cuneiform
 ZA-14-11	Insertion · Left Tibialis anterior muscle	object Tibialis anterior muscle.e1l	
-ZA-14-12	Origin · Right Lateral head of flexor hallucis brevis	object Lateral head of flexor hallucis brevis.o1r	
+ZA-14-12	Origin · Right Lateral head of flexor hallucis brevis	spot Lateral cuneiform bone.r; -0.088 0.041 0.0105 0.0045	textbook location: the original muscle ends on the medial cuneiform
 ZA-14-13	Insertion · Right Tibialis anterior muscle	object Tibialis anterior muscle.e1r	
 ZA-14-14	Origin · Left Oblique head of adductor hallucis	object Oblique head of adductor hallucis.o1l	
 ZA-14-15	Origin · Left Transverse head of adductor hallucis	object Transverse head of adductor hallucis.e2l	
@@ -2635,11 +2635,11 @@ ZA-14-59	Insertion · Right Flexor digiti minimi of foot	object Flexor digiti mi
 ZA-14-60	Insertion · Left Plantar interossei muscles	contact Proximal phalanx of fifth finger of foot.l; Plantar interossei muscles.l	no original patch: the bone surface next to the muscle
 ZA-14-61	Insertion · Right Plantar interossei muscles	object Plantar interossei muscles.e2l	
 ZA-14-62	Insertion · Left Abductor hallucis	object Abductor hallucis.el	
-ZA-14-63	Insertion · Left Extensor hallucis longus	object Extensor hallucis longus.el	
+ZA-14-63	Insertion · Left Extensor hallucis longus	contact Distal phalanx of first finger of foot.l; part ZA-1-232	the original's patch is on the proximal phalanx
 ZA-14-64	Insertion · Left Lateral head of flexor hallucis brevis	object Lateral head of flexor hallucis brevis.el	
 ZA-14-65	Insertion · Left Medial head of flexor hallucis brevis	object Medial head of flexor hallucis brevis.el	
 ZA-14-66	Insertion · Right Abductor hallucis	object Abductor hallucis.er	
-ZA-14-67	Insertion · Right Extensor hallucis longus	object Extensor hallucis longus.er	
+ZA-14-67	Insertion · Right Extensor hallucis longus	contact Distal phalanx of first finger of foot.r; part ZA-1-233	the original's patch is on the proximal phalanx
 ZA-14-68	Insertion · Right Lateral head of flexor hallucis brevis	object Lateral head of flexor hallucis brevis.er	
 ZA-14-69	Insertion · Right Medial head of flexor hallucis brevis	object Medial head of flexor hallucis brevis.er	
 ZA-14-70	Insertion · Left Plantar interossei muscles	contact Proximal phalanx of fourth finger of foot.l; Plantar interossei muscles.l	no original patch: the bone surface next to the muscle
@@ -2660,9 +2660,9 @@ ZA-14-84	Origin · Right Flexor digitorum brevis	object Flexor digitorum brevis.
 ZA-14-85	Insertion · Right Triceps surae muscle	object Triceps surae muscle.er	
 ZA-14-86	Origin · Left Oblique head of adductor hallucis	object Oblique head of adductor hallucis.ol	
 ZA-14-87	Origin · Right Oblique head of adductor hallucis	object Oblique head of adductor hallucis.or	
-ZA-14-88	Origin · Left Lateral head of flexor hallucis brevis	object Lateral head of flexor hallucis brevis.ol	
+ZA-14-88	Origin · Left Lateral head of flexor hallucis brevis	spot Cuboid bone.l; 0.09 0.034 0.001 0.005	textbook location: the original muscle ends on the medial cuneiform
 ZA-14-89	Insertion · Left Tibialis anterior muscle	object Tibialis anterior muscle.el	
-ZA-14-90	Origin · Right Lateral head of flexor hallucis brevis	object Lateral head of flexor hallucis brevis.or	
+ZA-14-90	Origin · Right Lateral head of flexor hallucis brevis	spot Cuboid bone.r; -0.09 0.034 0.001 0.005	textbook location: the original muscle ends on the medial cuneiform
 ZA-14-91	Insertion · Right Tibialis anterior muscle	object Tibialis anterior muscle.er	
 ZA-14-92	Origin · Left Articularis genus muscle	object Articularis genus muscle.ol	
 ZA-14-93	Origin · Left Lateral head of gastrocnemius	object Lateral head of gastrocnemius.ol	
@@ -2810,10 +2810,10 @@ ZA-14-234	Insertion · Left Flexor digitorum profundus	object Flexor digitorum p
 ZA-14-235	Insertion · Right Flexor digitorum profundus	object Flexor digitorum profundus.e2r	
 ZA-14-236	Origin · Left Dorsal interossei muscles of hand	object Dorsal interossei muscles of hand.ol	
 ZA-14-237	Origin · Right Dorsal interossei muscles of hand	object Dorsal interossei muscles of hand.or	
-ZA-14-238	Origin · Left Deep head of flexor pollicis brevis	object Deep head of flexor pollicis brevis.o1l	
+ZA-14-238	Origin · Left Deep head of flexor pollicis brevis	spot Capitate bone.l; 0.268 0.85 0.025 0.0045	textbook location: the original muscle ends on the trapezium and first metacarpal
 ZA-14-239	Origin · Left Dorsal interossei muscles of hand	object Dorsal interossei muscles of hand.o4l	
 ZA-14-240	Insertion · Left Abductor pollicis longus	object Abductor pollicis longus.el	
-ZA-14-241	Origin · Right Deep head of flexor pollicis brevis	object Deep head of flexor pollicis brevis.o1r	
+ZA-14-241	Origin · Right Deep head of flexor pollicis brevis	spot Capitate bone.r; -0.268 0.85 0.025 0.0045	textbook location: the original muscle ends on the trapezium and first metacarpal
 ZA-14-242	Origin · Right Dorsal interossei muscles of hand	object Dorsal interossei muscles of hand.o4r	
 ZA-14-243	Insertion · Right Abductor pollicis longus	object Abductor pollicis longus.er	
 ZA-14-244	Origin · Left Dorsal interossei muscles of hand	object Dorsal interossei muscles of hand.o1l	
@@ -2914,8 +2914,8 @@ ZA-14-338	Origin · Left Dorsal interossei muscles of hand	object Dorsal interos
 ZA-14-339	Insertion · Left Extensor carpi radialis brevis	object Extensor carpi radialis brevis.el	
 ZA-14-340	Origin · Right Dorsal interossei muscles of hand	object Dorsal interossei muscles of hand.o2r	
 ZA-14-341	Insertion · Right Extensor carpi radialis brevis	object Extensor carpi radialis brevis.er	
-ZA-14-342	Origin · Left Deep head of flexor pollicis brevis	object Deep head of flexor pollicis brevis.ol	
-ZA-14-343	Origin · Right Deep head of flexor pollicis brevis	object Deep head of flexor pollicis brevis.or	
+ZA-14-342	Origin · Left Deep head of flexor pollicis brevis	spot Trapezoid bone.l; 0.2765 0.842 0.027 0.0045	textbook location: the original muscle ends on the trapezium and first metacarpal
+ZA-14-343	Origin · Right Deep head of flexor pollicis brevis	spot Trapezoid bone.r; -0.2765 0.842 0.027 0.0045	textbook location: the original muscle ends on the trapezium and first metacarpal
 ZA-14-344	Insertion · Left Extensor carpi ulnaris	object Extensor carpi ulnaris.el	
 ZA-14-345	Insertion · Right Extensor carpi ulnaris	object Extensor carpi ulnaris.er	
 ZA-14-346	Origin · Left Extensor carpi ulnaris	object Extensor carpi ulnaris.ol	
@@ -2992,8 +2992,8 @@ ZA-14-416	Insertion · Right Serratus anterior muscle	object Serratus anterior m
 ZA-14-417	Insertion · Right Transverse part of trapezius muscle	object Transverse part of trapezius muscle.or	
 ZA-14-418	Origin · Left Frontalis muscle	object Frontalis muscle.ol	
 ZA-14-419	Origin · Right Frontalis muscle	object Frontalis muscle.or	
-ZA-14-420	Origin · Left Procerus muscle	object Procerus muscle.ol	
-ZA-14-421	Origin · Right Procerus muscle	object Procerus muscle.or	
+ZA-14-420	Origin · Left Procerus muscle	object Procerus muscle.ol; mirror	the original has the patch on the right nasal bone only
+ZA-14-421	Origin · Right Procerus muscle	object Procerus muscle.ol	the original names the patch on the right nasal bone left
 ZA-14-422	Origin · Left Temporalis muscle	object Temporalis muscle.o1l	
 ZA-14-423	Origin · Right Temporalis muscle	object Temporalis muscle.o1r	
 ZA-14-424	Origin · Left Bucinator	object Bucinator.ol	
@@ -3010,9 +3010,9 @@ ZA-14-434	Origin · Right Levator anguli oris	object Levator anguli oris.or
 ZA-14-435	Origin · Right Levator labii superioris	object Levator labii superioris.or	
 ZA-14-436	Origin · Right Levator nasolabialis	object Levator nasolabialis.or	
 ZA-14-437	Origin · Right Orbital part of orbicularis oculi	object Orbital part of orbicularis oculi.or	
-ZA-14-438	Origin · Left Nasalis muscle	object Nasalis muscle.ol	
-ZA-14-439	Origin · Right Nasalis muscle	object Nasalis muscle.or	
-ZA-14-440	Origin · Left Procerus muscle	object Procerus muscle.el	
+ZA-14-438	Origin · Left Nasalis muscle	contact Maxilla.l; Nasalis muscle.l	the original's patch is at the insertion: this is the bone surface next to the muscle
+ZA-14-439	Origin · Right Nasalis muscle	contact Maxilla.r; Nasalis muscle.r	the original's patch is at the insertion: this is the bone surface next to the muscle
+ZA-14-440	Origin · Left Procerus muscle	retired	a second origin of the left procerus, on the wrong nasal bone
 ZA-14-441	Origin · Left Descending part of trapezius muscle	object Ascending part of trapezius muscle.el	
 ZA-14-442	Origin · Right Descending part of trapezius muscle	object Ascending part of trapezius muscle.er	
 ZA-14-443	Origin · Left Occipitalis muscle	object Occipitalis muscle.ol	
@@ -3202,9 +3202,9 @@ ZA-14-626	Origin · Right Transversus thoracis muscle	object Transversus thoraci
 ZA-14-627	Insertion · Left Rectus abdominis muscle	object Rectus abdominis muscle.ol	
 ZA-14-628	Insertion · Right Rectus abdominis muscle	object Rectus abdominis muscle.or	
 ZA-14-629	Origin · Left Abdominal part of pectoralis major muscle	object (Abdominal part of pectoralis major muscle).ol	
-ZA-14-630	Origin · Left Rectus abdominis muscle	object Rectus abdominis muscle.el	
+ZA-14-630	Origin · Left Rectus abdominis muscle	contact Hip bone.l; Rectus abdominis muscle.l	the original's patch is a line along the linea alba
 ZA-14-631	Origin · Right Abdominal part of pectoralis major muscle	object (Abdominal part of pectoralis major muscle).or	
-ZA-14-632	Origin · Right Rectus abdominis muscle	object Rectus abdominis muscle.er	
+ZA-14-632	Origin · Right Rectus abdominis muscle	contact Hip bone.r; Rectus abdominis muscle.r	the original's patch is a line along the linea alba
 ZA-14-633	Insertion · Left Sternocostal head of pectoralis major muscle	object Sternocostal head of pectoralis major muscle.el	
 ZA-14-634	Insertion · Right Sternocostal head of pectoralis major muscle	object Sternocostal head of pectoralis major muscle.er	
 ZA-14-635	Origin · Left Diaphragm	object Diaphragm.ol	
@@ -3215,8 +3215,8 @@ ZA-14-639	Origin · Left Levator scapulae	object Levator scapulae.ol
 ZA-14-640	Origin · Right Levator scapulae	object Levator scapulae.or	
 ZA-14-641	Origin · Left Rectus anterior capitis muscle	object Rectus anterior capitis muscle.er	
 ZA-14-642	Origin · Right Rectus anterior capitis muscle	object Rectus anterior capitis muscle.el	
-ZA-14-643	Origin · Left Rectus posterior minor capitis muscle	object Rectus posterior minor capitis muscle.el	
-ZA-14-644	Origin · Right Rectus posterior minor capitis muscle	object Rectus posterior minor capitis muscle.er	
+ZA-14-643	Origin · Left Rectus posterior minor capitis muscle	object Rectus posterior minor capitis muscle.er	the original has the sides swapped
+ZA-14-644	Origin · Right Rectus posterior minor capitis muscle	object Rectus posterior minor capitis muscle.el	the original has the sides swapped
 ZA-14-645	Insertion · Left Obliquus inferior capitis muscle	object Obliquus inferior capitis muscle.ol	
 ZA-14-646	Insertion · Right Obliquus inferior capitis muscle	object Obliquus inferior capitis muscle.or	
 ZA-14-647	Insertion · Left Splenius colli muscle	object Splenius colli muscle.e1l	
@@ -3225,8 +3225,8 @@ ZA-14-649	Origin · Left Levator scapulae	object Levator scapulae.o1l
 ZA-14-650	Origin · Right Levator scapulae	object Levator scapulae.o1r	
 ZA-14-651	Origin · Left Obliquus inferior capitis muscle	object Obliquus inferior capitis muscle.el	
 ZA-14-652	Origin · Right Obliquus inferior capitis muscle	object Obliquus inferior capitis muscle.er	
-ZA-14-653	Origin · Left Rectus posterior major capitis muscle	object Rectus posterior major capitis muscle.el	
-ZA-14-654	Origin · Right Rectus posterior major capitis muscle	object Rectus posterior major capitis muscle.er	
+ZA-14-653	Origin · Left Rectus posterior major capitis muscle	object Rectus posterior major capitis muscle.er	the original has the sides swapped
+ZA-14-654	Origin · Right Rectus posterior major capitis muscle	object Rectus posterior major capitis muscle.el	the original has the sides swapped
 ZA-14-655	Insertion · Left Splenius colli muscle	object Splenius colli muscle.el	
 ZA-14-656	Insertion · Right Splenius colli muscle	object Splenius colli muscle.er	
 ZA-14-657	Origin · Left Levator scapulae	object Levator scapulae.o2l	
@@ -3286,23 +3286,23 @@ ZA-14-710	Insertion · Right Longissimus thoracis muscle	object Longissimus thor
 ZA-14-711	Insertion · Left Longissimus thoracis muscle	object Longissimus thoracis muscle.e3l	
 ZA-14-712	Insertion · Right Longissimus thoracis muscle	object Longissimus thoracis muscle.e3r	
 ZA-14-713	Origin · Right Plantar aponeurosis	contact Calcaneus.r; Plantar aponeurosis.r	no original patch: the bone surface next to the muscle
-ZA-14-714	Insertion · Right Plantar aponeurosis	contact Fifth metatarsal bone.r; Plantar aponeurosis.r	no original patch: the bone surface next to the muscle
+ZA-14-714	Insertion · Right Plantar aponeurosis	spot Fifth metatarsal bone.r; -0.1165 0.024 -0.0085 0.004	textbook location of the lateral band: the original's sheet has none
 ZA-14-715	Origin · Right Flexor retinaculum of ankle	contact Tibia.r; Flexor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
 ZA-14-716	Insertion · Right Flexor retinaculum of ankle	contact Calcaneus.r; Flexor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
-ZA-14-717	Origin · Right Inferior extensor retinaculum of ankle	contact Calcaneus.r; Inferior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
-ZA-14-718	Insertion · Right Inferior extensor retinaculum of ankle	contact Tibia.r; Inferior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
+ZA-14-717	Origin · Right Inferior extensor retinaculum of ankle	contact Calcaneus.r; part ZA-1-499	no original patch: the bone surface next to the muscle
+ZA-14-718	Insertion · Right Inferior extensor retinaculum of ankle	contact Tibia.r; part ZA-1-499; only x -0.07 0	no original patch: the bone surface next to the muscle
 ZA-14-719	Origin · Right Superior extensor retinaculum of ankle	contact Tibia.r; Superior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
 ZA-14-720	Insertion · Right Superior extensor retinaculum of ankle	contact Fibula.r; Superior extensor retinaculum of ankle.r	no original patch: the bone surface next to the muscle
-ZA-14-721	Origin · Right Superior fibular retinaculum	contact Fibula.r; Superior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-722	Insertion · Right Superior fibular retinaculum	contact Calcaneus.r; Superior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-723	Origin · Right Inferior fibular retinaculum	contact Calcaneus.r; Inferior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-724	Insertion · Right Inferior fibular retinaculum	contact Calcaneus.r; Inferior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-725	Insertion · Right Inferior fibular retinaculum	contact Calcaneus.r; Inferior fibular retinaculum.r	no original patch: the bone surface next to the muscle
-ZA-14-726	Origin · Right Fibularis longus muscle	contact Tibia.r; Fibularis longus muscle.r	no original patch: the bone surface next to the muscle
+ZA-14-721	Origin · Right Superior fibular retinaculum	contact Fibula.r; part ZA-1-511	no original patch: the bone surface next to the muscle
+ZA-14-722	Insertion · Right Superior fibular retinaculum	contact Calcaneus.r; part ZA-1-511	no original patch: the bone surface next to the muscle
+ZA-14-723	Origin · Right Inferior fibular retinaculum	contact Calcaneus.r; part ZA-1-501; only y 0.0395 0.08	no original patch: the bone surface next to the muscle
+ZA-14-724	Insertion · Right Inferior fibular retinaculum	contact Calcaneus.r; part ZA-1-501; only y 0 0.0335	no original patch: the bone surface next to the muscle
+ZA-14-725	Insertion · Right Inferior fibular retinaculum	contact Calcaneus.r; part ZA-1-501; only y 0.0335 0.0395	no original patch: the bone surface next to the muscle
+ZA-14-726	Origin · Right Fibularis longus muscle	retired	no original patch, and the original structure does not reach this bone
 ZA-14-727	Insertion · Right Fibularis longus muscle	contact First metatarsal bone.r; Fibularis longus muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-728	Insertion · Right Fibularis longus muscle	contact Medial cuneiform bone.r; Fibularis longus muscle.r	no original patch: the bone surface next to the muscle
-ZA-14-729	Origin · Right Tibialis posterior muscle	contact Tibia.r; Tibialis posterior muscle.r	no original patch: the bone surface next to the muscle
-ZA-14-730	Origin · Right Tibialis posterior muscle	contact Fibula.r; Tibialis posterior muscle.r	no original patch: the bone surface next to the muscle
+ZA-14-729	Origin · Right Tibialis posterior muscle	contact Tibia.r; Tibialis posterior muscle.r; only y 0.21 0.4	no original patch: the bone surface next to the muscle
+ZA-14-730	Origin · Right Tibialis posterior muscle	contact Fibula.r; Tibialis posterior muscle.r; only y 0.21 0.4	no original patch: the bone surface next to the muscle
 ZA-14-731	Insertion · Right Tibialis posterior muscle	contact Navicular bone.r; Tibialis posterior muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-732	Insertion · Right Tibialis posterior muscle	contact Medial cuneiform bone.r; Tibialis posterior muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-733	Insertion · Right Tibialis posterior muscle	contact Intermediate cuneiform bone.r; Tibialis posterior muscle.r	no original patch: the bone surface next to the muscle
@@ -3315,52 +3315,52 @@ ZA-14-739	Insertion · Right Tibialis posterior muscle	contact Calcaneus.r; Tibi
 ZA-14-740	Insertion · Right Plantaris muscle	contact Calcaneus.r; Plantaris muscle.r	no original patch: the bone surface next to the muscle
 ZA-14-741	Origin · Right Abductor hallucis	contact Calcaneus.r; Abductor hallucis.r	no original patch: the bone surface next to the muscle
 ZA-14-742	Insertion · Right Abductor hallucis	contact Sesamoid bones of foot.r; Abductor hallucis.r	no original patch: the bone surface next to the muscle
-ZA-14-743	Origin · Right Abductor digiti minimi of foot	contact Calcaneus.r; Abductor digiti minimi of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-744	Origin · Right Abductor digiti minimi of foot	contact Calcaneus.r; Abductor digiti minimi of foot.r	no original patch: the bone surface next to the muscle
+ZA-14-743	Origin · Right Abductor digiti minimi of foot	contact Calcaneus.r; Abductor digiti minimi of foot.r; only x -0.1793 -0.0793	no original patch: the bone surface next to the muscle
+ZA-14-744	Origin · Right Abductor digiti minimi of foot	contact Calcaneus.r; Abductor digiti minimi of foot.r; only x -0.0793 0.0207	no original patch: the bone surface next to the muscle
 ZA-14-745	Insertion · Right Medial head of flexor hallucis brevis	contact Sesamoid bones of foot.r; Medial head of flexor hallucis brevis.r	no original patch: the bone surface next to the muscle
 ZA-14-746	Insertion · Right Lateral head of flexor hallucis brevis	contact Sesamoid bones of foot.r; Lateral head of flexor hallucis brevis.r	no original patch: the bone surface next to the muscle
 ZA-14-747	Origin · Right Oblique head of adductor hallucis	contact Lateral cuneiform bone.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
 ZA-14-748	Origin · Right Oblique head of adductor hallucis	contact Second metatarsal bone.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
 ZA-14-749	Origin · Right Oblique head of adductor hallucis	contact Third metatarsal bone.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
-ZA-14-750	Insertion · Right Oblique head of adductor hallucis	contact Proximal phalanx of first finger of foot.r; Oblique head of adductor hallucis.r	no original patch: the bone surface next to the muscle
+ZA-14-750	Insertion · Right Oblique head of adductor hallucis	retired	no original patch, and the original structure does not reach this bone
 ZA-14-751	Insertion · Right Extensor hallucis brevis	contact Proximal phalanx of first finger of foot.r; Extensor hallucis brevis.r	no original patch: the bone surface next to the muscle
 ZA-14-752	Origin · Right Extensor digitorum brevis	contact Calcaneus.r; Extensor digitorum brevis.r	no original patch: the bone surface next to the muscle
-ZA-14-753	Origin · Right Flexor digiti minimi of foot	contact Fifth metatarsal bone.r; Flexor digiti minimi of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-754	Origin · Right Opponens digiti minimi muscle of foot	contact Cuboid bone.r; (Opponens digiti minimi muscle of foot).r	no original patch: the bone surface next to the muscle
-ZA-14-755	Origin · Right Quadratus plantae muscle	contact Calcaneus.r; Quadratus plantae muscle.r	no original patch: the bone surface next to the muscle
-ZA-14-756	Origin · Right Quadratus plantae muscle	contact Calcaneus.r; Quadratus plantae muscle.r	no original patch: the bone surface next to the muscle
-ZA-14-757	Insertion · Right Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.r; Flexor digitorum brevis.r	no original patch: the bone surface next to the muscle
-ZA-14-758	Insertion · Right Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.r; Flexor digitorum brevis.r	no original patch: the bone surface next to the muscle
+ZA-14-753	Origin · Right Flexor digiti minimi of foot	contact Fifth metatarsal bone.r; Flexor digiti minimi of foot.r; only z -0.03 0.008	no original patch: the bone surface next to the muscle
+ZA-14-754	Origin · Right Opponens digiti minimi muscle of foot	retired	no original patch, and the original structure does not reach this bone
+ZA-14-755	Origin · Right Quadratus plantae muscle	contact Calcaneus.r; Quadratus plantae muscle.r; only x -0.0765 0.0235	no original patch: the bone surface next to the muscle
+ZA-14-756	Origin · Right Quadratus plantae muscle	contact Calcaneus.r; Quadratus plantae muscle.r; only x -0.1765 -0.0765	no original patch: the bone surface next to the muscle
+ZA-14-757	Insertion · Right Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.r; Flexor digitorum brevis.r; only x -0.1294 -0.0294	no original patch: the bone surface next to the muscle
+ZA-14-758	Insertion · Right Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.r; Flexor digitorum brevis.r; only x -0.2294 -0.1294	no original patch: the bone surface next to the muscle
 ZA-14-759	Origin · Right Dorsal interossei muscles of foot	contact First metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-760	Origin · Right Dorsal interossei muscles of foot	contact Second metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-761	Origin · Right Dorsal interossei muscles of foot	contact Second metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-762	Origin · Right Dorsal interossei muscles of foot	contact Third metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-763	Origin · Right Dorsal interossei muscles of foot	contact Third metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-764	Origin · Right Dorsal interossei muscles of foot	contact Fourth metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-765	Origin · Right Dorsal interossei muscles of foot	contact Fourth metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
+ZA-14-760	Origin · Right Dorsal interossei muscles of foot	contact Second metatarsal bone.r; Dorsal interossei muscles of foot.r; only x -0.0894 0.0106	no original patch: the bone surface next to the muscle
+ZA-14-761	Origin · Right Dorsal interossei muscles of foot	contact Second metatarsal bone.r; Dorsal interossei muscles of foot.r; only x -0.1894 -0.0894	no original patch: the bone surface next to the muscle
+ZA-14-762	Origin · Right Dorsal interossei muscles of foot	contact Third metatarsal bone.r; Dorsal interossei muscles of foot.r; only x -0.1014 -0.0014	no original patch: the bone surface next to the muscle
+ZA-14-763	Origin · Right Dorsal interossei muscles of foot	contact Third metatarsal bone.r; Dorsal interossei muscles of foot.r; only x -0.2014 -0.1014	no original patch: the bone surface next to the muscle
+ZA-14-764	Origin · Right Dorsal interossei muscles of foot	contact Fourth metatarsal bone.r; Dorsal interossei muscles of foot.r; only x -0.1112 -0.0112	no original patch: the bone surface next to the muscle
+ZA-14-765	Origin · Right Dorsal interossei muscles of foot	contact Fourth metatarsal bone.r; Dorsal interossei muscles of foot.r; only x -0.2112 -0.1112	no original patch: the bone surface next to the muscle
 ZA-14-766	Origin · Right Dorsal interossei muscles of foot	contact Fifth metatarsal bone.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-767	Insertion · Right Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
-ZA-14-768	Insertion · Right Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
+ZA-14-767	Insertion · Right Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.r; Dorsal interossei muscles of foot.r; only x -0.0932 0.0068	no original patch: the bone surface next to the muscle
+ZA-14-768	Insertion · Right Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.r; Dorsal interossei muscles of foot.r; only x -0.1932 -0.0932	no original patch: the bone surface next to the muscle
 ZA-14-769	Insertion · Right Dorsal interossei muscles of foot	contact Proximal phalanx of third finger of foot.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
 ZA-14-770	Insertion · Right Dorsal interossei muscles of foot	contact Proximal phalanx of fourth finger of foot.r; Dorsal interossei muscles of foot.r	no original patch: the bone surface next to the muscle
 ZA-14-771	Origin · Left Plantar aponeurosis	contact Calcaneus.l; Plantar aponeurosis.l	no original patch: the bone surface next to the muscle
-ZA-14-772	Insertion · Left Plantar aponeurosis	contact Fifth metatarsal bone.l; Plantar aponeurosis.l	no original patch: the bone surface next to the muscle
+ZA-14-772	Insertion · Left Plantar aponeurosis	spot Fifth metatarsal bone.l; 0.1165 0.024 -0.0085 0.004	textbook location of the lateral band: the original's sheet has none
 ZA-14-773	Origin · Left Flexor retinaculum of ankle	contact Tibia.l; Flexor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
 ZA-14-774	Insertion · Left Flexor retinaculum of ankle	contact Calcaneus.l; Flexor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
-ZA-14-775	Origin · Left Inferior extensor retinaculum of ankle	contact Calcaneus.l; Inferior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
-ZA-14-776	Insertion · Left Inferior extensor retinaculum of ankle	contact Tibia.l; Inferior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
+ZA-14-775	Origin · Left Inferior extensor retinaculum of ankle	contact Calcaneus.l; part ZA-1-498	no original patch: the bone surface next to the muscle
+ZA-14-776	Insertion · Left Inferior extensor retinaculum of ankle	contact Tibia.l; part ZA-1-498; only x 0 0.07	no original patch: the bone surface next to the muscle
 ZA-14-777	Origin · Left Superior extensor retinaculum of ankle	contact Tibia.l; Superior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
 ZA-14-778	Insertion · Left Superior extensor retinaculum of ankle	contact Fibula.l; Superior extensor retinaculum of ankle.l	no original patch: the bone surface next to the muscle
-ZA-14-779	Origin · Left Superior fibular retinaculum	contact Fibula.l; Superior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-780	Insertion · Left Superior fibular retinaculum	contact Calcaneus.l; Superior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-781	Origin · Left Inferior fibular retinaculum	contact Calcaneus.l; Inferior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-782	Insertion · Left Inferior fibular retinaculum	contact Calcaneus.l; Inferior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-783	Insertion · Left Inferior fibular retinaculum	contact Calcaneus.l; Inferior fibular retinaculum.l	no original patch: the bone surface next to the muscle
-ZA-14-784	Origin · Left Fibularis longus muscle	contact Tibia.l; Fibularis longus muscle.l	no original patch: the bone surface next to the muscle
+ZA-14-779	Origin · Left Superior fibular retinaculum	contact Fibula.l; part ZA-1-510	no original patch: the bone surface next to the muscle
+ZA-14-780	Insertion · Left Superior fibular retinaculum	contact Calcaneus.l; part ZA-1-510	no original patch: the bone surface next to the muscle
+ZA-14-781	Origin · Left Inferior fibular retinaculum	contact Calcaneus.l; part ZA-1-500; only y 0.0395 0.08	no original patch: the bone surface next to the muscle
+ZA-14-782	Insertion · Left Inferior fibular retinaculum	contact Calcaneus.l; part ZA-1-500; only y 0 0.0335	no original patch: the bone surface next to the muscle
+ZA-14-783	Insertion · Left Inferior fibular retinaculum	contact Calcaneus.l; part ZA-1-500; only y 0.0335 0.0395	no original patch: the bone surface next to the muscle
+ZA-14-784	Origin · Left Fibularis longus muscle	retired	no original patch, and the original structure does not reach this bone
 ZA-14-785	Insertion · Left Fibularis longus muscle	contact First metatarsal bone.l; Fibularis longus muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-786	Insertion · Left Fibularis longus muscle	contact Medial cuneiform bone.l; Fibularis longus muscle.l	no original patch: the bone surface next to the muscle
-ZA-14-787	Origin · Left Tibialis posterior muscle	contact Tibia.l; Tibialis posterior muscle.l	no original patch: the bone surface next to the muscle
-ZA-14-788	Origin · Left Tibialis posterior muscle	contact Fibula.l; Tibialis posterior muscle.l	no original patch: the bone surface next to the muscle
+ZA-14-787	Origin · Left Tibialis posterior muscle	contact Tibia.l; Tibialis posterior muscle.l; only y 0.21 0.4	no original patch: the bone surface next to the muscle
+ZA-14-788	Origin · Left Tibialis posterior muscle	contact Fibula.l; Tibialis posterior muscle.l; only y 0.21 0.4	no original patch: the bone surface next to the muscle
 ZA-14-789	Insertion · Left Tibialis posterior muscle	contact Navicular bone.l; Tibialis posterior muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-790	Insertion · Left Tibialis posterior muscle	contact Medial cuneiform bone.l; Tibialis posterior muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-791	Insertion · Left Tibialis posterior muscle	contact Intermediate cuneiform bone.l; Tibialis posterior muscle.l	no original patch: the bone surface next to the muscle
@@ -3373,46 +3373,46 @@ ZA-14-797	Insertion · Left Tibialis posterior muscle	contact Calcaneus.l; Tibia
 ZA-14-798	Insertion · Left Plantaris muscle	contact Calcaneus.l; Plantaris muscle.l	no original patch: the bone surface next to the muscle
 ZA-14-799	Origin · Left Abductor hallucis	contact Calcaneus.l; Abductor hallucis.l	no original patch: the bone surface next to the muscle
 ZA-14-800	Insertion · Left Abductor hallucis	contact Sesamoid bones of foot.l; Abductor hallucis.l	no original patch: the bone surface next to the muscle
-ZA-14-801	Origin · Left Abductor digiti minimi of foot	contact Calcaneus.l; Abductor digiti minimi of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-802	Origin · Left Abductor digiti minimi of foot	contact Calcaneus.l; Abductor digiti minimi of foot.l	no original patch: the bone surface next to the muscle
+ZA-14-801	Origin · Left Abductor digiti minimi of foot	contact Calcaneus.l; Abductor digiti minimi of foot.l; only x 0.0793 0.1793	no original patch: the bone surface next to the muscle
+ZA-14-802	Origin · Left Abductor digiti minimi of foot	contact Calcaneus.l; Abductor digiti minimi of foot.l; only x -0.0207 0.0793	no original patch: the bone surface next to the muscle
 ZA-14-803	Insertion · Left Medial head of flexor hallucis brevis	contact Sesamoid bones of foot.l; Medial head of flexor hallucis brevis.l	no original patch: the bone surface next to the muscle
 ZA-14-804	Insertion · Left Lateral head of flexor hallucis brevis	contact Sesamoid bones of foot.l; Lateral head of flexor hallucis brevis.l	no original patch: the bone surface next to the muscle
 ZA-14-805	Origin · Left Oblique head of adductor hallucis	contact Lateral cuneiform bone.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
 ZA-14-806	Origin · Left Oblique head of adductor hallucis	contact Second metatarsal bone.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
 ZA-14-807	Origin · Left Oblique head of adductor hallucis	contact Third metatarsal bone.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
-ZA-14-808	Insertion · Left Oblique head of adductor hallucis	contact Proximal phalanx of first finger of foot.l; Oblique head of adductor hallucis.l	no original patch: the bone surface next to the muscle
+ZA-14-808	Insertion · Left Oblique head of adductor hallucis	retired	no original patch, and the original structure does not reach this bone
 ZA-14-809	Insertion · Left Extensor hallucis brevis	contact Proximal phalanx of first finger of foot.l; Extensor hallucis brevis.l	no original patch: the bone surface next to the muscle
 ZA-14-810	Origin · Left Extensor digitorum brevis	contact Calcaneus.l; Extensor digitorum brevis.l	no original patch: the bone surface next to the muscle
-ZA-14-811	Origin · Left Flexor digiti minimi of foot	contact Fifth metatarsal bone.l; Flexor digiti minimi of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-812	Origin · Left Opponens digiti minimi muscle of foot	contact Cuboid bone.l; (Opponens digiti minimi muscle of foot).l	no original patch: the bone surface next to the muscle
-ZA-14-813	Origin · Left Quadratus plantae muscle	contact Calcaneus.l; Quadratus plantae muscle.l	no original patch: the bone surface next to the muscle
-ZA-14-814	Origin · Left Quadratus plantae muscle	contact Calcaneus.l; Quadratus plantae muscle.l	no original patch: the bone surface next to the muscle
-ZA-14-815	Insertion · Left Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.l; Flexor digitorum brevis.l	no original patch: the bone surface next to the muscle
-ZA-14-816	Insertion · Left Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.l; Flexor digitorum brevis.l	no original patch: the bone surface next to the muscle
+ZA-14-811	Origin · Left Flexor digiti minimi of foot	contact Fifth metatarsal bone.l; Flexor digiti minimi of foot.l; only z -0.03 0.008	no original patch: the bone surface next to the muscle
+ZA-14-812	Origin · Left Opponens digiti minimi muscle of foot	retired	no original patch, and the original structure does not reach this bone
+ZA-14-813	Origin · Left Quadratus plantae muscle	contact Calcaneus.l; Quadratus plantae muscle.l; only x -0.0235 0.0765	no original patch: the bone surface next to the muscle
+ZA-14-814	Origin · Left Quadratus plantae muscle	contact Calcaneus.l; Quadratus plantae muscle.l; only x 0.0765 0.1765	no original patch: the bone surface next to the muscle
+ZA-14-815	Insertion · Left Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.l; Flexor digitorum brevis.l; only x 0.0294 0.1294	no original patch: the bone surface next to the muscle
+ZA-14-816	Insertion · Left Flexor digitorum brevis	contact Middle phalanx of fourth finger of foot.l; Flexor digitorum brevis.l; only x 0.1294 0.2294	no original patch: the bone surface next to the muscle
 ZA-14-817	Origin · Left Dorsal interossei muscles of foot	contact First metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-818	Origin · Left Dorsal interossei muscles of foot	contact Second metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-819	Origin · Left Dorsal interossei muscles of foot	contact Second metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-820	Origin · Left Dorsal interossei muscles of foot	contact Third metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-821	Origin · Left Dorsal interossei muscles of foot	contact Third metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-822	Origin · Left Dorsal interossei muscles of foot	contact Fourth metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-823	Origin · Left Dorsal interossei muscles of foot	contact Fourth metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
+ZA-14-818	Origin · Left Dorsal interossei muscles of foot	contact Second metatarsal bone.l; Dorsal interossei muscles of foot.l; only x -0.0106 0.0894	no original patch: the bone surface next to the muscle
+ZA-14-819	Origin · Left Dorsal interossei muscles of foot	contact Second metatarsal bone.l; Dorsal interossei muscles of foot.l; only x 0.0894 0.1894	no original patch: the bone surface next to the muscle
+ZA-14-820	Origin · Left Dorsal interossei muscles of foot	contact Third metatarsal bone.l; Dorsal interossei muscles of foot.l; only x 0.0014 0.1014	no original patch: the bone surface next to the muscle
+ZA-14-821	Origin · Left Dorsal interossei muscles of foot	contact Third metatarsal bone.l; Dorsal interossei muscles of foot.l; only x 0.1014 0.2014	no original patch: the bone surface next to the muscle
+ZA-14-822	Origin · Left Dorsal interossei muscles of foot	contact Fourth metatarsal bone.l; Dorsal interossei muscles of foot.l; only x 0.0112 0.1112	no original patch: the bone surface next to the muscle
+ZA-14-823	Origin · Left Dorsal interossei muscles of foot	contact Fourth metatarsal bone.l; Dorsal interossei muscles of foot.l; only x 0.1112 0.2112	no original patch: the bone surface next to the muscle
 ZA-14-824	Origin · Left Dorsal interossei muscles of foot	contact Fifth metatarsal bone.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-825	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-826	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
+ZA-14-825	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.l; Dorsal interossei muscles of foot.l; only x -0.0068 0.0932	no original patch: the bone surface next to the muscle
+ZA-14-826	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of second finger of foot.l; Dorsal interossei muscles of foot.l; only x 0.0932 0.1932	no original patch: the bone surface next to the muscle
 ZA-14-827	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of third finger of foot.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
 ZA-14-828	Insertion · Left Dorsal interossei muscles of foot	contact Proximal phalanx of fourth finger of foot.l; Dorsal interossei muscles of foot.l	no original patch: the bone surface next to the muscle
-ZA-14-829	Origin · Right Palmar interossei muscles	contact Second metacarpal bone.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-830	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of second finger of hand.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-831	Origin · Right Palmar interossei muscles	contact Fourth metacarpal bone.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-832	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-833	Origin · Right Palmar interossei muscles	contact Fifth metacarpal bone.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-834	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.r; Palmar interossei muscles.r	no original patch: the bone surface next to the muscle
-ZA-14-835	Origin · Left Palmar interossei muscles	contact Second metacarpal bone.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-836	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of second finger of hand.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-837	Origin · Left Palmar interossei muscles	contact Fourth metacarpal bone.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-838	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-839	Origin · Left Palmar interossei muscles	contact Fifth metacarpal bone.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
-ZA-14-840	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.l; Palmar interossei muscles.l	no original patch: the bone surface next to the muscle
+ZA-14-829	Origin · Right Palmar interossei muscles	contact Second metacarpal bone.r; bp3d FJ1511@hand.r	no original patch: the bone surface next to the muscle
+ZA-14-830	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of second finger of hand.r; bp3d FJ1511@hand.r	no original patch: the bone surface next to the muscle
+ZA-14-831	Origin · Right Palmar interossei muscles	contact Fourth metacarpal bone.r; bp3d FJ1511@hand.r	no original patch: the bone surface next to the muscle
+ZA-14-832	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.r; bp3d FJ1511@hand.r	no original patch: the bone surface next to the muscle
+ZA-14-833	Origin · Right Palmar interossei muscles	contact Fifth metacarpal bone.r; bp3d FJ1511@hand.r	no original patch: the bone surface next to the muscle
+ZA-14-834	Insertion · Right Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.r; bp3d FJ1511@hand.r	no original patch: the bone surface next to the muscle
+ZA-14-835	Origin · Left Palmar interossei muscles	contact Second metacarpal bone.l; bp3d FJ1511M@hand.l	no original patch: the bone surface next to the muscle
+ZA-14-836	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of second finger of hand.l; bp3d FJ1511M@hand.l	no original patch: the bone surface next to the muscle
+ZA-14-837	Origin · Left Palmar interossei muscles	contact Fourth metacarpal bone.l; bp3d FJ1511M@hand.l	no original patch: the bone surface next to the muscle
+ZA-14-838	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fourth finger of hand.l; bp3d FJ1511M@hand.l	no original patch: the bone surface next to the muscle
+ZA-14-839	Origin · Left Palmar interossei muscles	contact Fifth metacarpal bone.l; bp3d FJ1511M@hand.l	no original patch: the bone surface next to the muscle
+ZA-14-840	Insertion · Left Palmar interossei muscles	contact Proximal phalanx of fifth finger of hand.l; bp3d FJ1511M@hand.l	no original patch: the bone surface next to the muscle
 ZA-15-0	Left communicating branch of median nerve with ulnar nerve	object (Communicating branch of median nerve with ulnar nerve).l	
 ZA-15-1	Right communicating branch of median nerve with ulnar nerve	object (Communicating branch of median nerve with ulnar nerve).r	
 ZA-15-2	Left abducens nerve (VI)	object Abducens nerve (VI).l	
@@ -3668,3 +3668,234 @@ ZA-15-251	Left vagus nerve (X)	object Vagus nerve (X).l
 ZA-15-252	Right vagus nerve (X)	object Vagus nerve (X).r	
 ZA-15-253	Left vestibular nerve	object Vestibular nerve.l	
 ZA-15-254	Right vestibular nerve	object Vestibular nerve.r	
+ZA-X-16-0	Left dermatome C2	skin Left dermatome C2	
+ZA-X-16-1	Right dermatome C2	skin Right dermatome C2	
+ZA-X-16-2	Left dermatome C3	skin Left dermatome C3	
+ZA-X-16-3	Right dermatome C3	skin Right dermatome C3	
+ZA-X-16-4	Left dermatome C4	skin Left dermatome C4	
+ZA-X-16-5	Right dermatome C4	skin Right dermatome C4	
+ZA-X-16-6	Left dermatome C5	skin Left dermatome C5	
+ZA-X-16-7	Right dermatome C5	skin Right dermatome C5	
+ZA-X-16-8	Left dermatome C6	skin Left dermatome C6	
+ZA-X-16-9	Right dermatome C6	skin Right dermatome C6	
+ZA-X-16-10	Left dermatome C7	skin Left dermatome C7	
+ZA-X-16-11	Right dermatome C7	skin Right dermatome C7	
+ZA-X-16-12	Left dermatome C8	skin Left dermatome C8	
+ZA-X-16-13	Right dermatome C8	skin Right dermatome C8	
+ZA-X-16-14	Left dermatome L1	skin Left dermatome L1	
+ZA-X-16-15	Right dermatome L1	skin Right dermatome L1	
+ZA-X-16-16	Left dermatome L2	skin Left dermatome L2	
+ZA-X-16-17	Right dermatome L2	skin Right dermatome L2	
+ZA-X-16-18	Left dermatome L3	skin Left dermatome L3	
+ZA-X-16-19	Right dermatome L3	skin Right dermatome L3	
+ZA-X-16-20	Left dermatome L4	skin Left dermatome L4	
+ZA-X-16-21	Right dermatome L4	skin Right dermatome L4	
+ZA-X-16-22	Left dermatome L5	skin Left dermatome L5	
+ZA-X-16-23	Right dermatome L5	skin Right dermatome L5	
+ZA-X-16-24	Left dermatome S1	skin Left dermatome S1	
+ZA-X-16-25	Right dermatome S1	skin Right dermatome S1	
+ZA-X-16-26	Left dermatome S2	skin Left dermatome S2	
+ZA-X-16-27	Right dermatome S2	skin Right dermatome S2	
+ZA-X-16-28	Left dermatome S3	skin Left dermatome S3	
+ZA-X-16-29	Right dermatome S3	skin Right dermatome S3	
+ZA-X-16-30	Left dermatome S4-S5	skin Left dermatome S4-S5	
+ZA-X-16-31	Right dermatome S4-S5	skin Right dermatome S4-S5	
+ZA-X-16-32	Left dermatome T1	skin Left dermatome T1	
+ZA-X-16-33	Right dermatome T1	skin Right dermatome T1	
+ZA-X-16-34	Left dermatome T2	skin Left dermatome T2	
+ZA-X-16-35	Right dermatome T2	skin Right dermatome T2	
+ZA-X-16-36	Left dermatome T3	skin Left dermatome T3	
+ZA-X-16-37	Right dermatome T3	skin Right dermatome T3	
+ZA-X-16-38	Left dermatome T4	skin Left dermatome T4	
+ZA-X-16-39	Right dermatome T4	skin Right dermatome T4	
+ZA-X-16-40	Left dermatome T5	skin Left dermatome T5	
+ZA-X-16-41	Right dermatome T5	skin Right dermatome T5	
+ZA-X-16-42	Left dermatome T6	skin Left dermatome T6	
+ZA-X-16-43	Right dermatome T6	skin Right dermatome T6	
+ZA-X-16-44	Left dermatome T7	skin Left dermatome T7	
+ZA-X-16-45	Right dermatome T7	skin Right dermatome T7	
+ZA-X-16-46	Left dermatome T8	skin Left dermatome T8	
+ZA-X-16-47	Right dermatome T8	skin Right dermatome T8	
+ZA-X-16-48	Left dermatome T9	skin Left dermatome T9	
+ZA-X-16-49	Right dermatome T9	skin Right dermatome T9	
+ZA-X-16-50	Left dermatome T10	skin Left dermatome T10	
+ZA-X-16-51	Right dermatome T10	skin Right dermatome T10	
+ZA-X-16-52	Left dermatome T11	skin Left dermatome T11	
+ZA-X-16-53	Right dermatome T11	skin Right dermatome T11	
+ZA-X-16-54	Left dermatome T12	skin Left dermatome T12	
+ZA-X-16-55	Right dermatome T12	skin Right dermatome T12	
+ZA-X-16-56	Left dermatome V1	skin Left dermatome V1	
+ZA-X-16-57	Right dermatome V1	skin Right dermatome V1	
+ZA-X-16-58	Left dermatome V2	skin Left dermatome V2	
+ZA-X-16-59	Right dermatome V2	skin Right dermatome V2	
+ZA-X-16-60	Left dermatome V3	skin Left dermatome V3	
+ZA-X-16-61	Right dermatome V3	skin Right dermatome V3	
+ZA-X-17-0	Left cutaneous territory of anterior cutaneous branches of intercostal nerves	skin Left cutaneous territory of anterior cutaneous branches of intercostal nerves	
+ZA-X-17-1	Right cutaneous territory of anterior cutaneous branches of intercostal nerves	skin Right cutaneous territory of anterior cutaneous branches of intercostal nerves	
+ZA-X-17-2	Left cutaneous territory of axillary nerve	skin Left cutaneous territory of axillary nerve	
+ZA-X-17-3	Right cutaneous territory of axillary nerve	skin Right cutaneous territory of axillary nerve	
+ZA-X-17-4	Left cutaneous territory of calcaneal branches of tibial nerve	skin Left cutaneous territory of calcaneal branches of tibial nerve	
+ZA-X-17-5	Right cutaneous territory of calcaneal branches of tibial nerve	skin Right cutaneous territory of calcaneal branches of tibial nerve	
+ZA-X-17-6	Left cutaneous territory of common fibular nerve	skin Left cutaneous territory of common fibular nerve	
+ZA-X-17-7	Right cutaneous territory of common fibular nerve	skin Right cutaneous territory of common fibular nerve	
+ZA-X-17-8	Left cutaneous territory of deep fibular nerve	skin Left cutaneous territory of deep fibular nerve	
+ZA-X-17-9	Right cutaneous territory of deep fibular nerve	skin Right cutaneous territory of deep fibular nerve	
+ZA-X-17-10	Left cutaneous territory of femoral nerve	skin Left cutaneous territory of femoral nerve	
+ZA-X-17-11	Right cutaneous territory of femoral nerve	skin Right cutaneous territory of femoral nerve	
+ZA-X-17-12	Left cutaneous territory of genitofemoral nerve	skin Left cutaneous territory of genitofemoral nerve	
+ZA-X-17-13	Right cutaneous territory of genitofemoral nerve	skin Right cutaneous territory of genitofemoral nerve	
+ZA-X-17-14	Left cutaneous territory of great auricular nerve	skin Left cutaneous territory of great auricular nerve	
+ZA-X-17-15	Right cutaneous territory of great auricular nerve	skin Right cutaneous territory of great auricular nerve	
+ZA-X-17-16	Left cutaneous territory of greater occipital nerve	skin Left cutaneous territory of greater occipital nerve	
+ZA-X-17-17	Right cutaneous territory of greater occipital nerve	skin Right cutaneous territory of greater occipital nerve	
+ZA-X-17-18	Left cutaneous territory of ilio-inguinal nerve	skin Left cutaneous territory of ilio-inguinal nerve	
+ZA-X-17-19	Right cutaneous territory of ilio-inguinal nerve	skin Right cutaneous territory of ilio-inguinal nerve	
+ZA-X-17-20	Left cutaneous territory of iliohypogastric nerve	skin Left cutaneous territory of iliohypogastric nerve	
+ZA-X-17-21	Right cutaneous territory of iliohypogastric nerve	skin Right cutaneous territory of iliohypogastric nerve	
+ZA-X-17-22	Left cutaneous territory of lateral cutaneous branches of intercostal nerves	skin Left cutaneous territory of lateral cutaneous branches of intercostal nerves	
+ZA-X-17-23	Right cutaneous territory of lateral cutaneous branches of intercostal nerves	skin Right cutaneous territory of lateral cutaneous branches of intercostal nerves	
+ZA-X-17-24	Left cutaneous territory of lateral cutaneous nerve of thigh	skin Left cutaneous territory of lateral cutaneous nerve of thigh	
+ZA-X-17-25	Right cutaneous territory of lateral cutaneous nerve of thigh	skin Right cutaneous territory of lateral cutaneous nerve of thigh	
+ZA-X-17-26	Left cutaneous territory of lateral plantar nerve	skin Left cutaneous territory of lateral plantar nerve	
+ZA-X-17-27	Right cutaneous territory of lateral plantar nerve	skin Right cutaneous territory of lateral plantar nerve	
+ZA-X-17-28	Left cutaneous territory of lesser occipital nerve	skin Left cutaneous territory of lesser occipital nerve	
+ZA-X-17-29	Right cutaneous territory of lesser occipital nerve	skin Right cutaneous territory of lesser occipital nerve	
+ZA-X-17-30	Left cutaneous territory of mandibular nerve	skin Left cutaneous territory of mandibular nerve	
+ZA-X-17-31	Right cutaneous territory of mandibular nerve	skin Right cutaneous territory of mandibular nerve	
+ZA-X-17-32	Left cutaneous territory of maxillary nerve	skin Left cutaneous territory of maxillary nerve	
+ZA-X-17-33	Right cutaneous territory of maxillary nerve	skin Right cutaneous territory of maxillary nerve	
+ZA-X-17-34	Left cutaneous territory of medial cutaneous nerve of arm	skin Left cutaneous territory of medial cutaneous nerve of arm	
+ZA-X-17-35	Right cutaneous territory of medial cutaneous nerve of arm	skin Right cutaneous territory of medial cutaneous nerve of arm	
+ZA-X-17-36	Left cutaneous territory of medial cutaneous nerve of forearm	skin Left cutaneous territory of medial cutaneous nerve of forearm	
+ZA-X-17-37	Right cutaneous territory of medial cutaneous nerve of forearm	skin Right cutaneous territory of medial cutaneous nerve of forearm	
+ZA-X-17-38	Left cutaneous territory of medial plantar nerve	skin Left cutaneous territory of medial plantar nerve	
+ZA-X-17-39	Right cutaneous territory of medial plantar nerve	skin Right cutaneous territory of medial plantar nerve	
+ZA-X-17-40	Left cutaneous territory of median nerve	skin Left cutaneous territory of median nerve	
+ZA-X-17-41	Right cutaneous territory of median nerve	skin Right cutaneous territory of median nerve	
+ZA-X-17-42	Left cutaneous territory of middle clunial nerves	skin Left cutaneous territory of middle clunial nerves	
+ZA-X-17-43	Right cutaneous territory of middle clunial nerves	skin Right cutaneous territory of middle clunial nerves	
+ZA-X-17-44	Left cutaneous territory of musculocutaneous nerve	skin Left cutaneous territory of musculocutaneous nerve	
+ZA-X-17-45	Right cutaneous territory of musculocutaneous nerve	skin Right cutaneous territory of musculocutaneous nerve	
+ZA-X-17-46	Left cutaneous territory of obturator nerve	skin Left cutaneous territory of obturator nerve	
+ZA-X-17-47	Right cutaneous territory of obturator nerve	skin Right cutaneous territory of obturator nerve	
+ZA-X-17-48	Left cutaneous territory of ophthalmic nerve	skin Left cutaneous territory of ophthalmic nerve	
+ZA-X-17-49	Right cutaneous territory of ophthalmic nerve	skin Right cutaneous territory of ophthalmic nerve	
+ZA-X-17-50	Left cutaneous territory of posterior cutaneous nerve of thigh	skin Left cutaneous territory of posterior cutaneous nerve of thigh	
+ZA-X-17-51	Right cutaneous territory of posterior cutaneous nerve of thigh	skin Right cutaneous territory of posterior cutaneous nerve of thigh	
+ZA-X-17-52	Left cutaneous territory of posterior rami of spinal nerves	skin Left cutaneous territory of posterior rami of spinal nerves	
+ZA-X-17-53	Right cutaneous territory of posterior rami of spinal nerves	skin Right cutaneous territory of posterior rami of spinal nerves	
+ZA-X-17-54	Left cutaneous territory of pudendal nerve	skin Left cutaneous territory of pudendal nerve	
+ZA-X-17-55	Right cutaneous territory of pudendal nerve	skin Right cutaneous territory of pudendal nerve	
+ZA-X-17-56	Left cutaneous territory of radial nerve	skin Left cutaneous territory of radial nerve	
+ZA-X-17-57	Right cutaneous territory of radial nerve	skin Right cutaneous territory of radial nerve	
+ZA-X-17-58	Left cutaneous territory of saphenous nerve	skin Left cutaneous territory of saphenous nerve	
+ZA-X-17-59	Right cutaneous territory of saphenous nerve	skin Right cutaneous territory of saphenous nerve	
+ZA-X-17-60	Left cutaneous territory of superficial fibular nerve	skin Left cutaneous territory of superficial fibular nerve	
+ZA-X-17-61	Right cutaneous territory of superficial fibular nerve	skin Right cutaneous territory of superficial fibular nerve	
+ZA-X-17-62	Left cutaneous territory of superior clunial nerves	skin Left cutaneous territory of superior clunial nerves	
+ZA-X-17-63	Right cutaneous territory of superior clunial nerves	skin Right cutaneous territory of superior clunial nerves	
+ZA-X-17-64	Left cutaneous territory of supraclavicular nerves	skin Left cutaneous territory of supraclavicular nerves	
+ZA-X-17-65	Right cutaneous territory of supraclavicular nerves	skin Right cutaneous territory of supraclavicular nerves	
+ZA-X-17-66	Left cutaneous territory of sural nerve	skin Left cutaneous territory of sural nerve	
+ZA-X-17-67	Right cutaneous territory of sural nerve	skin Right cutaneous territory of sural nerve	
+ZA-X-17-68	Left cutaneous territory of transverse cervical nerve	skin Left cutaneous territory of transverse cervical nerve	
+ZA-X-17-69	Right cutaneous territory of transverse cervical nerve	skin Right cutaneous territory of transverse cervical nerve	
+ZA-X-17-70	Left cutaneous territory of ulnar nerve	skin Left cutaneous territory of ulnar nerve	
+ZA-X-17-71	Right cutaneous territory of ulnar nerve	skin Right cutaneous territory of ulnar nerve	
+ZA-X-18-0	Left ampulla of uterine tube	hra VH_F_ampulla_of_uterine_tube_L	
+ZA-X-18-1	Right ampulla of uterine tube	hra VH_F_ampulla_of_uterine_tube_R	
+ZA-X-18-2	Anal canal	retired	not in an open source: made by the previous supplier
+ZA-X-18-3	Body of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-4	Body of uterus	hra VH_F_body_of_uterus + VH_F_anterior_wall_of_uterus + VH_F_posterior_wall_of_uterus	
+ZA-X-18-5	Broad ligament of uterus	hra VH_F_broad_ligament	
+ZA-X-18-6	Left bulb of vestibule	retired	not in an open source: made by the previous supplier
+ZA-X-18-7	Right bulb of vestibule	retired	not in an open source: made by the previous supplier
+ZA-X-18-8	Left bulbospongiosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-9	Right bulbospongiosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-10	Cervix of uterus	hra VH_F_cervix	
+ZA-X-18-11	Coccyx	hra VH_F_coccyx	
+ZA-X-18-12	Left common iliac vein	hra VH_F_left_common_iliac_vein	
+ZA-X-18-13	Right common iliac vein	hra VH_F_right_common_iliac_vein	
+ZA-X-18-14	Left crus of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-15	Right crus of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-16	External anal sphincter	object External anal sphincter.l + External anal sphincter.r	both halves
+ZA-X-18-17	External urethral orifice	retired	not in an open source: made by the previous supplier
+ZA-X-18-18	Female urethra	retired	not in an open source: made by the previous supplier
+ZA-X-18-19	Left fimbriae of uterine tube	hra VH_F_fibria_of_uterine_tube_L	
+ZA-X-18-20	Right fimbriae of uterine tube	hra VH_F_fibria_of_uterine_tube_R	
+ZA-X-18-21	Fundus of uterus	hra VH_F_fundus_of_uterus	
+ZA-X-18-22	Glans of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-23	Left hip bone	hra VH_F_ilium_compact_bone_L + VH_F_ischium_compact_bone_L + VH_F_pubis_compact_bone_L	ilium, ischium and pubis
+ZA-X-18-24	Right hip bone	hra VH_F_ilium_compact_bone_R + VH_F_ischium_compact_bone_R + VH_F_pubis_compact_bone_R	ilium, ischium and pubis
+ZA-X-18-25	Inferior mesenteric artery	hra VH_F_inferior_mesenteric_artery	
+ZA-X-18-26	Inferior mesenteric vein	hra VH_F_inferior_mesenteric_vein	
+ZA-X-18-27	Left inferior rectal vein	hra VH_F_inferior_rectal_vein_L	
+ZA-X-18-28	Right inferior rectal vein	hra VH_F_inferior_rectal_vein_R	
+ZA-X-18-29	Left infundibulum of uterine tube	hra VH_F_uterine_tube_infundibulum_L	
+ZA-X-18-30	Right infundibulum of uterine tube	hra VH_F_uterine_tube_infundibulum_R	
+ZA-X-18-31	Left internal iliac vein	hra VH_F_internal_iliac_vein_L	
+ZA-X-18-32	Right internal iliac vein	hra VH_F_internal_iliac_vein_R	
+ZA-X-18-33	Left internal pudendal vein	hra VH_F_internal_pudendal_vein_L	
+ZA-X-18-34	Right internal pudendal vein	hra VH_F_internal_pudendal_vein_R	
+ZA-X-18-35	Left ischiocavernosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-36	Right ischiocavernosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-37	Left isthmus of uterine tube	hra VH_F_isthmus_of_fallopian_tube_L	
+ZA-X-18-38	Right isthmus of uterine tube	hra VH_F_isthmus_of_fallopian_tube_R	
+ZA-X-18-39	Isthmus of uterus	hra VH_F_lower_uterine_segment	
+ZA-X-18-40	Left labium majus	retired	not in an open source: made by the previous supplier
+ZA-X-18-41	Right labium majus	retired	not in an open source: made by the previous supplier
+ZA-X-18-42	Left labium minus	retired	not in an open source: made by the previous supplier
+ZA-X-18-43	Right labium minus	retired	not in an open source: made by the previous supplier
+ZA-X-18-44	Levator ani	object Pubococcygeus muscle.l + Pubococcygeus muscle.r + Iliococcygeus muscle.l + Iliococcygeus muscle.r + Pubo-analis muscle.l + Pubo-analis muscle.r	pubococcygeus, iliococcygeus and pubo-analis of both sides
+ZA-X-18-45	Left ligament of ovary	hra VH_F_ovarian_ligament_L	
+ZA-X-18-46	Right ligament of ovary	hra VH_F_ovarian_ligament_R	
+ZA-X-18-47	Median sacral vein	hra VH_F_median_sacral_vein	
+ZA-X-18-48	Left middle rectal vein	hra VH_F_middle_rectal_vein_L	
+ZA-X-18-49	Right middle rectal vein	hra VH_F_middle_rectal_vein_R	
+ZA-X-18-50	Mons pubis	retired	not in an open source: made by the previous supplier
+ZA-X-18-51	Left ovary	hra VH_F_left_ovary	
+ZA-X-18-52	Right ovary	hra VH_F_right_ovary	
+ZA-X-18-53	Pelvic peritoneum	retired	not in an open source: made by the previous supplier
+ZA-X-18-54	Perineal body	retired	not in an open source: made by the previous supplier
+ZA-X-18-55	Prepuce of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-56	Recto-uterine pouch	retired	not in an open source: made by the previous supplier
+ZA-X-18-57	Rectum	hra VH_F_rectum	
+ZA-X-18-58	Left round ligament of uterus	hra VH_F_left_round_ligament_of_uterus	
+ZA-X-18-59	Right round ligament of uterus	hra VH_F_right_round_ligament_of_uterus	
+ZA-X-18-60	Sacrum	hra VH_F_sacrum	
+ZA-X-18-61	Sigmoid arteries	hra VH_F_sigmoid_artery	
+ZA-X-18-62	Sigmoid colon	hra VH_F_sigmoid_colon	
+ZA-X-18-63	Sigmoid veins	hra VH_F_sigmoid_vein	
+ZA-X-18-64	Left superficial transverse perineal muscle	retired	not in an open source: made by the previous supplier
+ZA-X-18-65	Right superficial transverse perineal muscle	retired	not in an open source: made by the previous supplier
+ZA-X-18-66	Superior anorectal artery	hra VH_F_superior_rectal_artery	
+ZA-X-18-67	Superior rectal vein	hra VH_F_superior_rectal_vein	
+ZA-X-18-68	Left suspensory ligament of ovary	hra VH_F_suspensory_ligament_of_ovary_L	
+ZA-X-18-69	Right suspensory ligament of ovary	hra VH_F_suspensory_ligament_of_ovary_R	
+ZA-X-18-70	Left ureter	hra VH_F_left_ureter	
+ZA-X-18-71	Right ureter	hra VH_F_right_ureter	
+ZA-X-18-72	Urinary bladder	hra VH_F_urinary_bladder	
+ZA-X-18-73	Left uterine artery	hra VH_F_left_uterine_artery	
+ZA-X-18-74	Right uterine artery	hra VH_F_right_uterine_artery	
+ZA-X-18-75	Left uterine vein	hra VH_F_left_uterine_vein	
+ZA-X-18-76	Right uterine vein	hra VH_F_right_uterine_vein	
+ZA-X-18-77	Left uterosacral ligament	hra VH_F_left_uterosacral_ligament	
+ZA-X-18-78	Right uterosacral ligament	hra VH_F_right_uterosacral_ligament	
+ZA-X-18-79	Vagina	hra VH_F_vagina	
+ZA-X-18-80	Vaginal orifice	retired	not in an open source: made by the previous supplier
+ZA-X-18-81	Vesico-uterine pouch	hra VH_F_uterovesical_pouch	
+ZA-X-18-82	Vestibule of vagina	retired	not in an open source: made by the previous supplier
+ZA-X-19-4	Left anterior cochlear nucleus	object Anterior cochlear nucleus.l	
+ZA-X-19-5	Right anterior cochlear nucleus	object Anterior cochlear nucleus.r	
+ZA-X-19-8	Left auditory tube	object Auditory tube.l	
+ZA-X-19-9	Right auditory tube	object Auditory tube.r	
+ZA-X-19-12	Left cochlear nerve	object Cochlear nerve.l	
+ZA-X-19-13	Right cochlear nerve	object Cochlear nerve.l; mirror	the right mesh in the original may come from the non-commercial inner ear model
+ZA-X-19-26	Left posterior cochlear nucleus	object Posterior cochlear nucleus.l	
+ZA-X-19-27	Right posterior cochlear nucleus	object Posterior cochlear nucleus.r	
+ZA-X-19-36	Left tympanic membrane	object Tympanic membrane.l	
+ZA-X-19-37	Right tympanic membrane	object Tympanic membrane.r	
+ZA-X-19-38	Left vestibulocochlear nerve (VIII)	object Vestibulocochlear nerve (VIII).l	
+ZA-X-19-39	Right vestibulocochlear nerve (VIII)	object Vestibulocochlear nerve (VIII).r	
+ZA-X-20-2	Left renal pelvis	bp3d FJ3144; above 1.073	the collecting system at the top of the ureter; the original's kidney carries a non-commercial licence
+ZA-X-20-3	Right renal pelvis	bp3d FJ3146; above 1.057	the collecting system at the top of the ureter; the original's kidney carries a non-commercial licence

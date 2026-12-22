@@ -1,7 +1,7 @@
-//! Optics Lab: exact meridional Snell ray trace, reduced-eye readouts and blur preview, laid out
+//! Optics Lab: ray trace, readouts and blur preview of one schematic eye, laid out
 //! as a flat technical workspace with floating controls and readouts.
 
-use oculum_optics::{EMMETROPE, evaluate_reduced_eye};
+use oculum_optics::{FocusSide, RefractionClass};
 use rune::{Color, Cx, El, ScrollSpec, col, el, row};
 
 use crate::state::{AppState, Mode, MAX_ACCOMMODATION_D};
@@ -31,6 +31,15 @@ fn preset_btn(label: &'static str, active: bool, preset: &'static str) -> El {
             if active { BG } else { PANEL_TEXT },
         ).shrink().wrap())
         .on_press(move |s: &mut AppState| s.apply_optics_preset(preset))
+}
+
+fn class_badge(class: RefractionClass) -> (&'static str, Color) {
+    let color = match class {
+        RefractionClass::Emmetropic => ACCENT_INK,
+        RefractionClass::Myopic => GOLD,
+        RefractionClass::Hyperopic => PURPLE,
+    };
+    (class.label(), color)
 }
 
 fn focus_controls(s: &AppState, sw: f32) -> El {
@@ -81,8 +90,8 @@ fn optics_left(s: &AppState, m: &Metrics) -> El {
                 .w_full()
                 .gap(5.0)
                 .child(block_title("HOW IT WORKS"))
-                .child(para("Exact tracer: parallel rays refract by vector Snell's law at the anterior and posterior cornea and lens surfaces, then meet the retina plane. The readout also shows a clinical reduced-eye estimate.", 10.1, PANEL_TEXT))
-                .child(para("Axial length 1 mm ≈ 2.5–3 D. A longer eye focuses in front of the retina (myopia); a shorter eye behind it (hyperopia). Accommodation steepens the lens and shifts focus forward; the reduced-eye estimate maps the slider to 9.5 D at age 30.", 10.1, MUTED))
+                .child(para("Parallel rays refract by Snell's law at the front and back of the cornea and lens, then meet the retina. The ray trace and every number on this page use the same schematic eye.", 10.1, PANEL_TEXT))
+                .child(para("Near 24 mm, each millimetre of eye length changes the focus by about 2.7 D. A longer eye focuses in front of the retina (myopia), a shorter eye behind it (hyperopia). Accommodation steepens both lens surfaces, thickens the lens and moves the focus forward. The slider ends at 9.5 D, the mean amplitude at age 30.", 10.1, MUTED))
                 .child(note("Teaching model — not a prescription and not a clinical refraction.", GOLD)),
         );
     flat_panel(
@@ -100,32 +109,22 @@ fn optics_left(s: &AppState, m: &Metrics) -> El {
 fn optics_stage(s: &AppState, m: &Metrics) -> El {
     let trace = s.optics_trace();
     let ev = s.optics_eval();
-    let relaxed = evaluate_reduced_eye(&oculum_optics::ReducedEyeInput {
-        axial_length_mm: s.axial_length_mm,
-        accommodation_d: 0.0,
-        ..EMMETROPE
-    });
-    let cls = relaxed.classification.label();
-    let cls_color = match cls {
-        "emmetropic" => ACCENT_INK,
-        "myopic" => GOLD,
-        _ => PURPLE,
-    };
+    let (cls, cls_color) = class_badge(ev.classification);
     let trace_caption = format!(
-        "Exact fan through four spherical surfaces: paraxial focus {:.2} mm from the corneal apex, retina at {:.1} mm. Retinal RMS spot {:.0} µm, max retinal spot {:.2} mm.",
+        "Rays through four aspheric surfaces focus {:.2} mm behind the front of the cornea; the retina is at {:.2} mm. The spot on the retina is {:.0} µm wide, with an RMS radius of {:.0} µm.",
         trace.paraxial_focus_z,
         trace.retina_z,
-        trace.retinal_rms_spot_mm * 1000.0,
-        trace.max_retinal_spot_mm
+        trace.retinal_spot_mm * 1000.0,
+        trace.retinal_rms_spot_mm * 1000.0
     );
     let blur_caption = format!(
-        "Distance target through the current focus: {} (logMAR {:.2}), blur circle {:.0} µm ({:.1}′) for a {:.1} mm pupil. Relaxed refraction {} D.",
+        "A distant chart through the current focus: about {} (logMAR {:.2}). The blur disc is {:.0} µm ({:.1}′) for a {:.1} mm pupil. Relaxed refraction {} D.",
         ev.acuity.snellen,
         ev.acuity.log_mar,
-        ev.acuity.blur_circle_mm * 1000.0,
+        ev.blur_disc_mm * 1000.0,
         ev.blur_arcmin,
         pupil_diameter(s),
-        fmt_signed(relaxed.refraction_d, 2)
+        fmt_signed(ev.relaxed_refraction_d, 2)
     );
     let cw = m.center_w;
     let inner_w = cw - 20.0;
@@ -191,7 +190,7 @@ fn optics_stage(s: &AppState, m: &Metrics) -> El {
         .child(card1)
         .child(card2)
         .child(note(
-            "Schematic teaching visualization. Focus on the retina = emmetropic; in front = myopic; behind = hyperopic. Real eyes have aspheric surfaces, higher-order aberrations and a gradient-index lens.",
+            "Schematic eye after Navarro 1985. A relaxed eye that focuses on the retina is emmetropic, in front of it myopic, behind it hyperopic. Real lenses have a graded refractive index, and real eyes have further aberrations. Acuity follows Blendowske 2015 (MAR = 1 + D² for natural pupils), scaled here by pupil size.",
             MUTED,
         ).padding(2.0));
     let workspace = col()
@@ -210,7 +209,7 @@ fn optics_stage(s: &AppState, m: &Metrics) -> El {
 }
 
 fn pupil_diameter(s: &AppState) -> f64 {
-    2.0 * f64::from(crate::state::pupil_radius_for_light(s.light).clamp(1.25, 4.2))
+    2.0 * f64::from(crate::state::pupil_radius_for_light(s.light))
 }
 
 fn optics_right(s: &AppState, m: &Metrics) -> El {
@@ -219,24 +218,7 @@ fn optics_right(s: &AppState, m: &Metrics) -> El {
     }
     let trace = s.optics_trace();
     let ev = s.optics_eval();
-    let relaxed = evaluate_reduced_eye(&oculum_optics::ReducedEyeInput {
-        axial_length_mm: s.axial_length_mm,
-        accommodation_d: 0.0,
-        ..EMMETROPE
-    });
-    let cls = relaxed.classification.label();
-    let cls_color = match cls {
-        "emmetropic" => ACCENT_INK,
-        "myopic" => GOLD,
-        _ => PURPLE,
-    };
-    let focus_verdict = if trace.defocus_mm > 0.45 {
-        "(in front of retina)"
-    } else if trace.defocus_mm < -0.45 {
-        "(behind retina)"
-    } else {
-        "(on retina)"
-    };
+    let (cls, cls_color) = class_badge(ev.classification);
     let content = col()
         .w_full()
         .gap(7.0)
@@ -246,14 +228,15 @@ fn optics_right(s: &AppState, m: &Metrics) -> El {
                 .w_full()
                 .gap(0.0)
                 .child(metric_row("Classification (relaxed)", cls.to_string(), cls_color))
-                .child(metric_row("Relaxed refraction (corneal plane)", format!("{} D", fmt_signed(relaxed.refraction_d, 2)), TEXT))
-                .child(metric_row("Spectacle refraction", format!("{} D", fmt_signed(relaxed.spectacle_refraction_d, 2)), TEXT))
+                .child(metric_row("Relaxed refraction (at the eye)", format!("{} D", fmt_signed(ev.relaxed_refraction_d, 2)), TEXT))
+                .child(metric_row("Spectacle refraction", format!("{} D", fmt_signed(ev.relaxed_spectacle_d, 2)), TEXT))
                 .child(metric_row("Axial length", format!("{:.2} mm", s.axial_length_mm), TEXT))
-                .child(metric_row("Paraxial focus", format!("{:.2} mm", trace.paraxial_focus_z), ACCENT_INK))
-                .child(metric_row("Focus vs retina", format!("{} mm {}", fmt_signed(trace.defocus_mm, 2), focus_verdict), if trace.defocus_mm.abs() < 0.45 { ACCENT_INK } else { GOLD }))
-                .child(metric_row("Retinal blur circle (current focus)", format!("{:.1} µm · {:.1}′", ev.blur_circle_mm * 1000.0, ev.blur_arcmin), TEXT))
+                .child(metric_row("Total power", format!("{:.1} D", ev.power_d), TEXT))
+                .child(metric_row("Focus of a distant point", format!("{:.2} mm", trace.paraxial_focus_z), ACCENT_INK))
+                .child(metric_row("Focus now", format!("{} · {} D", ev.focus.label(), fmt_signed(ev.refraction_d, 2)), if ev.focus == FocusSide::OnRetina { ACCENT_INK } else { GOLD }))
+                .child(metric_row("Retinal blur disc (current focus)", format!("{:.0} µm · {:.1}′", ev.blur_disc_mm * 1000.0, ev.blur_arcmin), TEXT))
                 .child(metric_row("Distance acuity (current focus)", format!("{} · logMAR {:.2}", ev.acuity.snellen, ev.acuity.log_mar), TEXT))
-                .child(metric_row("Accommodation applied", format!("{:.1} D of ~{:.1} D mean", f64::from(s.accommodation) * MAX_ACCOMMODATION_D, ev.amplitude.mean), TEXT))
+                .child(metric_row("Accommodation applied", format!("{:.1} D of ~{:.1} D mean", ev.accommodation_d, ev.amplitude.mean), TEXT))
                 .child(metric_row("Pupil diameter", format!("{:.1} mm", pupil_diameter(s)), TEXT)),
         )
         .child(rule_line())
@@ -262,10 +245,10 @@ fn optics_right(s: &AppState, m: &Metrics) -> El {
                 .w_full()
                 .gap(4.0)
                 .child(block_title("MODEL NOTES"))
-                .child(bullet("Exact 2D meridional fan, vector Snell refraction at 4 spherical surfaces (cornea anterior/posterior, lens anterior/posterior).", ACCENT))
-                .child(bullet("Default lens radii 10 mm / −6 mm; refractive indices 1.376 cornea, 1.336 aqueous/vitreous, 1.42 lens.", ACCENT))
-                .child(bullet("Reduced-eye refraction/acuity is an empirical clinical approximation for teaching, not a prescription.", ACCENT))
-                .child(bullet("Accommodation slider maps to 9.5 D (mean amplitude at age 30) in the reduced-eye readout.", ACCENT)),
+                .child(bullet("Snell refraction at four aspheric surfaces: front and back of the cornea, front and back of the lens.", ACCENT))
+                .child(bullet("Relaxed lens radii 10.2 mm and −6.0 mm. Refractive indices: cornea 1.376, aqueous 1.337, lens 1.42, vitreous 1.336.", ACCENT))
+                .child(bullet("The acuity is an estimate from published measurements, not a prescription.", ACCENT))
+                .child(bullet("Only the length of the eye differs between the presets; the cornea and lens stay the same.", ACCENT)),
         )
         .child(button("Compare with Vision Lab →", false, |s: &mut AppState| s.set_mode(Mode::Vision)));
     let body = col()
@@ -281,7 +264,7 @@ fn optics_right(s: &AppState, m: &Metrics) -> El {
         m.right_w,
         m.panel_h(),
         "READOUTS",
-        Some(badge("live · 1 mm = 2.5–3 D", MUTED)),
+        Some(badge("live", MUTED)),
         Some(false),
         body,
     )
