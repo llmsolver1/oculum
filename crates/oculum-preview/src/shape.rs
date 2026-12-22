@@ -188,7 +188,7 @@ pub struct Stage {
 impl Stage {
     pub fn new(key: &str) -> Stage {
         let mut scene = Scene::new(key);
-        scene.joints.push(Joint { key: "root".into(), parent: None, pivot: V3::ZERO });
+        scene.joints.push(Joint { key: "root".into(), ..Default::default() });
         Stage { scene }
     }
     pub fn material(&mut self, m: Material) -> u16 {

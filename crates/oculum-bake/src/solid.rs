@@ -28,16 +28,6 @@ impl Plane {
     pub fn at(self, p: V3) -> f32 {
         self.n.dot(p) - self.d
     }
-    pub fn flip(self) -> Plane {
-        Plane { n: -self.n, d: -self.d }
-    }
-    /// Moves along the normal.
-    pub fn moved(self, by: f32) -> Plane {
-        Plane { d: self.d + by, ..self }
-    }
-    pub fn project(self, p: V3) -> V3 {
-        p - self.n * self.at(p)
-    }
 }
 
 impl From<Field> for Solid {
@@ -52,9 +42,6 @@ impl Solid {
     }
     pub fn at(&self, p: V3) -> f32 {
         (self.f)(p)
-    }
-    pub fn normal(&self, p: V3) -> V3 {
-        self.grad(p, 0.05).unit_or(V3::Y)
     }
     pub fn grad(&self, p: V3, e: f32) -> V3 {
         let d = |a: V3| (self.at(p + a * e) - self.at(p - a * e)) * (0.5 / e);
@@ -122,15 +109,6 @@ impl Solid {
             }).fold(f32::MAX, f32::min) - r
         })
     }
-    /// The outline `f(x, y)` (signed distance in the XY plane) extruded over `z` from `lo` to `hi`.
-    pub fn extrude(b: Bounds, round: f32, f: impl Fn(f32, f32) -> f32 + Send + Sync + 'static) -> Solid {
-        let (lo, hi) = (b.min.z, b.max.z);
-        Solid::new(b, move |p| {
-            let dx = f(p.x, p.y) + round;
-            let dz = (p.z - (lo + hi) * 0.5).abs() - (hi - lo) * 0.5 + round;
-            dx.max(0.).hypot(dz.max(0.)) + dx.max(dz).min(0.) - round
-        })
-    }
 
     // ---- combinations
     pub fn or(self, o: Solid) -> Solid {
@@ -162,20 +140,6 @@ impl Solid {
     pub fn cut(self, plane: Plane) -> Solid {
         let a = self.f;
         Solid { b: self.b, f: Arc::new(move |p| a(p).max(plane.at(p))) }
-    }
-    pub fn grow(self, by: f32) -> Solid {
-        let a = self.f;
-        Solid { b: self.b.grow(by.max(0.)), f: Arc::new(move |p| a(p) - by) }
-    }
-    /// Changes the distance point by point.
-    pub fn shift(self, extra: f32, by: impl Fn(V3) -> f32 + Send + Sync + 'static) -> Solid {
-        let a = self.f;
-        Solid { b: self.b.grow(extra), f: Arc::new(move |p| a(p) + by(p)) }
-    }
-    /// The layer from the surface inward by `t`.
-    pub fn shell(self, t: f32) -> Solid {
-        let a = self.f;
-        Solid { b: self.b, f: Arc::new(move |p| { let d = a(p); d.max(-d - t) }) }
     }
     pub fn placed(self, r: Rigid) -> Solid {
         let mut b = Bounds::new(v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9));

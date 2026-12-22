@@ -10,7 +10,7 @@ use oculum_scene::format::Joint;
 use oculum_scene::math::{Quat, Rigid, V3, smooth, v3};
 
 /// Order matters: a parent comes before its children.
-pub const JOINTS: [(&str, Option<&str>); 26] = [
+pub const JOINTS: &[(&str, Option<&str>)] = &[
     ("femur", None),
     ("tibia", None),
     ("patella", None),
@@ -36,13 +36,15 @@ pub const JOINTS: [(&str, Option<&str>); 26] = [
     ("retractor-lateral", None),
     ("retractor-posterior", None),
     ("tracker-tibia", Some("tibia")),
-    ("spare", None),
+    ("bowl", None),
+    ("mallet", None),
+    ("hand", None),
 ];
 pub fn joint(name: &str) -> u8 {
     JOINTS.iter().position(|j| j.0 == name).unwrap_or_else(|| panic!("joint {name}")) as u8
 }
 pub fn joints() -> Vec<Joint> {
-    JOINTS.iter().map(|(k, p)| Joint { key: (*k).into(), parent: p.map(joint), pivot: V3::ZERO }).collect()
+    JOINTS.iter().map(|(k, p)| Joint { key: (*k).into(), parent: p.map(joint), pivot: V3::ZERO, ..Default::default() }).collect()
 }
 
 /// Joints and weights of one vertex.

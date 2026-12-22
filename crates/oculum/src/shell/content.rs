@@ -17,24 +17,33 @@ pub fn credits_title() -> &'static str {
     reg.pack("credits").and_then(|p| p.title.as_ref()).map_or("credits", |t| reg.text(t))
 }
 
-fn credit_notes(reg: &Registry) -> impl Iterator<Item = (&str, &str)> {
+/// (pack, file, title for a licence text, which has none of its own)
+fn credit_notes(reg: &Registry) -> impl Iterator<Item = (&str, &str, Option<String>)> {
     // Several licences can share a note (the radiograph collection, for example).
     let mut seen = std::collections::BTreeSet::new();
     reg.licences()
-        .flat_map(|(id, licence)| licence.files.iter().map(move |file| (id.as_str(), file.as_str())))
-        .filter(|&(_, file)| file.ends_with(".md"))
-        .filter(move |&key| seen.insert(key))
+        .flat_map(|(id, licence)| licence.files.iter().map(move |file| (id.as_str(), file.as_str(), licence)))
+        .filter(|(_, file, _)| file.ends_with(".md") || file.ends_with(".txt"))
+        .filter(move |&(id, file, _)| seen.insert((id, file)))
+        .map(|(id, file, licence)| {
+            let name = licence.spdx.trim_start_matches("LicenseRef-").replace('-', " ");
+            let title = file.ends_with(".txt").then(|| format!("{name} licence · {}", licence.attribution));
+            (id, file, title)
+        })
 }
 
-fn credits_sources(reg: &Registry) -> Vec<&'static str> {
+fn credits_sources(reg: &Registry) -> Vec<String> {
     credit_notes(reg)
-        .filter_map(|key| NOTES.iter().find(|&&(id, file, _)| (id, file) == key).map(|&(_, _, note)| note))
+        .filter_map(|(id, file, title)| {
+            let note = NOTES.iter().find(|n| (n.0, n.1) == (id, file))?.2;
+            Some(title.map_or_else(|| note.to_string(), |t| format!("# {t}\n\n{note}")))
+        })
         .collect()
 }
 
 /// One credits document from the per-family notes: each note's `#` title becomes a section,
 /// its own sections become headings and table rows become bullets.
-pub fn credits_markdown(notes: &[&str]) -> String {
+pub fn credits_markdown(notes: &[String]) -> String {
     let mut out = format!("# {}\n\n", credits_title());
     for note in notes {
         let mut in_bullet = false;
@@ -236,6 +245,7 @@ mod tests {
             "Bundled interface fonts",
             "Vision clinic",
             "Missing spot",
+            "3D Slicer licence · The Brigham and Women's Hospital, Inc.",
         ] {
             assert!(titles.iter().any(|t| t.contains(needle)), "missing `{needle}` in {titles:?}");
         }
@@ -249,6 +259,10 @@ mod tests {
             .join(" ");
         for licence in ["CC BY 4.0", "CC BY-SA 4.0", "OFL"] {
             assert!(text.contains(licence), "{licence}");
+        }
+        // The knee model's licence has to go with it, from its first to its last paragraph.
+        for passage in ["The Software here is the SPL Knee Atlas", "PART A. CONTRIBUTION AGREEMENT", "PART B. DOWNLOADING AGREEMENT", "PART C. MISCELLANEOUS"] {
+            assert!(text.to_uppercase().contains(&passage.to_uppercase()), "{passage}");
         }
         // Wrapped bullets are joined, so no bullet starts mid-sentence.
         assert!(text.contains("Z-Anatomy, the libre 3D atlas of anatomy, Gauthier Kervyn"));

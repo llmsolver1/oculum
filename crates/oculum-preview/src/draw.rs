@@ -252,8 +252,14 @@ mod tests {
         studio.draw(&gpu, &frame, &View { camera, ..view.clone() }, &real, 1);
         let real = studio.read(real.color());
         let (stale, warped) = (studio.read(shown.color()), studio.warp(&shown, &camera));
-        let (before, after) = (difference(&stale, &real).1, difference(&warped, &real).1);
-        assert!(after < before * 0.6, "warped {after}, not warped {before}");
+        // The lamps turn with the camera, so brightness changes everywhere. Outlines tell whether
+        // things are in the right place.
+        let moved = |p: &[u8]| {
+            let subject = |p: &[u8]| p[0] > 60;
+            p.chunks(4).zip(real.chunks(4)).filter(|(a, b)| subject(a) != subject(b)).count()
+        };
+        let (before, after) = (moved(&stale), moved(&warped));
+        assert!(before > 600 && after * 3 < before, "{after} pixels wrong, {before} without the warp");
         // The subject fills the middle, so nothing there may turn into backdrop or black.
         let dark = |p: &[u8]| {
             (0..SIZE[1])

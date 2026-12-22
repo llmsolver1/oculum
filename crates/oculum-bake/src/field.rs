@@ -74,11 +74,6 @@ impl Field {
         let b = self.bounds();
         self.at(p.max(b.min).min(b.max))
     }
-    pub fn grad(&self, p: V3) -> V3 {
-        let e = self.h * 0.75;
-        let d = |a: V3| self.at(p + a * e) - self.at(p - a * e);
-        v3(d(V3::X), d(V3::Y), d(V3::Z)).unit_or(V3::Y)
-    }
     pub fn map(mut self, f: impl Fn(V3, f32) -> f32 + Sync) -> Field {
         let (n, o, h) = (self.n, self.origin, self.h);
         self.d.par_chunks_mut(n[0]).enumerate().for_each(|(row, out)| {

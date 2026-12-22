@@ -6,9 +6,12 @@
 // first picture  a body is on the screen, taken from recorded screen images, not from the DOM
 // turn           dragging changes the picture
 // press          pressing a button of the app has an effect
-// body           the first frame of the GPU renderer ("fast" answers its jobs after 30 ms)
-// Chrome's software GPU slows the whole page. "none" runs without it: the app cannot start, but
-// picture and turn come from the CPU preview and are measured undisturbed.
+// body           the first picture of the GPU renderer
+//
+// --gpu none     no WebGPU: the CPU draws the interface and the body. Undisturbed by Chrome's
+//                software GPU, which slows the whole page on a machine without a real one.
+// --gpu fast     a simulated render worker that answers after 30 ms and downloads nothing
+// --gpu real     the real worker, on a software GPU unless the machine has one
 import { parseArgs } from 'node:util';
 import { fastGpu, launch } from './browser.ts';
 import { type NETS, prepare, serve } from './pages.ts';
@@ -118,7 +121,7 @@ async function visit(net: keyof typeof NETS, screen: string, gpu: string, act: '
             if (button) await within(3000, page.mouse.click(button.x + button.width / 2, button.y + button.height / 2));
           }
         }
-        if (gpu === 'none' && result.turn) break;
+        if (gpu === 'none' && (act === 'turn' ? result.turn : result.press)) break;
         if (result.body && (act === 'turn' ? result.turn || state.frames === 0 : result.press)) break;
       }
       await Bun.sleep(60);
@@ -162,7 +165,7 @@ for (const net of opt.net!.split(',') as (keyof typeof NETS)[]) for (const scree
   const turns: Result[] = [], presses: Result[] = [];
   for (let i = 0; i < Number(opt.runs); i++) {
     turns.push(await visit(net, screen, gpu, 'turn'));
-    if (gpu !== 'none') presses.push(await visit(net, screen, gpu, 'press'));
+    presses.push(await visit(net, screen, gpu, 'press'));
   }
   const all = [...turns, ...presses];
   const row = {

@@ -26,9 +26,9 @@ fn detail(r: Rest, m: Material) -> Look {
     + speck.yzw * rise * .18;
   look.cavity = 1. - .45 * pores - .26 * exp(-crease.x * 13.) * s1 - .12 * exp(-fine.x * 13.) * s2;
   look.rough = saturate(m.roughness * (1. + .14 * mottle.x) - .05 * exp(-crease.x * 7.) * s1);
-  // Moist skin: the film breaks over the relief and gathers in patches.
+  // Nearly dry, with patches of moisture next to a wound, which `wear` marks.
   look.film = .8;
-  look.wet = m.wet * saturate(.75 + .7 * mottle.x + .4 * speck.x);
+  look.wet = max(m.wet, .5 * smoothstep(.02, .35, r.wear)) * saturate(.75 + .7 * mottle.x + .4 * speck.x);
   look.sheen = vec3f(.045, .032, .028);
   stain(&look, smoothstep(.45, .8, r.wear + .25 * mottle.x));
   return look;

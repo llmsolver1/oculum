@@ -1,7 +1,7 @@
 //! What a guide shows at each step, as data. `Script::frame` is a pure function of the step and
 //! time, so the browser, the native preview and the tests always agree.
 use crate::format::{MAX_JOINTS, Scene};
-use crate::math::{Quat, Rigid, V3, smooth, v3};
+use crate::math::{Affine, Quat, Stretch, V3, smooth, v3};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -25,6 +25,9 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ghost: Vec<Ghost>,
     pub camera: Camera,
+    /// The camera moves through these; without any it stays at `camera`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots: Vec<Shot>,
     /// Length of the loop in seconds. 0 is a still.
     #[serde(default)]
     pub seconds: f32,
@@ -38,6 +41,10 @@ pub struct Step {
     pub motion: Vec<Track>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cuts: Vec<Cut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flow: Vec<Flow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fades: Vec<Fade>,
     /// Named groups for labels, highlighting and picking.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
@@ -92,6 +99,9 @@ pub struct Key {
     /// Movement in mm.
     #[serde(default)]
     pub shift: V3,
+    /// Factors along the joint's own axes, about its pivot, before it turns and moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stretch: Option<[f32; 3]>,
     /// Move at constant speed to this key instead of easing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linear: bool,
@@ -113,11 +123,50 @@ pub struct Cut {
     pub progress: Vec<[f32; 2]>,
 }
 
+/// How far the pattern on moving blood has travelled along the tangents.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flow {
+    pub parts: Vec<String>,
+    /// `(time, mm)`, in order of time.
+    pub keys: Vec<[f32; 2]>,
+}
+/// Where the camera is at one moment of a step.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shot {
+    pub t: f32,
+    pub eye: V3,
+    pub target: V3,
+    /// Vertical field of view in degrees.
+    pub fov: f32,
+    #[serde(default = "up")]
+    pub up: V3,
+}
+/// Shown parts that dissolve and come back within a step.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fade {
+    pub parts: Vec<String>,
+    /// `(time, opacity)`, in order of time, 0 gone to 1 solid. Eased between keys. It multiplies
+    /// the opacity from `show` or `ghost`.
+    pub keys: Vec<[f32; 2]>,
+}
+/// The travelling pattern looks the same after this many mm. A loop that travels a whole number of
+/// them restarts without a jump.
+pub const FLOW_PERIOD: f32 = 20.;
+
 /// Movement of a joint before its parent is applied.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Local {
     q: Quat,
     shift: V3,
+    stretch: V3,
+}
+impl Default for Local {
+    fn default() -> Self {
+        Local { q: Quat::ID, shift: V3::ZERO, stretch: v3(1., 1., 1.) }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -133,12 +182,14 @@ pub struct FrameCut {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
     /// Rest pose to world, one per scene joint.
-    pub joints: Vec<Rigid>,
+    pub joints: Vec<Affine>,
     /// One per part: 0 hidden to 1 solid.
     pub opacity: Vec<f32>,
     /// One per part: index into `cuts`, or `u32::MAX`.
     pub cut: Vec<u32>,
     pub cuts: Vec<FrameCut>,
+    /// One per part: mm travelled by its flow pattern.
+    pub flow: Vec<f32>,
     /// One per part: index into the step's labels plus one, or 0.
     pub label: Vec<u32>,
     pub camera: Camera,
@@ -155,12 +206,15 @@ fn any(patterns: &[String], key: &str) -> bool {
     patterns.iter().any(|p| matches(p, key))
 }
 fn sample(keys: &[[f32; 2]], t: f32) -> f32 {
+    sample_with(keys, t, |u| u)
+}
+fn sample_with(keys: &[[f32; 2]], t: f32, ease: fn(f32) -> f32) -> f32 {
     match keys.iter().position(|k| k[0] > t) {
         Some(0) => keys[0][1],
         None => keys.last().map_or(f32::MIN, |k| k[1]),
         Some(i) => {
             let (a, b) = (keys[i - 1], keys[i]);
-            a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]).max(1e-6)
+            a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0]).max(1e-6))
         }
     }
 }
@@ -169,6 +223,8 @@ impl Track {
         let local = |k: &Key| Local {
             q: k.turn.map_or(Quat::ID, |[x, y, z, d]| Quat::axis_deg(v3(x, y, z), d)),
             shift: k.shift,
+            // A factor of zero or less would turn the tissue inside out.
+            stretch: k.stretch.map_or(v3(1., 1., 1.), |s| V3::from(s).max(v3(0.01, 0.01, 0.01))),
         };
         match self.keys.iter().position(|k| k.t > t) {
             Some(0) => local(&self.keys[0]),
@@ -191,7 +247,64 @@ fn has_null(v: &serde_json::Value) -> bool {
     }
 }
 fn blend(a: Local, b: Local, t: f32) -> Local {
-    Local { q: a.q.slerp(b.q, t), shift: a.shift.lerp(b.shift, t) }
+    Local { q: a.q.slerp(b.q, t), shift: a.shift.lerp(b.shift, t), stretch: a.stretch.lerp(b.stretch, t) }
+}
+
+/// Smooth curve through all keys. It starts and ends at rest, slows down only where the movement
+/// turns or stops, and never overshoots a key (Fritsch and Carlson's monotone cubic).
+fn glide<const N: usize>(keys: &[(f32, [f32; N])], t: f32) -> [f32; N] {
+    let last = keys.len() - 1;
+    let Some(i) = keys.windows(2).position(|k| t < k[1].0) else {
+        return keys[last].1;
+    };
+    if t <= keys[0].0 {
+        return keys[0].1;
+    }
+    let gap = |i: usize| (keys[i + 1].0 - keys[i].0).max(1e-6);
+    let slope = |i: usize, c: usize| (keys[i + 1].1[c] - keys[i].1[c]) / gap(i);
+    let speed = |i: usize, c: usize| {
+        if i == 0 || i == last {
+            return 0.;
+        }
+        let (a, b) = (slope(i - 1, c), slope(i, c));
+        if a * b <= 0. {
+            return 0.;
+        }
+        let (wa, wb) = (2. * gap(i) + gap(i - 1), gap(i) + 2. * gap(i - 1));
+        (wa + wb) / (wa / a + wb / b)
+    };
+    let h = gap(i);
+    let u = (t - keys[i].0) / h;
+    let (u2, u3) = (u * u, u * u * u);
+    std::array::from_fn(|c| {
+        (2. * u3 - 3. * u2 + 1.) * keys[i].1[c]
+            + (u3 - 2. * u2 + u) * h * speed(i, c)
+            + (3. * u2 - 2. * u3) * keys[i + 1].1[c]
+            + (u3 - u2) * h * speed(i + 1, c)
+    })
+}
+impl Step {
+    /// The camera at `t` seconds into the step.
+    pub fn camera_at(&self, t: f32) -> Camera {
+        if self.shots.is_empty() {
+            return self.camera;
+        }
+        // Target, direction and distance, so the camera swings around the subject.
+        let keys: Vec<(f32, [f32; 11])> = self
+            .shots
+            .iter()
+            .map(|s| {
+                let back = s.eye - s.target;
+                let (d, up, l) = (back.unit_or(V3::Z), s.up.unit(), back.len().max(1e-3).ln());
+                let p = s.target;
+                (s.t, [p.x, p.y, p.z, d.x, d.y, d.z, l, s.fov, up.x, up.y, up.z])
+            })
+            .collect();
+        let v = glide(&keys, t);
+        let target = v3(v[0], v[1], v[2]);
+        let eye = target + v3(v[3], v[4], v[5]).unit_or(V3::Z) * v[6].exp();
+        Camera { eye, target, fov: v[7], up: v3(v[8], v[9], v[10]).unit() }
+    }
 }
 
 impl Camera {
@@ -246,7 +359,7 @@ impl Script {
                 out.push(format!("{}: a number is not finite", s.key));
             }
             let lists = s.ghost.iter().map(|g| &g.parts).chain(s.labels.iter().map(|l| &l.parts));
-            for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain([&s.show, &s.hide]).flatten() {
+            for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain(s.flow.iter().map(|f| &f.parts)).chain(s.fades.iter().map(|f| &f.parts)).chain([&s.show, &s.hide]).flatten() {
                 if !scene.parts.iter().any(|q| matches(p, &q.key)) {
                     out.push(format!("{}: no part matches `{p}`", s.key));
                 }
@@ -268,8 +381,36 @@ impl Script {
                     continue;
                 }
                 let (a, b) = (t.at(0.), t.at(s.seconds));
-                if !s.once && t.keys.len() > 1 && ((a.shift - b.shift).len() > 0.05 || (a.q.v - b.q.v).len() > 1e-3) {
+                if !s.once && t.keys.len() > 1 && ((a.shift - b.shift).len() > 0.05 || (a.q.v - b.q.v).len() > 1e-3 || (a.stretch - b.stretch).len() > 1e-3) {
                     out.push(format!("{}: `{}` jumps when the loop restarts", s.key, t.joint));
+                }
+            }
+            for f in &s.flow {
+                if f.keys.is_empty() || !f.keys.is_sorted_by(|a, b| a[0] < b[0]) {
+                    out.push(format!("{}: flow of `{}` is not in order", s.key, f.parts.join(" ")));
+                } else if !s.once {
+                    let travel = (sample(&f.keys, s.seconds) - sample(&f.keys, 0.)) / FLOW_PERIOD;
+                    if (travel - travel.round()).abs() * FLOW_PERIOD > 0.2 {
+                        out.push(format!(
+                            "{}: flow of `{}` jumps when the loop restarts; it must travel a multiple of {FLOW_PERIOD} mm",
+                            s.key,
+                            f.parts.join(" ")
+                        ));
+                    }
+                }
+            }
+            if !s.shots.is_sorted_by(|a, b| a.t < b.t) {
+                out.push(format!("{}: shots are not in order", s.key));
+            }
+            let (a, b) = (s.camera_at(0.), s.camera_at(s.seconds));
+            if !s.once && ((a.eye - b.eye).len() > 0.5 || (a.target - b.target).len() > 0.5) {
+                out.push(format!("{}: the camera jumps when the loop restarts", s.key));
+            }
+            for f in &s.fades {
+                if f.keys.is_empty() || !f.keys.is_sorted_by(|a, b| a[0] < b[0]) {
+                    out.push(format!("{}: fade of `{}` is not in order", s.key, f.parts.join(" ")));
+                } else if !s.once && (sample(&f.keys, 0.) - sample(&f.keys, s.seconds)).abs() > 0.01 {
+                    out.push(format!("{}: fade of `{}` jumps when the loop restarts", s.key, f.parts.join(" ")));
                 }
             }
             if s.still < 0. || s.still > s.seconds {
@@ -287,19 +428,21 @@ impl Script {
         }
         out
     }
-    fn opacities(&self, scene: &Scene, step: usize) -> Vec<f32> {
+    fn opacities(&self, scene: &Scene, step: usize, t: f32) -> Vec<f32> {
         let s = &self.steps[step];
         scene
             .parts
             .iter()
             .map(|p| {
-                if let Some(g) = s.ghost.iter().find(|g| any(&g.parts, &p.key)) {
+                let base = if let Some(g) = s.ghost.iter().find(|g| any(&g.parts, &p.key)) {
                     g.opacity
                 } else if any(&s.show, &p.key) && !any(&s.hide, &p.key) {
                     1.
                 } else {
                     0.
-                }
+                };
+                let fade = s.fades.iter().find(|f| any(&f.parts, &p.key));
+                base * fade.map_or(1., |f| sample_with(&f.keys, t, smooth).clamp(0., 1.))
             })
             .collect()
     }
@@ -319,22 +462,23 @@ impl Script {
         let s = &self.steps[step];
         let t = self.local_time(step, t);
         let mut locals = self.locals(scene, step, t);
-        let mut opacity = self.opacities(scene, step);
-        let mut camera = s.camera;
+        let mut opacity = self.opacities(scene, step, t);
+        let mut camera = s.camera_at(t);
         if let Some((old, old_t, progress)) = from.filter(|f| f.0 < self.steps.len() && f.2 < 1.) {
             let u = smooth(progress);
             let before = self.locals(scene, old, self.local_time(old, old_t));
             for (now, was) in locals.iter_mut().zip(before) {
                 *now = blend(was, *now, u);
             }
-            for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old)) {
+            for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old, self.local_time(old, old_t))) {
                 *now = was + (*now - was) * u;
             }
-            camera = self.steps[old].camera.blend(camera, u);
+            camera = self.steps[old].camera_at(self.local_time(old, old_t)).blend(camera, u);
         }
-        let mut joints: Vec<Rigid> = Vec::with_capacity(locals.len());
+        let mut joints: Vec<Affine> = Vec::with_capacity(locals.len());
         for (l, j) in locals.iter().zip(&scene.joints) {
-            let own = Rigid::about(j.pivot, l.q, l.shift);
+            let stretch = if l.stretch == v3(1., 1., 1.) { Stretch::NONE } else { Stretch::along(j.axes, l.stretch) };
+            let own = Affine::about(j.pivot, l.q, stretch, l.shift);
             joints.push(j.parent.map_or(own, |p| joints[p as usize].then_inner(own)));
         }
         let cuts: Vec<FrameCut> = s
@@ -358,7 +502,12 @@ impl Script {
             .iter()
             .map(|p| s.labels.iter().position(|l| any(&l.parts, &p.key)).map_or(0, |i| i as u32 + 1))
             .collect();
-        Frame { joints, opacity, cut, cuts, label, camera }
+        let flow = scene
+            .parts
+            .iter()
+            .map(|p| s.flow.iter().find(|f| any(&f.parts, &p.key)).map_or(0., |f| sample(&f.keys, t)))
+            .collect();
+        Frame { joints, opacity, cut, cuts, flow, label, camera }
     }
 }
 
@@ -401,6 +550,88 @@ mod tests {
         let mut once = s.clone();
         once.steps[1].once = true;
         assert_eq!(once.local_time(1, 99.), 4., "a procedure holds its result");
+    }
+    #[test]
+    fn a_wall_squeezes_and_what_hangs_on_it_follows() {
+        let (mut s, mut scene) = (script(), tetrahedron());
+        let pivot = scene.joints[0].pivot;
+        scene.joints[0].axes = Quat::axis_deg(V3::Z, 90.);
+        s.steps[1].motion.push(Track {
+            joint: scene.joints[0].key.clone(),
+            keys: vec![
+                Key::default(),
+                Key { t: 2., stretch: Some([0.5, 1., 1.]), ..Default::default() },
+                Key { t: 4., ..Default::default() },
+            ],
+        });
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let f = s.frame(&scene, 1, 2., None);
+        // The joint's own x axis points along y here.
+        assert!((f.joints[0].apply(pivot + V3::Y * 10.) - (pivot + V3::Y * 5.)).len() < 1e-4);
+        assert!((f.joints[0].apply(pivot + V3::X * 10.) - (pivot + V3::X * 10.)).len() < 1e-4);
+        let hinge = scene.joints[1].pivot;
+        assert!((f.joints[1].apply(hinge) - f.joints[0].apply(hinge)).len() < 1e-4);
+        // Halfway through the ease.
+        let quarter = s.frame(&scene, 1, 1., None).joints[0].apply(pivot + V3::Y * 10.);
+        assert!((quarter - (pivot + V3::Y * 7.5)).len() < 1e-4);
+        s.steps[1].motion.last_mut().unwrap().keys.pop();
+        assert!(s.problems(&scene).iter().any(|p| p.contains("jumps")));
+    }
+    #[test]
+    fn flow_travels_with_time_and_must_close_its_loop() {
+        let (mut s, scene) = (script(), tetrahedron());
+        s.steps[1].flow = vec![Flow { parts: vec!["te*".into()], keys: vec![[0., 0.], [1., 0.], [4., 40.]] }];
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        assert_eq!(s.frame(&scene, 1, 0.5, None).flow, [0.]);
+        assert_eq!(s.frame(&scene, 1, 2.5, None).flow, [20.]);
+        s.steps[1].flow[0].keys[2][1] = 47.;
+        assert!(s.problems(&scene).iter().any(|p| p.contains("multiple of 20 mm")));
+        s.steps[1].once = true;
+        assert_eq!(s.problems(&scene), Vec::<String>::new(), "a run does not restart");
+    }
+    #[test]
+    fn the_camera_glides_through_its_shots() {
+        let (mut s, scene) = (script(), tetrahedron());
+        let shot = |t, eye, target, fov| Shot { t, eye, target, fov, up: V3::Y };
+        let shots = [
+            shot(0., v3(0., 0., 500.), V3::ZERO, 24.),
+            shot(1., v3(180., 40., 300.), v3(0., 10., 0.), 24.),
+            shot(2., v3(260., 60., 120.), v3(0., 20., 0.), 20.),
+            shot(3., v3(260., 60., 120.), v3(0., 20., 0.), 20.),
+            shot(4., v3(0., 0., 500.), V3::ZERO, 24.),
+        ];
+        s.steps[1].shots = shots.to_vec();
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let at = |t: f32| s.frame(&scene, 1, t, None).camera;
+        for k in &shots[..4] {
+            assert!((at(k.t).eye - k.eye).len() < 0.01 && (at(k.t).target - k.target).len() < 0.01);
+        }
+        assert!((at(2.5).eye - at(2.).eye).len() < 0.01, "two equal shots hold still");
+        // No sudden change of speed between sixtieths of a second. Easing over these distances needs
+        // just under 1 mm; straight lines between the shots would jump by 8.
+        let path: Vec<V3> = (0..=240).map(|i| at(i as f32 / 60.001).eye).collect();
+        let speed: Vec<f32> = path.windows(2).map(|p| (p[1] - p[0]).len()).collect();
+        let jerk = speed.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0., f32::max);
+        assert!(speed[0] < 0.5 && jerk < 1.2, "starts at {} mm, jumps by {jerk}", speed[0]);
+        for i in 0..=40 {
+            let c = at(i as f32 / 10.0001);
+            assert!((19.99..=24.01).contains(&c.fov) && (-0.01..=20.01).contains(&c.target.y), "no overshoot");
+        }
+        s.steps[1].shots.pop();
+        assert!(s.problems(&scene).iter().any(|p| p.contains("camera jumps")));
+    }
+    #[test]
+    fn a_part_dissolves_and_comes_back() {
+        let (mut s, scene) = (script(), tetrahedron());
+        s.steps[1].fades = vec![Fade { parts: vec!["tet".into()], keys: vec![[0., 1.], [1., 0.], [3., 0.], [4., 1.]] }];
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let at = |t: f32| s.frame(&scene, 1, t, None).opacity[0];
+        assert_eq!([at(0.), at(0.5), at(2.)], [1., 0.5, 0.]);
+        assert!(1. - at(0.02) < 0.002, "eased at the start");
+        // Leaving in the middle of a fade starts the next step from what is on screen.
+        assert_eq!(s.frame(&scene, 0, 0., Some((1, 2., 0.))).opacity[0], 0.);
+        s.steps[1].fades[0].keys.pop();
+        assert!(s.problems(&scene).iter().any(|p| p.contains("fade") && p.contains("jumps")));
     }
     #[test]
     fn a_transition_starts_and_ends_exactly_on_its_steps() {

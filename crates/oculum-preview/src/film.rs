@@ -69,6 +69,9 @@ struct Picture {
     yaw: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pitch: Option<f32>,
+    /// The camera of this moment, in `motion` of a step whose camera moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera: Option<Camera>,
     /// Number of its block in the depth file.
     block: u32,
     /// Range of the depth values in mm.
@@ -105,11 +108,17 @@ fn alike(a: &Frame, b: &Frame) -> bool {
     let joints = a.joints.iter().zip(&b.joints).all(|(a, b)| {
         // 200 mm from the origin is as far as anything visible gets.
         let turn = (a.q.v - b.q.v).len().min((a.q.v + b.q.v).len());
-        (a.p - b.p).len() < 0.05 && turn * 200. < 0.05
+        let stretch = (a.s.diagonal - b.s.diagonal).len().max((a.s.off - b.s.off).len());
+        (a.p - b.p).len() < 0.05 && turn * 200. < 0.05 && stretch * 200. < 0.05
     });
     let cuts = a.cuts.len() == b.cuts.len()
         && a.cuts.iter().zip(&b.cuts).all(|(a, b)| (a.position - b.position).abs() < 0.05 && a.width == b.width);
-    joints && cuts && a.opacity == b.opacity
+    let flow = a.flow.iter().zip(&b.flow).all(|(a, b)| (a - b).abs() < 0.05);
+    // A camera that moves changes every pixel, near or far.
+    let (c, d) = (a.camera, b.camera);
+    let camera = (c.eye - d.eye).len() < 0.05 && (c.target - d.target).len() < 0.05 && (c.fov - d.fov).abs() < 0.005;
+    let opacity = a.opacity.iter().zip(&b.opacity).all(|(a, b)| (a - b).abs() < 0.004);
+    joints && cuts && flow && camera && opacity
 }
 /// For each frame, the first one that looks the same. Loops that go out and back need half the
 /// pictures.
@@ -185,7 +194,7 @@ struct Film<'a> {
     spent: f32,
     bytes: u64,
 }
-pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize) -> Result<View, String>, o: &Options) -> Result<(), String> {
+pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize, f32) -> Result<View, String>, o: &Options) -> Result<(), String> {
     let chosen: Vec<usize> = (0..script.steps.len())
         .filter(|&i| o.steps.is_empty() || o.steps.contains(&script.steps[i].key))
         .collect();
@@ -212,7 +221,7 @@ pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize) -> R
     let studio = Studio::new();
     let canvas = studio.canvas(o.size[0], o.size[1]);
     let mut film = Film { studio, scene, script, out, o, canvas, depth_size, made: 0, spent: 0., bytes: 0 };
-    let gpu = film.studio.upload(scene, &view(chosen[0])?);
+    let gpu = film.studio.upload(scene, &view(chosen[0], 0.)?);
     for &i in &chosen {
         let step = &script.steps[i];
         let mark = stamp(scene, script, i, o);
@@ -227,7 +236,7 @@ pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize) -> R
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             write(&dir.join("stamp"), mark.as_bytes())?;
         }
-        let view = view(i)?;
+        let view = |t: f32| view(i, t);
         let moving = film.set(&gpu, i, &view, "motion", motion(step.seconds, step.once, o.fps), o.samples[0])?;
         let around = match &moving {
             Some(_) => film.set(&gpu, i, &view, "orbit", orbit(step.still), o.samples[1])?,
@@ -246,7 +255,8 @@ pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize) -> R
         manifest.steps.push(Entry {
             key: step.key.clone(),
             stamp: mark,
-            camera: step.camera,
+            // The orbit is around this one.
+            camera: step.camera_at(step.still),
             motion: Motion { repeat: !step.once, fps: o.fps, pictures: moving.0, depth: moving.1 },
             orbit: Orbit { time: step.still, pictures: around.0, depth: around.1 },
         });
@@ -263,7 +273,7 @@ impl Film<'_> {
         &mut self,
         gpu: &oculum_scene::gpu::SceneGpu,
         step: usize,
-        view: &View,
+        view: &dyn Fn(f32) -> Result<View, String>,
         kind: &str,
         shots: Vec<Shot>,
         samples: u32,
@@ -282,7 +292,7 @@ impl Film<'_> {
             if self.o.limit.is_some_and(|l| self.made >= l) {
                 return Ok(None);
             }
-            let (color, depth, drawn) = self.draw(gpu, &frames[i], view, shot, samples)?;
+            let (color, depth, drawn) = self.draw(gpu, &frames[i], &view(shot.time)?, shot, samples)?;
             let start = Instant::now();
             let picture = self.encode(&color)?;
             let width = self.o.size[0].div_ceil(2);
@@ -298,11 +308,13 @@ impl Film<'_> {
             eprintln!("{key} {}: {drawn:.1} s + {encoded:.1} s, {:.1} kB", shot.name, picture.len() as f32 / 1e3);
         }
         let mut zip = GzEncoder::new(vec![], Compression::best());
+        let s = &self.script.steps[step];
+        let camera = |shot: &Shot| (shot.turn.is_none() && !s.shots.is_empty()).then(|| s.camera_at(shot.time));
         let mut pictures: Vec<Picture> = vec![];
         let mut blocks = 0;
         for (i, shot) in shots.iter().enumerate() {
             if from[i] != i {
-                pictures.push(Picture { time: Some(shot.time), ..pictures[from[i]].clone() });
+                pictures.push(Picture { time: Some(shot.time), camera: camera(shot), ..pictures[from[i]].clone() });
                 continue;
             }
             let side = fs::read(dir.join(format!("{}.side", shot.name))).map_err(|e| e.to_string())?;
@@ -317,6 +329,7 @@ impl Film<'_> {
                 time: shot.turn.is_none().then_some(shot.time),
                 yaw: shot.turn.map(|t| t[0]),
                 pitch: shot.turn.map(|t| t[1]),
+                camera: camera(shot),
                 near: number(0),
                 far: number(4),
             });

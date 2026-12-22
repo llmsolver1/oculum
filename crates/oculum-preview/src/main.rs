@@ -29,11 +29,11 @@ mod native {
     pub const USAGE: &str = "\
 oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png [options]
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step, WxH each
-oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
+oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend heart-parts
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview shaders DIR                                           every shader module as text
-options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --slices --ids --times --warp DEG";
+options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --presets --slices --ids --times --warp DEG";
 
     struct Args {
         plain: Vec<String>,
@@ -45,7 +45,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             let mut args = std::env::args().skip(1).peekable();
             while let Some(a) = args.next() {
                 match a.strip_prefix("--") {
-                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times" | "film")) => {
+                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times" | "film" | "presets")) => {
                         named.insert(flag.to_string(), String::new());
                     }
                     Some(key) => {
@@ -67,18 +67,26 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         let (w, h) = text.split_once('x').ok_or("size must be WxH")?;
         Ok((w.parse().map_err(|_| "bad width")?, h.parse().map_err(|_| "bad height")?))
     }
-    fn load(scene: &str, script: &str) -> Result<(Scene, Script), String> {
+    /// With `presets`, materials that have the key of a preset take its current values.
+    fn load(scene: &str, script: &str, presets: bool) -> Result<(Scene, Script), String> {
         let bytes = std::fs::read(scene).map_err(|e| format!("{scene}: {e}"))?;
         let text = std::fs::read_to_string(script).map_err(|e| format!("{script}: {e}"))?;
-        let (scene, script) = (Scene::read(&bytes)?, Script::parse(&text)?);
+        let (mut scene, script) = (Scene::read(&bytes)?, Script::parse(&text)?);
+        if presets {
+            for m in &mut scene.materials {
+                if let Some(new) = oculum_scene::presets::material(&m.key) {
+                    *m = new;
+                }
+            }
+        }
         for p in script.problems(&scene) {
             eprintln!("warning: {p}");
         }
         Ok((scene, script))
     }
-    fn view(args: &Args, script: &Script, step: usize) -> Result<View, String> {
+    fn view(args: &Args, script: &Script, step: usize, time: f32) -> Result<View, String> {
         let s = &script.steps[step];
-        let camera = s.camera.orbit(
+        let camera = s.camera_at(script.local_time(step, time)).orbit(
             args.number("yaw", 0.)?.to_radians(),
             args.number("pitch", 0.)?.to_radians(),
             args.number("zoom", 0.)?,
@@ -90,16 +98,20 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             }
             None => 0,
         };
+        let mut quality = match (args.named.contains_key("phone"), args.named.contains_key("light")) {
+            (_, true) => Quality::LIGHT,
+            (true, _) => Quality::PHONE,
+            _ if args.named.contains_key("film") || args.plain[0] == "film" => Quality::FILM,
+            _ => Quality::DESKTOP,
+        };
+        if args.named.contains_key("msaa") {
+            quality.samples = if args.number("msaa", 4.)? > 1. { 4 } else { 1 };
+        }
         Ok(View {
             camera,
             highlight,
             exposure: args.number("exposure", 0.)?,
-            quality: match (args.named.contains_key("phone"), args.named.contains_key("light")) {
-                (_, true) => Quality::LIGHT,
-                (true, _) => Quality::PHONE,
-                _ if args.named.contains_key("film") || args.plain[0] == "film" => Quality::FILM,
-                _ => Quality::DESKTOP,
-            },
+            quality,
             slice: args.named.contains_key("slices").then_some(Slice { triangles: 60_000, pixels: 160_000 }),
             ids: args.named.contains_key("ids"),
             ..Default::default()
@@ -117,9 +129,15 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         let samples = args.number("samples", 1.)? as u32;
         let single = |scene: &Scene, script: &Script, name: &str, time: &str, wh: &str, out: &str| {
             let i = step(script, name)?;
+            if time.contains(',') {
+                // Moments next to each other show how something moves.
+                let times = time.split(',').map(|t| t.parse().map_err(|_| "bad time"));
+                let cells = times.map(|t| t.map(|t| (i, t))).collect::<Result<Vec<_>, _>>()?;
+                return sheet(&args, scene, script, &cells, size(wh)?, out, samples);
+            }
             let time: f32 = if time == "still" { script.steps[i].still } else { time.parse().map_err(|_| "bad time")? };
             let (width, height) = size(wh)?;
-            let view = view(&args, script, i)?;
+            let view = view(&args, script, i, time)?;
             let studio = draw::Studio::new();
             let gpu = studio.upload(scene, &view);
             let canvas = studio.canvas(width, height);
@@ -143,7 +161,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         };
         match args.at(0)? {
             "shot" => {
-                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
                 single(&scene, &script, args.at(3)?, args.at(4)?, args.at(5)?, args.at(6)?)
             }
             "shaders" => {
@@ -157,7 +175,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             }
             "materials" => {
                 let (scene, script) = scenes::materials();
-                single(&scene, &script, "all", "0", "1960x1160", args.at(1)?)
+                single(&scene, &script, "all", "0", "1960x1680", args.at(1)?)
             }
             "test" => {
                 let (scene, script) = match args.at(1)? {
@@ -165,12 +183,13 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                     "tissue" => scenes::tissue(),
                     "bone" => scenes::bone(),
                     "bend" => scenes::bend(),
+                    "heart-parts" => scenes::heart_parts(),
                     other => return Err(format!("no test scene `{other}`")),
                 };
                 single(&scene, &script, args.at(2)?, args.at(3)?, args.at(4)?, args.at(5)?)
             }
             "film" => {
-                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
                 let (width, height) = size(args.named.get("size").map_or("960x720", String::as_str))?;
                 let options = film::Options {
                     steps: args.named.get("steps").map_or(vec![], |s| s.split(',').map(str::to_string).collect()),
@@ -182,29 +201,38 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                     lock: args.named.get("lock").map(Into::into),
                     threads: args.number("threads", 2.)?.max(1.) as usize,
                 };
-                film::run(&scene, &script, args.at(3)?.as_ref(), &|i| view(&args, &script, i), &options)
+                film::run(&scene, &script, args.at(3)?.as_ref(), &|i, t| view(&args, &script, i, t), &options)
             }
             "sheet" => {
-                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
-                sheet(&args, &scene, &script, size(args.at(3)?)?, args.at(4)?, samples)
+                let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
+                let cells: Vec<(usize, f32)> = script.steps.iter().enumerate().map(|(i, s)| (i, s.still)).collect();
+                sheet(&args, &scene, &script, &cells, size(args.at(3)?)?, args.at(4)?, samples)
             }
             other => Err(format!("unknown command `{other}`")),
         }
     }
-    fn sheet(args: &Args, scene: &Scene, script: &Script, (w, h): (u32, u32), out: &str, samples: u32) -> Result<(), String> {
-        let count = script.steps.len() as u32;
+    /// One picture for each step and time.
+    fn sheet(
+        args: &Args,
+        scene: &Scene,
+        script: &Script,
+        cells: &[(usize, f32)],
+        (w, h): (u32, u32),
+        out: &str,
+        samples: u32,
+    ) -> Result<(), String> {
+        let count = cells.len() as u32;
         let columns = (count as f32).sqrt().ceil() as u32;
         let rows = count.div_ceil(columns);
         let mut all = vec![0u8; (w * columns * h * rows * 4) as usize];
         let studio = draw::Studio::new();
-        let gpu = studio.upload(scene, &view(args, script, 0)?);
+        let gpu = studio.upload(scene, &view(args, script, 0, 0.)?);
         let canvas = studio.canvas(w, h);
-        for i in 0..count {
-            let still = script.steps[i as usize].still;
-            let view = view(args, script, i as usize)?;
-            studio.draw(&gpu, &script.frame(scene, i as usize, still, None), &view, &canvas, samples);
+        for (i, &(step, time)) in cells.iter().enumerate() {
+            let view = view(args, script, step, time)?;
+            studio.draw(&gpu, &script.frame(scene, step, time, None), &view, &canvas, samples);
             let pixels = studio.read(canvas.color());
-            let (x, y) = (i % columns * w, i / columns * h);
+            let (x, y) = (i as u32 % columns * w, i as u32 / columns * h);
             for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
                 let at = (((y + row as u32) * w * columns + x) * 4) as usize;
                 all[at..at + line.len()].copy_from_slice(line);

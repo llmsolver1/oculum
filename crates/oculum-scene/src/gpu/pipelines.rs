@@ -38,7 +38,7 @@ pub enum Studio {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
-    /// `holes`: the part has an open cut or is fading.
+    /// `holes`: the part has an open cut or, for the shadow, is fading.
     Shadow { holes: bool },
     Normals { holes: bool },
     /// `colors`: colour attachments of the pass it runs in; none of them is written.

@@ -6,12 +6,12 @@
 //! Files are shipped gzip-compressed; this module works on the inflated bytes. `codec` describes
 //! how vertices and indices are stored.
 use crate::codec;
-use crate::math::{V3, oct_decode, oct_encode, v3};
+use crate::math::{Quat, V3, oct_decode, oct_encode, v3};
 use serde::{Deserialize, Serialize};
 
 const MAGIC: &[u8; 4] = b"OSC2";
 pub const VERTEX_BYTES: usize = 28;
-pub const MAX_JOINTS: usize = 32;
+pub const MAX_JOINTS: usize = 64;
 
 /// How a surface looks. Values are linear, not display-encoded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -73,16 +73,25 @@ pub enum Surface {
     Cloth = 16,
     /// Flat luminous guide line. Not lit.
     Overlay = 17,
+    /// A body of moving blood. Its pattern travels along the tangent by `Frame::flow`; `accent` is
+    /// the bright edge, `wear` foam and jet streaks.
+    Blood = 18,
 }
 
 /// A moving frame. `pivot` is in the rest pose.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Joint {
     pub key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<u8>,
     #[serde(default)]
     pub pivot: V3,
+    /// Directions along which the joint stretches: its x, y and z axes, turned by this.
+    #[serde(default, skip_serializing_if = "no_turn")]
+    pub axes: Quat,
+}
+fn no_turn(q: &Quat) -> bool {
+    *q == Quat::ID
 }
 
 /// One closed surface.
@@ -264,7 +273,7 @@ impl Scene {
             return Err("too many vertices".into());
         }
         if scene.joints.is_empty() || scene.joints.len() > MAX_JOINTS {
-            return Err("a scene needs 1 to 32 joints".into());
+            return Err(format!("a scene needs 1 to {MAX_JOINTS} joints"));
         }
         for (i, j) in scene.joints.iter().enumerate() {
             if j.parent.is_some_and(|p| p as usize >= i) {
@@ -302,8 +311,8 @@ pub(crate) mod tests {
             relief: 0.05,
             feature: 0.8,
         });
-        s.joints.push(Joint { key: "root".into(), parent: None, pivot: V3::ZERO });
-        s.joints.push(Joint { key: "tibia".into(), parent: Some(0), pivot: v3(0., 5., 0.) });
+        s.joints.push(Joint { key: "root".into(), parent: None, pivot: V3::ZERO, axes: Quat::ID });
+        s.joints.push(Joint { key: "tibia".into(), parent: Some(0), pivot: v3(0., 5., 0.), axes: Quat::ID });
         let pts = [v3(10., 10., 10.), v3(-10., -10., 10.), v3(-10., 10., -10.), v3(10., -10., -10.)];
         let vs = pts.map(|p| Vertex {
             pos: p,

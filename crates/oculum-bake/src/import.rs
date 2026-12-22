@@ -29,6 +29,24 @@ pub fn obj(path: impl AsRef<Path>) -> Mesh {
     m
 }
 
+/// Only the faces drawn with a material whose name contains `name`; `None` if there are none.
+pub fn obj_material(path: impl AsRef<Path>, name: &str) -> Option<Mesh> {
+    let text = fs::read_to_string(path.as_ref()).ok()?;
+    let mut m = obj(path);
+    let mut on = false;
+    let mut keep = vec![];
+    for line in text.lines() {
+        if let Some(used) = line.strip_prefix("usemtl ") {
+            on = used.contains(name);
+        } else if let Some(face) = line.strip_prefix("f ") {
+            keep.extend(std::iter::repeat_n(on, face.split_ascii_whitespace().count().saturating_sub(2)));
+        }
+    }
+    let mut k = keep.into_iter();
+    m.f.retain(|_| k.next() == Some(true));
+    (!m.f.is_empty()).then_some(m)
+}
+
 fn to_triangle(p: V3, [a, b, c]: [V3; 3]) -> f32 {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
@@ -70,6 +88,14 @@ pub fn field(m: &Mesh, region: Option<Bounds>, h: f32) -> Field {
 pub fn filled(m: &Mesh, region: Option<Bounds>, h: f32, air: V3) -> Field {
     // Without signs, because a wall thinner than a grid cell would lose them.
     sampled(m, region, h, false).filled(air)
+}
+/// A sheet without thickness becomes a solid of thickness `t`.
+pub fn sheet(m: &Mesh, h: f32, t: f32) -> Field {
+    sampled(m, None, h, false).map(|_, d| d.min(2.4 * h) - 0.5 * t).redistance()
+}
+/// Distance to a surface, whether closed or not; far away it only says "far".
+pub fn near(m: &Mesh, h: f32) -> Field {
+    sampled(m, None, h, false).map(|_, d| d.min(4. * h))
 }
 /// Distances near the surface, and more than 2.5 cells everywhere else.
 fn sampled(m: &Mesh, region: Option<Bounds>, h: f32, signed: bool) -> Field {

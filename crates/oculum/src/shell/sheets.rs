@@ -132,6 +132,7 @@ fn hit_icon(hit: &Hit) -> (&'static rune::Icon, Color) {
             Mode::Simulation => (&SPARK, Color::srgb(0xd6b39a)),
         },
         Hit::BodyAtlas => (&HEART_ORGAN, Color::srgb(0xd9756b)),
+        Hit::Guide(..) => (&COMPASS, Color::srgb(0xe2b28c)),
         Hit::Sheet(sheet) => match sheet {
             SheetKind::Search => (&SEARCH, Color::srgb(0xd9d5cf)),
             SheetKind::Help | SheetKind::Controls => (&HELP, Color::srgb(0xd9d5cf)),

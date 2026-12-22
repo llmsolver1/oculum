@@ -1,12 +1,13 @@
 //! How the heart moves. Every number comes from `oculum-physiology`: chamber volumes set the
 //! narrowing, the valve plane moves towards the apex, and the wall thickens because muscle
 //! keeps its volume.
-use super::parts::{Heart, Ring};
+use super::parts::{Heart, Ring, Way};
 use crate::emit::Tie;
+use crate::field::Field;
 use crate::solid::Solid;
-use oculum_physiology::{CardiacCycle, CardiacState, HeartSide, Valve};
+use oculum_physiology::{CardiacCycle, CardiacState, Chamber, HeartSide, Valve};
 use oculum_scene::format::Joint;
-use oculum_scene::math::{Quat, V3, smooth, v3};
+use oculum_scene::math::{Affine, Quat, Stretch, V3, smooth, v3};
 use oculum_scene::script::Key;
 
 /// Leaflets and cusps: part, ring it belongs to.
@@ -17,10 +18,18 @@ pub const FLAPS: [(&str, Valve); 11] = [
     ("pulmonary-left", Valve::Pulmonary), ("pulmonary-right", Valve::Pulmonary), ("pulmonary-back", Valve::Pulmonary),
 ];
 const PLAIN: [&str; 14] = ["body", "base-left", "base-right", "lv-in-0", "lv-in-1", "lv-in-2", "lv-out-0", "lv-out-1", "lv-out-2", "rv-0", "rv-1", "rv-2", "left-atrium", "right-atrium"];
-const NECKS: [(&str, Valve); 4] = [("neck-mitral", Valve::Mitral), ("neck-tricuspid", Valve::Tricuspid), ("neck-aortic", Valve::Aortic), ("neck-pulmonary", Valve::Pulmonary)];
+/// Five places along each way of the blood, in the order of `Heart::ways`.
+const BLOOD: [&str; 20] = [
+    "right-in-0", "right-in-1", "right-in-2", "right-in-3", "right-in-4", "right-out-0", "right-out-1", "right-out-2", "right-out-3", "right-out-4",
+    "left-in-0", "left-in-1", "left-in-2", "left-in-3", "left-in-4", "left-out-0", "left-out-1", "left-out-2", "left-out-3", "left-out-4",
+];
 
+/// Joints of the heart; those of the lung follow.
+pub fn joint_count() -> u8 {
+    (PLAIN.len() + FLAPS.len() + BLOOD.len()) as u8
+}
 pub fn joint(key: &str) -> u8 {
-    let all = PLAIN.iter().copied().chain(FLAPS.iter().map(|f| f.0)).chain(NECKS.iter().map(|n| n.0));
+    let all = PLAIN.iter().copied().chain(FLAPS.iter().map(|f| f.0)).chain(BLOOD);
     all.into_iter().position(|k| k == key).unwrap_or_else(|| panic!("joint {key}")) as u8
 }
 
@@ -54,8 +63,9 @@ pub struct Flap {
 
 pub struct Rig {
     pub lv: Solid,
-    pub rv: Solid,
     outer: Solid,
+    /// Veins that hold the right atrium in place.
+    veins: Solid,
     /// Ventricles: middle of the inlet, direction to the apex, length.
     axis: [(V3, V3, f32); 2],
     /// From the left ventricle to the middle of the right one, and where the septum ends.
@@ -65,6 +75,7 @@ pub struct Rig {
     atria: [(V3, V3, f32); 2],
     rings: [Ring; 4],
     pub flaps: Vec<(&'static str, Valve, Flap)>,
+    pub ways: Vec<Way>,
     inner_radius: f32,
 }
 
@@ -101,16 +112,28 @@ impl Rig {
             let side = { let q = c - ring.at; (q - ring.out * q.dot(ring.out)).unit() };
             // About this axis the free edge moves towards the middle of the ring.
             let axis = ring.out.cross(-side).unit();
-            let hinge = if inlet { ring.at + side * ring.r } else { ring.at + side * ring.r + ring.out * low };
-            (key, valve, Flap { ring, hinge, axis, side, closed: if inlet { 42. } else { 0. }, open: if inlet { -14. } else { 0. } })
+            let hinge = if inlet { ring.at + side * ring.r } else { ring.at + side * (ring.r - 0.6) };
+            (key, valve, Flap { ring, hinge, axis, side, closed: if inlet { 42. } else { 0. }, open: if inlet { -24. } else { 0. } })
         }).collect();
-        let outer = Solid::all([&h.wall, &h.lv, &h.rv].map(Clone::clone));
+        // Chambers and wall as one body. In the atlas they are separate, with hairline gaps between
+        // them, which are closed here.
+        let all = Solid::all([&h.wall, &h.lv, &h.rv].map(Clone::clone));
+        let outer: Solid = crate::cache::field("heart-outer-1", || {
+            Field::from_fn(all.b.grow(8.), 1.2, |p| all.at(p)).map(|_, d| d - 2.).redistance().map(|_, d| d + 2.)
+        }).into();
+        let veins = Solid::all(["superior-vena-cava", "inferior-vena-cava"].map(|n| Solid::from(h.source.field(n, 0.7, 0.7))));
         Rig {
-            lv: h.lv.clone(), rv: h.rv.clone(), outer, axis, towards_right, septum: inner_radius + 10.5,
+            ways: h.ways(),
+            veins,
+            lv: h.lv.clone(), outer, axis, towards_right, septum: inner_radius + 10.5,
             atria: [atrium(&h.la, h.mitral), atrium(&h.ra, h.tricuspid)], rings, flaps, inner_radius,
         }
     }
 
+    /// Middle of the inlet, direction to the apex and length of a ventricle.
+    pub fn axis(&self, side: usize) -> (V3, V3, f32) {
+        self.axis[side]
+    }
     pub fn joints(&self) -> Vec<Joint> {
         let mut out: Vec<Joint> = vec![];
         let up = |a: V3| turned(a, if a.z.abs() < 0.9 { V3::Z } else { V3::X });
@@ -135,10 +158,9 @@ impl Rig {
             let parent = joint(if matches!(valve, Valve::Mitral | Valve::Aortic) { "base-left" } else { "base-right" });
             out.push(Joint { key: (*key).into(), parent: Some(parent), pivot: f.hinge, axes: turned(f.ring.out, f.side) });
         }
-        for (key, valve) in NECKS {
-            let r = ring_of(&self.rings, valve);
-            let parent = joint(if matches!(valve, Valve::Mitral | Valve::Aortic) { "base-left" } else { "base-right" });
-            out.push(Joint { key: key.into(), parent: Some(parent), pivot: r.at, axes: up(r.out) });
+        for (i, key) in BLOOD.into_iter().enumerate() {
+            let (at, dir, _) = self.ways[i / 5].places[i % 5];
+            out.push(Joint { key: key.into(), parent: None, pivot: at, axes: up(dir) });
         }
         out
     }
@@ -155,9 +177,12 @@ impl Rig {
     pub fn ventricle(&self, p: V3) -> Tie {
         let (l, out) = (self.lv.at(p).max(0.), (-self.outer.at(p)).max(0.));
         // 0 at the lining, 1 at the outer surface.
-        let depth = l / (l + out + 1e-3);
+        // Where there is no wall, at the valves, both are close: the lining counts.
+        let depth = l / (l + out).max(6.);
         // The septum belongs to the left ventricle; only the free wall of the right one is its own.
-        let right = smooth((l - 12.) / 9.);
+        let (c, a, _) = self.axis[0];
+        let q = p - c;
+        let right = smooth((l - 11.) / 11.) * smooth(((q - a * q.dot(a)).dot(self.towards_right) - 4.) / 18.);
         let mut w = vec![];
         for (i, s) in self.levels(0, p).into_iter().enumerate() {
             w.push((joint("lv-in-0") + i as u8, s * (1. - depth) * (1. - right)));
@@ -166,19 +191,30 @@ impl Rig {
         for (i, s) in self.levels(1, p).into_iter().enumerate() {
             w.push((joint("rv-0") + i as u8, s * right));
         }
+        // Muscle around the root of a great vessel moves with that vessel.
+        let near = |r: Ring| 1. - smooth(((p - r.at).len() - 15.) / 13.);
+        let (ao, pu) = (near(self.rings[2]), near(self.rings[3]));
+        let (ao, pu) = (ao / (ao + pu).max(1.), pu / (ao + pu).max(1.));
+        for x in &mut w {
+            x.1 *= 1. - ao - pu;
+        }
+        w.push((joint("base-left"), ao));
+        w.push((joint("base-right"), pu));
         four(w)
     }
     /// Wall of an atrium: held at the roof by its veins, drawn down by the valve plane.
     pub fn atrium(&self, side: usize, p: V3) -> Tie {
         let (_, up, long) = self.atria[side];
         let u = ((p - self.rings[side].at).dot(up) / long).clamp(0., 1.);
-        let (base, roof) = ((1. - u / 0.45).max(0.), ((u - 0.55) / 0.45).max(0.));
+        // The mouths of the veins do not move.
+        let held = if side == 1 { 1. - smooth((self.veins.at(p) - 1.) / 17.) } else { 0. };
+        let (base, roof) = ((1. - u / 0.45).max(0.) * (1. - held), ((u - 0.55) / 0.45).max(0.) * (1. - held) + held);
         four(vec![(joint(["base-left", "base-right"][side]), base), (joint("body"), roof), (joint(["left-atrium", "right-atrium"][side]), 1. - base - roof)])
     }
     /// A great vessel: its root moves with the valve plane, the rest stays.
     pub fn vessel(&self, valve: Valve, p: V3) -> Tie {
         let r = ring_of(&self.rings, valve);
-        let w = 1. - smooth(((p - r.at).dot(r.out) - 4.) / 46.);
+        let w = 1. - smooth(((p - r.at).len() - 16.) / 40.);
         let base = joint(if matches!(valve, Valve::Mitral | Valve::Aortic) { "base-left" } else { "base-right" });
         four(vec![(base, w), (joint("body"), 1. - w)])
     }
@@ -187,7 +223,11 @@ impl Rig {
         let (_, valve, f) = self.flaps.iter().find(|x| x.0 == key).unwrap();
         let base = joint(if matches!(valve, Valve::Mitral | Valve::Aortic) { "base-left" } else { "base-right" });
         if !valve.is_inlet() {
-            return four(vec![(joint(key), 1.)]);
+            // Held at the wall, free towards the middle of the vessel.
+            let q = p - f.ring.at;
+            let inward = 1. - (q - f.ring.out * q.dot(f.ring.out)).len() / f.ring.r;
+            let free = smooth((inward - 0.02) / 0.2);
+            return four(vec![(base, 1. - free), (joint(key), free)]);
         }
         let h = (p - f.ring.at).dot(f.ring.out);
         let (free, cord) = (smooth((h - 1.) / 5.), smooth((h - 17.) / 15.));
@@ -196,33 +236,89 @@ impl Rig {
         w.extend(joints.into_iter().zip(shares).map(|(j, s)| (j, s * free * cord)));
         four(w)
     }
-    /// Blood moves with the chamber it is in, and is pinched off where a valve closes.
-    pub fn blood(&self, side: usize, p: V3) -> Tie {
-        let (inlet, outlet) = (self.rings[side], self.rings[side + 2]);
-        let near = |r: Ring| { let q = p - r.at; 1. - smooth((q.dot(r.out).abs() - 3.) / 11.) };
-        let (a, b) = (near(inlet), near(outlet) * (1. - near(inlet)));
-        let below = smooth(((p - inlet.at).dot(inlet.out) + 2.) / 4.);
-        let beyond = smooth(((p - outlet.at).dot(outlet.out) + 2.) / 4.);
-        let mut w = vec![(joint(["neck-mitral", "neck-tricuspid"][side]), a), (joint(["neck-aortic", "neck-pulmonary"][side]), b)];
-        let rest = 1. - a - b;
-        let mut add = |t: Tie, k: f32| w.extend(t.0.into_iter().zip(t.1).map(|(j, s)| (j, s * k * rest)));
-        add(self.atrium(side, p), 1. - below);
-        add(self.vessel([Valve::Aortic, Valve::Pulmonary][side], p), below * beyond);
-        add(self.ventricle(p), below * (1. - beyond));
-        // The same joint can come from two lists.
-        let mut sum: Vec<(u8, f32)> = vec![];
-        for (j, s) in w {
-            match sum.iter_mut().find(|x| x.0 == j) {
-                Some(x) => x.1 += s,
-                None => sum.push((j, s)),
-            }
+    /// Blood hangs on the two nearest places of its way.
+    pub fn blood(&self, way: usize, p: V3) -> Tie {
+        let w = &self.ways[way];
+        let at = w.reach(p);
+        let i = w.places.iter().rposition(|x| x.2 <= at).unwrap_or(0).min(w.places.len() - 2);
+        let k = smooth(((at - w.places[i].2) / (w.places[i + 1].2 - w.places[i].2)).clamp(0., 1.));
+        let j = joint(BLOOD[way * 5]) + i as u8;
+        four(vec![(j, 1. - k), (j + 1, k)])
+    }
+    /// The tissue around a place of a way.
+    fn around(&self, way: &Way, place: usize) -> Tie {
+        let p = way.places[place].0;
+        match (way.outlet, place) {
+            (false, 0 | 1) => self.atrium(way.side, p),
+            (false, 2) => ([joint(["base-left", "base-right"][way.side]), 0, 0, 0], [1., 0., 0., 0.]),
+            (true, 2..) => self.vessel([Valve::Aortic, Valve::Pulmonary][way.side], p),
+            _ => self.ventricle(p),
         }
-        four(sum)
+    }
+    /// Thickness of the blood at each place, 1 for a full chamber. What is drawn follows the volume
+    /// that moves with a beat; the rest that always stays is a thin remainder.
+    fn thickness(&self, way: &Way, cycle: &CardiacCycle, seconds: f64) -> [f32; 5] {
+        let s = cycle.at(seconds);
+        let side = [HeartSide::Left, HeartSide::Right][way.side];
+        let (ventricle, atrium) = if way.side == 0 { (Chamber::LeftVentricle, Chamber::LeftAtrium) } else { (Chamber::RightVentricle, Chamber::RightAtrium) };
+        let (inlet, outlet) = if way.side == 0 { (Valve::Mitral, Valve::Aortic) } else { (Valve::Tricuspid, Valve::Pulmonary) };
+        let moments = |c: Chamber| (0..60).map(move |i| cycle.at(cycle.period_s() * i as f64 / 60.).volume(c));
+        let (least, most) = moments(ventricle).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+        let fill = (((s.volume(ventricle) - least) / (most - least)) as f32).clamp(0., 1.);
+        let room = moments(atrium).fold(0., f64::max);
+        let full = |x: f32, rest: f32| rest + (1. - rest) * x.clamp(0., 1.).sqrt();
+        let lower = full((fill - 0.12) / 0.88, 0.1);
+        if !way.outlet {
+            let mean = s.stroke_ml() / cycle.period_s();
+            return [
+                (0.8 + 0.1 * (s.venous_return(side) / mean) as f32).min(1.),
+                (s.volume(atrium) / room).sqrt() as f32,
+                0.05 + 0.95 * s.opening(inlet) as f32,
+                full(fill * 1.6, 0.1),
+                lower,
+            ];
+        }
+        // Blood in the vessel swells with ejection and runs off afterwards.
+        let t = cycle.timing();
+        let swollen = |late: f64| {
+            let now = (seconds - late).rem_euclid(cycle.period_s());
+            if now < t.ejection { ((now + cycle.period_s() - t.relaxation) / -0.28).exp() }
+            else if now < t.relaxation { let u = (now - t.ejection) / (t.relaxation - t.ejection); (1. - (1. - u).powi(3)).max(((now + cycle.period_s() - t.relaxation) / -0.28).exp()) }
+            else { ((now - t.relaxation) / -0.28).exp() }
+        } as f32;
+        [lower, full(fill * 1.25, 0.1), 0.05 + 0.95 * s.opening(outlet) as f32, 0.42 + 0.58 * swollen(0.), 0.5 + 0.5 * swollen(0.05)]
     }
 
     // ---- where each joint is at a moment of the beat
 
-    pub fn keys(&self, s: &CardiacState, t: f32) -> Vec<(&'static str, Key)> {
+    /// Where the joints are for a set of keys.
+    pub fn poses(&self, joints: &[Joint], keys: &[(&'static str, Key)]) -> Vec<Affine> {
+        let mut out: Vec<Affine> = vec![];
+        for j in joints {
+            let k = keys.iter().find(|k| k.0 == j.key).map(|k| k.1);
+            let own = k.map_or(Affine::ID, |k| {
+                let q = k.turn.map_or(Quat::ID, |[x, y, z, d]| Quat::axis_deg(v3(x, y, z), d));
+                Affine::about(j.pivot, q, Stretch::along(j.axes, V3::from(k.stretch.unwrap_or([1.; 3]))), k.shift)
+            });
+            out.push(j.parent.map_or(own, |p| out[p as usize].then_inner(own)));
+        }
+        out
+    }
+    /// All keys of a moment. Blood goes where the tissue around it goes.
+    pub fn keys(&self, joints: &[Joint], cycle: &CardiacCycle, seconds: f64, t: f32) -> Vec<(&'static str, Key)> {
+        let mut out = self.tissue(&cycle.at(seconds), t);
+        let poses = self.poses(joints, &out);
+        for (i, way) in self.ways.iter().enumerate() {
+            let thick = self.thickness(way, cycle, seconds);
+            for (k, wide) in thick.into_iter().enumerate() {
+                let p = way.places[k].0;
+                let shift = carried(&poses, self.around(way, k), p) - p;
+                out.push((BLOOD[i * 5 + k], Key { t, shift, stretch: Some([wide, 1., wide]), linear: true, turn: None }));
+            }
+        }
+        out
+    }
+    fn tissue(&self, s: &CardiacState, t: f32) -> Vec<(&'static str, Key)> {
         let key = |shift: V3, turn: Option<[f32; 4]>, stretch: Option<[f32; 3]>| Key { t, turn, shift, stretch, linear: true };
         let (left, right) = (s.wall(HeartSide::Left), s.wall(HeartSide::Right));
         let (_, a, _) = self.axis[0];
@@ -261,22 +357,18 @@ impl Rig {
         for (name, valve, f) in &self.flaps {
             let o = s.opening(*valve) as f32;
             out.push((name, if valve.is_inlet() {
-                key(V3::ZERO, Some([f.axis.x, f.axis.y, f.axis.z, f.closed + (f.open - f.closed) * o]), None)
+                // Opening, a leaflet folds back against the wall.
+                key(V3::ZERO, Some([f.axis.x, f.axis.y, f.axis.z, f.closed + (f.open - f.closed) * o]), Some([1., 1., 1. - 0.6 * o]))
             } else {
                 // An open cusp lies against the wall.
-                key(V3::ZERO, None, Some([1., 1. + 0.12 * o, 1. - 0.72 * o]))
+                key(f.ring.out * (0.18 * f.ring.r * o), None, Some([1., 1. + 0.1 * o, 1. - 0.86 * o]))
             }));
-        }
-        for (name, valve) in NECKS {
-            let o = s.opening(valve) as f32;
-            let wide = 0.06 + 0.94 * o;
-            out.push((name, key(V3::ZERO, None, Some([wide, 1., wide]))));
         }
         out
     }
 }
 
 /// A point carried by the joints of a frame.
-pub fn carried(joints: &[oculum_scene::math::Affine], (j, w): Tie, p: V3) -> V3 {
+pub fn carried(joints: &[Affine], (j, w): Tie, p: V3) -> V3 {
     (0..4).fold(v3(0., 0., 0.), |s, i| s + joints[j[i] as usize].apply(p) * w[i])
 }

@@ -12,7 +12,7 @@ import { prepare, serve } from './pages.ts';
 const { values: opt, positionals: [dir] } = parseArgs({ allowPositionals: true, options: {
   limit: { type: 'string', default: '0' }, only: { type: 'string' }, shots: { type: 'string' }, port: { type: 'string', default: '5483' },
 } });
-if (!dir) { console.error('usage: bun scripts/studies.ts DIR [--limit 50] [--only ct,mri,xray,sections,plates] [--shots FOLDER]'); process.exit(2); }
+if (!dir) { console.error('usage: bun scripts/studies.ts DIR [--limit 50] [--only ct,mri,xray,exams,sections,plates] [--shots FOLDER]'); process.exit(2); }
 const source = async (name: string) => Bun.file(join(import.meta.dir, `../crates/oculum/src/body/${name}.rs`)).text();
 const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(m => m.slice(1));
 const ct = all(await source('volumes/points'), /title:\s*"([^"]+)"/g).map(([title]) => title);
@@ -24,7 +24,8 @@ const plates = all(await source('archive/catalog'), /plate!\(\s*(\d+)/g).map(([n
 await prepare(dir);
 const server = serve(dir, Number(opt.port), 'none');
 const browser = await launch();
-const view = { width: 1200, height: 840 };
+// Tall, so that every row of the menus can be pressed without scrolling.
+const view = { width: 1200, height: 1300 };
 const page = await browser.newPage({ viewport: view, serviceWorkers: 'block' });
 page.setDefaultTimeout(30000);
 const errors: string[] = [];
@@ -72,9 +73,9 @@ const slider = (name: string | RegExp) => page.getByRole('slider', { name }).fir
 
 try {
   await click('More options');
-  await click(/^Classic study workspace/);
-  await button('Imaging').waitFor({ state: 'attached' });
-  await click('Imaging');
+  await click(/^Explore journeys/);
+  await click(/^Imaging/);
+  await button('CT').waitFor({ state: 'attached' });
   if (want('ct')) {
     await step(`CT first: ${ct[1]}`, () => click('CT'), () => slider('Slice'));
     for (const title of ct) {
@@ -93,18 +94,25 @@ try {
       last = region;
     }
   }
+  if (want('exams')) {
+    await step('Exam first', () => click('Normal exams'), () => page.waitForTimeout(400));
+    for (const plane of ['Coronal', 'Sagittal', 'Axial']) await step(`Exam ${plane}`, () => click(plane), () => page.waitForTimeout(400));
+  }
   if (want('sections')) {
-    await step('Cryosection first', () => click(/cryosection|Sections|Body sections/i), () => button(sections[1]).waitFor({ state: 'attached' }));
+    await step('Cryosection first', () => click('Real sections'), () => button(sections[1]).waitFor({ state: 'attached' }));
     for (const region of sections) await step(`Cryosection ${region}`, () => click(region), () => page.waitForTimeout(400));
   }
   if (want('plates')) {
-    if (await button('← Explore').isVisible()) await click('← Explore');
     await click('Other');
     await click('Dissection · historical atlas');
     await step('Plate first', () => click(page.getByText(new RegExp(`FIG\\. ${plates[0]}\\b`)).first()), () => text(`1 / ${plates.length}`).waitFor({ state: 'attached' }));
     for (let i = 2; i <= 6; i++) await step(`Plate ${i}`, () => click('→'), () => text(`${i} / ${plates.length}`).waitFor({ state: 'attached' }));
   }
-} catch (error) { errors.push((error as Error).message.slice(0, 300)); }
+} catch (error) {
+  const names: string[] = await page.getByRole('button').evaluateAll((all: Element[]) => all.map(b => b.getAttribute('aria-label') || b.textContent || '')).catch(() => []);
+  errors.push(`${(error as Error).message.slice(0, 200)}\n  buttons: ${names.filter(Boolean).join(' | ').slice(0, 900)}`);
+}
+if (opt.shots) await mkdir(opt.shots, { recursive: true });
 if (errors.length && opt.shots) await page.screenshot({ path: join(opt.shots, 'last.png') }).catch(() => {});
 await browser.close();
 server.stop(true);

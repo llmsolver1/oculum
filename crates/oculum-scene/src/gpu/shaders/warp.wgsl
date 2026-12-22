@@ -30,12 +30,13 @@ fn old_at(p: vec3f) -> vec3f {
   return vec3f(vec2f(dot(d, w.old_right.xyz) / w.old_right.w, -dot(d, w.old_up.xyz) / w.old_up.w) / z * .5 + .5, z);
 }
 // `shift` in depth pixels. A different one per pixel turns the steps of the half-size depth into
-// a fine, soft edge.
+// a fine, soft edge. The nearer of two places counts, so edges stay closed.
 var<private> shift: vec2f;
 fn seen_at(uv: vec2f) -> f32 {
   let size = vec2f(textureDimensions(depth));
-  let z = textureLoad(depth, vec2i(clamp(uv * size + shift, vec2f(0.), size - 1.)), 0).x;
-  return select(z, NOTHING, z <= 0.);
+  let a = textureLoad(depth, vec2i(clamp(uv * size + shift, vec2f(0.), size - 1.)), 0).x;
+  let b = textureLoad(depth, vec2i(clamp(uv * size - shift, vec2f(0.), size - 1.)), 0).x;
+  return min(select(a, NOTHING, a <= 0.), select(b, NOTHING, b <= 0.));
 }
 fn picture(uv: vec2f) -> vec4f { return vec4f(textureSampleLevel(color, smooth_clamp, uv, 0.).rgb, 1.); }
 

@@ -7,11 +7,12 @@ Without a GPU, point `VK_ICD_FILENAMES` at the SwiftShader driver that ships wit
 oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png          every step at its `still` time
 oculum-preview materials OUT.png                                every material preset
-oculum-preview test  NAME STEP TIME WxH OUT.png                 built-in scenes: tissue, bone, bend, materials
+oculum-preview test  NAME STEP TIME WxH OUT.png                 built-in scenes: tissue, bone, bend, heart-parts, materials
 oculum-preview shaders DIR                                      every shader module, to try in a browser
 ```
 
-`STEP` is a key or a number, `TIME` is seconds or `still`. Options:
+`STEP` is a key or a number, `TIME` is seconds or `still`. Several times, as in
+`0,0.2,0.4`, make one picture with a cell for each, to judge a movement. Options:
 
 | Option | Meaning |
 |---|---|
@@ -21,6 +22,8 @@ oculum-preview shaders DIR                                      every shader mod
 | `--exposure STOPS` | Brightness |
 | `--samples N` | Average N pictures, as the app does at rest |
 | `--phone`, `--light`, `--film` | Other quality levels |
+| `--presets` | Use the current material presets instead of those in the scene file |
+| `--msaa 1` | No extra samples at edges |
 | `--slices` | Draw in bounded steps; the picture must not change |
 | `--warp DEG` | Show the picture warped to a camera turned by this much |
 | `--ids` | Print where each label can point |
@@ -65,6 +68,8 @@ step's `still` time: every 15° at the step's height, every 30° from 25° highe
 ```
 - Pictures are AVIF stills, so any of them can be decoded alone. `createImageBitmap(blob)` does that
   off the main thread in every current browser.
+- In a step whose camera moves, each picture in `motion` has its own `camera`; the step's `camera` is the one at
+  `orbit.time`.
 - `yaw` and `pitch` are what `Camera::orbit` takes, in degrees, from the step's `camera`.
 - Moments that look the same share one file, so a loop that goes out and back needs half the pictures.
 - A depth file, once inflated, is a row of blocks of `depth_size` bytes, top row first; `block` is the number of

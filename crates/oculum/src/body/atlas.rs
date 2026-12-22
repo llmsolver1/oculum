@@ -3209,7 +3209,8 @@ mod tests {
             let centre = (1.-shift)*0.5*h;
             assert!(centre-size*0.5 >= 93.9);
             assert!(centre+size*0.5 <= h-mobile_card_height(h)-57.9);
-            for level in zoom::chains().iter().flat_map(|c|c.levels) {
+            // A guide shows its step number instead of a ruler.
+            for level in zoom::chains().iter().filter(|c|!c.guide).flat_map(|c|c.levels) {
                 for factor in [0.273,1.,2.46] {
                     let (label,_,width) = scale_for_span(level.span*factor,w,size);
                     assert!(!label.starts_with("Scale 0 "), "{}: {label}",level.key);

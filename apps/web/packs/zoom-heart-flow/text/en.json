@@ -20,7 +20,7 @@
   "heart-flow.wall.name": "Ventricular wall",
   "heart-flow.wall.note": "Muscle cannot be compressed, so the wall thickens as the cavity shrinks. The left wall is about 8 mm thick at rest and the right about 3 mm, because the left ventricle pumps against a much higher pressure.",
   "heart-flow.right-fill.title": "Right heart fills",
-  "heart-flow.right-fill.body": "The ventricle relaxes, the tricuspid valve opens and blue cells pass from the right atrium into the right ventricle. The valve ring moves back up, away from the apex.",
+  "heart-flow.right-fill.body": "The ventricle relaxes, the tricuspid valve opens and blue cells flow in from the right atrium. The valve ring moves back up, away from the apex.",
   "heart-flow.right-fill.detail": "Most of the filling comes early and needs no push: about three quarters of the 70 ml enter before the atrium contracts. The atrium adds the last quarter in a tenth of a second. Blood arrives through the superior vena cava from the upper body and, in larger part, through the inferior vena cava from below. The outlet valve stays shut throughout.",
   "heart-flow.right-eject.title": "Right ventricle ejects",
   "heart-flow.right-eject.body": "The right ventricle contracts. The tricuspid valve closes, and a moment later the pulmonary valve opens. Blue cells leave through the pulmonary trunk towards the lungs.",

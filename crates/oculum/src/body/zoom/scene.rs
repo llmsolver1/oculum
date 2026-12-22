@@ -112,7 +112,8 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             cycle,
             still,
             busy: quality::busy(),
-            labels,
+            // Structures of a guide can be tapped whether their names are shown or not.
+            labels: labels || matches!(source, Source::Guide { .. }),
             calm: super::calm(),
             subject: hash(Some(z.level)),
             // Both renderers draw the way from one level to the next themselves.
