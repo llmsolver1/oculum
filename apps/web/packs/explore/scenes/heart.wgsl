@@ -693,14 +693,11 @@ fn sdf(p: vec3f, scene: i32) -> vec2f {
         case 5: { return scene_sarcomere(p); }
         case 6: { return scene_actin(p); }
         case 7: { return scene_myosin(p); }
-        case 8: { return blood_heart(p, 0); }
-        case 9: { return blood_heart(p, 1); }
-        case 10: { return blood_heart(p, 2); }
         case 11: { return scene_blood_lungs(p); }
-        case 12: { return blood_heart(p, 4); }
-        case 13: { return blood_heart(p, 5); }
-        default: { return blood_heart(p, 6); }
+        default: {}
     }
+    // One call: every extra call site is another inlined copy of the heart.
+    return blood_heart(p, clamp(scene - 8, 0, 6));
 }
 
 fn tint(scene: i32) -> vec3f {

@@ -149,7 +149,7 @@ fn pose(src:vec3f,segment:u32)->vec3f{
 fn atlas_shape(src: vec3f, id: u32) -> vec3f {
     var q=src;
     let paint=parts[id]&0xffffffu;
-    if (camera.idle.w>0.5 && (paint==LID_SKIN || paint==LASH || paint==LID_MARGIN)) {
+    if (camera.idle.w>0.5 && camera.idle.w<1.5 && (paint==LID_SKIN || paint==LASH || paint==LID_MARGIN)) {
         // The soft lid margins travel over the curved anterior globe. Keep the
         // canthi fixed and taper the displacement into the surrounding skin.
         let u=(abs(src.x)-0.031175)/0.01255;
@@ -179,6 +179,9 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
     if (camera.idle.w>0.5) {
         let t=camera.idle.x;
         let m=camera.idle.y-0.32;
+        // A period that is drawn once and then repeated (idle.w 2) has only the breath and the
+        // heartbeat; slow swaying would jump when it starts again.
+        let sway=select(1.0,0.0,camera.idle.w>1.5);
         let chest=smoothstep(1.08,1.24,q.y)*(1.0-smoothstep(1.42,1.56,q.y));
         let upper=smoothstep(1.38,1.52,q.y)*(1.0-smoothstep(1.60,1.72,q.y));
         let torso=smoothstep(0.53,0.92,q.y)*(1.0-smoothstep(1.08,1.36,q.y));
@@ -191,11 +194,11 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
         let dome = smoothstep(1.075,1.19,src.y)*(1.0-smoothstep(1.235,1.325,src.y));
         let central = 1.0-smoothstep(0.07,0.137,abs(src.x));
         q.y-=m*0.014*dome*central;
-        q.x+=torso*(0.00235*sin(0.69*t+0.17)+0.00154*cos(0.34*t+2.2));
-        q.z+=0.00215*torso*sin(0.53*t+4.1);
+        q.x+=sway*torso*(0.00235*sin(0.69*t+0.17)+0.00154*cos(0.34*t+2.2));
+        q.z+=sway*0.00215*torso*sin(0.53*t+4.1);
         let dy=q.y-1.36;
         let dz=q.z+0.02;
-        let a=chest*(0.009*sin(0.92*t-0.92)+0.004*cos(0.37*t+1.2)+0.018*m);
+        let a=chest*(sway*(0.009*sin(0.92*t-0.92)+0.004*cos(0.37*t+1.2))+0.018*m);
         q.y=1.36+dy*cos(a)-dz*sin(a);
         q.z=-0.02+dy*sin(a)+dz*cos(a);
         if (camera.cardiac.w>0.0) {
@@ -637,7 +640,7 @@ fn wet_tissue(t: Tissue, n0: vec3f, world: vec3f, basis: mat3x3f, settled: bool,
     var albedo = t.albedo;
     var rough = t.rough;
     if (t.kind==LYMPH) {
-        let phase=world.y*224.0-camera.idle.x*3.2;
+        let phase=world.y*224.0-camera.idle.x*3.1415927;
         albedo*=1.+0.48*smoothstep(0.65,1.,cos(phase));
     }
     if (t.kind==SKIN) {
@@ -744,7 +747,7 @@ fn globe(uv:vec2f,n:vec3f,scale:f32,ao:f32) -> vec3f {
     let theta=atan2(p.y,p.x+0.00001);
     let unit=p/max(0.001,r);
     let detail=1.0-smoothstep(0.00004,0.00028,scale);
-    let pupil=0.318+camera.idle.w*(0.014*sin(1.17*camera.idle.x)+0.009*sin(2.83*camera.idle.x));
+    let pupil=0.318+select(camera.idle.w,0.0,camera.idle.w>1.5)*(0.014*sin(1.17*camera.idle.x)+0.009*sin(2.83*camera.idle.x));
     let span=(r-pupil)/(0.87-pupil);
     let warp=marble(vec3f(unit*13.,span*3.));
     let streak=unit+0.018*(warp-0.5)*vec2f(-unit.y,unit.x);
@@ -776,7 +779,7 @@ fn globe(uv:vec2f,n:vec3f,scale:f32,ao:f32) -> vec3f {
         // The organ lies in its bed: out-of-focus folds of tissue, lit from the same side,
         // with warm crests; darker toward the frame.
         let r=uv*vec2f(camera.angles.z,1.0);
-        let warp=vec3f(r*1.4,0.3)+vec3f(marble(vec3f(r*1.1,4.0)),marble(vec3f(r*1.1,7.0)),camera.idle.x*0.01)*1.1;
+        let warp=vec3f(r*1.4,0.3)+vec3f(marble(vec3f(r*1.1,4.0)),marble(vec3f(r*1.1,7.0)),select(camera.idle.x,0.0,camera.idle.w>1.5)*0.01)*1.1;
         let folds=marble(warp*1.5)*0.58+marble(warp*3.4+2.0)*0.30+marble(warp*8.6+1.6)*0.12;
         let crest=smoothstep(0.5,0.9,folds);
         let fall=exp(-0.24*dot(r,r));

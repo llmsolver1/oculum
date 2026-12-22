@@ -127,9 +127,10 @@ impl Frame {
         {
             let target = Rc::downgrade(self);
             wasm_bindgen_futures::spawn_local(async move {
-                let result = fetch(film.file).await.ok();
+                let url = format!("anatomy/radiograph/{}.gray", film.file);
+                let file = crate::downloads::open(&url, crate::downloads::Kind::Raw).await;
                 if let Some(frame) = target.upgrade() {
-                    frame.finish(result);
+                    frame.finish(file.ok().map(|f| f.bytes));
                 }
             });
         }
@@ -170,21 +171,6 @@ impl Frame {
             .set(self.film.width as u32, self.film.height as u32, rgba);
         self.status.set("");
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn fetch(file: &str) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-    let url = format!("anatomy/radiograph/{file}.gray");
-    let response = JsFuture::from(web_sys::window().unwrap().fetch_with_str(&url))
-        .await?
-        .dyn_into::<web_sys::Response>()?;
-    if !response.ok() {
-        return Err("Film unavailable".into());
-    }
-    let buffer = JsFuture::from(response.array_buffer()?).await?;
-    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
 impl Radiograph {

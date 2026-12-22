@@ -3,6 +3,7 @@
 use super::{ElementShader, Ladder, ShaderSpec, ShaderUniforms, Tx};
 use rune::Pixels;
 use std::cell::{Cell, RefCell};
+#[cfg(not(target_arch = "wasm32"))]
 use zune_jpeg::{
     JpegDecoder,
     zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},
@@ -17,6 +18,7 @@ pub(super) fn path(pack: &str, name: &str) -> Option<String> {
     (valid(pack) && valid(name)).then(|| format!("packs/{pack}/plates/{name}.jpg"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn decode(bytes: &[u8]) -> Option<Pixels> {
     if bytes.len() > 4_194_304 {
         return None;
@@ -52,36 +54,17 @@ thread_local! {
 
 #[cfg(target_arch = "wasm32")]
 fn load(url: &'static str) {
-    use wasm_bindgen_futures::{JsFuture, spawn_local};
+    use crate::downloads::{Kind, open};
     IMAGES.with_borrow_mut(|m| m.insert(url, State::Loading));
-    spawn_local(async move {
-        let mut result = State::Failed;
-        for attempt in 0..3 {
-            let src = if attempt == 0 {
-                url.to_string()
-            } else {
-                format!("{url}?attempt={attempt}")
-            };
-            let Some(response) = crate::web::asset_response(&src, 20000).await else {
-                continue;
-            };
-            if response.status() != 200 {
-                continue;
+    wasm_bindgen_futures::spawn_local(async move {
+        let result = match open(url, Kind::Image).await {
+            Ok(file) if file.size[0] > 0 && file.size[0] == file.size[1] => {
+                let image = Pixels::new();
+                image.set(file.size[0], file.size[1], file.bytes);
+                State::Ready(image)
             }
-            let Ok(body) = response.array_buffer() else {
-                continue;
-            };
-            let Ok(buffer) = JsFuture::from(body).await else {
-                continue;
-            };
-            let bytes = js_sys::Uint8Array::new(&buffer);
-            if bytes.length() <= 4_194_304
-                && let Some(image) = decode(&bytes.to_vec())
-            {
-                result = State::Ready(image);
-                break;
-            }
-        }
+            _ => State::Failed,
+        };
         IMAGES.with_borrow_mut(|m| m.insert(url, result));
         DIRTY.set(true);
     });

@@ -236,11 +236,11 @@ pub(crate) fn publish_shader_state(ready: bool, failed: bool) {
     }
 }
 
-mod blocks;
 mod body;
 mod case;
 mod cells;
 mod ddx;
+mod downloads;
 mod eye;
 mod flashes;
 mod gesture;
@@ -717,8 +717,8 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
         .child(bullet("Retinal vasospasm, embolic / thrombophilic disease, VZV vasculopathy, Susac syndrome, outer retinopathy (AZOOR / MEWDS), post-infectious immune injury and mitochondrial disease are hypotheses with gaps, not conclusions — the monocular episodes' mechanism is undetermined until tested.", GOLD))
         .child(bullet("Seek emergency care for sudden vision loss, half-field loss, facial droop/weakness/speech trouble, vision loss with fever/severe headache/neck stiffness, known VZV meningitis with new eye symptoms, or new flashes/floaters/curtain.", RED))
         .child(section("TECHNOLOGY"))
-        .child(para("Rust workspace: oculum-core (anatomy + case data), oculum-optics (schematic eye + Snell tracer), oculum-vision (field engine, scenarios, metrics), oculum (Rune UI + WGSL shaders + CPU rasterizers), apps/web (thin wasm32 entry). Built with Rune's web-build.sh pipeline pinned to the same Rune revision opencode-rune uses. The domain crates are pure safe Rust and covered by tests; a native Ajika query crate caches scenario/field/optics derivations for fast iteration.", 10.6, PANEL_TEXT))
-        .child(para("Design language: flat CAD/simulation workspace (white docked strips, thin rules, engineering blue accent) over a dark technical viewport. Reference images used during review: docs/01-research/refs.", 10.0, MUTED));
+        .child(para("Rust workspace: oculum-core (anatomy + case data), oculum-optics (schematic eye + Snell tracer), oculum-vision (field engine, scenarios, metrics), oculum (Rune UI + WGSL shaders + CPU rasterizers), apps/web (thin wasm32 entry). The domain crates are pure safe Rust and covered by tests; a native Ajika query crate caches scenario/field/optics derivations for fast iteration.", 10.6, PANEL_TEXT))
+        .child(para("Design language: flat CAD/simulation workspace (white docked strips, thin rules, engineering blue accent) over a dark technical viewport.", 10.0, MUTED));
     let card = col()
         .w(card_w)
         .h(card_h)
@@ -763,7 +763,11 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         if w>0. && h>0. { [w,h] } else { [1280.,860.] }
     });
     if s.body.active {
-        return body::view(s,cx,w,h);
+        let root = body::view(s,cx,w,h);
+        return match toasts_overlay(s, &Metrics::atlas(w, h, false, false)) {
+            Some(toasts) => root.child(toasts),
+            None => root,
+        };
     }
     let m = if s.mode==Mode::Atlas && s.mri.is_none(){
         Metrics::atlas(w,h,s.left_open,s.right_open)
@@ -842,6 +846,19 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     gesture::guard(root)
 }
 
+/// Removes notices whose time is over, in every workspace.
+fn expire_toasts(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    let before = s.toasts.len();
+    for toast in s.toasts.iter_mut().filter(|t| t.expires_at.is_infinite()) {
+        toast.expires_at = now + 8.;
+    }
+    s.toasts.retain(|t| t.expires_at > now);
+    if !s.toasts.is_empty() {
+        tx.wake_after(Duration::from_millis(500));
+    }
+    s.toasts.len() != before
+}
+
 fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     let mut deferred_close = false;
     if let Some(at) = s.ui.close_at {
@@ -857,28 +874,34 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     {
         let typing = tx.text_focused();
         perf::typing(typing);
-        let st = s.blocks.stats();
+        let copied = downloads::copy().progress;
         perf::ui(
             s.ui.sheet.map_or(0, |k| k as u8 + 1),
             s.ui.clean,
             typing,
-            st.done() as u32,
-            st.total as u32,
+            copied.files as u32,
+            copied.of_files as u32,
             s.body.active,
             s.mode as u8,
         );
     }
     let frame_tick = frame_view_tick(s, t, tx);
-    let mut shell_changed = s.poll_blocks(tx) || deferred_close || frame_tick;
+    let copying = s.ui.sheet == Some(shell::SheetKind::Blocks) && body::offline::changing();
+    if copying {
+        tx.wake_after(Duration::from_millis(250));
+    }
+    let mut shell_changed = deferred_close || frame_tick || copying;
     #[cfg(target_arch="wasm32")]
     let eye_changed = eye::tiles::poll(s,tx);
+    shell_changed |= expire_toasts(s, t, tx);
     if s.body.active {
         let reading = s.ui.sheet.is_some() || s.ui.atlas_tray;
         let body_changed = body::poll(&mut s.body, t, tx, reading);
+        s.clock = t;
         return body_changed || shell_changed;
     }
     #[cfg(target_arch="wasm32")]
-    body::cancel_refinement();
+    body::rest();
     let dt = (t - s.last_clock).clamp(0.0, 0.25);
     s.last_clock = t;
     s.clock = t;
@@ -958,17 +981,6 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
             }
         }
         tx.wake_after(Duration::from_millis(250));
-    }
-    if !s.toasts.is_empty() {
-        let before = s.toasts.len();
-        let now = s.clock;
-        s.toasts.retain(|t| t.expires_at > now);
-        if s.toasts.len() != before {
-            changed = true;
-        }
-        if !s.toasts.is_empty() {
-            tx.wake_after(Duration::from_millis(500));
-        }
     }
     changed |= vision::poll(s,t,tx);
     if s.mode == Mode::Optics && s.optics_dirty {
@@ -1147,7 +1159,11 @@ pub fn start() {
         title: "OCULUM — Anatomy atlas",
         size: (1280.0, 860.0),
         min_size: Some((320.0, 480.0)),
-        init: AppState::new,
+        init: || {
+            let mut s = AppState::new();
+            shell::resume(&mut s);
+            s
+        },
         view,
         scenes: &[],
         fonts: FONTS,
@@ -1157,10 +1173,23 @@ pub fn start() {
         on_key: Some(on_key),
     };
     let app = App::new(spec);
+    // The 3D stage is a canvas of its own behind this one (see `body/link.rs`).
     #[cfg(target_arch = "wasm32")]
-    let app = app.cpu_first(rune::CpuFirst::Off).on_frame_drawn(|_rt| {
+    let app = app.window_options(rune::WindowOptions::default().transparent(true));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let handle = app.handle();
+        body::set_waker(move || handle.wake());
+    }
+    #[cfg(target_arch = "wasm32")]
+    let app = app.cpu_first(if web::no_gpu() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(|_rt| {
         perf::frame();
-        body::quality::presented(perf::now());
+        body::quality::drew();
     });
+    #[cfg(target_arch = "wasm32")]
+    {
+        let handle = app.handle();
+        web::before_update(move || handle.update(|s, _| shell::keep_for_update(s)));
+    }
     app.run();
 }

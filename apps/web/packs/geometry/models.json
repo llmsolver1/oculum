@@ -1,26 +1,31 @@
 {
   "schema": 1,
   "order": 0,
+  "composites": [
+    {"slot":61,"file":"respiratory-context.mesh","bytes":795139,"sha256":"2b94a7823ad150839a710f867cd1d05d3692bc5e545d0afac6b849baf406907b","inflated":"1af9ff78acf0927b80b5fdfef3ac9f7da0366aed7f80051fe0fae6e71ca7f8de"},
+    {"slot":62,"file":"survey-home.mesh","bytes":2972933,"sha256":"43f890cfc0b67c92b8c330482a135c94a1e944ec4a37bd05f414823afb51bf85","inflated":"ab3cb4ff5fe81ac536c4ebe348f9894a1a66761f9cddb211a481d30e23284fc1"},
+    {"slot":63,"file":"survey-systems.mesh","bytes":2521367,"sha256":"7ec8e1259bfc060064e38b0faac15eca4d3df3bb963ce50c4cdb46535e795dfd","inflated":"b838ccef8f2f9173bb21500c48601c51800e02a49ace6078c22263dbe17f7186"}
+  ],
   "sources": [
     {
       "catalog": "catalog.json",
       "credit": "ATTRIBUTION.md",
       "models": [
-        {"slot":0, "layer":0, "file":"skeletal.mesh"},
-        {"slot":1, "layer":1, "file":"muscular.mesh"},
-        {"slot":2, "layer":2, "file":"connective.mesh"},
-        {"slot":3, "layer":3, "file":"arterial.mesh"},
-        {"slot":4, "layer":4, "file":"venous.mesh"},
-        {"slot":5, "layer":5, "file":"cardiac.mesh"},
-        {"slot":6, "layer":6, "file":"nervous.mesh"},
-        {"slot":7, "layer":7, "file":"respiratory.mesh"},
-        {"slot":8, "layer":8, "file":"digestive.mesh"},
-        {"slot":9, "layer":9, "file":"urinary.mesh", "primary":true},
-        {"slot":10, "layer":10, "file":"endocrine.mesh"},
-        {"slot":11, "layer":11, "file":"lymphatic.mesh"},
-        {"slot":12, "layer":12, "file":"sensory.mesh"},
-        {"slot":13, "layer":13, "file":"reproductive.mesh"},
-        {"slot":14, "layer":14, "file":"integumentary.mesh", "primary":true}
+        {"slot":0,"layer":0,"file":"skeletal.mesh","bytes":4471309,"sha256":"c7cbf7fec199384ac30ff20c521702af884b032e197eca84bc25fa6f3e314b1e","inflated":"01696a9ecff561b053d477502bae2be21e3d4fcae893d46280dc4971d789dac3"},
+        {"slot":1,"layer":1,"file":"muscular.mesh","bytes":12136945,"sha256":"ecadd184eeb1813b48c956bc079cc36c93a4d71f82e41d49d2ecfd01a98363bc","inflated":"31ac9ff1f7d687ed558059b071a6969cee1a978def412c3a2d9130f503646a32"},
+        {"slot":2,"layer":2,"file":"connective.mesh","bytes":863526,"sha256":"f1570ed3030bb8bfdc2197dfaa5fba9e0cac8f61bf4ad81e9f35f6224319cc78","inflated":"d86c8f0f7543333cc3ef21598442f0acc849f837a57e24671a3e688cfe03eafc"},
+        {"slot":3,"layer":3,"file":"arterial.mesh","bytes":4642324,"sha256":"3ae8762e2c10f45220aca4141080fb856be01be295efb7bde8a0d55479d27697","inflated":"7088cd79644446a4dc12d41cffc74755cbacc2f1343dd981955c31b0c8215957"},
+        {"slot":4,"layer":4,"file":"venous.mesh","bytes":3755080,"sha256":"a35ceb48d1345179352734bac5172f7d502176399862a937291d3887be0afb83","inflated":"37cc24b044135a8b1aa42a952bceff57a47c7737bf51b396c92ac4e656d4215a"},
+        {"slot":5,"layer":5,"file":"cardiac.mesh","bytes":606521,"sha256":"7920a5101f92d5aa05c37afc81831f88441ef9ac4d664d9ce9ccdb41c34c8a8e","inflated":"37632c5190275b83ea4bd9fa73e72cb9301395c969ee93ed55cd4d6023df48ba"},
+        {"slot":6,"layer":6,"file":"nervous.mesh","bytes":3084069,"sha256":"f2034dcff76461b5a8215bc4b29e7e6c932dc516b3d9114dca57338136b5b0c6","inflated":"bd488f9ea594f6684a43759e734cc02385fc53fdf29f0de760d97bbf54d4cff5"},
+        {"slot":7,"layer":7,"file":"respiratory.mesh","bytes":518040,"sha256":"7ce23155fed32112f34b3d0891196da2ca2a17cbcc6ff2d780ed2ccf388e29c6","inflated":"38185e7a530cb75b4b72feb82875dbe5e38fc0fd1e09c9f9f5b91a60c139a03f"},
+        {"slot":8,"layer":8,"file":"digestive.mesh","bytes":1949613,"sha256":"3c3bf562374731e2d501bd6d60e081923fb8247008b586cf81938834c198517b","inflated":"6ff1f76c427df535da38dee1b77a4f2677dc80779c2356534f041e41a3b68b33"},
+        {"slot":9,"layer":9,"file":"urinary.mesh","primary":true,"bytes":70721,"sha256":"09ed0394b24207a2d15d26c6bee6002a3a399e57719f3cc0612c5a133a308e64","inflated":"612c3df43532ae5fce4d2f716755a99294b700d113b16135e174a6898a5cced5"},
+        {"slot":10,"layer":10,"file":"endocrine.mesh","bytes":62882,"sha256":"6141d99bb192a5a7615ebd167a553a50503c6770657ebc04285c0700c34df9ea","inflated":"ea1f1e20a4526ceeb78523ad89fb858a2e92d88e9d1e87caef1ff8fb49a93479"},
+        {"slot":11,"layer":11,"file":"lymphatic.mesh","bytes":38890,"sha256":"278249e6f956a6c92c3eb758afa4fbe03d06d9e55cb8808ce9f5b3472b3e0101","inflated":"b6365c96090d5c720e0589a5bdbeb08558a8588bc6f7a01e6845b10b077954fd"},
+        {"slot":12,"layer":12,"file":"sensory.mesh","bytes":1495358,"sha256":"3dcdec97f504a235b81dad27b670014a9cfce99135c76f7714d694f8c5637fd8","inflated":"a9b3802f8efc87f5aa1edcf2d00be6b19b69fb7a810eedc41e2fdedd790c22e7"},
+        {"slot":13,"layer":13,"file":"reproductive.mesh","bytes":93872,"sha256":"0ae46a286b377ce82cc8a0314a3739ef783cbdd3d8e12264714b86b10ac58b4f","inflated":"46b0fe5a0d0459454b99b7fab29185e53920e645a20b6d16d28454678ef7ef22"},
+        {"slot":14,"layer":14,"file":"integumentary.mesh","primary":true,"bytes":929800,"sha256":"35c0f3252227d31b699de917b3d39daa2cf85f46f22fa605d8e7bc44925070eb","inflated":"1fc6a4061c1e66315abe66bf16502f1d7b26ad8c7c758b6bbe28593d70df3e1c"}
       ]
     },
     {
@@ -28,38 +33,40 @@
       "credit": "detail/DETAIL.md",
       "detail": true,
       "models": [
-        {"slot":16, "layer":0, "file":"detail/skeletal.mesh", "primary":true},
-        {"slot":17, "layer":1, "file":"detail/muscular.mesh", "primary":true},
-        {"slot":18, "layer":2, "file":"detail/connective.mesh", "primary":true},
-        {"slot":19, "layer":3, "file":"detail/arterial.mesh", "surface":"detail/arterial.surface", "primary":true},
-        {"slot":20, "layer":4, "file":"detail/venous.mesh", "surface":"detail/venous.surface", "primary":true},
-        {"slot":21, "layer":5, "file":"detail/cardiac.mesh", "surface":"detail/cardiac.surface", "primary":true},
-        {"slot":22, "layer":6, "file":"detail/nervous.mesh", "primary":true},
-        {"slot":23, "layer":7, "file":"detail/respiratory.mesh", "primary":true},
-        {"slot":24, "layer":8, "file":"detail/digestive.mesh", "primary":true},
-        {"slot":26, "layer":10, "file":"detail/endocrine.mesh", "primary":true},
-        {"slot":27, "layer":11, "file":"detail/lymphatic.mesh", "primary":true},
-        {"slot":28, "layer":12, "file":"detail/sensory.mesh", "primary":true},
-        {"slot":29, "layer":13, "file":"detail/reproductive.mesh", "primary":true},
-        {"slot":30, "layer":14, "file":"detail/attachments.mesh"},
-        {"slot":31, "layer":15, "file":"detail/peripheral.mesh", "primary":true}
+        {"slot":16,"layer":0,"file":"detail/skeletal.mesh","primary":true,"bytes":16474727,"sha256":"5856e25ca7c5b50339310ea3b52efe8dbf9f566fe4146d1dbd0987cbd1473cce","inflated":"7d33be8deddf3dbe3c3cfef1ff8f0f4a41359b7d6646fbbf5df2ccd8b53ac3b5"},
+        {"slot":17,"layer":1,"file":"detail/muscular.mesh","primary":true,"bytes":35591565,"sha256":"e58678f29d9da97f7634bfdf66bfee065e7c73df8b32e9852a49d41555866c60","inflated":"190ddc004948f0bdb33cbc4e4b9493a77d7effcd086d31a1cd45a67ddd8f5bcd"},
+        {"slot":18,"layer":2,"file":"detail/connective.mesh","primary":true,"bytes":5347486,"sha256":"fc123b71212fb7795ebafb8a9383d02536aa872a8c8ce9e646d5921384daae61","inflated":"e3a02cad62f25f2dd782ff1912a364d1fa8c5ba0db2540d9555e9c5ec0fc63cc"},
+        {"slot":19,"layer":3,"file":"detail/arterial.mesh","surface":{"file":"detail/arterial.surface","bytes":13771,"sha256":"201dd74bf32e85bb7a16d5b0ceb5c4c9f819c1fede35352067b4fdfdc39f1396","inflated":"5a330cca61e645ae1b83d42a1a9204ecd377949539cfa667667920b479e7af44"},"primary":true,"bytes":5317622,"sha256":"f2e03e7b266d5d74db1b07e47cb7d6fa246043728ed2c7f9a7ab11cc882cbc0c","inflated":"a1e3d061f23227bf00de342cf3b856d805cda028b2143a12e635067d9a1993cb"},
+        {"slot":20,"layer":4,"file":"detail/venous.mesh","surface":{"file":"detail/venous.surface","bytes":14280,"sha256":"4bc3b0ec03d56e9d4840edcc98d2dc022efc3ce4ec6a0fe41103dda998e891a0","inflated":"825e7b7fa58bdb9e4da1c100a912cd9225b256a4756f73714963ad72ad386615"},"primary":true,"bytes":3741237,"sha256":"f751228ac53b1764fbc1b994b40cc8f4999970344b1e9e8c2ec3585dd363ba0f","inflated":"c2124db4c89fc4a4a63578e7f084c33bb8dcea521a2716f7404b5954543f3f40"},
+        {"slot":21,"layer":5,"file":"detail/cardiac.mesh","surface":{"file":"detail/cardiac.surface","bytes":33483,"sha256":"ebe14e9d44bf85f1c275f8bbdfb148f56fb3f077c647d915560e6a5137224035","inflated":"d4d64f6eb1466561889e97ea23e88690548d359a37bb73689097f5ff087f8156"},"primary":true,"bytes":848710,"sha256":"260f783340f582d104e3ad1e781623035ec7949e6f98a4e0d715bf8f6d793a6a","inflated":"eaae652dcce8948d9a4f608b4363b222562b82426354f34546ed5decdded0984"},
+        {"slot":22,"layer":6,"file":"detail/nervous.mesh","primary":true,"bytes":4523195,"sha256":"54be36216237b21f728c1a32258d3c7d7aab2fa5ed9873cb348328bc17458d04","inflated":"f0838f71e6ab032e4d660f72c08d40ece1d5f6509d7b99541288a80ea2a6a614"},
+        {"slot":23,"layer":7,"file":"detail/respiratory.mesh","primary":true,"bytes":5429620,"sha256":"aff606fbde5603685a2191a7caba02f1f7c8f175b428b809a1d0a4ef50ff391f","inflated":"030d0d652b7016d1ea1eef2f863cb68cc7f3e9f1bed7a1f05454c358b190e401"},
+        {"slot":24,"layer":8,"file":"detail/digestive.mesh","primary":true,"bytes":1847901,"sha256":"ec84952e111d29715fd27f907ccb5f988fd9c210875f0cd856d5638d1e15df91","inflated":"5618fca57b31c89473d8bdb9c0ab9946cf9dd0f736d6ad6117d4002f6b285ef9"},
+        {"slot":26,"layer":10,"file":"detail/endocrine.mesh","primary":true,"bytes":120058,"sha256":"68fdeffa78b18da589847f67cde8fde37dfe35143dff68d139aef356e4f52b95","inflated":"e786f46753cc4e8783dd497433f80d774fc868d6c3baf70840c3e9188f95b997"},
+        {"slot":27,"layer":11,"file":"detail/lymphatic.mesh","primary":true,"bytes":1086114,"sha256":"77963631de9ff7d4aeb0dd85a6df8207b5d5a40efa12af52c043d2f0dd64dacd","inflated":"ce1a891344361c4c715e36ef1648fd6087f307f998f81249f72a9cfdd4b073b2"},
+        {"slot":28,"layer":12,"file":"detail/sensory.mesh","primary":true,"bytes":1062332,"sha256":"a01ab09a2318163224fbd586d3e744e3f037b2f4a7cf9f9a26ce7b9091f6b634","inflated":"2f8b2f4d76e9cefef33fdef0091d0adc9c6e1c65678d5a656e2067271ad30c7c"},
+        {"slot":29,"layer":13,"file":"detail/reproductive.mesh","primary":true,"bytes":113659,"sha256":"690eac6c72832a5c109e744225b8689f56c343f22427e30f9538a74567132985","inflated":"f36dbc035e840016564d7da60b8089159b9913dec01eaafadc8193569086160c"},
+        {"slot":30,"layer":14,"file":"detail/attachments.mesh","bytes":6811169,"sha256":"65b1bccb3c096044d6e8be88167c748b7cdd9e0391b92ad147ad66da85b39a92","inflated":"66fc58195200a8e0f25c8c554fa4547f6ddabee90d400e1dd21a57ec3bde3ab0"},
+        {"slot":31,"layer":15,"file":"detail/peripheral.mesh","primary":true,"bytes":3724981,"sha256":"a43761799c353baffd5493076c8dd4b9a76075aa8bb45df3538738ca709c231d","inflated":"6acb3256692495faed46fdbfb31c1a29d6f88ab46b668178c7df0b065b3fadd3"}
       ]
     },
     {
       "catalog": "mr-eye.json",
       "credit": "ATTRIBUTION.md",
-      "models": [{"slot":25, "layer":9, "file":"mr-eye.mesh"}]
+      "models": [
+        {"slot":25,"layer":9,"file":"mr-eye.mesh","bytes":359461,"sha256":"1cdc8dbc161af9789365c028880b8370a50d483a8a85ac39fee1c7d9d5ec5faf","inflated":"cf51250c29a247de0d69de50725873a97cc103689f0b37b03a98ff286813752f"}
+      ]
     },
     {
       "catalog": "extras/catalog.json",
       "credit": "extras/README.md",
       "detail": true,
       "models": [
-        {"slot":32, "layer":16, "file":"extras/dermatomes.mesh", "primary":true},
-        {"slot":33, "layer":17, "file":"extras/territories.mesh", "primary":true},
-        {"slot":34, "layer":18, "file":"extras/female.mesh", "primary":true},
-        {"slot":35, "layer":19, "visible_as":12, "file":"extras/ear.mesh", "primary":true},
-        {"slot":36, "layer":20, "visible_as":9, "file":"extras/pelvis.mesh", "primary":true}
+        {"slot":32,"layer":16,"file":"extras/dermatomes.mesh","primary":true,"bytes":2639342,"sha256":"6ca3c66bc0045f2a09d0f676672db19ea7a9175cb0e6ee426ec93b8848b3815d","inflated":"41a2b7c333d849f158c249c0b29be39acca4316c30523d35ffdba631125f83da"},
+        {"slot":33,"layer":17,"file":"extras/territories.mesh","primary":true,"bytes":2617724,"sha256":"93eafd2f5593e95a651e336f2d5a7728e77d3e0761f9867569431749a9e44b05","inflated":"2b8ee298901c7a9b551938c3abfdfc973aca639854c0849d1e788836b56aa1eb"},
+        {"slot":34,"layer":18,"file":"extras/female.mesh","primary":true,"bytes":3106673,"sha256":"431b9a08975bdbcae2d0147efff1e773460469618c49663c297626062019ebde","inflated":"ac00e999b1a2d4576d7761043cef691735dce7a63a5861a51f35c9bdd94bc7e3"},
+        {"slot":35,"layer":19,"visible_as":12,"file":"extras/ear.mesh","primary":true,"bytes":137623,"sha256":"7fffa9db6af16c9aaa2c776fe2ddebeda37efe2b25eb573176a81268c943bffb","inflated":"49f77720bc9a5d8027bf2d92c8c13be75fcaa5d3f31f43e31b9f20fed11beea2"},
+        {"slot":36,"layer":20,"visible_as":9,"file":"extras/pelvis.mesh","primary":true,"bytes":32078,"sha256":"381a1e592f2229c725123a4e4960f97f088cfb7a6cafca51a34f0db96748e375","inflated":"a4897e99e364e1c7e407ebebfaf3c941787f8a792023b127808415b77c850c62"}
       ]
     }
   ]

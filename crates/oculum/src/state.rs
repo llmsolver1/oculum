@@ -306,8 +306,6 @@ pub const MAX_ACCOMMODATION_D: f64 = 9.5;
 pub struct AppState {
     /// atlas shell state (sheets, clean mode, saved moments, search).
     pub ui: crate::shell::UiState,
-    /// Sharded, content-addressed block scheduler + cache accounting.
-    pub blocks: crate::blocks::Scheduler,
     pub phone_sheet: u8,
     pub body: crate::body::Body,
     pub simulation: crate::simulation::Player,
@@ -447,7 +445,6 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             ui: crate::shell::UiState::new(),
-            blocks: crate::blocks::Scheduler::new(),
             body: crate::body::Body::new(),
             phone_sheet: 0,
             simulation: Default::default(),
@@ -1079,7 +1076,8 @@ impl AppState {
             message: message.into(),
             action_label,
             action,
-            expires_at: self.clock + 8.0,
+            // Counted from the first poll that sees it: the clock stands still while idle.
+            expires_at: f64::INFINITY,
         });
     }
 

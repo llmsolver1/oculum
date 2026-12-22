@@ -28,6 +28,9 @@ pub struct Step {
     /// Length of the loop in seconds. 0 is a still.
     #[serde(default)]
     pub seconds: f32,
+    /// Plays once and holds the last moment, for a procedure. Otherwise the motion repeats.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub once: bool,
     /// The moment shown when motion is off. It must show what the text describes.
     #[serde(default)]
     pub still: f32,
@@ -178,6 +181,15 @@ impl Track {
         }
     }
 }
+/// JSON writes NaN and infinity as null.
+fn has_null(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Null => true,
+        serde_json::Value::Array(a) => a.iter().any(has_null),
+        serde_json::Value::Object(o) => o.values().any(has_null),
+        _ => false,
+    }
+}
 fn blend(a: Local, b: Local, t: f32) -> Local {
     Local { q: a.q.slerp(b.q, t), shift: a.shift.lerp(b.shift, t) }
 }
@@ -229,6 +241,10 @@ impl Script {
     pub fn problems(&self, scene: &Scene) -> Vec<String> {
         let mut out = vec![];
         for s in &self.steps {
+            let numbers = serde_json::to_value(s).unwrap_or_default();
+            if has_null(&numbers) {
+                out.push(format!("{}: a number is not finite", s.key));
+            }
             let lists = s.ghost.iter().map(|g| &g.parts).chain(s.labels.iter().map(|l| &l.parts));
             for p in lists.chain(s.cuts.iter().map(|c| &c.parts)).chain([&s.show, &s.hide]).flatten() {
                 if !scene.parts.iter().any(|q| matches(p, &q.key)) {
@@ -252,7 +268,7 @@ impl Script {
                     continue;
                 }
                 let (a, b) = (t.at(0.), t.at(s.seconds));
-                if t.keys.len() > 1 && ((a.shift - b.shift).len() > 0.05 || (a.q.v - b.q.v).len() > 1e-3) {
+                if !s.once && t.keys.len() > 1 && ((a.shift - b.shift).len() > 0.05 || (a.q.v - b.q.v).len() > 1e-3) {
                     out.push(format!("{}: `{}` jumps when the loop restarts", s.key, t.joint));
                 }
             }
@@ -289,8 +305,12 @@ impl Script {
     }
     /// Time inside the loop.
     pub fn local_time(&self, step: usize, t: f32) -> f32 {
-        let seconds = self.steps[step].seconds;
-        if seconds > 0. { t.rem_euclid(seconds) } else { 0. }
+        let s = &self.steps[step];
+        match (s.seconds > 0., s.once) {
+            (false, _) => 0.,
+            (true, true) => t.clamp(0., s.seconds),
+            (true, false) => t.rem_euclid(s.seconds),
+        }
     }
     /// The picture at `t` seconds into `step`. `from` is the previous step, the time it was left
     /// at, and the transition's progress from 0 to 1.
@@ -361,6 +381,9 @@ mod tests {
     fn a_valid_script_has_no_problems_and_typos_are_found() {
         let (s, scene) = (script(), tetrahedron());
         assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let mut wild = s.clone();
+        wild.steps[1].motion[0].keys[1].shift.x = f32::NAN;
+        assert!(wild.problems(&scene).iter().any(|p| p.contains("not finite")));
         let mut bad = s.clone();
         bad.steps[1].show = vec!["tibia".into()];
         bad.steps[1].motion[0].keys.pop();
@@ -375,6 +398,9 @@ mod tests {
         assert!((f.joints[1].apply(pivot) - pivot).len() < 1e-4);
         assert!((f.joints[1].apply(pivot + V3::Y) - (pivot + V3::Z)).len() < 1e-4);
         assert_eq!(s.frame(&scene, 1, 1.25, None), s.frame(&scene, 1, 5.25, None));
+        let mut once = s.clone();
+        once.steps[1].once = true;
+        assert_eq!(once.local_time(1, 99.), 4., "a procedure holds its result");
     }
     #[test]
     fn a_transition_starts_and_ends_exactly_on_its_steps() {

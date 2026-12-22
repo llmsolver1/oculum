@@ -27,7 +27,7 @@ under its own source license, including the adaptations indicated below.
 
 ## Preparation
 
-Run `python3 scripts/radiograph.py` with Pillow installed. Source URLs and
+Run `bun scripts/import-studies.ts films` (needs Chrome to decode the pictures). Source URLs and
 SHA-256 digests are pinned in the script. Exports contain only unsigned 8-bit
 grayscale samples, row-major from the top left, with no headers or metadata.
 Larger images are downsampled using Lanczos. The cervical diptych is split and

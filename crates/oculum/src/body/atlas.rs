@@ -478,9 +478,12 @@ fn system_description(key: &str) -> String {
 
 fn organ_summary(title: &str, layer: usize) -> String {
     let t = title.to_ascii_lowercase();
+    let words = organs::words(title);
+    let key = LAYERS.get(layer).map(|l| l.0);
     if let Some(rule) = catalogue::<SummaryDef>()
         .iter()
-        .find(|r| r.equals.contains(&t) || r.contains.iter().any(|term| t.contains(term)))
+        .filter(|r| r.layers.is_empty() || r.layers.iter().any(|l| Some(l.as_str()) == key))
+        .find(|r| r.equals.contains(&t) || organs::says(&words, &r.words))
     {
         if let Some(text) = &rule.text {
             return tr(text).to_string();
@@ -1050,10 +1053,7 @@ fn back_and_home(back: impl Fn(&mut AppState) + 'static) -> El {
                 .radius(10.0)
                 .hover_fill(Color::srgb(0xfff2e4).alpha(0.08))
                 .child(text(caption("rail.home")).font(sans(14.0, 450.0).tracking(-0.168)).color(Color::srgb(0xd6d6d5)).single_line())
-                .on_press(|s: &mut AppState| {
-                    s.body.zoom.active = false;
-                    crate::body::atlas_home(s);
-                }),
+                .on_press(|s: &mut AppState| crate::body::atlas_home(s)),
         )
 }
 
@@ -2038,7 +2038,6 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         [w*0.5,(1.-shift)*h*0.5]
     } else {[(1.+offset)*w*0.5,h*0.5]};
     if wheel { cx.wake_at_unix(s.body.moving_until + 1); }
-    let moving = wheel || z.moving() || (super::zoom::uses_mesh(z) && (s.body.dragging || s.body.flight.is_some()));
     let area = contrast_area(s,w,h);
     let photo = z.current().photograph.as_ref().map(|_| {
         let frame = if s.ui.clean { [0.,0.,w,h] } else if compact {
@@ -2048,92 +2047,68 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         };
         zoom::photo::View::new(z,frame)
     });
-    let animated = !z.paused && !zoom::calm() && photo.is_none();
-    let pace = quality::cost(false,moving || animated);
-    let (quality, budget) = pace.scene(moving && photo.is_none(),cx.env().scale);
-    #[cfg(target_arch="wasm32")]
-    if photo.is_none() {
-        crate::perf::mark("scene-pressure",pace.tier as f64);
-        crate::perf::mark("scene-budget-kpx",(budget*cx.env().scale.powi(2)/1000.) as f64);
-        crate::perf::mark("scene-samples",if quality>0.5 {4.}else{1.});
-    }
     let mesh = super::zoom::uses_mesh(z);
-    let alpha = super::zoom::overlay(z);
-    #[cfg(target_arch="wasm32")]
-    if moving || mesh || photo.is_some() { zoom::tiles::cancel(); }
-    let mut stage = el().key("ladder-stage").absolute(0.0, 0.0).size(w, h).fill(Color::srgb(0x0d0b0a));
-    if mesh && !s.body.ids.is_empty() {
-        // A section level: the atlas renderer's frame of the cut organ.
-        stage = stage.child(s.body.stage_image(el().absolute(0.0, 0.0).size(w, h),w,h));
-    }
-    if alpha > 0.001 {
-        let shader = match photo {
-            Some(view) => view.shader(z,w,h,area),
-            None => super::zoom::shader(z,w/h.max(1.),quality,offset,area),
-        };
-        let surface = match shader {
-            Ok(Some(shader)) => {
-                #[cfg(target_arch = "wasm32")]
-                let worker_scene = photo.is_none() && !mesh && zoom::tiles::worker_renderer();
-                #[cfg(not(target_arch = "wasm32"))]
-                let worker_scene = false;
-                #[cfg(target_arch="wasm32")]
-                let tiled=if moving || mesh || photo.is_some() {
-                    if photo.is_none() && !mesh && (zoom::tiles::slow_mode() || worker_scene) {
-                        // Never run or compile the heavy guide shader on Rune's window
-                        // device during a dive/step transition or on software: hold the
-                        // last complete worker/fallback image (or a clean stage) while the
-                        // next frame is prepared, so the UI/Back stay responsive.
-                        zoom::tiles::still(w,h).or_else(|| Some(el().size(w,h)))
-                    } else { None }
-                } else {
-                    let layer=zoom::tiles::surface(&shader,w,h,cx.env().scale,pace.tier,s.ui.atlas_labels,z.chain().key,z.current().scene);
-                    if zoom::tiles::pending() {cx.wake_at_unix(cx.unix_ms()+zoom::tiles::wake_ms() as i64);}
-                    layer
-                };
-                #[cfg(not(target_arch="wasm32"))]
-                let tiled:Option<El>=None;
-                tiled.unwrap_or_else(|| {
-                    // Worker-owned guide scenes never compile on the window device;
-                    // wait for the worker frame with the loading bar visible.
-                    #[cfg(target_arch = "wasm32")]
-                    if photo.is_none() && (zoom::tiles::slow_mode() || worker_scene) {
-                        return el().size(w, h);
-                    }
-                    crate::eye::raster_layer(shader, w, h, budget)
-                })
-            }
+    let stage = el().key("ladder-stage").absolute(0.0, 0.0).size(w, h);
+    let stage = if photo.is_some() { stage.fill(Color::srgb(0x0d0b0a)) } else { hole(stage, Color::srgb(0x0d0b0a)) };
+    let notice = |label: &'static str| el().size(w,h).center().child(el().padding(10.).radius(8.).fill(float_fill())
+        .child(text(label).font(sans(14.,450.)).color(tint())));
+    let retry = |label: &'static str| el().size(w,h).center()
+        .child(rail_link(label,false,|s|super::zoom::retry(&s.body.zoom)).w(165.).fill(float_fill()));
+    let stage = if mesh {
+        // A section level: the atlas renderer shows the cut organ.
+        stage
+    } else if let Some(view) = photo {
+        // A photograph is one texture and is drawn by the page itself.
+        match view.shader(z,w,h,area) {
+            Ok(Some(shader)) => stage.child(crate::eye::raster_layer(shader, w, h, f32::MAX)),
             Ok(None) => {
                 cx.wake_at_unix(cx.unix_ms()+50);
-                el().size(w,h).center().child(el().padding(10.).radius(8.).fill(float_fill())
-                    .child(text(if photo.is_some() {"Loading photograph…"} else {"Loading 3D view…"}).font(sans(14.,450.)).color(tint())))
+                stage.child(notice("Loading photograph…"))
             }
-            Err(()) => el().size(w,h).center()
-                .child(rail_link(if photo.is_some() {"Retry photograph"} else {"Retry 3D view"},false,|s|super::zoom::retry(&s.body.zoom)).w(165.).fill(float_fill())),
+            Err(()) => stage.child(retry("Retry photograph")),
+        }
+    } else {
+        // The worker draws the scene on the stage behind this. Until its first picture is here,
+        // the stage keeps what it showed before.
+        #[cfg(target_arch="wasm32")]
+        let stage = match zoom::source(z, w, h, offset, area) {
+            Ok(Some(source)) => {
+                let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
+                zoom::scene::show(z, &source, [w, h], cx.env().scale, playing, s.ui.atlas_labels);
+                stage
+            }
+            Ok(None) => {
+                link::keep();
+                cx.wake_at_unix(cx.unix_ms()+50);
+                stage.child(notice("Loading 3D view…"))
+            }
+            Err(()) => {
+                link::keep();
+                stage.child(retry("Retry 3D view"))
+            }
         };
-        stage = stage.child(if alpha < 0.999 {
-            el().absolute(0.0, 0.0).size(w, h).opacity(alpha).child(surface)
-        } else {
-            surface
-        });
-    }
+        stage
+    };
     let stage = stage
         .on_drag(move |s: &mut AppState, d: &mut Drag, tx: &mut rune::Tx| {
             let b = &mut s.body;
             let on_cut = b.zoom.current().cut.is_some();
             match d.phase {
                 Phase::Down => {
-                    b.zoom.drag_from = if on_cut { b.angles } else { [b.zoom.yaw, b.zoom.pitch] };
+                    b.zoom.drag_from = [b.zoom.yaw, b.zoom.pitch];
                     if d.press_mods().shift && !on_cut && photo.is_none() && !b.zoom.current().choose_field {
                         d.data=1.;
                         b.zoom.drag_from=b.zoom.pan;
                     }
-                    if on_cut {
-                        b.interrupt();
-                    }
                 }
                 Phase::Move if b.zoom.current().choose_field => {}
+                Phase::Move if on_cut && !b.dragging && d.dx.abs() + d.dy.abs() <= 3. => {}
                 Phase::Move if on_cut => {
+                    if !b.dragging {
+                        // Only a real drag stops a flight.
+                        b.interrupt();
+                        b.zoom.drag_from = b.angles;
+                    }
                     let rate = (std::f32::consts::PI / (d.w * 0.86).max(1.0)).max(0.0054);
                     b.dragging = true;
                     b.angles = [b.zoom.drag_from[0] - d.dx * rate, (b.zoom.drag_from[1] + d.dy * rate).clamp(-1.52, 1.52)];
@@ -2164,6 +2139,15 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                         b.zoom.part = hit.filter(|i| Some(*i) != b.zoom.part);
                         b.zoom.show_detail = false;
                     }
+                    #[cfg(target_arch = "wasm32")]
+                    if b.zoom.chain().mesh.is_some() && b.zoom.dive.is_none() && !d.cancelled() && d.dx.hypot(d.dy) < 5. {
+                        let at = [d.x / w.max(1.), d.y / h.max(1.)];
+                        let reach = if crate::web::handheld() { 20. } else { 8. };
+                        match zoom::scene::pick(&b.zoom, at, reach, w) {
+                            Some(i) => b.zoom.select(i),
+                            None => b.zoom.part = None,
+                        }
+                    }
                     b.zoom.dragging = false;
                     b.dragging = false;
                 }
@@ -2175,14 +2159,8 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         })
         .on_magnify(move |s: &mut AppState, ev:rune::MagnifyEvent, tx:&mut rune::Tx| {
             let b=&mut s.body;
-            let scale=(1.+ev.delta).max(0.05);
             b.moving_until=tx.unix_ms()+150;
-            if let Some(cut)=&b.zoom.current().cut {
-                b.interrupt();
-                b.half=(b.half/scale).clamp(cut.half*0.3,cut.half*2.2);
-            } else {
-                b.zoom.zoom=(b.zoom.zoom-scale.ln()).clamp(-1.3,0.9);
-            }
+            zoom::zoom_at(b,1.+ev.delta,[ev.x,ev.y],field_centre,[w,h]);
             tx.instant();
             true
         })
@@ -2202,30 +2180,19 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                 tx.instant();
                 return true;
             }
-            let raw = if ev.dy.abs() > 0.01 { ev.dy } else { ev.dx };
-            let amount = match ev.ticks {
-                Some(t) if t.abs() > 1e-4 => t * 0.16,
-                _ if ev.precise => raw * 0.0012,
-                _ => raw.signum() * 0.16,
-            };
-            if amount.abs() < 1e-5 {
+            let factor = wheel::factor(&ev);
+            if factor == 1. {
                 return false;
             }
             let b = &mut s.body;
             b.moving_until = tx.unix_ms() + 150;
-            // Rune wheel dy/ticks are positive when the content moves down (wheel
-            // pushed forward / scrolled up). That must magnify, matching the whole-body
-            // studio: shrink the section half-height or camera distance (zoom.zoom).
-            if let Some(cut) = &b.zoom.current().cut {
-                b.interrupt();
-                b.half = (b.half * (-amount).exp()).clamp(cut.half * 0.3, cut.half * 2.2);
-            } else {
-                b.zoom.zoom = (b.zoom.zoom - amount).clamp(-1.3, 0.9);
-            }
+            zoom::zoom_at(b, factor, [ev.x, ev.y], field_centre, [w, h]);
             tx.instant();
             true
         });
-    let mut root = el().key("app-root").w_full().h_full().fill(Color::srgb(0x0d0e10)).child(stage);
+    let root = el().key("app-root").w_full().h_full();
+    let root = if photo.is_some() { root.fill(Color::srgb(0x0d0e10)) } else { hole(root, Color::srgb(0x0d0e10)) };
+    let mut root = root.child(stage);
     if s.ui.clean { return root; }
     root = root.child(top_bar(s, w, compact));
     let transition = z.dive.is_some() || (mesh && s.body.flight.is_some());
@@ -2240,12 +2207,19 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(ladder_card(s, w, h, compact));
     }
     root = root.child(ladder_controls(s, w, h, compact));
+    if let Some(message) = s.body.problem().filter(|_| photo.is_none()) {
+        root = root.child(problem(message, h * 0.45, w));
+    }
     #[cfg(target_arch = "wasm32")]
-    if !s.ui.clean && photo.is_none() && let Some(fraction) = zoom::tiles::progress() {
-        // A short, quiet bar while a heavy scene frame or annotation pass is prepared;
-        // the old image and the controls stay usable underneath.
+    if !mesh && photo.is_none() && s.body.problem().is_none() && let Some((phase, _)) = link::waits().filter(|w| w.1 > 250.)
+    {
+        // What the worker reports: finished tiles, or nothing yet while it prepares.
         let width = (w * 0.22).clamp(104., 190.);
-        let label = if z.chain().guide { "Rendering step" } else if s.ui.atlas_labels { "Preparing labels" } else { "Sharpening view" };
+        let (label, fraction) = match phase {
+            wire::Phase::Preparing => ("Preparing".to_string(), None),
+            wire::Phase::Loading(f) => (format!("Loading 3D model  ·  {:.0}%", f * 100.), Some(f)),
+            wire::Phase::Drawing(f) => (format!("Drawing  ·  {:.0}%", f * 100.), Some(f)),
+        };
         let bar = col()
             .key("scene-render-bar")
             .absolute((w - width) * 0.5, if compact { 86. } else { 90. })
@@ -2258,9 +2232,9 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             .child(
                 row().w_full().center_y().gap(6.)
                     .child(el().size(5., 5.).radius(2.5).fill(tint()))
-                    .child(text(format!("{label}  ·  {:.0}%", fraction * 100.)).font(sans(10.8, 520.)).color(ink()).grow(1.))
+                    .child(text(label).font(sans(10.8, 520.)).color(ink()).grow(1.))
             )
-            .child(crate::shell::cards::progress_line(fraction, width - 16., 2., tint()))
+            .children(fraction.map(|f| crate::shell::cards::progress_line(f, width - 16., 2., tint())))
             .inert();
         root = root.child(bar);
     }
@@ -2544,6 +2518,12 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             .hover_fill(Color::srgb(0x201d1c).alpha(0.92))
             .child(icon(glyph, 18.0).color(Color::srgb(0xccd0d8)))
     };
+    let replay = z.replays().then(|| round(&crate::shell::icons::REPLAY, "Play this step again")
+        .key("step-replay")
+        .on_press(|s: &mut AppState, tx: &mut rune::Tx| {
+            s.body.zoom.replay();
+            tx.instant();
+        }));
     let pause = if z.paused {
         round(&crate::shell::icons::PLAY, "Play the animation")
     } else {
@@ -2565,9 +2545,8 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 let b = &mut s.body;
                 b.moving_until = tx.unix_ms() + 150;
-                if let Some(cut) = &b.zoom.current().cut {
-                    b.fly(0.0);
-                    b.half = (b.half * by.exp()).clamp(cut.half * 0.3, cut.half * 2.2);
+                if b.zoom.current().cut.is_some() {
+                    b.zoom_step((-by).exp());
                 } else {
                     b.zoom.zoom = (b.zoom.zoom + by).clamp(-1.3, 0.9);
                 }
@@ -2590,12 +2569,7 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let recenter = round(&RESTORE, "Recenter this view").on_press(|s: &mut AppState, tx: &mut rune::Tx| {
         let b = &mut s.body;
         b.moving_until = tx.unix_ms() + 150;
-        b.zoom.yaw = 0.0;
-        b.zoom.pitch = 0.0;
-        b.zoom.zoom = 0.0;
-        b.zoom.pan = [0.;2];
-        b.zoom.applied = None;
-        super::zoom::sync(b);
+        super::zoom::recenter(b);
         tx.instant();
     });
     let mut pager = annotations::pager(s);
@@ -2603,6 +2577,7 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let compact_pager = if compact { pager.take() } else { None };
     let controls = row().key("view-controls").gap(gap).center_y()
         .child(if z.current().photograph.is_some(){el().size(round_size,round_size)}else{pause})
+        .children(replay)
         .children(pager)
         .child(annotations::toggle(s, toggle_size))
         .child(zoom_pill).child(recenter);
@@ -2610,7 +2585,7 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         round_size * 2. + toggle_size + (step_size * 2. + 5.) + gap * 3.
     } else {
         232. + if has_pager { 89. } else { 0. }
-    };
+    } + if z.replays() { round_size + gap } else { 0. };
     if compact {
         let bottom = h - mobile_card_height(h) - 10.0;
         let mut layer = el()
@@ -2628,6 +2603,23 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     col().w(width).gap(8.0).items_center().child(scale).child(controls).absolute(w - side - width, h - 114.0)
 }
 
+/// What stopped the 3D view, with a button to try again.
+fn problem(message: String, y: f32, w: f32) -> El {
+    row()
+        .key("stage-problem")
+        .absolute(0.0, y)
+        .w(w)
+        .justify_center()
+        .gap(8.0)
+        .child(el().padding(8.).radius(8.).fill(float_fill())
+            .child(text(message).font(sans(12.0, 500.0)).color(Color::srgb(0xffb5ad))))
+        .child(
+            el().role("button").label("Retry").focusable(true).h(32.0).px(12.0).center().radius(16.0)
+                .fill(Color::srgb(0xedb694)).child(text("Retry").font(sans(11.5, 550.0)).color(Color::srgb(0x1c1919)))
+                .on_press(|s: &mut AppState| s.body.retry_models()),
+        )
+}
+
 pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     let compact = w < 760.0;
     if !s.ui.clean {
@@ -2642,26 +2634,13 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     }
     // Loading / error overlays from the legacy workspace remain useful while the first frame loads.
     #[cfg(target_arch = "wasm32")]
-    let detail = gpu::failed_detail().filter(|_| !s.body.ids.is_empty())
+    let detail = gpu::failed_detail().filter(|_| s.body.on_stage())
         .map(|name| format!("{name} detail unavailable"));
     #[cfg(not(target_arch = "wasm32"))]
     let detail: Option<String> = None;
-    if let Some(message) = s.body.error.as_ref().or(detail.as_ref()) {
-        stack = stack.child(
-            row()
-                .absolute(0.0, if detail.is_some() { h - 112.0 } else { h * 0.45 })
-                .w_full()
-                .justify_center()
-                .gap(8.0)
-                .child(el().padding(8.).radius(8.).fill(float_fill())
-                    .child(text(message.clone()).font(sans(12.0, 500.0)).color(Color::srgb(0xffb5ad))))
-                .child(
-                    el().role("button").label("Retry").focusable(true).h(32.0).px(12.0).center().radius(16.0)
-                        .fill(Color::srgb(0xedb694)).child(text("Retry").font(sans(11.5, 550.0)).color(Color::srgb(0x1c1919)))
-                        .on_press(|s: &mut AppState| s.body.retry_models()),
-                ),
-        );
-    } else if !s.body.current_frame() && (s.body.flight.is_none() || s.body.ids.is_empty()) {
+    if let Some(message) = s.body.problem().or(detail.clone()) {
+        stack = stack.child(problem(message, if detail.is_some() { h - 112.0 } else { h * 0.45 }, w));
+    } else if s.body.awaits_picture() && (s.body.flight.is_none() || !s.body.on_stage()) {
         stack = stack.child(
             row()
                 .absolute(0.0, h * 0.45)
@@ -3410,6 +3389,56 @@ mod tests {
         assert!(organ_summary("Parathyroid glands",10).contains("calcium"));
     }
 
+    /// Every primary part gets a text about itself: a rule only answers for its own organ.
+    #[test]
+    fn summaries_match_whole_words_on_the_right_layer() {
+        let text = |key: &str| {
+            let r = catalogue::<SummaryDef>().get(key).unwrap();
+            r.text.as_ref().map_or_else(|| system_description(r.system.as_deref().unwrap()), |t| tr(t).to_string())
+        };
+        // Structures whose names merely contain the name of an organ.
+        for (name, wrong) in [
+            ("Left flexor retinaculum of wrist", "retina"), ("Circumflex artery of heart", "ear"),
+            ("Circumflex artery of heart", "heart"), ("Left interosseous membrane of forearm", "ear"),
+            ("Left spinalis capitis muscle", "spinal-cord"), ("Left anterior spinal artery", "spinal-cord"),
+            ("Anterior segmental artery of left lung", "lungs"), ("Left renal artery", "kidneys"),
+            ("Left inferior thyroid artery", "thyroid"), ("Left sternothyroid muscle", "thyroid"),
+            ("Left parotid gland", "glands"), ("Left lacrimal gland", "glands"),
+            ("Left aponeurosis of external abdominal oblique muscle", "muscles"),
+            ("Left common tendon sheath of fibularis muscles", "muscles"),
+            ("Left main bronchus", "lungs"), ("Left motor nucleus of facial nerve", "nerves"),
+        ] {
+            let p = catalog().parts.iter().find(|p| p.primary() && p.name == name).unwrap_or_else(|| panic!("{name}"));
+            assert_ne!(organ_summary(&p.name, p.layer), text(wrong), "{name}");
+        }
+        for (name, right) in [
+            ("Left lens", "eye"), ("Left retina", "retina"), ("Left tympanic membrane", "eardrum"),
+            ("Left sciatic nerve", "nerves"), ("Superior lobe of left lung", "lungs"), ("Left main bronchus", "airways"),
+            ("Anterior horn of spinal cord", "spinal-cord"), ("Left kidney", "kidneys"), ("Thyroid gland", "thyroid"),
+            ("Left superior parathyroid gland", "parathyroid"), ("Left deltoid", ""), ("Jejunum", "small-intestine"),
+            ("Left flexor retinaculum of wrist", "connective"), ("Left subcutaneous calcaneal bursa", "bursa"),
+            ("Left inferior tarsus", "tarsus"), ("Left testis", "reproductive"), ("Thoracic duct", ""),
+        ] {
+            let Some(p) = catalog().parts.iter().find(|p| p.primary() && p.name == name) else { continue };
+            assert_eq!(organ_summary(&p.name, p.layer), text(right), "{name}");
+        }
+        let mut hits = std::collections::BTreeMap::<&str, std::collections::BTreeSet<String>>::new();
+        for p in catalog().parts.iter().filter(|p| p.primary() && study_note(&p.name).is_none()) {
+            let words = organs::words(&p.name);
+            let key = LAYERS[p.layer].0;
+            let rule = catalogue::<SummaryDef>().iter()
+                .filter(|r| r.layers.is_empty() || r.layers.iter().any(|l| l == key))
+                .find(|r| r.equals.contains(&p.name.to_ascii_lowercase()) || organs::says(&words, &r.words));
+            hits.entry(rule.map_or("(layer)", |r| r.key.as_str())).or_default()
+                .insert(format!("{key}: {}", p.name.trim_start_matches("Left ").trim_start_matches("Right ")));
+        }
+        if let Ok(path) = std::env::var("SUMMARY_TABLE") {
+            let table: String = hits.iter().map(|(k, v)| format!("## {k}\n{}\n", v.iter().cloned().collect::<Vec<_>>().join("; "))).collect();
+            std::fs::write(path, table).unwrap();
+        }
+        assert!(hits.len() > 30, "{:?}", hits.keys());
+    }
+
     #[test]
     fn anatomical_names_pick_specific_ladders_before_generic_layer_links() {
         for (name,expected) in [
@@ -3417,7 +3446,7 @@ mod tests {
             ("Left optic chiasm","eye"),("Left calcaneal tendon","tendon")
         ] {
             let p=catalog().parts.iter().find(|p|p.name==name && p.primary()).unwrap_or_else(||panic!("{name}"));
-            let title=atlas_major_title(p.layer,&p.name);
+            let title=organs::open(catalog().parts.iter().position(|q|q.id==p.id).unwrap()).2;
             let Some((Explore::Ladder(i),_))=explore_target(&title,&p.name,p.layer,1) else {panic!("{name}");};
             assert_eq!(super::super::zoom::chains()[i].key,expected,"{name}");
         }

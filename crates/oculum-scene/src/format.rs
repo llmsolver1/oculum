@@ -1,13 +1,15 @@
 //! The `.osc` scene file: a JSON header followed by packed vertices and indices.
 //!
 //! ```text
-//! "OSC1" | u32 header length | header JSON | padding to 4 | vertices (28 bytes) | indices (u32)
+//! "OSC2" | u32 header length | header JSON | u32 length of the indices | indices | vertices
 //! ```
-//! Files are shipped gzip-compressed; this module works on the inflated bytes.
+//! Files are shipped gzip-compressed; this module works on the inflated bytes. `codec` describes
+//! how vertices and indices are stored.
+use crate::codec;
 use crate::math::{V3, oct_decode, oct_encode, v3};
 use serde::{Deserialize, Serialize};
 
-const MAGIC: &[u8; 4] = b"OSC1";
+const MAGIC: &[u8; 4] = b"OSC2";
 pub const VERTEX_BYTES: usize = 28;
 pub const MAX_JOINTS: usize = 32;
 
@@ -164,10 +166,13 @@ impl Scene {
     pub fn point(&self, key: &str) -> Option<V3> {
         self.points.iter().find(|(k, _)| k == key).map(|(_, p)| *p)
     }
-    /// Adds a closed surface. Indices are local to `vertices`.
+    /// Adds a closed surface. Indices are local to `vertices`. Triangles and vertices are put in a
+    /// new order that is quick to draw and small to store.
     pub fn push(&mut self, key: &str, material: u16, source: &str, vertices: &[Vertex], indices: &[u32]) {
+        let (indices, old) = codec::tidy(vertices.len(), indices);
+        let vertices: Vec<Vertex> = old.iter().map(|&i| vertices[i as usize]).collect();
         let (mut min, mut max) = (v3(f32::MAX, f32::MAX, f32::MAX), v3(f32::MIN, f32::MIN, f32::MIN));
-        for v in vertices {
+        for v in &vertices {
             min = min.min(v.pos);
             max = max.max(v.pos);
         }
@@ -184,7 +189,8 @@ impl Scene {
         };
         let size = max - min;
         let unit = |v: f32, lo: f32, size: f32| if size > 0. { (v - lo) / size } else { 0. };
-        for v in vertices {
+        let start = self.vertices.len();
+        for v in &vertices {
             for (p, lo, s) in [(v.pos.x, min.x, size.x), (v.pos.y, min.y, size.y), (v.pos.z, min.z, size.z)] {
                 self.vertices.extend(unorm16(unit(p, lo, s)));
             }
@@ -196,7 +202,8 @@ impl Scene {
             self.vertices.extend(pack_weights(v.weights));
             self.vertices.extend([unorm8(v.thick), unorm8(v.curve), unorm8(v.wear), 0]);
         }
-        self.indices.extend_from_slice(indices);
+        codec::round(&part, &mut self.vertices[start..]);
+        self.indices.extend(indices);
         self.parts.push(part);
     }
     /// Reads vertex `i` (0-based in the file) of `part` back.
@@ -219,16 +226,15 @@ impl Scene {
         }
     }
     pub fn write(&self) -> Vec<u8> {
-        let mut header = serde_json::to_vec(self).expect("scene header is plain data");
-        while !(8 + header.len()).is_multiple_of(4) {
-            header.push(b' ');
-        }
-        let mut out = Vec::with_capacity(8 + header.len() + self.vertices.len() + self.indices.len() * 4);
+        let header = serde_json::to_vec(self).expect("scene header is plain data");
+        let (indices, vertices) = (codec::encode_indices(&self.parts, &self.indices), codec::encode_vertices(&self.parts, &self.vertices));
+        let mut out = Vec::with_capacity(12 + header.len() + indices.len() + vertices.len());
         out.extend(MAGIC);
         out.extend((header.len() as u32).to_le_bytes());
         out.extend(header);
-        out.extend(&self.vertices);
-        out.extend(self.indices.iter().flat_map(|i| i.to_le_bytes()));
+        out.extend((indices.len() as u32).to_le_bytes());
+        out.extend(indices);
+        out.extend(vertices);
         out
     }
     /// Parses and checks a file. Rejects anything that could index out of range later.
@@ -254,6 +260,9 @@ impl Scene {
             nv += u64::from(p.vertices);
             ni += u64::from(p.indices);
         }
+        if nv > u64::from(u32::MAX) {
+            return Err("too many vertices".into());
+        }
         if scene.joints.is_empty() || scene.joints.len() > MAX_JOINTS {
             return Err("a scene needs 1 to 32 joints".into());
         }
@@ -262,23 +271,13 @@ impl Scene {
                 return Err(format!("{}: a parent must come before its child", j.key));
             }
         }
-        let start = 8 + len;
-        let vertex_bytes = nv as usize * VERTEX_BYTES;
-        if bytes.len() as u64 != start as u64 + nv * VERTEX_BYTES as u64 + ni * 4 {
-            return Err("wrong file size".into());
-        }
-        scene.vertices = bytes[start..start + vertex_bytes].to_vec();
-        scene.indices = bytes[start + vertex_bytes..]
-            .chunks_exact(4)
-            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
-            .collect();
+        let start = 12 + len;
+        let size = u32::from_le_bytes(take(8 + len, 4).ok_or("truncated")?.try_into().unwrap()) as usize;
+        // Every index takes at least a byte, so a small file cannot ask for a lot of memory.
+        let indices = take(start, size).filter(|b| b.len() as u64 >= ni).ok_or("truncated indices")?;
+        scene.indices = codec::decode_indices(&scene.parts, indices).ok_or("damaged indices")?;
+        scene.vertices = codec::decode_vertices(&scene.parts, &bytes[start + size..]).ok_or("wrong file size")?;
         let joints = scene.joints.len() as u8;
-        for p in &scene.parts {
-            let range = p.first_index as usize..(p.first_index + p.indices) as usize;
-            if scene.indices[range].iter().any(|&i| i >= p.vertices) {
-                return Err(format!("{}: index out of range", p.key));
-            }
-        }
         if scene.vertices.chunks_exact(VERTEX_BYTES).any(|v| v[16..20].iter().any(|&j| j >= joints)) {
             return Err("vertex uses an unknown joint".into());
         }
@@ -335,9 +334,10 @@ pub(crate) mod tests {
         for cut in [0, 3, 7, 20, good.len() - 1] {
             assert!(Scene::read(&good[..cut]).is_err(), "cut at {cut}");
         }
+        // The first index can only be the first vertex.
         let mut wrong_index = good.clone();
-        let n = wrong_index.len();
-        wrong_index[n - 1] = 9;
+        let header = u32::from_le_bytes(good[4..8].try_into().unwrap()) as usize;
+        wrong_index[12 + header] = 9;
         assert!(Scene::read(&wrong_index).is_err());
     }
     #[test]

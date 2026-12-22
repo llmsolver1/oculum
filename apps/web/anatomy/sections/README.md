@@ -13,7 +13,7 @@ The University of Colorado Health Sciences Center and National Center for
 Atmospheric Research created the dataset under contract to NLM.
 
 Source: [six male full-color PNG samples](https://www.nlm.nih.gov/research/visible/full_color_png.html),
-`a_vm{number}.png`. Run `python3 scripts/sections.py` with Pillow installed.
+`a_vm{number}.png`. Rebuild with `oculum-import sections <downloads> apps/web`.
 The output contains only cropped, vertically flipped RGB pixels (anterior up,
 subject's right on screen left). No headers, calibration cards or handwritten
 labels are retained. The numbers are NLM section indices. These are selected

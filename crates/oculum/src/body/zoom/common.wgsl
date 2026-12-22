@@ -292,8 +292,9 @@ fn render(uv: vec2f, scene: i32, eye: vec3f, look: vec3f) -> vec3f {
         col += vec3f(1.0, 0.72, 0.38) * (0.12 + 0.55 * fres);
     }
     col += m.albedo * m.glow;
-    // Depth haze toward the backdrop.
-    let haze = 1.0 - exp(-max(length(pos - eye) - length(look - eye) * 0.6, 0.0) * 0.32);
+    // Depth haze toward the backdrop. It starts behind the point looked at, so the subject
+    // keeps its own colour at any camera distance.
+    let haze = 1.0 - exp(-max(length(pos - eye) - length(look - eye), 0.0) * 0.32);
     return mix(col, bg, sat(haze));
 }
 

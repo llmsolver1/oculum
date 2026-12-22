@@ -3,6 +3,8 @@
 use std::fs;
 #[path = "../../oculum/src/picking/shader.rs"]
 mod shader;
+#[path = "../../oculum-scene/src/gpu/shaders.rs"]
+mod scene;
 #[path = "../../oculum/src/body/zoom/sources.rs"]
 mod sources;
 
@@ -35,6 +37,12 @@ fn main() {
         paths.extend(chains.into_iter().map(|(_, path)| path.display().to_string()));
     }
     let mut failed = false;
+    if std::env::args().len() < 2 {
+        // The mesh scene renderer composes complete modules; nothing is stubbed.
+        for (name, source) in scene::all() {
+            failed |= !valid(&format!("scene {name}"), &source);
+        }
+    }
     for path in paths {
         let mut body = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
         let legibility = include_str!("../../oculum/src/body/legibility.wgsl");
@@ -61,28 +69,31 @@ fn main() {
             sources.push(shader::source(&body, path.ends_with("cells/model.wgsl")));
         }
         for src in sources {
-            match naga::front::wgsl::parse_str(&src) {
-                Ok(module) => {
-                    let mut v = naga::valid::Validator::new(
-                        naga::valid::ValidationFlags::all(),
-                        naga::valid::Capabilities::all(),
-                    );
-                    match v.validate(&module) {
-                        Ok(_) => println!("WGSL OK: {path} ({})", module.entry_points[0].name),
-                        Err(e) => {
-                            eprintln!("VALIDATION ERROR in {path}:\n{e:?}");
-                            failed = true;
-                        }
-                    }
-                }
-                Err(e) => {
-                    eprintln!("PARSE ERROR in {path}:\n{}", e.emit_to_string(&src));
-                    failed = true;
-                }
-            }
+            failed |= !valid(&path, &src);
         }
     }
     if failed {
         std::process::exit(1);
+    }
+}
+
+fn valid(name: &str, source: &str) -> bool {
+    let module = match naga::front::wgsl::parse_str(source) {
+        Ok(module) => module,
+        Err(e) => {
+            eprintln!("PARSE ERROR in {name}:\n{}", e.emit_to_string(source));
+            return false;
+        }
+    };
+    let flags = naga::valid::ValidationFlags::all();
+    match naga::valid::Validator::new(flags, naga::valid::Capabilities::all()).validate(&module) {
+        Ok(_) => {
+            println!("WGSL OK: {name} ({})", module.entry_points[0].name);
+            true
+        }
+        Err(e) => {
+            eprintln!("VALIDATION ERROR in {name}:\n{}", e.emit_to_string(source));
+            false
+        }
     }
 }

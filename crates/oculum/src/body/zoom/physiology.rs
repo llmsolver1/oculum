@@ -6,14 +6,6 @@ use oculum_physiology::{BloodRoute, Breath, CardiacCycle, CardiacState, HeartSid
 
 pub(super) const SLOTS: usize = 16;
 
-/// The scene stands still: less motion is asked for, or the adapter is too slow to animate.
-fn frozen() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    return calm() || crate::body::gpu::software();
-    #[cfg(not(target_arch = "wasm32"))]
-    calm()
-}
-
 /// Phase named in a pack's level (`"still"`), for the picture that level shows without motion.
 pub(super) fn still_phase(name: Option<&str>) -> Option<Phase> {
     Some(match name {
@@ -24,8 +16,12 @@ pub(super) fn still_phase(name: Option<&str>) -> Option<Phase> {
     })
 }
 
-pub(super) fn slots(z: &Ladder) -> [f32; SLOTS] {
-    let seconds = if frozen() { CardiacCycle::RESTING.still(z.current().still) } else { f64::from(z.time) };
+/// The moment a scene shows: its clock, or without motion the phase its text describes.
+pub(super) fn moment(z: &Ladder) -> f64 {
+    if calm() { CardiacCycle::RESTING.still(z.current().still) } else { f64::from(z.time) }
+}
+
+pub(super) fn slots(seconds: f64) -> [f32; SLOTS] {
     let heart = CardiacCycle::RESTING.at(seconds);
     pack(&heart, Breath::RESTING.at(seconds).fullness)
 }

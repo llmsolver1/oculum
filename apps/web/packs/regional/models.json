@@ -2,10 +2,40 @@
   "schema": 1,
   "order": 10,
   "sources": [
-    {"catalog":"lids.json","credit":"SOURCES.md","models":[{"slot":37,"layer":12,"file":"lids.mesh"}]},
-    {"catalog":"skin.json","credit":"SOURCES.md","models":[{"slot":38,"layer":14,"file":"skin.mesh"}]},
-    {"catalog":"lymph.json","credit":"SOURCES.md","models":[{"slot":39,"layer":11,"file":"lymph.mesh"}]},
-    {"catalog":"fascia.json","credit":"SOURCES.md","models":[{"slot":40,"layer":2,"file":"fascia.mesh"}]},
-    {"catalog":"mammary.json","credit":"SOURCES.md","models":[{"slot":41,"layer":13,"file":"mammary.mesh"}]}
+    {
+      "catalog": "lids.json",
+      "credit": "SOURCES.md",
+      "models": [
+        {"slot":37,"layer":12,"file":"lids.mesh","bytes":2475060,"sha256":"e2e5d4d8812b9550e585db360da7b92715bbd92539d491db0a048b7a20d4f928","inflated":"12a15cb61bbf52b76b22f3b1dfa630a217df0e37bad93d72aef024d45e41d056"}
+      ]
+    },
+    {
+      "catalog": "skin.json",
+      "credit": "SOURCES.md",
+      "models": [
+        {"slot":38,"layer":14,"file":"skin.mesh","bytes":980675,"sha256":"f695f914c35bb285a1f5e738771989277e467ef9ea4fc7551d18422389144926","inflated":"4a0b70c8faf09357d7a4d6d2abceeebc31f19b08bdc2315ca191358ef3331708"}
+      ]
+    },
+    {
+      "catalog": "lymph.json",
+      "credit": "SOURCES.md",
+      "models": [
+        {"slot":39,"layer":11,"file":"lymph.mesh","bytes":133205,"sha256":"156b9800e7e4f6d93c975f7efdc01dcb5870751c84b239842fef67ca270c018b","inflated":"e8d3a3152217d388447da74052f41af005caab63491d6444d390bcbcbfdbcb2c"}
+      ]
+    },
+    {
+      "catalog": "fascia.json",
+      "credit": "SOURCES.md",
+      "models": [
+        {"slot":40,"layer":2,"file":"fascia.mesh","bytes":821018,"sha256":"ba250733246ea46f7123cbb8bf407056b55efe115b2842f0d0ef77d90ba260df","inflated":"1441909b001842fa805776e53ee6ed2039907bfd7233eca4c0771a4c7b9bdd9b"}
+      ]
+    },
+    {
+      "catalog": "mammary.json",
+      "credit": "SOURCES.md",
+      "models": [
+        {"slot":41,"layer":13,"file":"mammary.mesh","bytes":2088203,"sha256":"0e6cec1c1071609fd545955b6c67fcfb4d8d7a7ddd2df8555a9c0d50e092edf4","inflated":"a5720854e6cbfb6b69eb4b3c77fc1e4a8fdaedc8fff1eeea7959ac6d5982e4d2"}
+      ]
+    }
   ]
 }

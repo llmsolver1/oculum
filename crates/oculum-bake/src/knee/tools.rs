@@ -1,0 +1,304 @@
+//! Instruments. Guides take their slots from the plan's cut planes; everything is modelled in
+//! the scene frame at its working position.
+use super::band::{Band, Station};
+use super::bones::Bones;
+use super::plan::{Frame, Plan, size::*};
+use crate::field::{Bounds, smax};
+use crate::solid::{Plane, Solid};
+use oculum_scene::math::{Quat, Rigid, V3, v3};
+use std::collections::HashMap;
+
+/// A flat steel strip bent along `path`; `side` is its width direction.
+fn strip(path: &[V3], side: V3, wide: &[f32], thin: f32) -> Solid {
+    let mut s = vec![];
+    for (i, w) in path.windows(2).enumerate() {
+        for k in 0..6 {
+            let t = k as f32 / 6.;
+            s.push(Station { at: w[0].lerp(w[1], t), side, wide: wide[i] + (wide[i + 1] - wide[i]) * t, thin });
+        }
+    }
+    s.push(Station { at: *path.last().unwrap(), side, wide: *wide.last().unwrap(), thin });
+    let b = Band { s }.smoothed(5);
+    Solid::new(b.bounds().grow(1.), move |p| b.at(p).0)
+}
+/// The slab a blade needs around a cut plane.
+fn slot(p: Plane, width: f32) -> impl Fn(V3) -> f32 + Send + Sync + Clone {
+    move |q| p.at(q).abs() - width * 0.5
+}
+/// A threaded pin from outside to inside the bone.
+pub fn pin(from: V3, to: V3) -> Solid {
+    let u = (to - from).unit();
+    let len = (to - from).len();
+    let shaft = Solid::cone(from, to, 1.6, 1.6, 0.2);
+    let tip = Solid::cone(to - u * 0.5, to + u * 4., 1.6, 0.3, 0.1);
+    let head = Solid::rod(from - u * 5., from, 3.2, 0.5);
+    let (a, b) = (shaft.f.clone(), from);
+    // Cutting thread on the last 18 mm.
+    let side = u.cross(if u.y.abs() < 0.9 { V3::Y } else { V3::X }).unit();
+    let up = u.cross(side);
+    let thread = Solid::new(shaft.b.grow(0.6), move |p| {
+        let d = p - b;
+        let t = d.dot(u);
+        let a0 = d.dot(up).atan2(d.dot(side));
+        let turn = (t / 1.25 - a0 / std::f32::consts::TAU).rem_euclid(1.) - 0.5;
+        smax(a(p) - 0.35 * (1. - 2. * turn.abs()), len - 18. - t, 0.3)
+    });
+    shaft.or(thread).or(tip).or(head)
+}
+
+pub struct Tools {
+    pub solids: HashMap<&'static str, Solid>,
+    /// Pins and how deep each one sits in bone, for the checks.
+    pub pins: Vec<(&'static str, V3, V3)>,
+}
+
+/// The saw: `tip` is the middle of the cutting edge, the blade runs back along `-forward`.
+fn saw(tip: V3, forward: V3, normal: V3, wide: f32) -> (Solid, Solid) {
+    let f = Frame::new(tip, normal, forward);
+    let blade = Solid::new(Bounds::new(v3(-wide, -1., -105.), v3(wide, 1., 1.5)), move |p| {
+        // Offset teeth on the front edge.
+        let tooth = ((p.x / 2.4).rem_euclid(1.) - 0.5).abs() * 2.;
+        let w = wide - 0.028 * (-p.z).min(70.);
+        let out = smax(p.x.abs() - w, (p.z - 0.2 + 1.5 * tooth).max(-p.z - 100.), 1.5);
+        out.max(p.y.abs() - SAW * 0.5)
+    });
+    let hand = {
+        let body = Solid::rod(v3(0., 0., -92.), v3(0., 0., -210.), 17., 7.);
+        let nose = Solid::cone(v3(0., 0., -76.), v3(0., 0., -100.), 9., 15., 3.);
+        let grip = Solid::block(v3(14., 52., 17.), 9.).placed(Rigid::about(V3::ZERO, Quat::axis_deg(V3::X, -12.), v3(0., -58., -178.)));
+        let trigger = Solid::block(v3(5., 9., 5.), 3.).moved(v3(0., -26., -152.));
+        nose.join(body, 5.).join(grip, 9.).or(trigger)
+    };
+    (f.place(blade), f.place(hand))
+}
+
+/// A tracker: two pins, a stem and four reflective balls.
+fn tracker(p1: [V3; 2], p2: [V3; 2], out: V3, up: V3) -> (Solid, Solid) {
+    let base = (p1[0] + p2[0]) * 0.5;
+    let f = Frame::new(base, up, out);
+    let clamp = Solid::block(v3(9., 13., 6.), 2.);
+    let stem = Solid::rod(v3(0., 0., 4.), v3(0., 0., 34.), 3.2, 0.8);
+    let pts = [v3(-27., 21., 38.), v3(31., 16., 38.), v3(-19., -25., 38.), v3(23., -31., 38.)];
+    let arms = Solid::all(pts.map(|p| Solid::capsule(v3(0., 0., 38.), v3(p.x, p.y, 38.), 3.4)));
+    let frame = Solid::new(arms.b, move |p| smax(arms.at(p), (p.z - 38.).abs() - 1.8, 0.6));
+    let hub = Solid::rod(v3(0., 0., 34.), v3(0., 0., 41.), 7., 1.);
+    let balls = Solid::all(pts.map(|p| Solid::ball(v3(p.x, p.y, 46.5), 5.7).or(Solid::rod(v3(p.x, p.y, 38.), v3(p.x, p.y, 43.), 2., 0.3))));
+    let metal = clamp.or(stem).or(frame).or(hub);
+    (f.place(metal).or(pin(p1[0], p1[1])).or(pin(p2[0], p2[1])), f.place(balls))
+}
+
+impl Tools {
+    pub fn build(p: &Plan, bones: &Bones) -> Tools {
+        let mut s: HashMap<&'static str, Solid> = HashMap::new();
+        let mut pins: Vec<(&'static str, V3, V3)> = vec![];
+        let (f, t, k) = (p.femur, p.tibia, p.patella);
+        // First bone met when coming from `from` along `dir`.
+        let touch = |bone: &Solid, from: V3, dir: V3| bone.hit(from, dir, 160.).expect("the bone is in line");
+
+        // ---- distal femoral guide: lies on the front of the femur, slot on the cut plane
+        let front = f.local(touch(&bones.femur, f.world(v3(0., 26., 70.)), -f.z)).z;
+        let z0 = front + 1.5;
+        let cut = slot(p.distal_femur, SAW + 0.4);
+        let block = f.place(Solid::block(v3(25., 13., 8.), 2.2).moved(v3(0., 9., z0 + 8.)));
+        let foot = f.place(Solid::block(v3(25., 3., 8.), 1.5).moved(v3(0., -5.5, z0 + 8.)));
+        let ends = f.place(Solid::block(v3(3., 9., 8.), 1.5).moved(v3(-24., 1., z0 + 8.)).or(Solid::block(v3(3., 9., 8.), 1.5).moved(v3(24., 1., z0 + 8.))));
+        let window = f.place(Solid::block(v3(20.5, 40., 40.), 0.).moved(v3(0., 0., z0)));
+        let body = block.join(foot, 1.).join(ends, 2.);
+        let b = body.b;
+        let mut guide = Solid::new(b, move |q| smax(body.at(q), -(cut(q).max(window.at(q))), 0.3));
+        for (x, y) in [(-14., 15.), (14., 15.), (0., 18.)] {
+            let hole = f.place(Solid::rod(v3(x, y, z0 - 5.), v3(x, y, z0 + 25.), 1.9, 0.));
+            guide = guide.carve(&hole, 0.3);
+            let (from, to) = (f.world(v3(x, y, z0 + 21.)), f.world(v3(x, y, front - 24.)));
+            pins.push(("guide-distal", from, to));
+        }
+        s.insert("guide-distal", guide);
+        s.insert("pins-distal", Solid::all(pins.iter().map(|(_, a, b)| pin(*a, *b))));
+
+        // ---- four-in-one block: flat on the distal cut, one slot per remaining cut
+        let (za, zp) = (p.anterior, p.posterior);
+        let mid = (za + zp) * 0.5;
+        let plate = Solid::block(v3(31., 9., (za - zp) * 0.5 + 9.), 3.).moved(v3(0., -9.4, mid));
+        let faces = [p.anterior_femur, p.posterior_femur, p.anterior_chamfer, p.posterior_chamfer];
+        let window = Solid::block(v3(25., 40., 60.), 0.);
+        let plate = f.place(plate);
+        let window = f.place(window);
+        let slots: Vec<_> = faces.iter().map(|&q| slot(q, SAW + 0.4)).collect();
+        // The chamfer slots stop before they cross each other.
+        let centre = f;
+        let block = Solid::new(plate.b, move |q| {
+            let l = centre.local(q);
+            let w = window.at(q);
+            let mut d = plate.at(q);
+            for (i, c) in slots.iter().enumerate() {
+                let stop = if i < 2 { -1e3 } else { -16.5 - l.y };
+                d = smax(d, -(c(q).max(w).max(stop)), 0.3);
+            }
+            d
+        });
+        let mut block = block;
+        let first = pins.len();
+        for x in [-28.2, 28.2] {
+            block = block.carve(&f.place(Solid::rod(v3(x, -30., mid), v3(x, 5., mid), 1.9, 0.)), 0.3);
+            pins.push(("guide-four", f.world(v3(x, -24., mid)), f.world(v3(x * 0.96, 24., mid))));
+        }
+        // Handles used to turn and hold the block.
+        let handles = f.place(Solid::rod(v3(30., -9.4, mid), v3(62., -9.4, mid), 3.5, 1.).or(Solid::rod(v3(-62., -9.4, mid), v3(-30., -9.4, mid), 3.5, 1.)));
+        s.insert("guide-four", block.join(handles, 1.));
+        s.insert("pins-four", Solid::all(pins[first..].iter().map(|(_, a, b)| pin(*a, *b))));
+
+        // ---- tibial guide: block against the front of the tibia, rod along its axis
+        let first = pins.len();
+        let shin = t.local(touch(&bones.tibia, t.world(v3(4., -9., 70.)), -t.z)).z;
+        let z0 = shin + 2.;
+        let cut = slot(p.tibial, SAW + 0.4);
+        // The front of the block is curved around the bone.
+        let head = Solid::new(Bounds::new(v3(-29., -20., z0 - 14.), v3(33., 7., z0 + 16.)), move |q| {
+            let x = q.x - 2.;
+            let bow = z0 - 0.011 * x * x;
+            let d = v3(x.abs() - 30., (q.y + 6.5).abs() - 13., (q.z - bow - 6.5).abs() - 6.5) + v3(2., 2., 2.);
+            d.max(V3::ZERO).len() + d.x.max(d.y).max(d.z).min(0.) - 2.
+        });
+        let head = t.place(head);
+        let window = t.place(Solid::block(v3(25., 40., 60.), 0.).moved(v3(2., 0., z0)));
+        let mut guide = Solid::new(head.b, move |q| smax(head.at(q), -(cut(q).max(window.at(q))), 0.3));
+        for (x, y) in [(-11., -12.), (15., -12.)] {
+            let x2 = x - 2.;
+            let zb = z0 - 0.011 * x2 * x2;
+            guide = guide.carve(&t.place(Solid::rod(v3(x, y, zb - 20.), v3(x, y, zb + 30.), 1.9, 0.)), 0.3);
+            pins.push(("guide-tibia", t.world(v3(x, y, zb + 19.)), t.world(v3(x * 0.9, y, zb - 30.))));
+        }
+        let rod = t.place(
+            Solid::rod(v3(2., -14., z0 + 20.), v3(2., -290., z0 + 20.), 5., 1.)
+                .join(Solid::rod(v3(2., -14., z0 + 8.), v3(2., -14., z0 + 22.), 6., 1.), 2.)
+                .or(Solid::rod(v3(2., -60., z0 + 20.), v3(2., -76., z0 + 20.), 8., 1.5)),
+        );
+        s.insert("guide-tibia", guide.or(rod));
+        s.insert("pins-tibia", Solid::all(pins[first..].iter().map(|(_, a, b)| pin(*a, *b))));
+
+        // ---- patellar saw guide: two jaws hold the bone, their upper faces are the cut plane
+        let w = bones.patella.b;
+        let half = ((w.max.x - w.min.x) * 0.5 + 1., (w.max.y - w.min.y) * 0.5);
+        let jaw = |s: f32| {
+            let arm = Solid::block(v3(5., 17., 4.), 1.5).moved(v3(s * (half.0 + 3.5), 0., 4.6));
+            let teeth = Solid::all((-3..=3).map(|i| Solid::cone(v3(s * (half.0 + 0.5), i as f32 * 4.5, 4.6), v3(s * (half.0 - 4.5), i as f32 * 4.5, 4.6), 2., 0.4, 0.2)));
+            let lid = Solid::block(v3(5., 17., 1.6), 1.).moved(v3(s * (half.0 + 3.5), 0., -3.2));
+            let post = Solid::block(v3(2., 17., 5.), 1.).moved(v3(s * (half.0 + 7.5), 0., 0.6));
+            let handle = Solid::capsule(v3(s * (half.0 + 6.), -14., 4.6), v3(s * 9., -96., 14.), 4.);
+            arm.or(teeth).or(lid).or(post).join(handle, 3.)
+        };
+        s.insert("guide-patella", k.place(jaw(1.).or(jaw(-1.))));
+
+        // ---- saws, each at the start of its cut
+        let (b1, h1) = saw(f.world(v3(0., 0., front + 4.)), -f.z, f.y, 10.5);
+        s.insert("saw-distal-blade", b1);
+        s.insert("saw-distal", h1);
+        let up4 = p.posterior_femur.n;
+        let (b2, h2) = saw(f.world(v3(0., -14., zp)), f.y, up4, 10.5);
+        s.insert("saw-four-blade", b2);
+        s.insert("saw-four", h2);
+        let (b3, h3) = saw(t.world(v3(0., 0., z0 - 6.)), -t.z, t.y, 10.5);
+        s.insert("saw-tibia-blade", b3);
+        s.insert("saw-tibia", h3);
+        let (b4, h4) = saw(k.world(v3(half.0 + 12., 0., 0.)), -k.x, -k.z, 9.);
+        s.insert("saw-patella-blade", b4);
+        s.insert("saw-patella", h4);
+
+        // ---- knife: tip at the upper end of the skin incision, moved by its joint
+        let blade = Solid::new(Bounds::new(v3(-0.4, -1., -4.), v3(0.4, 40., 9.)), |q| {
+            // Curved belly like a number 10 blade; `y` runs back along the handle.
+            let belly = (q.y - 20.).hypot(q.z + 13.) - 23.;
+            let back = q.z - 6.2 + 0.02 * q.y;
+            let edge = belly.max(back).max(q.y - 36.);
+            let bevel = (q.x.abs() - 0.28 - 0.05 * (-belly).clamp(0., 3.)).max(-10.);
+            edge.max(bevel)
+        });
+        let handle = Solid::new(Bounds::new(v3(-2.5, 26., -5.), v3(2.5, 135., 8.)), |q| {
+            let w = 3.2 + 1.5 * ((q.y - 60.) / 40.).clamp(0., 1.);
+            let d = v3(q.x.abs() - 1.8, (q.y - 80.).abs() - 53., (q.z - 1.5).abs() - w) + v3(1., 1., 1.);
+            let grip = 0.25 * (q.y * 2.2).sin() * f32::from(q.y > 48. && q.y < 78.);
+            d.max(V3::ZERO).len() + d.x.max(d.y).max(d.z).min(0.) - 1. - grip
+        });
+        s.insert("knife-blade", blade);
+        s.insert("knife", handle);
+
+        // ---- retractors, modelled at their place in the open wound of the flexed knee; the rig
+        // moves them with the edge they hold
+        let hohmann = |s: f32| {
+            let path = [v3(s * -4., -6., -34.), v3(s * 0., -2., -18.), v3(s * 4., 0., 0.), v3(s * 16., 2., 14.), v3(s * 40., 3., 20.), v3(s * 120., 4., 26.)];
+            strip(&path, V3::Y, &[1.5, 6., 9., 9., 7.5, 9.], 1.1)
+        };
+        s.insert("retractor-medial", hohmann(1.));
+        s.insert("retractor-lateral", hohmann(-1.));
+        // Behind the tibia: a forked blade that brings the plateau forward.
+        let fork = {
+            let blade = strip(&[v3(0., -26., -8.), v3(0., -10., -4.), v3(0., 6., 0.), v3(0., 22., 14.), v3(0., 30., 40.), v3(0., 34., 130.)], V3::X, &[10., 11., 11., 9., 7., 9.], 1.3);
+            let gap = Solid::block(v3(5., 14., 20.), 4.).moved(v3(0., -30., -8.));
+            blade.carve(&gap, 0.5)
+        };
+        s.insert("retractor-posterior", fork);
+
+        // ---- navigation
+        // Middle of a bone at height `y` of a frame.
+        let core = |bone: &Solid, fr: &Frame, y: f32| -> V3 {
+            let (mut c, mut n) = (V3::ZERO, 0f32);
+            for i in -45..=45 {
+                for k in -45..=45 {
+                    let q = v3(i as f32, y, k as f32);
+                    if bone.at(fr.world(q)) < 0. {
+                        c = c + q;
+                        n += 1.;
+                    }
+                }
+            }
+            assert!(n > 20., "no bone at {y}");
+            c * (1. / n)
+        };
+        let bone_pins = |bone: &Solid, fr: &Frame, a: f32, b: f32, dir: V3| {
+            let run = |y: f32| {
+                let d = fr.dir(dir).unit();
+                let start = fr.world(core(bone, fr, y)) - d * 70.;
+                let hit = touch(bone, start, d);
+                // Through the near cortex and into the far one.
+                let mut q = hit + d * 2.;
+                while bone.at(q) < -0.3 && (q - hit).len() < 60. {
+                    q = q + d * 0.5;
+                }
+                [hit - d * 30., q]
+            };
+            [run(a), run(b)]
+        };
+        let fp = bone_pins(&bones.femur, &f, 78., 98., v3(-0.72, 0., -0.7));
+        let (m, o) = tracker(fp[0], fp[1], f.dir(v3(0.72, 0., 0.7)), f.y);
+        s.insert("tracker-femur", m);
+        s.insert("tracker-femur-balls", o);
+        let tp = bone_pins(&bones.tibia, &t, -62., -82., v3(-0.6, 0., -0.8));
+        let (m, o) = tracker(tp[0], tp[1], t.dir(v3(0.6, 0., 0.8)), t.y);
+        s.insert("tracker-tibia", m);
+        s.insert("tracker-tibia-balls", o);
+        for (n, q) in [("tracker-femur", fp), ("tracker-tibia", tp)] {
+            pins.extend(q.map(|q| (n, q[0] + (q[1] - q[0]).unit() * 30., q[1])));
+        }
+        // Pointer, tip at the origin, shaft along +Y; the rig carries it to each landmark.
+        let shaft = Solid::cone(v3(0., 14., 0.), V3::ZERO, 1.6, 0.35, 0.1).or(Solid::rod(v3(0., 13., 0.), v3(0., 120., 0.), 2.6, 0.5)).or(Solid::rod(v3(0., 70., 0.), v3(0., 150., 0.), 6., 2.));
+        let pts = [v3(0., 168., 0.), v3(0., 205., 0.), v3(24., 188., 0.), v3(-20., 192., 0.)];
+        let arms = Solid::all(pts.map(|q| Solid::capsule(v3(0., 150., 0.), q, 2.)));
+        s.insert("probe", shaft.or(arms));
+        s.insert("probe-balls", Solid::all(pts.map(|q| Solid::ball(q + v3(0., 0., 7.), 5.7))));
+
+        // ---- tensioner: two plates between the cut surfaces, modelled at the tibial frame
+        let plate = |s: f32| Solid::block(v3(11., 1.4, 17.), 1.2).moved(v3(s * 19., 0., -1.));
+        let bridge = Solid::block(v3(24., 1.4, 5.), 1.2).moved(v3(0., 0., 17.));
+        let lower = plate(1.).or(plate(-1.)).or(bridge).join(Solid::block(v3(6., 1.4, 40.), 1.).moved(v3(0., 0., 56.)), 1.);
+        s.insert("tensioner-lower", t.place(lower.clone().moved(v3(0., 1.6, 0.))));
+        s.insert("tensioner-upper", t.place(lower.moved(v3(0., 5., 0.))));
+        s.insert("tensioner-grip", t.place(Solid::rod(v3(0., 3.3, 92.), v3(0., 3.3, 170.), 9., 3.).or(Solid::rod(v3(0., -8., 84.), v3(0., 16., 84.), 4., 1.))));
+
+        // ---- impactor for the femoral component, pushing along the femoral axis
+        let head = Solid::block(v3(24., 7., 15.), 4.).moved(v3(0., -18., mid));
+        let shaft = Solid::rod(v3(0., -24., mid), v3(0., -150., mid), 8., 2.);
+        let cap = Solid::rod(v3(0., -146., mid), v3(0., -170., mid), 15., 3.);
+        s.insert("impactor", f.place(head.join(shaft, 4.).or(cap)));
+        Tools { solids: s, pins }
+    }
+}

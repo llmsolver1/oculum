@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "zoom-knee-surgery",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "requires": [
     "explore"
   ],
@@ -9,12 +9,26 @@
     {
       "files": [
         "pack.json",
-        "scenes/knee.wgsl",
+        "guide.json",
         "text/en.json",
         "SOURCES.md"
       ],
       "spdx": "MIT",
       "attribution": "OCULUM authors"
+    },
+    {
+      "files": [
+        "knee.osc.gz"
+      ],
+      "spdx": "CC-BY-SA-4.0",
+      "attribution": "Joint: SPL Knee Atlas, Surgical Planning Laboratory, Brigham and Women's Hospital (3D Slicer licence, LICENSE-SPL.txt). Shafts of the long bones: Z-Anatomy, CC BY-SA 4.0. Leg skin: BodyParts3D 4.0, (c) The Database Center for Life Science, CC BY 4.0. Modified: mirrored, joined, remeshed, cut. Implants and instruments: OCULUM authors."
+    },
+    {
+      "files": [
+        "LICENSE-SPL.txt"
+      ],
+      "spdx": "LicenseRef-3D-Slicer",
+      "attribution": "The Brigham and Women's Hospital, Inc."
     }
   ],
   "mesh_entries": [
@@ -42,141 +56,15 @@
       ]
     }
   ],
-  "explore_shaders": [
-    {
-      "key": "zoom-knee-surgery:knee",
-      "scenes": [
-        "overview",
-        "planning",
-        "prep",
-        "approach",
-        "exposure",
-        "registration",
-        "distal-femur",
-        "femoral-prep",
-        "tibial-cut",
-        "balance",
-        "patella",
-        "trial",
-        "final",
-        "check",
-        "closure",
-        "recovery"
-      ],
-      "materials": [
-        {
-          "key": "skin",
-          "id": 1
-        },
-        {
-          "key": "fat",
-          "id": 2
-        },
-        {
-          "key": "muscle",
-          "id": 3
-        },
-        {
-          "key": "capsule",
-          "id": 4
-        },
-        {
-          "key": "tendon",
-          "id": 5
-        },
-        {
-          "key": "ligament",
-          "id": 6
-        },
-        {
-          "key": "meniscus",
-          "id": 7
-        },
-        {
-          "key": "cartilage",
-          "id": 8
-        },
-        {
-          "key": "cortical-bone",
-          "id": 9
-        },
-        {
-          "key": "cut-bone",
-          "id": 10
-        },
-        {
-          "key": "marrow",
-          "id": 11
-        },
-        {
-          "key": "artery",
-          "id": 12
-        },
-        {
-          "key": "vein",
-          "id": 13
-        },
-        {
-          "key": "nerve",
-          "id": 14
-        },
-        {
-          "key": "femoral-component",
-          "id": 15
-        },
-        {
-          "key": "tibial-tray",
-          "id": 16
-        },
-        {
-          "key": "poly-insert",
-          "id": 17
-        },
-        {
-          "key": "patellar-button",
-          "id": 18
-        },
-        {
-          "key": "cement",
-          "id": 19
-        },
-        {
-          "key": "instrument",
-          "id": 20
-        },
-        {
-          "key": "cutting-guide",
-          "id": 21
-        },
-        {
-          "key": "navigation-overlay",
-          "id": 22
-        },
-        {
-          "key": "tracker-array",
-          "id": 23
-        },
-        {
-          "key": "tourniquet",
-          "id": 24
-        },
-        {
-          "key": "saw-blade",
-          "id": 25
-        },
-        {
-          "key": "scar",
-          "id": 26
-        }
-      ]
-    }
-  ],
   "explore_chains": [
     {
       "key": "knee-surgery",
       "organ": "@knee-guide.organ",
       "guide": true,
-      "shader": "zoom-knee-surgery:knee",
+      "mesh_scene": {
+        "scene": "knee.osc.gz",
+        "script": "guide.json"
+      },
       "sources": "@knee-guide.sources",
       "target": {
         "layer": 0,
@@ -194,23 +82,6 @@
           "title": "@knee-guide.overview.title",
           "body": "@knee-guide.overview.body",
           "detail": "@knee-guide.overview.detail",
-          "scene": "overview",
-          "camera": {
-            "yaw": 0.22,
-            "pitch": 0.08,
-            "dist": 2.3,
-            "look": [
-              0,
-              -0.05,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.05,
-            0
-          ],
-          "span_m": 0.48,
           "parts": [
             {
               "material": "meniscus",
@@ -239,23 +110,6 @@
           "title": "@knee-guide.planning.title",
           "body": "@knee-guide.planning.body",
           "detail": "@knee-guide.planning.detail",
-          "scene": "planning",
-          "camera": {
-            "yaw": 0.14,
-            "pitch": 0.04,
-            "dist": 6.6,
-            "look": [
-              0,
-              0.0,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            0.05,
-            0
-          ],
-          "span_m": 0.96,
           "parts": [
             {
               "material": "navigation-overlay",
@@ -274,23 +128,6 @@
           "title": "@knee-guide.prep.title",
           "body": "@knee-guide.prep.body",
           "detail": "@knee-guide.prep.detail",
-          "scene": "prep",
-          "camera": {
-            "yaw": 0.18,
-            "pitch": 0.06,
-            "dist": 2.6,
-            "look": [
-              0,
-              0.34,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            0.25,
-            0
-          ],
-          "span_m": 0.78,
           "parts": [
             {
               "material": "tourniquet",
@@ -309,23 +146,6 @@
           "title": "@knee-guide.approach.title",
           "body": "@knee-guide.approach.body",
           "detail": "@knee-guide.approach.detail",
-          "scene": "approach",
-          "camera": {
-            "yaw": 0.16,
-            "pitch": 0.06,
-            "dist": 2.0,
-            "look": [
-              0,
-              -0.06,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.1,
-            0
-          ],
-          "span_m": 0.35,
           "parts": [
             {
               "material": "skin",
@@ -354,23 +174,6 @@
           "title": "@knee-guide.exposure.title",
           "body": "@knee-guide.exposure.body",
           "detail": "@knee-guide.exposure.detail",
-          "scene": "exposure",
-          "camera": {
-            "yaw": 0.2,
-            "pitch": 0.08,
-            "dist": 1.85,
-            "look": [
-              0,
-              -0.1,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.14,
-            0
-          ],
-          "span_m": 0.31,
           "parts": [
             {
               "material": "cartilage",
@@ -378,9 +181,9 @@
               "note": "@knee-guide.exposure.cartilage.note"
             },
             {
-              "material": "ligament",
-              "name": "@knee-guide.exposure.ligament.name",
-              "note": "@knee-guide.exposure.ligament.note"
+              "material": "cut-bone",
+              "name": "@knee-guide.exposure.cut-bone.name",
+              "note": "@knee-guide.exposure.cut-bone.note"
             },
             {
               "material": "tendon",
@@ -394,23 +197,6 @@
           "title": "@knee-guide.registration.title",
           "body": "@knee-guide.registration.body",
           "detail": "@knee-guide.registration.detail",
-          "scene": "registration",
-          "camera": {
-            "yaw": 0.28,
-            "pitch": 0.1,
-            "dist": 2.35,
-            "look": [
-              0.02,
-              -0.02,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            0.0,
-            0
-          ],
-          "span_m": 0.45,
           "parts": [
             {
               "material": "tracker-array",
@@ -434,23 +220,6 @@
           "title": "@knee-guide.distal-femur.title",
           "body": "@knee-guide.distal-femur.body",
           "detail": "@knee-guide.distal-femur.detail",
-          "scene": "distal-femur",
-          "camera": {
-            "yaw": 0.24,
-            "pitch": 0.06,
-            "dist": 1.85,
-            "look": [
-              0,
-              -0.08,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.08,
-            0
-          ],
-          "span_m": 0.26,
           "parts": [
             {
               "material": "cutting-guide",
@@ -474,23 +243,6 @@
           "title": "@knee-guide.femoral-prep.title",
           "body": "@knee-guide.femoral-prep.body",
           "detail": "@knee-guide.femoral-prep.detail",
-          "scene": "femoral-prep",
-          "camera": {
-            "yaw": 0.28,
-            "pitch": 0.05,
-            "dist": 1.8,
-            "look": [
-              0,
-              -0.06,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.05,
-            0
-          ],
-          "span_m": 0.24,
           "parts": [
             {
               "material": "cutting-guide",
@@ -514,23 +266,6 @@
           "title": "@knee-guide.tibial-cut.title",
           "body": "@knee-guide.tibial-cut.body",
           "detail": "@knee-guide.tibial-cut.detail",
-          "scene": "tibial-cut",
-          "camera": {
-            "yaw": 0.24,
-            "pitch": 0.05,
-            "dist": 1.85,
-            "look": [
-              0,
-              -0.22,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.25,
-            0
-          ],
-          "span_m": 0.26,
           "parts": [
             {
               "material": "cutting-guide",
@@ -554,23 +289,6 @@
           "title": "@knee-guide.balance.title",
           "body": "@knee-guide.balance.body",
           "detail": "@knee-guide.balance.detail",
-          "scene": "balance",
-          "camera": {
-            "yaw": 0.22,
-            "pitch": 0.06,
-            "dist": 1.8,
-            "look": [
-              0,
-              -0.2,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.25,
-            0
-          ],
-          "span_m": 0.24,
           "parts": [
             {
               "material": "instrument",
@@ -594,23 +312,6 @@
           "title": "@knee-guide.patella.title",
           "body": "@knee-guide.patella.body",
           "detail": "@knee-guide.patella.detail",
-          "scene": "patella",
-          "camera": {
-            "yaw": 0.24,
-            "pitch": 0.06,
-            "dist": 1.28,
-            "look": [
-              -0.235,
-              -0.04,
-              0.3
-            ]
-          },
-          "dive": [
-            -0.235,
-            -0.04,
-            0.3
-          ],
-          "span_m": 0.2,
           "parts": [
             {
               "material": "cut-bone",
@@ -634,23 +335,6 @@
           "title": "@knee-guide.trial.title",
           "body": "@knee-guide.trial.body",
           "detail": "@knee-guide.trial.detail",
-          "scene": "trial",
-          "camera": {
-            "yaw": 0.28,
-            "pitch": 0.07,
-            "dist": 1.85,
-            "look": [
-              0,
-              -0.16,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.22,
-            0
-          ],
-          "span_m": 0.28,
           "parts": [
             {
               "material": "femoral-component",
@@ -674,23 +358,6 @@
           "title": "@knee-guide.final.title",
           "body": "@knee-guide.final.body",
           "detail": "@knee-guide.final.detail",
-          "scene": "final",
-          "camera": {
-            "yaw": 0.3,
-            "pitch": 0.07,
-            "dist": 1.85,
-            "look": [
-              0,
-              -0.16,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.22,
-            0
-          ],
-          "span_m": 0.28,
           "parts": [
             {
               "material": "femoral-component",
@@ -719,23 +386,6 @@
           "title": "@knee-guide.check.title",
           "body": "@knee-guide.check.body",
           "detail": "@knee-guide.check.detail",
-          "scene": "check",
-          "camera": {
-            "yaw": 0.26,
-            "pitch": 0.06,
-            "dist": 1.95,
-            "look": [
-              0,
-              -0.14,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.22,
-            0
-          ],
-          "span_m": 0.32,
           "parts": [
             {
               "material": "femoral-component",
@@ -759,23 +409,6 @@
           "title": "@knee-guide.closure.title",
           "body": "@knee-guide.closure.body",
           "detail": "@knee-guide.closure.detail",
-          "scene": "closure",
-          "camera": {
-            "yaw": 0.22,
-            "pitch": 0.05,
-            "dist": 2.1,
-            "look": [
-              0,
-              -0.06,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            -0.08,
-            0
-          ],
-          "span_m": 0.4,
           "parts": [
             {
               "material": "scar",
@@ -799,33 +432,11 @@
           "title": "@knee-guide.recovery.title",
           "body": "@knee-guide.recovery.body",
           "detail": "@knee-guide.recovery.detail",
-          "scene": "recovery",
-          "camera": {
-            "yaw": 0.16,
-            "pitch": 0.03,
-            "dist": 6.4,
-            "look": [
-              0,
-              0.0,
-              0
-            ]
-          },
-          "dive": [
-            0,
-            0.02,
-            0
-          ],
-          "span_m": 0.96,
           "parts": [
             {
               "material": "scar",
               "name": "@knee-guide.recovery.scar.name",
               "note": "@knee-guide.recovery.scar.note"
-            },
-            {
-              "material": "navigation-overlay",
-              "name": "@knee-guide.recovery.navigation-overlay.name",
-              "note": "@knee-guide.recovery.navigation-overlay.note"
             },
             {
               "material": "skin",
