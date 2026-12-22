@@ -57,6 +57,7 @@ impl<T> Phases<T> {
     pub fn new(count: usize) -> Self {
         Self { slots: (0..count.max(1)).map(|_| Slot { picture: None, pixels: 0., samples: 0 }).collect() }
     }
+    #[allow(clippy::len_without_is_empty)] // There is always at least one.
     pub fn len(&self) -> usize {
         self.slots.len()
     }

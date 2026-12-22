@@ -96,15 +96,10 @@ impl Load {
 
 /// How fast each pass of a mesh renderer runs on this device, learned from every submission and
 /// kept between pictures. It says how small to cut a picture and how much to send at once.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Pieces {
     /// Each pass with its ms for a million units, and whether it shades pixels.
     rates: [Option<(&'static str, f32, bool)>; 24],
-}
-impl Default for Pieces {
-    fn default() -> Self {
-        Self { rates: [None; 24] }
-    }
 }
 impl Pieces {
     /// Pieces of a picture on a device that is not known yet.

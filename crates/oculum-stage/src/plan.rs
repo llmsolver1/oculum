@@ -157,6 +157,11 @@ fn budget(v: &View, heat: Heat, play: bool) -> f32 {
     heat.share() * if play && !v.busy { v.live.max(most) } else { most }
 }
 
+impl<T: Clone> Default for Planner<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl<T: Clone> Planner<T> {
     pub fn new() -> Self {
         Self { view: None, changed: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, live: (0., 0.), is_live: false, gentle: false, late: false, rested: false }

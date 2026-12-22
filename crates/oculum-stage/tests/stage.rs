@@ -219,6 +219,8 @@ struct Run {
     spent: f32,
 }
 
+/// Points of the subject on the screen, in % of the height.
+type Points = [[f32; 2]; 9];
 /// One display frame.
 #[derive(Clone, Debug)]
 struct Seen {
@@ -265,7 +267,7 @@ struct Sim<'a> {
     /// What the live canvas shows.
     canvas: Option<Picture>,
     told: u64,
-    points: Option<([[f32; 2]; 9], [[f32; 2]; 9])>,
+    points: Option<(Points, Points)>,
     seen: Vec<Seen>,
     /// When each submission began, its ms, and whether a pass ran in it for the first time.
     slices: Vec<(f64, f32, bool)>,
@@ -479,7 +481,7 @@ impl<'a> Sim<'a> {
         let t = show.clock.time(now);
         let wanted = self.eye(&show, t);
         let aspect = Self::aspect(&show);
-        let cube = |matrix: &Mat4| -> [[f32; 2]; 9] {
+        let cube = |matrix: &Mat4| -> Points {
             let (centre, r) = if matches!(show.scene, Scene::Guide(_)) { ([0., 0., 0.], 40.) } else { ([0., 0.9, 0.], 0.12) };
             std::array::from_fn(|i| {
                 let side = |bit: usize| if i == 8 { 0. } else if i >> bit & 1 == 1 { r } else { -r };
@@ -487,7 +489,7 @@ impl<'a> Sim<'a> {
                 [p[0] / p[3] * aspect * 50., p[1] / p[3] * 50.]
             })
         };
-        let far = |a: &[[f32; 2]; 9], b: &[[f32; 2]; 9]| a.iter().zip(b).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0., f32::max);
+        let far = |a: &Points, b: &Points| a.iter().zip(b).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0., f32::max);
         let want = cube(&wanted.matrix);
         let canvas = self.canvas.as_ref().filter(|p| p.guide == matches!(show.scene, Scene::Guide(_)));
         let have = canvas.map(|p| {
