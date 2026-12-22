@@ -63,6 +63,7 @@ struct Rest {
   b: vec3f,            // across the fibres
   view: vec3f,         // towards the eye
   px: f32,             // size of a pixel on the surface in mm
+  fx: f32,             // the same across the fibres only, for patterns made by `fibres`
   axis: vec3f,         // the way most fibres of the part run, or 0
   open: f32,
   thick: f32,          // mm
@@ -114,6 +115,18 @@ fn blobs(p: vec3f, px: f32) -> vec4f {
   let s = textureSampleLevel(blob_map, wrap, SPIN * p / 8., level(px));
   return vec4f(s.xyz, s.w * 2. - 1.);
 }
+// Steps of the rest position to the next pixel, right and down.
+var<private> step_x: vec3f;
+var<private> step_y: vec3f;
+// Size of a pixel in mm as fibres along `t` see it. On a wall seen at a flat angle a pixel is short
+// one way and very long the other. Along the fibres that is harmless, across them it skips whole
+// fibres, and the average of the two would let them turn into stripes.
+fn across(t: vec3f, long: f32) -> f32 {
+  let k = 1. - 1. / long;
+  let a = step_x - t * dot(step_x, t) * k;
+  let b = step_y - t * dot(step_y, t) * k;
+  return max(sqrt(dot(a, a) + dot(b, b)), 1e-4);
+}
 // Noise drawn out along `t` into fibres up to `long` features long. Plain stretched coordinates
 // shear wherever `t` turns, because they depend on the distance to the origin. Here each point
 // slides back along its own fibre by a sawtooth, so the position across the fibre stays exact; two
@@ -125,7 +138,7 @@ fn blobs(p: vec3f, px: f32) -> vec4f {
 // 50 mm for the long bundles of a muscle, where streaks that cross a little look natural.
 fn fibres(r: Rest, t: vec3f, feature: f32, long: f32, seed: f32) -> vec4f {
   let q = r.p / feature + seed;
-  let px = r.px / feature;
+  let px = across(t, long) / feature;
   let tooth = min(long * 1.6, max(14., select(22., 48., long > 70.) / feature));
   let turned = dot(t, r.axis);
   let aligned = abs(turned) > .45;
@@ -362,6 +375,8 @@ fn light(in: Varying, front: bool) -> Lit {
   chance = dither(in.at.xy + 41.);
   let dx = dpdx(in.rest.xyz);
   let dy = dpdy(in.rest.xyz);
+  step_x = dx;
+  step_y = dy;
   let la = length(dx);
   let lb = length(dy);
   let px = max(sqrt(la * lb), max(la, lb) * .4);
@@ -374,7 +389,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let world_px = max(sqrt(length(wx) * length(wy)), max(length(wx), length(wy)) * .4);
   let held = holder(in, unpack4xU8(part.top));
   let rest = Rest(in.rest.xyz, held.p, back(held.turn, t0), back(held.turn, b0), max(world_px, 1e-4),
-    part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
+    part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4), across(rt, 30.),
     vec3f(part.axis_x, part.axis_y, part.axis_z), baked.x, baked.y * 20., baked.z, baked.w, part.flow, part.pace);
   var look = detail(rest, m);
   // Faint context is smooth glass: fine relief on it would only be noise over what is inside.

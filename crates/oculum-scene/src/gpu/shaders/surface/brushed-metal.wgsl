@@ -7,9 +7,9 @@ fn detail(r: Rest, m: Material) -> Look {
   let coarse = fibres(r, r.t, 1.1, 40., 1.);
   let grain = fibres(r, r.t, .26, 40., 0.);
   let fine = fibres(r, r.t, .10, 40., 3.);
-  let s1 = seen(1., r.px);
-  let s2 = seen(.26, r.px);
-  let s3 = seen(.10, r.px);
+  let s1 = seen(1., r.fx);
+  let s2 = seen(.26, r.fx);
+  let s3 = seen(.10, r.fx);
   look.rough = saturate(m.roughness * (1. + .20 * broad.x + .22 * smear.x + .16 * coarse.x * s1 + .22 * grain.x * s2));
   look.albedo *= 1. - .10 * saturate(smear.x * 1.5) + .09 * coarse.x * s1 + .09 * grain.x * s2 + .05 * fine.x * s3;
   look.slope = coarse.yzw * .012 * s1 + grain.yzw * .012 * s2 + fine.yzw * .008 * s3;

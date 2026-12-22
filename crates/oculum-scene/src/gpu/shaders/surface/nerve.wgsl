@@ -6,8 +6,8 @@ fn detail(r: Rest, m: Material) -> Look {
   let bundle = fibres(r, r.t, f * 2.8, 14., 0.);
   let fibre = fibres(r, r.t, f * .7, 14., 3.);
   let band = fibres(r, r.b, f * 3.4, 5., 6.);
-  let s1 = seen(f * 2., r.px);
-  let s2 = seen(f * .6, r.px);
+  let s1 = seen(f * 2., r.fx);
+  let s2 = seen(f * .6, r.fx);
   look.albedo = m.albedo * (1. + .08 * broad.x + .08 * band.x * s1 + .07 * fibre.x * s2);
   look.albedo = mix(look.albedo, m.accent, gaps(bundle, .3, .8) * .5 * s1);
   let web = mixed(flow(r.p / 2.1 + broad.yzw * .12, r.px / 2.1), flow(r.p / 3.3 + 2.9, r.px / 3.3), .6);
