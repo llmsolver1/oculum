@@ -17,11 +17,23 @@
 // 34..35 worked example field quadrant, in the patient's view (+right, +up)
 // 36..37 scene pan, in fractions of the viewport
 // 38 material IDs for annotation tracking (1 enables)
+// The body's clock, the same in every scene (oculum-physiology):
+// 39 heartbeat phase (0..1 from the closure of the inlet valves) | 40 breath (0 out, 1 in)
+// 41 inlet valves | 42 outlet valves (0 closed, 1 open) | 43 blood line, in cells
+// 44 shortening of heart muscle | left ventricle 45 radial, 46 long, 47 wall (mm) | right ventricle
+// 48, 49, 50 | left atrium 51 radial, 52 long | right atrium 53, 54
 
 struct Mat { albedo: vec3f, wet: f32, sss: f32, glow: f32, bump: f32, freq: f32 }
 
 fn U(i: u32) -> f32 { return rune_param(i); }
 fn T() -> f32 { return U(1u) * U(20u); }
+// Fill of the lungs, 0 out to 1 in.
+fn breathing() -> f32 { return U(40u); }
+// Arterial pressure wave, 0..1. It arrives `delay` beats after it leaves the heart.
+fn pulse(delay: f32) -> f32 {
+    let t = fract(U(39u) - 0.05 - delay);
+    return smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.14, 0.80, t));
+}
 fn mat(albedo: vec3f, wet: f32, sss: f32) -> Mat { return Mat(albedo, wet, sss, 0.0, 0.25, 9.0); }
 // Same with surface relief: `bump` strength (0..1) at spatial frequency `freq`.
 fn matb(albedo: vec3f, wet: f32, sss: f32, bump: f32, freq: f32) -> Mat { return Mat(albedo, wet, sss, 0.0, bump, freq); }
@@ -170,9 +182,12 @@ fn render(uv: vec2f, scene: i32, eye: vec3f, look: vec3f) -> vec3f {
     // At high DPI a fixed world-space threshold visibly inflates fibres
     // and bridges adjacent silhouettes. Limit it to a fraction of a pixel.
     let tolerance = select(clamp(0.18 * pixel_angle, 0.000035, 0.00055), clamp(0.28*pixel_angle,0.00065,0.0016), draft);
-    // Start at the bounding sphere (radius 2.6) instead of the eye.
+    // Start at the bounding sphere instead of the eye. Its radius is 2.6, and more where a very
+    // wide or tall picture shows more of the scene.
+    let aspect = clamp(U(0u), 0.4, 2.5);
+    let bound = 2.6 * max(1.0, 0.74 * max(aspect, 1.0 / aspect));
     let b = dot(eye, rd);
-    let disc = b * b - dot(eye, eye) + 2.6 * 2.6;
+    let disc = b * b - dot(eye, eye) + bound * bound;
     if (disc < 0.0) { return bg; }
     var t = max(-b - sqrt(disc), 0.0);
     let far = -b + sqrt(disc);

@@ -201,9 +201,10 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
         if (camera.cardiac.w>0.0) {
             // The same continuous displacement field carries the coronary branches and
             // their bed. Taper at the roots; the atria empty just before ventricular systole.
+            // Phase 0 is the closure of the inlet valves. Both curves follow oculum-physiology.
             let phase=fract(t*camera.cardiac.w);
-            let squeeze=smoothstep(0.13,0.31,phase)*(1.0-smoothstep(0.36,0.65,phase));
-            let atrial=smoothstep(0.0,0.08,phase)*(1.0-smoothstep(0.09,0.21,phase));
+            let squeeze=smoothstep(0.03,0.34,phase)*(1.0-0.75*smoothstep(0.51,0.73,phase)-0.25*smoothstep(0.87,1.0,phase));
+            let atrial=smoothstep(0.87,0.97,phase)+1.0-smoothstep(0.0,0.10,phase);
             let axis=normalize(vec3f(0.52,-0.74,0.43));
             let d=src-vec3f(0.019,1.302,0.020);
             let long=dot(d,axis);
@@ -220,7 +221,7 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
         } else {
             let d=q-vec3f(0.036,1.359,-0.012);
             let env=(1.0-smoothstep(0.03,0.18,length(d)))*chest;
-            q+=d*pow(max(0.0,sin(t*6.2831853*1.17)),6.0)*env*0.035;
+            q+=d*pow(max(0.0,sin(t*6.2831853*1.25)),6.0)*env*0.035;
         }
     }
     return q;

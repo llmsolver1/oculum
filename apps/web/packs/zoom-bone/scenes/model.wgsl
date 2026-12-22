@@ -30,8 +30,8 @@ fn marrow(p:vec3f)->vec2f {
     let bed=max(fat,p.z+edge);
     h=U2(h,vec2f(bed,2.));
     let centre=.116*sin(3.*p.y);
-    let pulse=.004*sin(6.*T()-3.*p.y);
-    let artery=length(vec2f(q.x-centre,q.z+edge-.038))-.057-pulse;
+    let throb=.008*pulse(.48*p.y)-.004;
+    let artery=length(vec2f(q.x-centre,q.z+edge-.038))-.057-throb;
     let vein=length(vec2f(q.x-centre-.129,q.z+edge-.026))-.077;
     let row=clamp(round(p.y/.42),-1.,1.);
     let branch=sd_cone_cap(q,vec3f(.116*sin(1.26*row),.42*row,-.046),vec3f(-.382,.42*row+.219,-.049),.038,.017);

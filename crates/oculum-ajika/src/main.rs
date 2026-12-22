@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ajika::{Database, DatabaseOptions, Db, Inputs, Retention};
-use oculum_optics::{EMMETROPE, ReducedEyeInput, evaluate_reduced_eye, trace_fan};
+use oculum_optics::{EyeInput, SchematicEye, TraceOptions, evaluate_eye, trace_fan};
 use oculum_vision::{
     AuraMode, Eye, MonocularEye, ScenarioId, ScenarioFrameOptions, Side, binocular_metrics,
     field_metrics, frame_for_scenario, scenario_by_id,
@@ -197,18 +197,10 @@ fn optics_report(db: &Db<'_>, key: String) -> ajika::Result<OpticsReport> {
     let light_t = light.clamp(0.0, 1.0);
     let s = light_t * light_t * (3.0 - 2.0 * light_t);
     let pupil_r = (4.0 + (1.25 - 4.0) * s).clamp(1.25, 4.2);
-    let mut opts = oculum_optics::TraceOptions::new(axial, accommodation, pupil_r);
-    opts.ray_count = Some(17);
-    let trace = trace_fan(&opts);
-    let ev = evaluate_reduced_eye(&ReducedEyeInput {
-        axial_length_mm: axial,
-        cornea_power_d: 43.0,
-        lens_power_d: 16.64,
-        accommodation_d: accommodation * 9.5,
-        pupil_mm: 2.0 * pupil_r,
-        age: 30.0,
-    });
-    let _ = EMMETROPE;
+    let accommodation_d = accommodation * 9.5;
+    let opts = TraceOptions::new(SchematicEye::new(axial, accommodation_d), pupil_r);
+    let trace = trace_fan(&TraceOptions { ray_count: 17, ..opts });
+    let ev = evaluate_eye(&EyeInput { axial_length_mm: axial, accommodation_d, pupil_mm: 2.0 * pupil_r, age: 30.0 });
     Ok(OpticsReport {
         axial_mm: axial,
         accommodation,
@@ -218,7 +210,7 @@ fn optics_report(db: &Db<'_>, key: String) -> ajika::Result<OpticsReport> {
         retinal_rms_spot_um: trace.retinal_rms_spot_mm * 1000.0,
         refraction_d: ev.refraction_d,
         classification: ev.classification.label().to_string(),
-        blur_um: ev.blur_circle_mm * 1000.0,
+        blur_um: ev.blur_disc_mm * 1000.0,
         snellen: ev.acuity.snellen.clone(),
         log_mar: ev.acuity.log_mar,
         ray_count: trace.rays.len() as u32,
@@ -415,7 +407,7 @@ fn main() {
             println!("OCULUM · Ajika incremental cache (native dev tool)\n");
             println!("Usage: cargo run -p oculum-ajika -- [--memory] <command>\n");
             println!("  frame <scenario> [t] [aura|tia] [OD|OS]   scenario frame, metrics & caption");
-            println!("  optics <axial_mm> <accommodation> <light> optics trace + reduced-eye readout");
+            println!("  optics <axial_mm> <accommodation> <light> optics trace and readout");
             println!("  suite                                     all scenarios at default clocks");
             println!("  bench                                     40 clock edits + cached revisit");
             println!("\nPersistent cache: .ajika-cache/oculum-ajika (redb). Run repeatedly to see executed=0.");

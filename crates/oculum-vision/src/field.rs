@@ -1,6 +1,6 @@
 //! Deterministic visual-field geometry, evaluation, sampling and metrics.
 
-use crate::math::{DEG2RAD, RAD2DEG, clamp, hash1, smoothstep, sparkle, wrap_deg};
+use crate::math::{DEG2RAD, clamp, shimmer, smoothstep, wrap_deg};
 use crate::types::*;
 
 /* -------------------------------------------------------------------------- */
@@ -53,11 +53,7 @@ pub const BLIND_SPOT_RX: f64 = 2.7;
 pub const BLIND_SPOT_RY: f64 = 3.7;
 pub const BLIND_SPOT_FEATHER: f64 = 0.6;
 
-struct EllipseDistance {
-    distance: f64,
-    q: f64,
-}
-
+/// Signed distance to an ellipse, negative inside (exact for a circle).
 fn ellipse_boundary_distance(
     x: f64,
     y: f64,
@@ -66,7 +62,7 @@ fn ellipse_boundary_distance(
     rx: f64,
     ry: f64,
     rotation_deg: f64,
-) -> EllipseDistance {
+) -> f64 {
     let dx = x - cx;
     let dy = y - cy;
     let th = -(rotation_deg * std::f64::consts::PI) / 180.0;
@@ -74,16 +70,12 @@ fn ellipse_boundary_distance(
     let u = dx * c - dy * s;
     let v = dx * s + dy * c;
     let q = (u / rx).hypot(v / ry);
-    let mean_r = (rx * ry).sqrt();
-    EllipseDistance {
-        distance: (q - 1.0) * mean_r,
-        q,
-    }
+    (q - 1.0) * (rx * ry).sqrt()
 }
 
 pub fn blind_spot_attenuation(eye: MonocularEye, x: f64, y: f64) -> f64 {
     let centre = blind_spot_for(eye);
-    let e = ellipse_boundary_distance(
+    let distance = ellipse_boundary_distance(
         x,
         y,
         centre.x,
@@ -92,22 +84,24 @@ pub fn blind_spot_attenuation(eye: MonocularEye, x: f64, y: f64) -> f64 {
         BLIND_SPOT_RY,
         0.0,
     );
-    let shape = 1.0 - smoothstep(clamp(e.distance / BLIND_SPOT_FEATHER, 0.0, 1.0));
-    shape
+    1.0 - smoothstep(distance / BLIND_SPOT_FEATHER)
 }
 
 /* -------------------------------------------------------------------------- */
 /* Static primitives                                                          */
 /* -------------------------------------------------------------------------- */
 
-fn appear_factor(sc: &Scotoma, year: f64) -> f64 {
+/// Time a lesion takes to reach its full depth on the year timeline (a display ramp, not data).
+pub const APPEAR_YEARS: f64 = 0.1;
+
+pub(crate) fn appear_factor(sc: &Scotoma, year: f64) -> f64 {
     match sc.appear_year {
         None => 1.0,
-        Some(ay) => smoothstep(clamp((year - ay) / 0.1, 0.0, 1.0)),
+        Some(ay) => smoothstep(clamp((year - ay) / APPEAR_YEARS, 0.0, 1.0)),
     }
 }
 
-fn growth_factor(sc: &Scotoma, year: f64) -> f64 {
+pub(crate) fn growth_factor(sc: &Scotoma, year: f64) -> f64 {
     match (sc.grow_year, sc.grow_to) {
         (Some(gy), Some(gt)) => 1.0 + (gt - 1.0) * clamp((year - gy) / 1.0, 0.0, 1.0),
         _ => 1.0,
@@ -119,7 +113,7 @@ struct DefectEval {
     glow: f64,
 }
 
-fn evaluate_scotoma(sc: &Scotoma, x: f64, y: f64, year: f64, t_sec: f64) -> DefectEval {
+fn evaluate_scotoma(sc: &Scotoma, x: f64, y: f64, year: f64, shimmer_sec: f64) -> DefectEval {
     let appear = appear_factor(sc, year);
     if appear <= 0.0 {
         return DefectEval {
@@ -136,7 +130,7 @@ fn evaluate_scotoma(sc: &Scotoma, x: f64, y: f64, year: f64, t_sec: f64) -> Defe
             glow: 0.0,
         };
     }
-    let e = ellipse_boundary_distance(
+    let distance = ellipse_boundary_distance(
         x,
         y,
         sc.center.x,
@@ -146,15 +140,15 @@ fn evaluate_scotoma(sc: &Scotoma, x: f64, y: f64, year: f64, t_sec: f64) -> Defe
         sc.rotation_deg,
     );
     let feather = sc.feather.max(1e-4);
-    let shape = 1.0 - smoothstep(clamp(e.distance / feather, 0.0, 1.0));
+    let shape = 1.0 - smoothstep(distance / feather);
     let attenuation = clamp(sc.depth * shape * appear, 0.0, 1.0);
     let mut glow = 0.0;
-    if let Some(shimmer) = sc.shimmer.filter(|&s| s > 0.0) {
+    if let Some(strength) = sc.shimmer.filter(|&s| s > 0.0) {
         let width = sc.shimmer_width_deg.unwrap_or((0.7_f64).max(feather * 2.0));
-        let t = e.distance / width;
+        let t = distance / width;
         let rim = (-(t * t)).exp();
         let angle = (y - sc.center.y).atan2(x - sc.center.x);
-        glow = shimmer * rim * appear * (0.55 + 0.45 * sparkle(angle + e.q, t_sec * 0.8));
+        glow = strength * rim * appear * (0.55 + 0.45 * shimmer(angle, shimmer_sec));
     }
     DefectEval { attenuation, glow }
 }
@@ -163,14 +157,12 @@ fn evaluate_sector(sec: &SectorDefect, x: f64, y: f64) -> DefectEval {
     let dx = x - sec.apex.x;
     let dy = y - sec.apex.y;
     let dist = dx.hypot(dy);
-    let angle = wrap_deg(dy.atan2(dx) * 180.0 / std::f64::consts::PI);
-    let start = wrap_deg(sec.start_deg);
-    let span_raw = wrap_deg(sec.end_deg - sec.start_deg);
-    let span = if span_raw == 0.0 { 360.0 } else { span_raw };
-    let delta = wrap_deg(angle - start);
-    let inside_angle = delta <= span;
+    let span = sec.span_deg();
+    let delta = wrap_deg(dy.atan2(dx).to_degrees() - sec.start_deg);
     let radial_margin = sec.radius - dist;
-    let angular_margin = if inside_angle {
+    let angular_margin = if span >= 360.0 {
+        f64::INFINITY
+    } else if delta <= span {
         delta.min(span - delta) * DEG2RAD * dist.max(0.5)
     } else {
         -1.0
@@ -218,19 +210,23 @@ fn evaluate_ring(ring: &RingDefect, x: f64, y: f64) -> DefectEval {
 /* Dynamic phenomena: vasospasm, aura / TIA                                   */
 /* -------------------------------------------------------------------------- */
 
-fn vasospasm_at(v: &VasospasmDynamics, x: f64, y: f64, t_sec: f64) -> DefectEval {
-    let duration = v.duration_sec.max(1.0);
-    let t = clamp(t_sec, 0.0, duration);
-    let onset_end = 0.08 * duration;
-    let peak_end = 0.55 * duration;
-    let end = 0.86 * duration;
-    let onset = smoothstep(clamp(t / onset_end, 0.0, 1.0));
-    let decay = 1.0 - smoothstep(clamp(
-        (t - peak_end) / (end - peak_end).max(1e-3),
-        0.0,
-        1.0,
-    ));
-    let env = onset * decay;
+/// Strength of an attack, 0..1: onset over 8% of its duration, recovery between 55% and 86%.
+pub fn vasospasm_envelope(t_sec: f64, duration_sec: f64) -> f64 {
+    let t = clamp(t_sec / duration_sec.max(1.0), 0.0, 1.0);
+    smoothstep(t / 0.08) * (1.0 - smoothstep((t - 0.55) / 0.31))
+}
+
+/// Growth of the permanent dot an attack leaves behind, 0..1.
+pub fn vasospasm_residual(t_sec: f64, duration_sec: f64) -> f64 {
+    smoothstep((t_sec / duration_sec.max(1.0) - 0.86) / 0.14)
+}
+
+/// Depth of the scotoma at the height of an attack.
+pub(crate) const VASOSPASM_DEPTH: f64 = 0.94;
+
+fn vasospasm_at(v: &VasospasmDynamics, x: f64, y: f64, t_sec: f64, shimmer_sec: f64) -> DefectEval {
+    let t = clamp(t_sec, 0.0, v.duration_sec.max(1.0));
+    let env = vasospasm_envelope(t, v.duration_sec);
 
     let dx = x - v.center.x;
     let dy = y - v.center.y;
@@ -239,13 +235,13 @@ fn vasospasm_at(v: &VasospasmDynamics, x: f64, y: f64, t_sec: f64) -> DefectEval
     let signed = (q - 1.0) * mean_r;
     let feather = 1.0;
     let shape = 1.0 - smoothstep(clamp(signed / feather, 0.0, 1.0));
-    let attenuation = clamp(0.94 * env * shape, 0.0, 1.0);
+    let attenuation = clamp(VASOSPASM_DEPTH * env * shape, 0.0, 1.0);
 
     let theta = dy.atan2(dx);
     let rim_width = 1.35;
     let rim_t = signed / rim_width;
     let rim = (-(rim_t * rim_t)).exp();
-    let rim_noise = 0.55 + 0.45 * sparkle(theta * 3.1, t_sec * 0.5);
+    let rim_noise = 0.55 + 0.45 * shimmer(theta, shimmer_sec);
     let shimmer_glow = v.shimmer * env * rim * rim_noise;
 
     // "Camera flash": a bright burst at onset, slightly larger than the scotoma.
@@ -260,7 +256,7 @@ fn vasospasm_at(v: &VasospasmDynamics, x: f64, y: f64, t_sec: f64) -> DefectEval
     if v.leaves_permanent {
         let rr = v.residual_radius_deg.unwrap_or(0.75);
         let rd = v.residual_depth.unwrap_or(0.88);
-        let res_env = smoothstep(clamp((t - end) / (duration - end).max(1e-3), 0.0, 1.0));
+        let res_env = vasospasm_residual(t, v.duration_sec);
         let qr = (dx / rr).hypot(dy / rr);
         let rshape = 1.0 - smoothstep(clamp((qr - 1.0) * rr / 0.5, 0.0, 1.0));
         residual = rd * res_env * rshape;
@@ -271,51 +267,65 @@ fn vasospasm_at(v: &VasospasmDynamics, x: f64, y: f64, t_sec: f64) -> DefectEval
     }
 }
 
-/// Eccentricity constant E2 (deg) of the V1 cortical-magnification model M(E) = K / (E + E2).
+/// Cortical magnification of human V1, M(E) = 17.3 mm / (E + 0.75°): Horton & Hoyt 1991,
+/// doi:10.1001/archopht.1991.01080060080030, as used in doi:10.7554/eLife.67685.
 pub const CORTICAL_MAGNIFICATION_E2_DEG: f64 = 0.75;
-/// Scaling constant K (mm) of the V1 cortical-magnification model M(E) = K / (E + E2).
 pub const CORTICAL_MAGNIFICATION_K_MM: f64 = 17.3;
-/// Minutes after the front passes before a cortical location recovers (trailing scotoma edge).
+/// Speed of the aura's front across the cortex, mm/min. Hadjikhani et al. 2001 measured 3.5 ± 1.1 in
+/// human visual cortex (doi:10.1073/pnas.071582498).
+pub const AURA_SPEED_MM_PER_MIN: f64 = 3.0;
+/// Time a place in the cortex stays depressed after the front. The same study reports a scotoma of
+/// "a few minutes" and 22–27 min for front and scotoma together to cross the field; 8 min gives 26.
 pub const AURA_RECOVERY_LAG_MIN: f64 = 8.0;
+/// Cortical distance over which function is lost behind the front, and over which it returns.
+pub const AURA_RISE_MM: f64 = 3.0;
+pub const AURA_RECOVER_MM: f64 = 6.0;
+/// Half-width of the scintillating band on the cortex.
+pub const AURA_BAND_MM: f64 = 3.0;
 
-/// Unclamped field eccentricity (deg) of a spreading-depolarisation front that started at
-/// `start_radius_deg` and has travelled across V1 at a constant cortical speed for `t_min`.
-fn aura_front_raw_deg(a: &AuraDynamics, t_min: f64) -> f64 {
+/// Distance on V1 from the foveal representation to eccentricity `e_deg` (the integral of M).
+pub fn cortical_mm(e_deg: f64) -> f64 {
     let e2 = CORTICAL_MAGNIFICATION_E2_DEG;
-    let k = a.cortical_speed_mm_per_min.max(0.0) / CORTICAL_MAGNIFICATION_K_MM;
-    (a.start_radius_deg.max(0.0) + e2) * (k * t_min.max(0.0)).exp() - e2
+    CORTICAL_MAGNIFICATION_K_MM * ((e_deg.max(0.0) + e2) / e2).ln()
 }
 
-/// Field eccentricity (deg) of the advancing scintillating border at `t_min` minutes.
-///
-/// Cortical distance from the foveal representation is d(E) = K·ln(E + E2) (cortical
-/// magnification M(E) = K / (E + E2), K ≈ 17.3 mm, E2 ≈ 0.75°), so a constant cortical speed v
-/// gives E(t) = (E0 + E2)·e^{k t} − E2 with k = v / K. With v ≈ 3 mm/min the front starts slowly
-/// near fixation (~0.65°/min at 3°) and accelerates/enlarges toward the periphery, reaching the
-/// edge of the field after roughly 18 minutes. Capped at `max_radius_deg`.
+/// Eccentricity represented at a distance on V1 (inverse of [`cortical_mm`]).
+pub fn cortical_eccentricity_deg(mm: f64) -> f64 {
+    let e2 = CORTICAL_MAGNIFICATION_E2_DEG;
+    e2 * ((mm / CORTICAL_MAGNIFICATION_K_MM).exp() - 1.0)
+}
+
+/// Position of the front on V1, mm from the foveal representation. It moves at constant speed.
+pub fn aura_front_mm(a: &AuraDynamics, t_min: f64) -> f64 {
+    cortical_mm(a.start_radius_deg) + a.cortical_speed_mm_per_min * t_min.max(0.0)
+}
+
+/// Eccentricity of the scintillating border. Constant speed on the cortex makes it start slowly near
+/// fixation and accelerate outwards: about 0.65°/min at 3°, and the edge of the field after 18 min.
 pub fn aura_border_radius_deg(a: &AuraDynamics, t_min: f64) -> f64 {
-    aura_front_raw_deg(a, t_min).min(a.max_radius_deg)
+    cortical_eccentricity_deg(aura_front_mm(a, t_min)).min(a.max_radius_deg)
 }
 
-/// Field eccentricity (deg) of the trailing (recovering) edge of the negative scotoma, i.e. where
-/// the front was `AURA_RECOVERY_LAG_MIN` minutes earlier; `None` before any location has
-/// recovered.
-pub fn aura_trailing_radius_deg(a: &AuraDynamics, t_min: f64) -> Option<f64> {
-    (t_min > AURA_RECOVERY_LAG_MIN).then(|| aura_front_raw_deg(a, t_min - AURA_RECOVERY_LAG_MIN))
+/// Loss of function, 0..1, at `d_mm` on V1 when the front is at `front_mm`. The model lets the wave
+/// run outwards only: cortex on the foveal side of its starting point stays normal.
+pub fn aura_depression(a: &AuraDynamics, d_mm: f64, front_mm: f64) -> f64 {
+    let lag_mm = AURA_RECOVERY_LAG_MIN * a.cortical_speed_mm_per_min;
+    let reached = smoothstep((front_mm - d_mm) / AURA_RISE_MM);
+    let recovered = smoothstep((front_mm - lag_mm - d_mm) / AURA_RECOVER_MM);
+    aura_start_gate(a, d_mm) * reached * (1.0 - recovered)
 }
 
-/// 0..1 visibility of the scintillating front: fades in over ~2.5 min, fades out as the front
-/// leaves the edge of the field, and is cut by the `duration_min` safety limit.
+fn aura_start_gate(a: &AuraDynamics, d_mm: f64) -> f64 {
+    smoothstep((d_mm - cortical_mm(a.start_radius_deg)) / 2.0)
+}
+
+/// Visibility of the scintillating front, 0..1: it fades in over 2.5 min and out as it leaves the field.
 pub fn aura_front_visibility(a: &AuraDynamics, t_min: f64) -> f64 {
-    let duration_min = a.duration_min.unwrap_or(40.0);
-    let t = clamp(t_min, 0.0, duration_min);
-    let resolve = 1.0 - smoothstep(clamp((t - (duration_min - 8.0)) / 8.0, 0.0, 1.0));
-    let max_r = a.max_radius_deg.max(1.0);
-    let exit = 1.0 - smoothstep(clamp((aura_front_raw_deg(a, t) - max_r) / (0.25 * max_r), 0.0, 1.0));
-    smoothstep(clamp(t / 2.5, 0.0, 1.0)) * exit * resolve
+    let beyond = aura_front_mm(a, t_min) - cortical_mm(a.max_radius_deg);
+    smoothstep(t_min / 2.5) * (1.0 - smoothstep(beyond / (2.0 * AURA_BAND_MM)))
 }
 
-fn aura_at(a: &AuraDynamics, x: f64, y: f64, t_sec: f64) -> DefectEval {
+fn aura_at(a: &AuraDynamics, x: f64, y: f64, t_sec: f64, shimmer_sec: f64) -> DefectEval {
     let sign = match a.side {
         Side::Right => 1.0,
         Side::Left => -1.0,
@@ -335,46 +345,37 @@ fn aura_at(a: &AuraDynamics, x: f64, y: f64, t_sec: f64) -> DefectEval {
         };
     }
 
-    let duration_min = a.duration_min.unwrap_or(40.0);
-    let t_min = clamp(t_sec / 60.0, 0.0, duration_min);
     if side_coord <= 0.0 {
-        return DefectEval {
-            attenuation: 0.0,
-            glow: 0.0,
-        };
+        return DefectEval { attenuation: 0.0, glow: 0.0 };
     }
-
-    // Resolve by duration_min (default 40 min) as a safety limit.
-    let resolve = 1.0 - smoothstep(clamp((t_min - (duration_min - 8.0)) / 8.0, 0.0, 1.0));
-    let r_base = aura_border_radius_deg(a, t_min);
+    let t_min = (t_sec / 60.0).max(0.0);
+    let front = aura_front_mm(a, t_min);
     let theta = y.atan2(x);
-    let zig = 0.045 * (theta * 9.0 + t_min * 0.35).sin()
-        + 0.022 * (theta * 21.0 - t_min * 0.8).sin();
-    let r_border = (r_base * (1.0 + zig)).max(0.5);
-    let d = x.hypot(y);
-
-    // Negative scotoma behind the advancing border; cortex recovers `AURA_RECOVERY_LAG_MIN`
-    // minutes after the front has passed, so vision returns from fixation outward.
-    let core_env = smoothstep(clamp(t_min / 3.0, 0.0, 1.0)) * resolve;
-    let behind_front = r_border - d;
-    let inside = match aura_trailing_radius_deg(a, t_min) {
-        Some(r_trail) => behind_front.min(d - r_trail),
-        None => behind_front,
-    };
-    let core_shape = smoothstep(clamp(inside / 1.5, 0.0, 1.0));
-    let attenuation = clamp(0.93 * core_env * core_shape, 0.0, 1.0);
-
-    // Positive scintillating (zig-zag) border.
-    let env = aura_front_visibility(a, t_min);
-    // The border also widens as it moves peripherally (inverse cortical magnification; damped
-    // with a square root so the band stays legible).
-    let e2 = CORTICAL_MAGNIFICATION_E2_DEG;
-    let widen = ((r_base + e2) / (a.start_radius_deg.max(0.5) + e2)).max(1.0).sqrt();
-    let width = a.border_width_deg.max(0.5) * widen;
-    let band = (-((d - r_border) / width).powi(2) * 2.2).exp();
-    let ziggle = 0.58 + 0.42 * (0.5 + 0.5 * (theta * 22.0 + t_min * 5.5).sin());
-    let glow = 1.35 * env * band * ziggle;
+    // The fortification zig-zag stands on the front; its shape does not move along it.
+    let zigzag = 0.8 * (theta * 9.0).sin() + 0.4 * (theta * 21.0).sin();
+    let d = cortical_mm(x.hypot(y));
+    let attenuation = 0.93 * aura_depression(a, d + zigzag, front);
+    let band = (-((d + zigzag - front) / AURA_BAND_MM).powi(2)).exp();
+    let strokes = 0.79 + 0.21 * (theta * 22.0).sin();
+    let glow = 1.35
+        * aura_front_visibility(a, t_min)
+        * aura_start_gate(a, d + 1.0)
+        * band
+        * strokes
+        * (0.7 + 0.3 * shimmer(theta, shimmer_sec));
     DefectEval { attenuation, glow }
+}
+
+/// Loss of transmission by drifting floaters: a few soft dots that sink and sway slowly.
+fn floaters_at(amount: f64, x: f64, y: f64, seconds: f64) -> f64 {
+    let dots = (0..9).map(|i| {
+        let k = f64::from(i);
+        let (cx, cy) = (27.0 * (k * 2.4).cos() * (0.25 + k / 10.0), 24.0 * (k * 2.4).sin() * (0.25 + k / 10.0));
+        let (sway, sink) = (4.0 * (0.21 * seconds + k).sin(), 3.0 * (0.13 * seconds + 1.7 * k).sin());
+        let r = (x - cx - sway).hypot(y - cy - sink) / (1.0 + 0.12 * k);
+        (-r * r).exp()
+    });
+    0.35 * clamp(amount, 0.0, 1.0) * dots.fold(0.0, f64::max)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -388,7 +389,7 @@ pub fn evaluate_field(model: &FieldModel, x: f64, y: f64, t_sec: f64) -> FieldSa
     let mut glow = 0.0;
 
     for sc in &model.scotomas {
-        let r = evaluate_scotoma(sc, x, y, year, t_sec);
+        let r = evaluate_scotoma(sc, x, y, year, model.shimmer_sec);
         remaining *= 1.0 - r.attenuation;
         glow += r.glow;
     }
@@ -411,12 +412,12 @@ pub fn evaluate_field(model: &FieldModel, x: f64, y: f64, t_sec: f64) -> FieldSa
         remaining *= 1.0 - blind_spot_attenuation(model.eye, x, y);
     }
     if let Some(v) = &model.vasospasm {
-        let r = vasospasm_at(v, x, y, t_sec);
+        let r = vasospasm_at(v, x, y, t_sec, model.shimmer_sec);
         remaining *= 1.0 - r.attenuation;
         glow += r.glow;
     }
     if let Some(a) = &model.aura {
-        let r = aura_at(a, x, y, t_sec);
+        let r = aura_at(a, x, y, t_sec, model.shimmer_sec);
         remaining *= 1.0 - r.attenuation;
         glow += r.glow;
     }
@@ -424,12 +425,8 @@ pub fn evaluate_field(model: &FieldModel, x: f64, y: f64, t_sec: f64) -> FieldSa
         remaining *= 1.0 - clamp(model.haze, 0.0, 1.0) * 0.55;
     }
     let mut transmission = clamp(remaining, 0.0, 1.0);
-    // Floaters: deterministic speckle veil.
     if model.floaters > 0.0 {
-        let h = hash1((x * 1.7).floor() * 13.1 + (y * 1.7).floor() * 7.7);
-        if h > 0.985 {
-            transmission *= 1.0 - 0.35 * clamp(model.floaters, 0.0, 1.0);
-        }
+        transmission *= 1.0 - floaters_at(model.floaters, x, y, model.shimmer_sec);
     }
     FieldSample {
         transmission,
@@ -451,7 +448,9 @@ pub fn evaluate_binocular(od: &FieldModel, os: &FieldModel, x: f64, y: f64, t_se
         (false, true) => b.transmission,
         (false, false) => a.transmission.max(b.transmission),
     };
-    let glow = (if a.in_field { a.glow } else { 0.0 }) + (if b.in_field { b.glow } else { 0.0 });
+    // An aura is one event in the cortex: closing an eye does not halve it. Light seen by one eye
+    // is not dimmed by the other either, so the brighter view stands for both.
+    let glow = (if a.in_field { a.glow } else { 0.0 }).max(if b.in_field { b.glow } else { 0.0 });
     FieldSample {
         transmission,
         glow: clamp(glow, 0.0, 3.0),
@@ -561,155 +560,129 @@ fn count_active_lesions(model: &FieldModel) -> usize {
     scotomas + model.sectors.len() + model.hemifields.len() + model.rings.len()
 }
 
-pub const METRIC_N: usize = 121;
+/// Integration step of the metrics: fine inside 30°, coarse outside.
+const CENTRAL_STEP_DEG: f64 = 0.5;
+const PERIPHERAL_STEP_DEG: f64 = 1.5;
+const CENTRAL_DEG: f64 = 30.0;
 
-pub fn field_metrics(model: &FieldModel, t_sec: f64) -> FieldMetrics {
-    let x_max = 100.0;
-    let y_max = 90.0;
-    let x_blind = match model.eye {
-        MonocularEye::OD => 15.0,
-        MonocularEye::OS => -15.0,
-    };
-    let y_blind = -1.5;
-    let n = METRIC_N as f64;
-    let cell_area = ((2.0 * x_max) / n) * ((2.0 * y_max) / n);
-    let (mut full_weighted, mut full_loss) = (0.0, 0.0);
-    let (mut central_weighted, mut central_loss) = (0.0, 0.0);
-    let (mut affected, mut glow_sum, mut glow_peak, mut glow_samples) = (0.0, 0.0, 0.0_f64, 0_usize);
-
-    for iy in 0..METRIC_N {
-        let y = -y_max + ((iy as f64 + 0.5) / n) * 2.0 * y_max;
-        for ix in 0..METRIC_N {
-            let x = -x_max + ((ix as f64 + 0.5) / n) * 2.0 * x_max;
-            if !inside_normal_field(model.eye, x, y) {
-                continue;
-            }
-            // Exclude the physiological blind spot from both numerator and denominator.
-            let qb = ((x - x_blind) / (BLIND_SPOT_RX + 0.6)).hypot((y - y_blind) / (BLIND_SPOT_RY + 0.6));
-            if model.include_blind_spot && qb < 1.0 {
-                continue;
-            }
-            let s = evaluate_field(model, x, y, t_sec);
-            let loss = 1.0 - s.transmission;
-            full_weighted += cell_area;
-            full_loss += loss * cell_area;
-            if loss > 0.5 {
-                affected += cell_area;
-            }
-            if x.hypot(y) <= 30.0 {
-                central_weighted += cell_area;
-                central_loss += loss * cell_area;
-            }
-            if s.glow > 0.02 {
-                glow_sum += s.glow;
-                if s.glow > glow_peak {
-                    glow_peak = s.glow;
-                }
-                glow_samples += 1;
+/// Visits a polar grid of the whole field with the solid angle of each cell. The unit is the square
+/// degree at fixation; a flat map would overweight the periphery by E / sin E.
+fn for_each_cell(refine: f64, mut visit: impl FnMut(f64, f64, f64, bool)) {
+    let mut rings = |from: f64, to: f64, step: f64, central: bool| {
+        let n = ((to - from) / step * refine).round();
+        let width = (to - from) / n;
+        for i in 0..n as u32 {
+            let e = from + (f64::from(i) + 0.5) * width;
+            let sectors = (std::f64::consts::TAU * e / width).ceil().max(8.0);
+            let area = (e * DEG2RAD).sin() / DEG2RAD * width * std::f64::consts::TAU / sectors;
+            for j in 0..sectors as u32 {
+                let (sin, cos) = ((f64::from(j) + 0.5) / sectors * std::f64::consts::TAU).sin_cos();
+                visit(e * cos, e * sin, area, central);
             }
         }
-    }
+    };
+    rings(0.0, CENTRAL_DEG, CENTRAL_STEP_DEG, true);
+    rings(CENTRAL_DEG, FIELD_BOUNDS.0, PERIPHERAL_STEP_DEG, false);
+}
+
+fn in_blind_spot_margin(eye: MonocularEye, x: f64, y: f64) -> bool {
+    let c = blind_spot_for(eye);
+    ((x - c.x) / (BLIND_SPOT_RX + 0.6)).hypot((y - c.y) / (BLIND_SPOT_RY + 0.6)) < 1.0
+}
+
+/// Weighted means over the cells where `sample` returns a value.
+fn measure(refine: f64, lesion_count: usize, sample: impl Fn(f64, f64) -> Option<FieldSample>) -> FieldMetrics {
+    let [mut area, mut loss, mut central, mut central_loss, mut affected] = [0.0; 5];
+    let (mut glow, mut glow_area, mut peak_glow) = (0.0, 0.0, 0.0_f64);
+    for_each_cell(refine, |x, y, cell, is_central| {
+        let Some(s) = sample(x, y) else { return };
+        let lost = 1.0 - s.transmission;
+        area += cell;
+        loss += lost * cell;
+        if is_central {
+            central += cell;
+            central_loss += lost * cell;
+        }
+        if lost > 0.5 {
+            affected += cell;
+        }
+        if s.glow > 0.02 {
+            glow += s.glow * cell;
+            glow_area += cell;
+            peak_glow = peak_glow.max(s.glow);
+        }
+    });
+    let mean = |sum: f64, over: f64| if over > 0.0 { sum / over } else { 0.0 };
     FieldMetrics {
-        central30_loss_pct: if central_weighted > 0.0 { 100.0 * central_loss / central_weighted } else { 0.0 },
-        full_field_loss_pct: if full_weighted > 0.0 { 100.0 * full_loss / full_weighted } else { 0.0 },
-        lesion_count: count_active_lesions(model),
+        central30_loss_pct: 100.0 * mean(central_loss, central),
+        full_field_loss_pct: 100.0 * mean(loss, area),
+        lesion_count,
         affected_area_deg2: affected,
-        mean_glow: if glow_samples > 0 { glow_sum / glow_samples as f64 } else { 0.0 },
-        peak_glow: glow_peak,
+        mean_glow: mean(glow, glow_area),
+        peak_glow,
     }
 }
 
-pub fn binocular_metrics(od: &FieldModel, os: &FieldModel, t_sec: f64) -> FieldMetrics {
-    let x_max = 100.0;
-    let y_max = 90.0;
-    let n = METRIC_N as f64;
-    let cell_area = ((2.0 * x_max) / n) * ((2.0 * y_max) / n);
-    let (mut full_weighted, mut full_loss) = (0.0, 0.0);
-    let (mut central_weighted, mut central_loss) = (0.0, 0.0);
-    let (mut affected, mut glow_sum, mut glow_peak, mut glow_samples) = (0.0, 0.0, 0.0_f64, 0_usize);
+/// The model as the metrics see it: shimmer held still and floaters, which are no field loss, removed.
+fn steady(model: &FieldModel) -> FieldModel {
+    FieldModel { shimmer_sec: 0.0, floaters: 0.0, ..model.clone() }
+}
 
-    for iy in 0..METRIC_N {
-        let y = -y_max + ((iy as f64 + 0.5) / n) * 2.0 * y_max;
-        for ix in 0..METRIC_N {
-            let x = -x_max + ((ix as f64 + 0.5) / n) * 2.0 * x_max;
-            let in_od = inside_normal_field(MonocularEye::OD, x, y);
-            let in_os = inside_normal_field(MonocularEye::OS, x, y);
-            if !in_od && !in_os {
-                continue;
-            }
-            // Exclude the two monocular blind spots where they are the only excluded region.
-            let q_od = ((x - 15.0) / (BLIND_SPOT_RX + 0.6)).hypot((y + 1.5) / (BLIND_SPOT_RY + 0.6));
-            let q_os = ((x + 15.0) / (BLIND_SPOT_RX + 0.6)).hypot((y + 1.5) / (BLIND_SPOT_RY + 0.6));
-            if in_od && !in_os && q_od < 1.0 {
-                continue;
-            }
-            if in_os && !in_od && q_os < 1.0 {
-                continue;
-            }
-            let s = evaluate_binocular(od, os, x, y, t_sec);
-            let loss = 1.0 - s.transmission;
-            full_weighted += cell_area;
-            full_loss += loss * cell_area;
-            if loss > 0.5 {
-                affected += cell_area;
-            }
-            if x.hypot(y) <= 30.0 {
-                central_weighted += cell_area;
-                central_loss += loss * cell_area;
-            }
-            if s.glow > 0.02 {
-                glow_sum += s.glow;
-                if s.glow > glow_peak {
-                    glow_peak = s.glow;
-                }
-                glow_samples += 1;
-            }
-        }
-    }
-    FieldMetrics {
-        central30_loss_pct: if central_weighted > 0.0 { 100.0 * central_loss / central_weighted } else { 0.0 },
-        full_field_loss_pct: if full_weighted > 0.0 { 100.0 * full_loss / full_weighted } else { 0.0 },
-        lesion_count: count_active_lesions(od) + count_active_lesions(os),
-        affected_area_deg2: affected,
-        mean_glow: if glow_samples > 0 { glow_sum / glow_samples as f64 } else { 0.0 },
-        peak_glow: glow_peak,
-    }
+pub fn field_metrics(model: &FieldModel, t_sec: f64) -> FieldMetrics {
+    field_metrics_at(model, t_sec, 1.0)
+}
+
+/// [`field_metrics`] on a grid `refine` times finer, to check convergence.
+pub fn field_metrics_at(model: &FieldModel, t_sec: f64, refine: f64) -> FieldMetrics {
+    let model = steady(model);
+    measure(refine, count_active_lesions(&model), |x, y| {
+        // The physiological blind spot counts neither as seen nor as lost.
+        let blind = model.include_blind_spot && in_blind_spot_margin(model.eye, x, y);
+        (!blind && inside_normal_field(model.eye, x, y)).then(|| evaluate_field(&model, x, y, t_sec))
+    })
+}
+
+pub fn binocular_metrics(od: &FieldModel, os: &FieldModel, t_sec: f64) -> FieldMetrics {
+    let (od, os) = (steady(od), steady(os));
+    measure(1.0, count_active_lesions(&od) + count_active_lesions(&os), |x, y| {
+        let [right, left] = [MonocularEye::OD, MonocularEye::OS].map(|eye| {
+            (inside_normal_field(eye, x, y), in_blind_spot_margin(eye, x, y))
+        });
+        // A blind spot matters only where the other eye does not see.
+        let seen = match (right, left) {
+            ((true, _), (true, _)) => true,
+            ((true, blind), (false, _)) | ((false, _), (true, blind)) => !blind,
+            _ => false,
+        };
+        seen.then(|| evaluate_binocular(&od, &os, x, y, t_sec))
+    })
 }
 
 /* -------------------------------------------------------------------------- */
 /* Retinal ↔ visual-field transforms                                          */
 /* -------------------------------------------------------------------------- */
 
-/// Fundus coordinates (mm; u temporal+, v superior+) → visual field degrees.
-/// The retinal image is inverted (superior retina → inferior field) and reversed
-/// (temporal retina → nasal field).
-pub fn retinal_to_field(u_mm: f64, v_mm: f64) -> Vec2 {
+/// Visual-field degrees → retina of `eye`, mm along the retina from the fovea: x temporal, y
+/// superior. The image is upside down and reversed left to right, so the temporal field falls on
+/// the nasal retina of either eye.
+pub fn field_to_fundus(eye: MonocularEye, x_deg: f64, y_deg: f64) -> Vec2 {
+    let temporal_field = match eye {
+        MonocularEye::OD => x_deg,
+        MonocularEye::OS => -x_deg,
+    };
+    Vec2::new(-temporal_field / RETINAL_FIELD_DEG_PER_MM, -y_deg / RETINAL_FIELD_DEG_PER_MM)
+}
+
+/// Inverse of [`field_to_fundus`].
+pub fn fundus_to_field(eye: MonocularEye, temporal_mm: f64, superior_mm: f64) -> Vec2 {
+    let temporal_field = -temporal_mm * RETINAL_FIELD_DEG_PER_MM;
     Vec2::new(
-        -u_mm * RETINAL_FIELD_DEG_PER_MM,
-        -v_mm * RETINAL_FIELD_DEG_PER_MM,
+        match eye {
+            MonocularEye::OD => temporal_field,
+            MonocularEye::OS => -temporal_field,
+        },
+        -superior_mm * RETINAL_FIELD_DEG_PER_MM,
     )
-}
-
-pub fn field_to_retinal(x_deg: f64, y_deg: f64) -> Vec2 {
-    Vec2::new(
-        -x_deg / RETINAL_FIELD_DEG_PER_MM,
-        -y_deg / RETINAL_FIELD_DEG_PER_MM,
-    )
-}
-
-/// Convert field degrees along a meridian to retinal mm arc.
-pub fn field_to_retinal_arc_mm(x_deg: f64, y_deg: f64) -> f64 {
-    x_deg.hypot(y_deg) / RETINAL_FIELD_DEG_PER_MM
-}
-
-/// Convert degrees to radians (re-exported for UI geometry consumers).
-pub fn deg_to_rad(deg: f64) -> f64 {
-    deg * DEG2RAD
-}
-
-/// Convert radians to degrees.
-pub fn rad_to_deg(rad: f64) -> f64 {
-    rad * RAD2DEG
 }
 
 #[cfg(test)]
@@ -746,13 +719,19 @@ mod tests {
     }
 
     #[test]
-    fn retina_field_round_trip_and_inversion() {
-        let f = retinal_to_field(2.6087, 3.0);
-        assert!(f.x < 0.0);
-        assert!(f.y < 0.0);
-        let back = field_to_retinal(f.x, f.y);
-        assert!((back.x - 2.6087).abs() < 1e-6);
-        assert!((back.y - 3.0).abs() < 1e-6);
+    fn retina_and_field_are_inverted_and_mirrored_between_the_eyes() {
+        for eye in [MonocularEye::OD, MonocularEye::OS] {
+            // Temporal superior retina sees the nasal inferior field: left of centre for OD, right for OS.
+            let f = fundus_to_field(eye, 3.0, 2.0);
+            assert_eq!(f.x < 0.0, eye == MonocularEye::OD);
+            assert!(f.y < 0.0 && (f.x.abs() - 3.0 * 3.37).abs() < 0.01 && (f.y + 2.0 * 3.37).abs() < 0.01);
+            let back = field_to_fundus(eye, f.x, f.y);
+            assert!((back.x - 3.0).abs() < 1e-9 && (back.y - 2.0).abs() < 1e-9);
+            // The blind spot is the optic disc: nasal to the fovea and slightly above it.
+            let spot = blind_spot_for(eye);
+            let disc = field_to_fundus(eye, spot.x, spot.y);
+            assert!((disc.x + 4.45).abs() < 0.01 && (disc.y - 0.445).abs() < 0.01, "{disc:?}");
+        }
     }
 
     #[test]

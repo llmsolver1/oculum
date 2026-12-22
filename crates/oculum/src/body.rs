@@ -29,6 +29,7 @@ mod library;
 mod menu;
 mod micro;
 mod zoom;
+pub(crate) use zoom::calm;
 mod muscles;
 mod notes;
 mod offline;
@@ -211,7 +212,6 @@ pub struct Body {
     pub variant: u8,
     pub overview: bool,
     pub atlas_system: Option<usize>,
-    pub resp_phase: f32,
     pub anim_t: f64,
     pub motion_paused: bool,
     exposed_eye: bool,
@@ -318,7 +318,6 @@ impl Body {
             variant: 0,
             overview: true,
             atlas_system: None,
-            resp_phase: 0.32,
             anim_t: 0.0,
             motion_paused: false,
             exposed_eye: false,
@@ -723,15 +722,7 @@ impl Body {
         self.key = 0;
     }
     pub(crate) fn breath(&self) -> f32 {
-        let phase = self.resp_phase.rem_euclid(1.0);
-        let smooth = if phase <= 0.4 {
-            let x = (phase / 0.4).clamp(0.0, 1.0);
-            x * x * (3.0 - 2.0 * x)
-        } else {
-            let x = ((phase - 0.4) / 0.6).clamp(0.0, 1.0);
-            1.0 - x * x * (3.0 - 2.0 * x)
-        };
-        let lung = 500.0 * smooth;
+        let lung = oculum_physiology::Breath::RESTING.at(self.anim_t).inspired_ml as f32;
         1.28125 * lung / (450.0 + lung)
     }
     fn toggle(&mut self, i: usize) {
@@ -1538,7 +1529,6 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
         b.pending_tissue+=dt;
         if b.pending_tissue >= interval as f64/1000. {
             b.anim_t += b.pending_tissue;
-            b.resp_phase = (b.resp_phase + b.pending_tissue as f32 * 12.0 / 60.0).rem_euclid(1.0);
             b.pending_tissue=0.;
             // A frame already in flight will wake the UI when it lands; do not
             // rebuild the Rune tree for clock ticks the stage cannot show yet.

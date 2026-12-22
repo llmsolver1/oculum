@@ -694,7 +694,7 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
         .child(bullet("Differential — an interactive visual decision tree: three simple questions about one eye vs homonymous, timing and positive vs negative phenomena route to mechanistic areas (autoimmune, blood/vascular, viral, cancer-associated antibody, bacterial, genetic, cortical/mechanical) with examples, questions and discriminating tests.", ACCENT))
         .child(bullet("Flashes — an animated mechanism-level simulation of how the patient's flashes arise: retinal vasospasm, cortical spreading depression (aura comparator), vitreoretinal traction and occipital TIA/stroke; shows the anatomy, pathway and perceived visual field.", ACCENT))
         .child(bullet("Case — structured dossier with evidence-tiered hypotheses, red flags and open questions.", ACCENT))
-        .child(bullet("Optics — exact 2D Snell ray tracing through cornea and lens, reduced-eye refraction, acuity and blur preview.", ACCENT))
+        .child(bullet("Optics — ray tracing through the cornea and lens of a schematic eye, with refraction, estimated acuity and a blur preview.", ACCENT))
         .child(section("SHORTCUTS"))
         .child(shortcut("1 – 6", "switch mode (Atlas / Vision Lab / Differential / Flashes / Case / Optics)"))
         .child(shortcut("Scroll / pinch", "zoom in / out in the 3D Atlas (also − and +, 0 resets)"))
@@ -713,11 +713,11 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
         .child(para("Ray-traced mode is optional and deliberately heavy: the procedural eye shader switches to more steps, SDF soft shadows and extra glossy environment reflections. It is a heavier real-time mode, not a progressive accumulator; if it is slow on your GPU, turn it off any time with R or the top-bar toggle. It never turns itself on.", 10.6, PANEL_TEXT))
         .child(section("EVIDENCE & LIMITS"))
         .child(bullet("Not a medical device, not a diagnosis, not medical advice. The case is a patient narrative without raw imaging, fields, CSF or hospital records.", GOLD))
-        .child(bullet("Anatomy is procedural and population-average, not patient-specific. Visual-field defects and percentages are illustrative model output — the ~7.7% right-eye model loss is calibrated near the patient's subjective ~7% estimate.", GOLD))
+        .child(bullet("Anatomy is procedural and population-average, not patient-specific. Visual-field defects and percentages are illustrative model output — the ~8% right-eye model loss is calibrated near the patient's subjective ~7% estimate.", GOLD))
         .child(bullet("Retinal vasospasm, embolic / thrombophilic disease, VZV vasculopathy, Susac syndrome, outer retinopathy (AZOOR / MEWDS), post-infectious immune injury and mitochondrial disease are hypotheses with gaps, not conclusions — the monocular episodes' mechanism is undetermined until tested.", GOLD))
         .child(bullet("Seek emergency care for sudden vision loss, half-field loss, facial droop/weakness/speech trouble, vision loss with fever/severe headache/neck stiffness, known VZV meningitis with new eye symptoms, or new flashes/floaters/curtain.", RED))
         .child(section("TECHNOLOGY"))
-        .child(para("Rust workspace: oculum-core (anatomy + case data), oculum-optics (reduced eye + Snell tracer), oculum-vision (field engine, scenarios, metrics), oculum (Rune UI + WGSL shaders + CPU rasterizers), apps/web (thin wasm32 entry). Built with Rune's web-build.sh pipeline pinned to the same Rune revision opencode-rune uses. The domain crates are pure safe Rust and covered by tests; a native Ajika query crate caches scenario/field/optics derivations for fast iteration.", 10.6, PANEL_TEXT))
+        .child(para("Rust workspace: oculum-core (anatomy + case data), oculum-optics (schematic eye + Snell tracer), oculum-vision (field engine, scenarios, metrics), oculum (Rune UI + WGSL shaders + CPU rasterizers), apps/web (thin wasm32 entry). Built with Rune's web-build.sh pipeline pinned to the same Rune revision opencode-rune uses. The domain crates are pure safe Rust and covered by tests; a native Ajika query crate caches scenario/field/optics derivations for fast iteration.", 10.6, PANEL_TEXT))
         .child(para("Design language: flat CAD/simulation workspace (white docked strips, thin rules, engineering blue accent) over a dark technical viewport. Reference images used during review: docs/01-research/refs.", 10.0, MUTED));
     let card = col()
         .w(card_w)
@@ -972,17 +972,12 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     }
     changed |= vision::poll(s,t,tx);
     if s.mode == Mode::Optics && s.optics_dirty {
-        // Only refresh the pixel caches here; the trace stays cheap to compute in the view.
-        let trace = s.optics_trace();
-        let ev = s.optics_eval();
-        raster::render_optics_diagram(&s.caches.optics_diagram, &trace);
-        raster::render_blur_preview(&s.caches.optics_blur, &s.caches.optics_snellen, &ev);
-        s.optics_dirty = false;
+        s.refresh_optics_if_needed();
         changed = true;
     }
     if s.mode == Mode::Flashes {
         if s.flash_playing {
-            let next = s.flash_t + dt as f32 * 0.115;
+            let next = s.flash_t + dt as f32 / raster::FLASH_SECONDS as f32;
             s.flash_t = if next >= 1.0 { 0.0 } else { next };
             s.flash_dirty = true;
             tx.wake_after(Duration::from_millis(55));

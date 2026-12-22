@@ -1,9 +1,10 @@
-//! Scenario programs: turn a scenario id + time into two field models, overlay descriptors,
-//! captions and a formatted time label. All outputs are deterministic.
+//! Scenario programs: turn a scenario id + time into two field models, a caption and a formatted time
+//! label. All outputs are deterministic.
 
-use crate::baseline::make_baseline_model;
-use crate::field::{aura_border_radius_deg, aura_front_visibility, blind_spot_for};
+use crate::baseline::{BASELINE_YEAR_MAX, make_baseline_model};
+use crate::field::{AURA_SPEED_MM_PER_MIN, APPEAR_YEARS, aura_front_mm, aura_front_visibility, blind_spot_for, vasospasm_envelope, vasospasm_residual};
 use crate::math::{clamp, smoothstep};
+use crate::overlay::{CorticalMark, EyeOverlay, RetinalArtery, VesselMark, VesselState, retinal_marks};
 use crate::scenarios::{caption, scenario_by_id};
 use crate::types::*;
 
@@ -42,107 +43,6 @@ fn fmt_min_sec(seconds: f64) -> String {
 fn fmt_hours(seconds: f64) -> String {
     let total_min = (seconds / 60.0).max(0.0).round() as i64;
     format!("{:02}:{:02}", total_min / 60, total_min % 60)
-}
-
-pub fn vasospasm_envelope(t_sec: f64, duration_sec: f64) -> f64 {
-    let t = clamp(t_sec, 0.0, duration_sec);
-    let onset_end = 0.08 * duration_sec;
-    let peak_end = 0.55 * duration_sec;
-    let end = 0.86 * duration_sec;
-    let onset = smoothstep(clamp(t / onset_end, 0.0, 1.0));
-    let decay = 1.0 - smoothstep(clamp(
-        (t - peak_end) / (end - peak_end).max(1e-3),
-        0.0,
-        1.0,
-    ));
-    onset * decay
-}
-
-pub fn vasospasm_residual(t_sec: f64, duration_sec: f64) -> f64 {
-    let end = 0.86 * duration_sec;
-    smoothstep(clamp((t_sec - end) / (duration_sec - end).max(1e-3), 0.0, 1.0))
-}
-
-/* -------------------------------------------------------------------------- */
-/* Reusable field/overlay building blocks                                     */
-/* -------------------------------------------------------------------------- */
-
-struct PatSpec {
-    eye: MonocularEye,
-    x: f64,
-    y: f64,
-    rx_deg: f64,
-    ry_deg: f64,
-    color: &'static str,
-    intensity: f64,
-    pulse: bool,
-}
-
-fn pat(spec: PatSpec) -> OverlaySpec {
-    OverlaySpec::RetinalPat {
-        eye: spec.eye,
-        x: spec.x,
-        y: spec.y,
-        rx_deg: spec.rx_deg,
-        ry_deg: spec.ry_deg,
-        color: spec.color,
-        intensity: spec.intensity,
-        pulse: spec.pulse,
-    }
-}
-
-fn baseline_pats(eye: MonocularEye, year: f64, color: &'static str, intensity: f64) -> Vec<OverlaySpec> {
-    let base = make_baseline_model(eye, year);
-    base.scotomas
-        .iter()
-        .filter(|s| s.appear_year.is_none_or(|ay| ay <= year))
-        .map(|s| {
-            let color = if s.id.contains("2025") {
-                "#ff6b6b"
-            } else if s.id.contains("2026") {
-                "#67e8f9"
-            } else {
-                color
-            };
-            pat(PatSpec {
-                eye,
-                x: s.center.x,
-                y: s.center.y,
-                rx_deg: s.rx,
-                ry_deg: s.ry,
-                color,
-                intensity,
-                pulse: false,
-            })
-        })
-        .collect()
-}
-
-fn pats_from_scotomas(
-    eye: MonocularEye,
-    scotomas: &[Scotoma],
-    year: f64,
-    color: &'static str,
-    intensity: f64,
-    pulse: bool,
-) -> Vec<OverlaySpec> {
-    scotomas
-        .iter()
-        .filter(|s| s.appear_year.unwrap_or(2014.0) <= year)
-        .take(10)
-        .map(|s| {
-            pat(PatSpec {
-                eye,
-                x: s.center.x,
-                y: s.center.y,
-                rx_deg: s.rx,
-                ry_deg: s.ry,
-                color,
-                intensity,
-                pulse,
-            })
-        })
-        .collect()
 }
 
 /* -------------------------------------------------------------------------- */
@@ -190,83 +90,53 @@ const SUSAC_OS_SPOTS: [Scotoma; 2] = [
     Scotoma::simple("susac-os-2", -6.0, -10.0, 1.4, 1.1, 0.86, 0.6),
 ];
 
+const fn spot(
+    id: &'static str,
+    [x, y]: [f64; 2],
+    [rx, ry]: [f64; 2],
+    rotation_deg: f64,
+    depth: f64,
+    feather: f64,
+    kind: LesionKind,
+) -> Scotoma {
+    Scotoma { rotation_deg, kind: Some(kind), ..Scotoma::simple(id, x, y, rx, ry, depth, feather) }
+}
+
+/// Superotemporal artery of the right eye: retina above the raphe and temporal to the disc, so the
+/// field below the horizontal and nasal to the blind spot.
+const VZV_OD_SECTOR: SectorDefect = SectorDefect {
+    id: "vzv-od-sector",
+    apex: Vec2::new(15.0, -1.5),
+    start_deg: 182.0,
+    end_deg: 265.0,
+    radius: 60.0,
+    depth: 0.55,
+    feather: 4.0,
+    kind: Some(LesionKind::Inflammatory),
+    label: Some("Inferonasal field sector (superotemporal retinal artery)"),
+};
+
 const VZV_OD_SPOTS: [Scotoma; 3] = [
-    vzv_spot("vzv-od-1", 22.0, 10.0, 6.5, 5.2, 15.0, 0.78, 2.2),
-    vzv_spot("vzv-od-2", -16.0, -12.0, 5.2, 4.3, -20.0, 0.82, 2.0),
-    vzv_spot("vzv-od-3", 2.0, -1.0, 2.4, 2.2, 0.0, 0.88, 1.0),
+    spot("vzv-od-1", [22.0, 10.0], [6.5, 5.2], 15.0, 0.78, 2.2, LesionKind::Inflammatory),
+    spot("vzv-od-2", [-16.0, -12.0], [5.2, 4.3], -20.0, 0.82, 2.0, LesionKind::Inflammatory),
+    spot("vzv-od-3", [2.0, -1.0], [2.4, 2.2], 0.0, 0.88, 1.0, LesionKind::Inflammatory),
 ];
 
 const VZV_OS_SPOTS: [Scotoma; 2] = [
-    vzv_spot("vzv-os-1", -20.0, -8.0, 4.2, 3.4, 0.0, 0.62, 1.8),
-    vzv_spot("vzv-os-2", 10.0, 14.0, 3.2, 2.6, 0.0, 0.58, 1.6),
+    spot("vzv-os-1", [-20.0, -8.0], [4.2, 3.4], 0.0, 0.62, 1.8, LesionKind::Inflammatory),
+    spot("vzv-os-2", [10.0, 14.0], [3.2, 2.6], 0.0, 0.58, 1.6, LesionKind::Inflammatory),
 ];
 
-const fn vzv_spot(
-    id: &'static str,
-    x: f64,
-    y: f64,
-    rx: f64,
-    ry: f64,
-    rot: f64,
-    depth: f64,
-    feather: f64,
-) -> Scotoma {
-    Scotoma {
-        id,
-        center: Vec2::new(x, y),
-        rx,
-        ry,
-        rotation_deg: rot,
-        depth,
-        feather,
-        kind: Some(LesionKind::Inflammatory),
-        label: None,
-        appear_year: None,
-        grow_year: None,
-        grow_to: None,
-        shimmer: None,
-        shimmer_width_deg: None,
-    }
-}
-
 const INFECTIOUS_OD_SPOTS: [Scotoma; 3] = [
-    inf_spot("inf-od-1", 0.0, 0.0, 5.8, 5.2, 0.0, 0.92, 1.4),
-    inf_spot("inf-od-2", 20.0, -8.0, 5.4, 4.2, 25.0, 0.62, 2.4),
-    inf_spot("inf-od-3", -14.0, 12.0, 4.4, 4.0, -15.0, 0.7, 2.2),
+    spot("inf-od-1", [0.0, 0.0], [5.8, 5.2], 0.0, 0.92, 1.4, LesionKind::Exudative),
+    spot("inf-od-2", [20.0, -8.0], [5.4, 4.2], 25.0, 0.62, 2.4, LesionKind::Exudative),
+    spot("inf-od-3", [-14.0, 12.0], [4.4, 4.0], -15.0, 0.7, 2.2, LesionKind::Exudative),
 ];
 
 const INFECTIOUS_OS_SPOTS: [Scotoma; 2] = [
-    inf_spot("inf-os-1", -16.0, 6.0, 3.2, 2.6, 0.0, 0.52, 1.8),
-    inf_spot("inf-os-2", 10.0, -10.0, 2.6, 2.3, 0.0, 0.48, 1.6),
+    spot("inf-os-1", [-16.0, 6.0], [3.2, 2.6], 0.0, 0.52, 1.8, LesionKind::Exudative),
+    spot("inf-os-2", [10.0, -10.0], [2.6, 2.3], 0.0, 0.48, 1.6, LesionKind::Exudative),
 ];
-
-const fn inf_spot(
-    id: &'static str,
-    x: f64,
-    y: f64,
-    rx: f64,
-    ry: f64,
-    rot: f64,
-    depth: f64,
-    feather: f64,
-) -> Scotoma {
-    Scotoma {
-        id,
-        center: Vec2::new(x, y),
-        rx,
-        ry,
-        rotation_deg: rot,
-        depth,
-        feather,
-        kind: Some(LesionKind::Exudative),
-        label: None,
-        appear_year: None,
-        grow_year: None,
-        grow_to: None,
-        shimmer: None,
-        shimmer_width_deg: None,
-    }
-}
 
 /// Deterministic immune-hypothesis micro-scotomas. The lesion table is fixed at first use
 /// (generated deterministically) rather than cached with randomness.
@@ -356,68 +226,21 @@ fn immune_ring(id: &'static str, depth: f64) -> RingDefect {
     }
 }
 
-const MITO_OD_PARA_1: Scotoma = scotoma_shimmer(
-    "mito-od-para-1",
-    6.5,
-    3.5,
-    1.5,
-    1.3,
-    0.55,
-    0.9,
-    0.16,
-    1.2,
-);
-const MITO_OD_PARA_2: Scotoma = scotoma_shimmer(
-    "mito-od-para-2",
-    -5.5,
-    -6.0,
-    1.2,
-    1.4,
-    0.5,
-    0.9,
-    0.12,
-    1.1,
-);
-const MITO_OS_PARA_1: Scotoma = scotoma_shimmer(
-    "mito-os-para-1",
-    5.0,
-    -4.5,
-    1.3,
-    1.2,
-    0.5,
-    0.9,
-    0.14,
-    1.2,
-);
-
-const fn scotoma_shimmer(
-    id: &'static str,
-    x: f64,
-    y: f64,
-    rx: f64,
-    ry: f64,
-    depth: f64,
-    feather: f64,
-    shimmer: f64,
-    shimmer_width: f64,
-) -> Scotoma {
-    Scotoma {
-        id,
-        center: Vec2::new(x, y),
-        rx,
-        ry,
-        rotation_deg: 0.0,
-        depth,
-        feather,
-        kind: Some(LesionKind::Pressure),
-        label: None,
-        appear_year: None,
-        grow_year: None,
-        grow_to: None,
-        shimmer: Some(shimmer),
-        shimmer_width_deg: Some(shimmer_width),
-    }
-}
+const MITO_OD_PARA_1: Scotoma = Scotoma {
+    shimmer: Some(0.16),
+    shimmer_width_deg: Some(1.2),
+    ..spot("mito-od-para-1", [6.5, 3.5], [1.5, 1.3], 0.0, 0.55, 0.9, LesionKind::Pressure)
+};
+const MITO_OD_PARA_2: Scotoma = Scotoma {
+    shimmer: Some(0.12),
+    shimmer_width_deg: Some(1.1),
+    ..spot("mito-od-para-2", [-5.5, -6.0], [1.2, 1.4], 0.0, 0.5, 0.9, LesionKind::Pressure)
+};
+const MITO_OS_PARA_1: Scotoma = Scotoma {
+    shimmer: Some(0.14),
+    shimmer_width_deg: Some(1.2),
+    ..spot("mito-os-para-1", [5.0, -4.5], [1.3, 1.2], 0.0, 0.5, 0.9, LesionKind::Pressure)
+};
 
 /* -------------------------------------------------------------------------- */
 /* Scenario programs                                                          */
@@ -444,16 +267,47 @@ impl Default for ScenarioFrameOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScenarioFrame {
     pub scenario_id: ScenarioId,
-    pub tier: ScenarioTier,
+    /// Episode time, clamped to the scenario's range.
     pub t: f64,
-    pub t_clamped: f64,
     pub od: FieldModel,
     pub os: FieldModel,
-    pub overlays: Vec<OverlaySpec>,
+    /// Artery that causes the defect, per eye (OD, OS).
+    pub vessels: [Option<VesselMark>; 2],
+    pub cortex: Option<CorticalMark>,
     pub caption: String,
     pub time_label: String,
     pub time_progress: f64,
-    pub aura_mode: AuraMode,
+}
+
+impl ScenarioFrame {
+    /// What the 3D view draws on the retina of one eye.
+    pub fn overlay(&self, eye: MonocularEye) -> EyeOverlay {
+        let (model, vessel) = match eye {
+            MonocularEye::OD => (&self.od, self.vessels[0]),
+            MonocularEye::OS => (&self.os, self.vessels[1]),
+        };
+        EyeOverlay { marks: retinal_marks(model, self.t), vessel, haze: model.haze }
+    }
+
+    /// Set the real-time phase of shimmer and floaters (0 = still).
+    pub fn with_shimmer(mut self, seconds: f64) -> Self {
+        self.od.shimmer_sec = seconds;
+        self.os.shimmer_sec = seconds;
+        self
+    }
+}
+
+/// Centre of the modelled spasm in the right eye's field: paracentral, above fixation, temporal. The
+/// left eye uses the mirror image, so both lie on the inferior retina between fovea and disc, in the
+/// territory of the inferotemporal artery.
+const VASOSPASM_CENTRE: Vec2 = Vec2::new(7.5, 3.0);
+const VASOSPASM_SECONDS: f64 = 600.0;
+
+/// Energy deficit over the day, 0..1: it builds up while awake (06:00–22:00) and recovers in sleep.
+fn daily_fatigue(hours: f64) -> f64 {
+    let awake = (hours - 6.0).rem_euclid(24.0);
+    let load = if awake < 16.0 { smoothstep(awake / 16.0) } else { 1.0 - smoothstep((awake - 16.0) / 8.0) };
+    0.35 + 0.5 * load
 }
 
 /// Compute a frame for an already-validated scenario id.
@@ -464,490 +318,167 @@ pub fn compute_scenario_frame(
     options: &ScenarioFrameOptions,
 ) -> ScenarioFrame {
     let t = clamp_scenario_t(time, raw_t);
-    let t_clamped = t;
-    let eye = options.eye.unwrap_or(MonocularEye::OD);
-    let aura_mode = options.aura_mode;
-    let side = options.side;
-    let progress = if time.max > time.min {
-        (t - time.min) / (time.max - time.min)
-    } else {
-        0.0
-    };
-    let time_label = format_time_label(time, t);
-    let scenario = scenario_by_id(id);
-    let tier = scenario.tier;
-    let base = BaseFrame {
-        scenario_id: id,
-        tier,
-        t,
-        t_clamped,
-        time_label,
-        time_progress: clamp(progress, 0.0, 1.0),
-        aura_mode,
-    };
-
-    match id {
-        ScenarioId::Healthy => {
-            let od = FieldModel::empty("healthy-OD", MonocularEye::OD, 2026.0);
-            let os = FieldModel::empty("healthy-OS", MonocularEye::OS, 2026.0);
-            ScenarioFrame {
-                od,
-                os,
-                overlays: Vec::new(),
-                caption: caption(id, "frame").to_string(),
-                ..base.into_frame(tier)
-            }
-        }
+    let empty = |id, eye, year| FieldModel::empty(id, eye, year);
+    let mut od = empty("OD", MonocularEye::OD, BASELINE_YEAR_MAX);
+    let mut os = empty("OS", MonocularEye::OS, BASELINE_YEAR_MAX);
+    let mut vessels = [None, None];
+    let mut cortex = None;
+    let phase = match id {
+        ScenarioId::Healthy => "frame",
         ScenarioId::Baseline => {
-            let year = t;
-            let od = make_baseline_model(MonocularEye::OD, year);
-            let os = make_baseline_model(MonocularEye::OS, year);
-            let mut overlays: Vec<OverlaySpec> =
-                baseline_pats(MonocularEye::OD, year, "#ffb866", 0.62);
-            overlays.extend(baseline_pats(MonocularEye::OS, year, "#ffb866", 0.45));
-            let recent = year >= 2025.3;
-            let caption = if recent {
-                if year >= 2025.92 {
-                    caption(id, "new-scotoma-2026").to_string()
-                } else {
-                    caption(id, "new-blind-spot-2025").to_string()
-                }
-            } else {
-                caption(id, "accumulating").to_string()
+            od = make_baseline_model(MonocularEye::OD, t);
+            os = make_baseline_model(MonocularEye::OS, t);
+            // Name a lesion once it is half developed.
+            let shown = |id: &str| {
+                od.scotomas.iter().any(|s| s.id == id && s.appear_year.is_some_and(|y| t >= y + 0.5 * APPEAR_YEARS))
             };
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption,
-                ..base.into_frame(tier)
+            if shown("od-2026") {
+                "new-scotoma-2026"
+            } else if shown("od-2025") {
+                "new-blind-spot-2025"
+            } else {
+                "accumulating"
             }
         }
         ScenarioId::Vasospasm => {
-            let year = 2026.0;
-            let duration = 600.0;
-            let env = vasospasm_envelope(t, duration);
-            let residual = vasospasm_residual(t, duration);
-            // Field location: paracentral SUPERIOR field (+7.5°, +3°). The retinal image is
-            // inverted, so this patch lies in the INFERIOR retina just temporal to the disc
-            // (OD: between disc and fovea; OS: temporal to the fovea) — the territory of the
-            // INFEROTEMPORAL arteriole (macular branch). Field, vessel and captions must agree.
-            let vaso_centre = Vec2::new(7.5, 3.0);
-            let affected = eye;
-            let od_base = make_baseline_model(MonocularEye::OD, year);
-            let os_base = make_baseline_model(MonocularEye::OS, year);
-            let vaso = VasospasmDynamics {
-                center: vaso_centre,
+            // An otherwise normal field, so that the attack and the dot it leaves can be seen.
+            let affected = options.eye.unwrap_or(MonocularEye::OD);
+            let (index, model, side) = match affected {
+                MonocularEye::OD => (0, &mut od, 1.0),
+                MonocularEye::OS => (1, &mut os, -1.0),
+            };
+            model.vasospasm = Some(VasospasmDynamics {
+                center: Vec2::new(side * VASOSPASM_CENTRE.x, VASOSPASM_CENTRE.y),
                 rx: 3.2,
                 ry: 2.6,
-                duration_sec: duration,
+                duration_sec: VASOSPASM_SECONDS,
                 shimmer: 1.05,
                 flash: 0.8,
                 leaves_permanent: true,
                 residual_radius_deg: Some(0.8),
                 residual_depth: Some(0.88),
-            };
-            let mut od = od_base;
-            let mut os = os_base;
-            match affected {
-                MonocularEye::OD => {
-                    od.id = "vasospasm-OD";
-                    od.vasospasm = Some(vaso);
-                }
-                MonocularEye::OS => {
-                    os.id = "vasospasm-OS";
-                    os.vasospasm = Some(vaso);
-                }
-            }
-            let mut overlays: Vec<OverlaySpec> =
-                baseline_pats(MonocularEye::OD, year, "#ff8a5c", 0.45);
-            overlays.push(pat(PatSpec {
-                eye: affected,
-                x: vaso_centre.x,
-                y: vaso_centre.y,
-                rx_deg: 3.2,
-                ry_deg: 2.6,
-                color: "#ffd27a",
-                intensity: (env * 0.9_f64).max(residual * 0.7),
-                pulse: env > 0.05,
-            }));
-            overlays.push(OverlaySpec::Shimmer {
-                eye: affected,
-                x: vaso_centre.x,
-                y: vaso_centre.y,
-                rx_deg: 3.2,
-                ry_deg: 2.6,
-                color: "#ffe6a8",
-                intensity: env,
             });
-            overlays.push(OverlaySpec::VesselSpasm {
-                eye: affected,
-                vessel: VesselId::InferiorTemporal,
-                intensity: env,
+            let strength = vasospasm_envelope(t, VASOSPASM_SECONDS);
+            vessels[index] = (strength > 0.0).then_some(VesselMark {
+                artery: RetinalArtery::InferiorTemporal,
+                state: VesselState::Narrowed,
+                strength,
             });
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Energy,
-                region: ParticleRegion::Retina,
-                count: 36,
-                color: "#67e8f9",
-                intensity: env * 0.7,
-            });
-            let caption = if t < 48.0 {
-                caption(id, "onset")
+            if t < 48.0 {
+                "onset"
             } else if t < 330.0 {
-                caption(id, "peak")
+                "peak"
             } else if t < 516.0 {
-                caption(id, "resolution")
-            } else if residual > 0.5 {
-                caption(id, "residual")
+                "resolution"
+            } else if vasospasm_residual(t, VASOSPASM_SECONDS) > 0.5 {
+                "residual"
             } else {
-                caption(id, "resolving")
-            };
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption: caption.to_string(),
-                ..base.into_frame(tier)
+                "resolving"
             }
         }
         ScenarioId::MigraineAura => {
-            let year = 2026.0;
             let t_min = t / 60.0;
-            let od_base = make_baseline_model(MonocularEye::OD, year);
-            let os_base = make_baseline_model(MonocularEye::OS, year);
-            let dynamics = match aura_mode {
-                AuraMode::Tia => AuraDynamics {
-                    mode: AuraMode::Tia,
-                    side,
-                    start_radius_deg: 0.0,
-                    cortical_speed_mm_per_min: 0.0,
-                    max_radius_deg: 90.0,
-                    border_width_deg: 1.5,
-                    duration_min: None,
-                    macular_sparing_deg: None,
-                },
-                AuraMode::Aura => AuraDynamics {
-                    mode: AuraMode::Aura,
-                    side,
-                    start_radius_deg: 3.0,
-                    cortical_speed_mm_per_min: 3.0,
-                    max_radius_deg: 88.0,
-                    border_width_deg: 1.5,
-                    duration_min: Some(40.0),
-                    macular_sparing_deg: None,
-                },
+            let mode = options.aura_mode;
+            let tia = mode == AuraMode::Tia;
+            let dynamics = AuraDynamics {
+                mode,
+                side: options.side,
+                start_radius_deg: if tia { 0.0 } else { 3.0 },
+                cortical_speed_mm_per_min: if tia { 0.0 } else { AURA_SPEED_MM_PER_MIN },
+                max_radius_deg: 88.0,
+                macular_sparing_deg: None,
             };
-            let mut od = od_base;
-            let mut os = os_base;
-            od.id = "aura-OD";
-            os.id = "aura-OS";
+            od = make_baseline_model(MonocularEye::OD, BASELINE_YEAR_MAX);
+            os = make_baseline_model(MonocularEye::OS, BASELINE_YEAR_MAX);
             od.aura = Some(dynamics);
             os.aura = Some(dynamics);
-            let wave_env = match aura_mode {
-                AuraMode::Tia => 1.0,
-                AuraMode::Aura => aura_front_visibility(&dynamics, t_min),
-            };
-            let wave_radius = match aura_mode {
-                AuraMode::Tia => 70.0,
-                AuraMode::Aura => aura_border_radius_deg(&dynamics, t_min),
-            };
-            let overlays = vec![
-                OverlaySpec::CorticalWave {
-                    side: match side {
-                        Side::Right => Side::Left,
-                        Side::Left => Side::Right,
-                    },
-                    radius: wave_radius,
-                    intensity: wave_env,
-                    mode: aura_mode,
+            cortex = Some(CorticalMark {
+                hemisphere: match options.side {
+                    Side::Right => Side::Left,
+                    Side::Left => Side::Right,
                 },
-                OverlaySpec::Particles {
-                    species: ParticleSpecies::Energy,
-                    region: ParticleRegion::Cortex,
-                    count: 28,
-                    color: if aura_mode == AuraMode::Tia { "#ff6b6b" } else { "#c4a1ff" },
-                    intensity: wave_env * 0.6,
-                },
-            ];
-            let caption = if aura_mode == AuraMode::Tia {
-                caption(id, "tia").to_string()
+                mode,
+                front_mm: aura_front_mm(&dynamics, t_min),
+                strength: if tia { 1.0 } else { aura_front_visibility(&dynamics, t_min) },
+            });
+            if tia {
+                "tia"
             } else if t_min < 3.0 {
-                caption(id, "onset").to_string()
+                "onset"
             } else if t_min < 18.0 {
-                caption(id, "spreading").to_string()
+                "spreading"
             } else if t_min < 27.0 {
-                caption(id, "recovery").to_string()
+                "recovery"
             } else {
-                caption(id, "resolved").to_string()
-            };
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption,
-                ..base.into_frame(tier)
+                "resolved"
             }
         }
         ScenarioId::Susac => {
-            let mut od = FieldModel::empty("susac-OD", MonocularEye::OD, 2026.0);
             od.scotomas = SUSAC_OD_SPOTS.to_vec();
             od.sectors = vec![SUSAC_OD_SECTOR];
             od.haze = 0.04;
-            let mut os = FieldModel::empty("susac-OS", MonocularEye::OS, 2026.0);
             os.scotomas = SUSAC_OS_SPOTS.to_vec();
             os.sectors = vec![SUSAC_OS_SECTOR];
             os.haze = 0.03;
-            let mut overlays: Vec<OverlaySpec> = Vec::new();
-            overlays.extend(pats_from_scotomas(
-                MonocularEye::OD,
-                &SUSAC_OD_SPOTS,
-                2026.0,
-                "#94a3b8",
-                0.6,
-                false,
-            ));
-            overlays.extend(pats_from_scotomas(
-                MonocularEye::OS,
-                &SUSAC_OS_SPOTS,
-                2026.0,
-                "#94a3b8",
-                0.55,
-                false,
-            ));
-            overlays.push(OverlaySpec::VesselOcclusion {
-                eye: MonocularEye::OD,
-                vessel: VesselId::InferiorNasal,
-                intensity: 0.95,
-            });
-            overlays.push(OverlaySpec::VesselOcclusion {
-                eye: MonocularEye::OS,
-                vessel: VesselId::SuperiorTemporal,
-                intensity: 0.85,
-            });
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Immune,
-                region: ParticleRegion::Vessel,
-                count: 78,
-                color: "#67e8f9",
-                intensity: 0.95,
-            });
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption: caption(id, "frame").to_string(),
-                ..base.into_frame(tier)
-            }
+            let blocked = |artery, strength| Some(VesselMark { artery, state: VesselState::Blocked, strength });
+            vessels = [blocked(RetinalArtery::InferiorNasal, 0.95), blocked(RetinalArtery::SuperiorTemporal, 0.85)];
+            "frame"
         }
         ScenarioId::Vzv => {
-            let mut od = FieldModel::empty("vzv-OD", MonocularEye::OD, 2026.0);
             od.scotomas = VZV_OD_SPOTS.to_vec();
-            od.sectors = vec![SectorDefect {
-                id: "vzv-od-sector",
-                apex: Vec2::new(0.0, 0.0),
-                start_deg: 250.0,
-                end_deg: 340.0,
-                radius: 65.0,
-                depth: 0.55,
-                feather: 4.0,
-                kind: Some(LesionKind::Inflammatory),
-                label: None,
-            }];
+            od.sectors = vec![VZV_OD_SECTOR];
             od.haze = 0.42;
             od.floaters = 0.8;
-            let mut os = FieldModel::empty("vzv-OS", MonocularEye::OS, 2026.0);
             os.scotomas = VZV_OS_SPOTS.to_vec();
             os.haze = 0.2;
             os.floaters = 0.4;
-            let mut overlays: Vec<OverlaySpec> = Vec::new();
-            overlays.extend(pats_from_scotomas(
-                MonocularEye::OD,
-                &VZV_OD_SPOTS,
-                2026.0,
-                "#ff8a5c",
-                0.75,
-                false,
-            ));
-            overlays.extend(pats_from_scotomas(
-                MonocularEye::OS,
-                &VZV_OS_SPOTS,
-                2026.0,
-                "#ff8a5c",
-                0.55,
-                false,
-            ));
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Virus,
-                region: ParticleRegion::Vitreous,
-                count: 84,
-                color: "#b48cff",
-                intensity: 0.95,
+            vessels[0] = Some(VesselMark {
+                artery: RetinalArtery::SuperiorTemporal,
+                state: VesselState::Blocked,
+                strength: 0.7,
             });
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Immune,
-                region: ParticleRegion::Retina,
-                count: 38,
-                color: "#ffb29c",
-                intensity: 0.6,
-            });
-            overlays.push(OverlaySpec::VesselOcclusion {
-                eye: MonocularEye::OD,
-                vessel: VesselId::SuperiorTemporal,
-                intensity: 0.7,
-            });
-            overlays.push(OverlaySpec::Haze { density: 0.42 });
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption: caption(id, "frame").to_string(),
-                ..base.into_frame(tier)
-            }
+            "frame"
         }
         ScenarioId::Immune => {
-            let year = t;
-            let immune_od = immune_table(MonocularEye::OD);
-            let immune_os = immune_table(MonocularEye::OS);
-            let od_ring = if year >= 2021.0 {
-                vec![immune_ring("immune-ring", 0.35 + 0.13 * clamp((year - 2021.0) / 5.0, 0.0, 1.0))]
-            } else {
-                Vec::new()
-            };
-            let os_ring = if year >= 2022.0 {
-                vec![immune_ring("immune-ring-os", 0.28 + 0.1 * clamp((year - 2022.0) / 4.0, 0.0, 1.0))]
-            } else {
-                Vec::new()
-            };
-            let active_od: Vec<Scotoma> = immune_od
-                .iter()
-                .copied()
-                .filter(|s| s.appear_year.unwrap_or(0.0) <= year)
-                .collect();
-            let active_os: Vec<Scotoma> = immune_os
-                .iter()
-                .copied()
-                .filter(|s| s.appear_year.unwrap_or(0.0) <= year)
-                .collect();
-            let mut od = FieldModel::empty("immune-OD", MonocularEye::OD, year);
-            od.scotomas = immune_od;
-            od.rings = od_ring;
-            od.distortion = 0.12;
-            let mut os = FieldModel::empty("immune-OS", MonocularEye::OS, year);
-            os.scotomas = immune_os;
-            os.rings = os_ring;
-            os.distortion = 0.08;
-            let mut overlays = pats_from_scotomas(
-                MonocularEye::OD,
-                &active_od,
-                year,
-                "#ffb866",
-                0.65,
-                true,
-            );
-            overlays.extend(pats_from_scotomas(
-                MonocularEye::OS,
-                &active_os,
-                year,
-                "#ffb866",
-                0.5,
-                true,
-            ));
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Immune,
-                region: ParticleRegion::Retina,
-                count: 62,
-                color: "#f6b45b",
-                intensity: 0.85,
-            });
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Virus,
-                region: ParticleRegion::Retina,
-                count: 26,
-                color: "#b48cff",
-                intensity: 0.5,
-            });
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption: caption(id, "frame").to_string(),
-                ..base.into_frame(tier)
+            od.year = t;
+            od.scotomas = immune_table(MonocularEye::OD);
+            if t >= 2021.0 {
+                od.rings.push(immune_ring("immune-ring", 0.48 * smoothstep((t - 2021.0) / 5.0)));
             }
+            od.distortion = 0.12;
+            os.year = t;
+            os.scotomas = immune_table(MonocularEye::OS);
+            if t >= 2022.0 {
+                os.rings.push(immune_ring("immune-ring-os", 0.38 * smoothstep((t - 2022.0) / 4.0)));
+            }
+            os.distortion = 0.08;
+            "frame"
         }
         ScenarioId::Mitochondrial => {
-            let hours = t / 3600.0;
-            let fatigue = clamp(0.35 + 0.5 * smoothstep(clamp((hours - 6.0) / 14.0, 0.0, 1.0)), 0.0, 1.0);
             // MIDD / m.3243A>G-type maculopathy: perifoveal RPE/outer-retinal atrophy gives a
             // RING of paracentral scotoma around a spared fovea (not the cecocentral scotoma of a
             // mitochondrial optic neuropathy such as LHON). Depth is modulated through the day to
             // illustrate the speculative "energy reserve" idea.
-            let ring_depth = 0.38 + 0.42 * fatigue;
-            let od_ring = RingDefect {
-                id: "mito-od-perifoveal-ring",
-                center: Vec2::new(0.3, 0.2),
-                inner_radius: 2.4,
-                outer_radius: 6.2,
-                depth: ring_depth,
+            let depth = 0.38 + 0.42 * daily_fatigue(t / 3600.0);
+            let ring = |id, x, inner_radius, outer_radius, depth| RingDefect {
+                id,
+                center: Vec2::new(x, 0.2),
+                inner_radius,
+                outer_radius,
+                depth,
                 feather: 1.2,
                 kind: Some(LesionKind::Pressure),
                 label: Some("Perifoveal (MIDD-type) ring scotoma"),
             };
-            let os_ring = RingDefect {
-                id: "mito-os-perifoveal-ring",
-                center: Vec2::new(-0.2, 0.2),
-                inner_radius: 2.6,
-                outer_radius: 5.8,
-                depth: ring_depth * 0.9,
-                feather: 1.2,
-                kind: Some(LesionKind::Pressure),
-                label: Some("Perifoveal (MIDD-type) ring scotoma"),
-            };
-            let mut od = FieldModel::empty("mito-OD", MonocularEye::OD, 2026.0);
             od.scotomas = vec![MITO_OD_PARA_1, MITO_OD_PARA_2];
-            od.rings = vec![od_ring];
+            od.rings = vec![ring("mito-od-perifoveal-ring", 0.3, 2.4, 6.2, depth)];
             od.distortion = 0.1;
-            let mut os = FieldModel::empty("mito-OS", MonocularEye::OS, 2026.0);
             os.scotomas = vec![MITO_OS_PARA_1];
-            os.rings = vec![os_ring];
+            os.rings = vec![ring("mito-os-perifoveal-ring", -0.2, 2.6, 5.8, depth * 0.9)];
             os.distortion = 0.08;
-            // Four small retinal patches around each fovea sketch the perifoveal ring on the fundus.
-            let mut overlays: Vec<OverlaySpec> = Vec::new();
-            for (eye, c, r, base_i) in [
-                (MonocularEye::OD, Vec2::new(0.3, 0.2), 4.3, 0.35),
-                (MonocularEye::OS, Vec2::new(-0.2, 0.2), 4.2, 0.3),
-            ] {
-                for k in 0..4 {
-                    let a = k as f64 * std::f64::consts::FRAC_PI_2 + std::f64::consts::FRAC_PI_4;
-                    overlays.push(pat(PatSpec {
-                        eye,
-                        x: c.x + r * a.cos(),
-                        y: c.y + r * a.sin(),
-                        rx_deg: 1.9,
-                        ry_deg: 1.9,
-                        color: "#4fd1c5",
-                        intensity: base_i + 0.42 * fatigue,
-                        pulse: true,
-                    }));
-                }
-            }
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Energy,
-                region: ParticleRegion::Retina,
-                count: 46,
-                color: "#4fd1c5",
-                intensity: 0.35 + 0.55 * fatigue,
-            });
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption: caption(id, "frame").to_string(),
-                ..base.into_frame(tier)
-            }
+            "frame"
         }
         ScenarioId::Infectious => {
-            let mut od = FieldModel::empty("infectious-OD", MonocularEye::OD, 2026.0);
             od.scotomas = INFECTIOUS_OD_SPOTS.to_vec();
             od.sectors = vec![SectorDefect {
                 id: "inf-od-sector",
@@ -963,86 +494,24 @@ pub fn compute_scenario_frame(
             od.haze = 0.72;
             od.floaters = 1.0;
             od.distortion = 0.35;
-            let mut os = FieldModel::empty("infectious-OS", MonocularEye::OS, 2026.0);
             os.scotomas = INFECTIOUS_OS_SPOTS.to_vec();
             os.haze = 0.3;
             os.floaters = 0.55;
             os.distortion = 0.15;
-            let mut overlays: Vec<OverlaySpec> = Vec::new();
-            overlays.extend(pats_from_scotomas(
-                MonocularEye::OD,
-                &INFECTIOUS_OD_SPOTS,
-                2026.0,
-                "#ff9d7a",
-                0.8,
-                false,
-            ));
-            overlays.extend(pats_from_scotomas(
-                MonocularEye::OS,
-                &INFECTIOUS_OS_SPOTS,
-                2026.0,
-                "#ff9d7a",
-                0.55,
-                false,
-            ));
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Bacteria,
-                region: ParticleRegion::Vitreous,
-                count: 92,
-                color: "#ff8f6b",
-                intensity: 1.0,
-            });
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Immune,
-                region: ParticleRegion::Vitreous,
-                count: 64,
-                color: "#ffe0cf",
-                intensity: 0.9,
-            });
-            overlays.push(OverlaySpec::Particles {
-                species: ParticleSpecies::Virus,
-                region: ParticleRegion::Retina,
-                count: 30,
-                color: "#b48cff",
-                intensity: 0.6,
-            });
-            overlays.push(OverlaySpec::Haze { density: 0.72 });
-            ScenarioFrame {
-                od,
-                os,
-                overlays,
-                caption: caption(id, "frame").to_string(),
-                ..base.into_frame(tier)
-            }
+            "frame"
         }
-    }
-}
-
-struct BaseFrame {
-    scenario_id: ScenarioId,
-    tier: ScenarioTier,
-    t: f64,
-    t_clamped: f64,
-    time_label: String,
-    time_progress: f64,
-    aura_mode: AuraMode,
-}
-
-impl BaseFrame {
-    fn into_frame(self, _tier: ScenarioTier) -> ScenarioFrame {
-        ScenarioFrame {
-            scenario_id: self.scenario_id,
-            tier: self.tier,
-            t: self.t,
-            t_clamped: self.t_clamped,
-            od: FieldModel::empty("placeholder-OD", MonocularEye::OD, 2026.0),
-            os: FieldModel::empty("placeholder-OS", MonocularEye::OS, 2026.0),
-            overlays: Vec::new(),
-            caption: String::new(),
-            time_label: self.time_label,
-            time_progress: self.time_progress,
-            aura_mode: self.aura_mode,
-        }
+    };
+    let span = time.max - time.min;
+    ScenarioFrame {
+        scenario_id: id,
+        t,
+        od,
+        os,
+        vessels,
+        cortex,
+        caption: caption(id, phase).to_string(),
+        time_label: format_time_label(time, t),
+        time_progress: if span > 0.0 { clamp((t - time.min) / span, 0.0, 1.0) } else { 0.0 },
     }
 }
 
