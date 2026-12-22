@@ -1,7 +1,6 @@
 //! Builds the shipped body meshes from the original open datasets.
 mod atlas;
 mod blend;
-mod blocks;
 mod bp3d;
 mod bvh;
 mod check;
@@ -25,6 +24,7 @@ mod render;
 mod scans;
 mod shipped;
 mod skin;
+mod sources;
 mod survey;
 mod tri;
 mod voxels;
@@ -43,7 +43,7 @@ const USAGE: &str = "usage:
   oculum-import survey <apps/web>
   oculum-import voxels <apps/web>
   oculum-import landmarks <apps/web> <anchors.rs>
-  oculum-import blocks <apps/web> <manifest.rs>
+  oculum-import sources <apps/web>
   oculum-import manifest <apps/web>
   oculum-import sections <downloads> <apps/web>
   oculum-import archive <downloads> <apps/web> <sources.rs>
@@ -253,7 +253,7 @@ fn main() -> Result<()> {
         }
         ["voxels", web] => voxels::run(Path::new(web)),
         ["landmarks", web, table] => landmarks::run(Path::new(web), Path::new(table)),
-        ["blocks", web, out] => blocks::run(Path::new(web), Path::new(out)),
+        ["sources", web] => sources::run(Path::new(web), &table()),
         ["manifest", web] => manifest::run(Path::new(web)),
         ["sections", from, web] => pictures::sections(Path::new(from), Path::new(web)),
         ["archive", from, web, code] => {

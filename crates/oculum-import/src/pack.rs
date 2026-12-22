@@ -274,6 +274,22 @@ fn grid(x: f64) -> f64 {
     (x * 65536.0).round() / 65536.0
 }
 
+/// Where a part's shape comes from, as the catalogue names it.
+pub fn origin(recipe: &str) -> &'static str {
+    match recipe.split(' ').next() {
+        Some("bp3d" | "skin") => "BodyParts3D",
+        Some("hra") => "HuBMAP HRA",
+        // Modelled here, because no open source has them.
+        Some("strip" | "drape" | "tube") => "OCULUM",
+        _ => "Z-Anatomy",
+    }
+}
+
+fn concept(row: &Row) -> String {
+    let own = row.concept.clone();
+    own.unwrap_or_else(|| origin(&row.source).into())
+}
+
 pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
     let layer = row.layer;
     let (coarse, fine) = body(&made, crate::heart::drawn(&row.id), fineness(row));
@@ -290,16 +306,11 @@ pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
     mesh.pos.iter_mut().for_each(|p| *p = p.map(grid));
     order(&mut mesh, &mut w);
     let b = Bounds::of(&mesh.pos);
-    let concept = match row.source.split(' ').next() {
-        Some("bp3d" | "skin") => "BodyParts3D",
-        Some("hra") => "HuBMAP HRA",
-        _ => "Z-Anatomy",
-    };
     Ok(Ready {
         part: Part {
             id: row.id.clone(),
             name: row.name.clone(),
-            concept_id: row.concept.clone().unwrap_or_else(|| concept.into()),
+            concept_id: concept(row),
             bounds: [b.lo, b.hi],
             layer,
             vertex_count: mesh.pos.len(),
@@ -485,11 +496,15 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
             code.push_str(other);
         }
         let code = code.as_str();
-        if let Some(done) = cache.get(r, heart, code) {
-            return Ok(done);
-        }
-        let ready = finish(r, library.make(&r.source)?, heart)?;
-        cache.put(r, heart, code, &ready)?;
+        let mut ready = match cache.get(r, heart, code) {
+            Some(done) => done,
+            None => {
+                let ready = finish(r, library.make(&r.source)?, heart)?;
+                cache.put(r, heart, code, &ready)?;
+                ready
+            }
+        };
+        ready.part.concept_id = concept(r);
         Ok(ready)
     };
     let results: Vec<(&Row, Result<Ready>)> = rows
@@ -508,6 +523,13 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
 }
 
 pub fn run(from: &Sources, parts: &Path, web: &Path, report: &Path) -> Result<()> {
+    for (key, file) in [
+        ("z-anatomy", from.blend),
+        ("bodyparts3d", from.bp3d),
+        ("hubmap-female", from.hra),
+    ] {
+        crate::sources::original(web, key, file)?;
+    }
     let rows = table(parts)?;
     let anatomy = web.join("anatomy");
     // The base layers are BodyParts3D as published. Their catalogue keeps its names and systems.

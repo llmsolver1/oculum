@@ -15,7 +15,7 @@ import survey apps/web
 import check apps/web
 import voxels apps/web
 import landmarks apps/web crates/oculum/src/body/landmarks/anchors.rs
-import blocks apps/web crates/oculum/src/blocks/manifest.rs
+import sources apps/web
 ```
 
 Run them in this order: each step reads what the ones before it wrote. The first build takes about
@@ -54,5 +54,8 @@ the original, why. The recipe language is described at the top of [`src/recipe.r
   record what was found.
 - **`check` is strict.** It tests sides, orientation, attachments, joints, valves, vessels, body size and
   the skin. What an original lacks is listed in `KNOWN` in `src/check.rs`, with the reason.
+- **`sources` looks for strangers.** Every data file needs a licence entry in a pack, every part a line in
+  `parts.tsv`. It also runs as a test. `build` refuses originals with another digest than in
+  `detail/sources.json`.
 - **`survey` also checks itself.** It fails if a vertex of the overview does not belong to its part.
 - Detail is a distance in millimetres, set per system by `fineness` in `src/pack.rs`.

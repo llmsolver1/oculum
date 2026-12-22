@@ -83,10 +83,9 @@ struct Small {
     tris: Vec<[u32; 3]>,
 }
 
-/// Half a millimetre: below a pixel when the whole body is in view.
-fn grid(x: f64) -> f64 {
-    (x * 2048.0).round() / 2048.0
-}
+/// Steps per metre of the position grid. Half a millimetre is below a pixel when the whole body is
+/// in view.
+const GRID: f64 = 2048.0;
 
 /// How much the points fall short of the bounds, on the worst side.
 fn shorter(whole: &Bounds, pos: &[V3]) -> f64 {
@@ -128,7 +127,7 @@ fn reduce(item: &Item, error: f64) -> Small {
         full.subset(&keep)
     };
     // A thin part can lose its ends: then try again, finer.
-    let (mut error, mut thin) = (error, 0.7);
+    let (mut error, mut thin, mut steps) = (error, 0.7, GRID);
     let mut small = loop {
         let limit = Limit {
             error,
@@ -136,12 +135,14 @@ fn reduce(item: &Item, error: f64) -> Small {
             thin,
         };
         let mut small = simplify(&base, limit);
-        small.pos.iter_mut().for_each(|p| *p = p.map(grid));
+        for x in small.pos.iter_mut().flatten() {
+            *x = (*x * steps).round() / steps;
+        }
         small.clean();
         if small.tris.is_empty() || shorter(&whole, &small.pos) < 0.0025 || error < 0.000_1 {
             break small;
         }
-        (error, thin) = (error * 0.5, thin * 0.5);
+        (error, thin, steps) = (error * 0.5, thin * 0.5, steps * 2.0);
     };
     if small.tris.is_empty() {
         small = base.clone();
