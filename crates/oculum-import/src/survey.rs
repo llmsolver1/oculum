@@ -274,10 +274,13 @@ fn check(items: &[&Item], data: &[u8], error: f64) -> Result<()> {
     Ok(())
 }
 
+/// Name, whether it holds the layers of the first view, and the error limit in metres.
+const TIERS: [(&str, bool, f64); 2] = [("home", true, 0.0011), ("systems", false, 0.001)];
+
 pub fn run(web: &Path) -> Result<()> {
     let items = parts(web, false)?;
     let anatomy = web.join("anatomy");
-    for (name, home, error) in [("home", true, 0.0011), ("systems", false, 0.001)] {
+    for (name, home, error) in TIERS {
         let own: Vec<&Item> = items
             .iter()
             .filter(|i| OVERVIEW.contains(&i.layer) == home)
@@ -332,4 +335,29 @@ pub fn run(web: &Path) -> Result<()> {
     }
     fs::write(anatomy.join("respiratory-context.mesh"), gzip(&data)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shipped_overviews_show_the_shipped_parts() {
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web");
+        let items = parts(&web, false).unwrap();
+        for (name, home, error) in TIERS {
+            let own: Vec<&Item> = items
+                .iter()
+                .filter(|i| OVERVIEW.contains(&i.layer) == home)
+                .collect();
+            let file = web.join(format!("anatomy/survey-{name}.mesh"));
+            let mut data = crate::manifest::gunzip(&fs::read(file).unwrap()).unwrap();
+            check(&own, &data, error).unwrap();
+            // A vertex 2 cm away belongs to another version of the part.
+            let x = 8 + own.len() * 12;
+            let moved = f32::from_le_bytes(data[x..x + 4].try_into().unwrap()) + 0.02;
+            data[x..x + 4].copy_from_slice(&moved.to_le_bytes());
+            assert!(check(&own, &data, error).is_err());
+        }
+    }
 }
