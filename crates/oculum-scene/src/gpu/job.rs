@@ -18,6 +18,9 @@ const OVERLAY: u32 = Surface::Overlay as u32;
 /// A part this solid is drawn without blending.
 const SOLID: f32 = 0.997;
 const HIDDEN: f32 = 0.004;
+/// Fainter parts throw no shadow and do not darken what is behind them. The passes for that can
+/// only draw a part whole or in dots.
+const FAINT: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
@@ -42,6 +45,9 @@ struct Draw {
     vertex: i32,
     cut: bool,
     fading: bool,
+    opacity: f32,
+    /// See-through parts of one group show only their nearest surface.
+    group: usize,
     /// Pixels the part may cover: x, y, width, height.
     rect: Rect,
     in_view: bool,
@@ -240,12 +246,14 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
             vertex: part.first_vertex,
             cut: frame.cut.get(i).is_some_and(|&c| (c as usize) < frame.cuts.len().min(MAX_CUTS)),
             fading: opacity < SOLID,
+            opacity,
+            group: 0,
             rect,
             in_view,
             in_light: true,
             distance: (closest - camera.eye).len(),
         };
-        if part.kind != OVERLAY && opacity > 0.3 {
+        if part.kind != OVERLAY && opacity >= FAINT {
             everything = everything.union(bounds);
         }
         seen_bounds.push((i as u32, bounds));
@@ -276,7 +284,7 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
     }
     // Same shader together, near parts first; see-through parts from back to front.
     solid.sort_by(|a, b| (a.kind, a.cut, a.material).cmp(&(b.kind, b.cut, b.material)).then(a.distance.total_cmp(&b.distance)));
-    ghosts.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+    group_ghosts(&mut ghosts);
 
     let texel = 2. * light.half / q.shadow as f32;
     let four = |v: V3, w: f32| [v.x, v.y, v.z, w];
@@ -353,6 +361,21 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
     })
 }
 
+/// Orders see-through parts from back to front. Parts of the same material and opacity belong
+/// together, like the pieces of the skin, and count as one surface.
+fn group_ghosts(ghosts: &mut [Draw]) {
+    let same = |a: &Draw, b: &Draw| a.material == b.material && (a.opacity - b.opacity).abs() < 1e-3;
+    let nearest: Vec<f32> = ghosts
+        .iter()
+        .map(|a| ghosts.iter().filter(|b| same(a, b)).map(|b| b.distance).fold(f32::MAX, f32::min))
+        .collect();
+    for (i, near) in nearest.into_iter().enumerate() {
+        ghosts[i].group = ghosts.iter().position(|b| same(&ghosts[i], b)).unwrap();
+        ghosts[i].distance = near;
+    }
+    ghosts.sort_by(|a, b| b.distance.total_cmp(&a.distance).then(a.group.cmp(&b.group)));
+}
+
 /// Pixels a box may cover, and whether any of it is in the picture.
 fn cover(b: Bounds, eye: V3, [right, up, back]: [V3; 3], tan: [f32; 2], near: f32, size: [u32; 2]) -> (Rect, bool) {
     let full = [0, 0, size[0], size[1]];
@@ -393,8 +416,9 @@ fn plan(solid: &[Draw], ghosts: &[Draw], shape: Shape, view: &View, sample: u32)
     let light_pixels = pixels.map(|p| p.saturating_mul(4));
     let mut work = vec![];
     let casters: Vec<Draw> =
-        solid.iter().chain(ghosts).filter(|d| d.kind != OVERLAY && d.in_light).cloned().collect();
-    let seen: Vec<Draw> = solid.iter().chain(ghosts).filter(|d| d.kind != OVERLAY && d.in_view).cloned().collect();
+        solid.iter().chain(ghosts).filter(|d| d.opacity >= FAINT && d.kind != OVERLAY && d.in_light).cloned().collect();
+    let seen: Vec<Draw> =
+        solid.iter().chain(ghosts).filter(|d| d.opacity >= FAINT && d.kind != OVERLAY && d.in_view).cloned().collect();
     for (i, draws) in batches(&casters, triangles).into_iter().enumerate() {
         work.push(Work::Shadow { draws, first: i == 0 });
     }
@@ -633,11 +657,15 @@ impl Job {
                 }
                 pass.set_pipeline(&self.pipe(Key::Backdrop { samples, soft: counts.scatter }));
                 pass.draw(0..3, 0..1);
-                for d in self.ghosts.iter().filter(here) {
-                    pass.set_pipeline(&self.pipe(Key::Depth { cut: d.cut, samples, colors }));
-                    Self::draw(&mut pass, d);
-                    pass.set_pipeline(&self.pipe(surface(d.kind, d.cut, true, &self.quality)));
-                    Self::draw(&mut pass, d);
+                for group in self.ghosts.chunk_by(|a, b| a.group == b.group) {
+                    for d in group.iter().filter(here) {
+                        pass.set_pipeline(&self.pipe(Key::Depth { cut: d.cut, samples, colors }));
+                        Self::draw(&mut pass, d);
+                    }
+                    for d in group.iter().filter(here) {
+                        pass.set_pipeline(&self.pipe(surface(d.kind, d.cut, true, &self.quality)));
+                        Self::draw(&mut pass, d);
+                    }
                 }
             }
             Work::Screen { pass: which, tile, first } => {
@@ -774,6 +802,8 @@ mod tests {
             vertex: 0,
             cut: false,
             fading: false,
+            opacity: 1.,
+            group: 0,
             rect: [0, 0, 10, 10],
             in_view: true,
             in_light: true,
@@ -798,6 +828,16 @@ mod tests {
             assert!(t.iter().all(|r| r[2] * r[3] <= pixels.max(4096) + size[0] + size[1]));
             assert!(t.iter().enumerate().all(|(i, a)| t[..i].iter().all(|b| !overlaps(*a, *b))));
         }
+    }
+    #[test]
+    fn see_through_parts_of_one_kind_form_one_layer() {
+        let ghost = |part, material, distance| Draw { material, distance, opacity: 0.2, ..draw(part, 0, 3) };
+        // Two pieces of skin, one near and one far, around a muscle.
+        let mut g = [ghost(0, 7, 100.), ghost(1, 3, 150.), ghost(2, 7, 300.)];
+        group_ghosts(&mut g);
+        assert_eq!(g.each_ref().map(|d| d.part), [1, 0, 2], "muscle first, then all of the skin");
+        assert_eq!(g[1].group, g[2].group);
+        assert_ne!(g[0].group, g[1].group);
     }
     #[test]
     fn a_box_knows_where_it_is_on_screen() {

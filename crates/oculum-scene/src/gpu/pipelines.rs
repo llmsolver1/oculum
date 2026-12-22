@@ -343,8 +343,9 @@ impl Pipelines {
                 let mut color = ColorTargetState::from(HDR);
                 let mut soft = ColorTargetState::from(HDR);
                 if ghost {
-                    // The diffuse share in alpha fades with the ghost; the light below is kept.
-                    color.blend = Some(BlendState { color: over(BlendFactor::SrcAlpha), alpha: over(BlendFactor::Zero) });
+                    // Colour arrives multiplied by its opacity, so highlights can stay bright on
+                    // thin parts. The diffuse amount in alpha fades with what the ghost covers.
+                    color.blend = Some(BlendState { color: over(BlendFactor::One), alpha: over(BlendFactor::Zero) });
                     soft.write_mask = ColorWrites::empty();
                 }
                 let mut targets = vec![Some(color)];
