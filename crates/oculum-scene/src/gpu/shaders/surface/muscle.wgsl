@@ -9,10 +9,10 @@ fn detail(r: Rest, m: Material) -> Look {
   let bundle = fibres(r, r.t, f, 80., 0.);
   let strand = fibres(r, r.t, f * .36, 60., 1.7);
   let fine = fibres(r, r.t, f * .13, 60., 5.1);
-  let s0 = seen(f * 2.8, r.px);
-  let s1 = seen(f * .8, r.px);
-  let s2 = seen(f * .30, r.px);
-  let s3 = seen(f * .11, r.px);
+  let s0 = seen(f * 2.8, r.fx);
+  let s1 = seen(f * .8, r.fx);
+  let s2 = seen(f * .30, r.fx);
+  let s3 = seen(f * .11, r.fx);
   let gap = gaps(bundle, .30, .80) * s1;
   let slit = gaps(strand, .40, .90) * s2;
 

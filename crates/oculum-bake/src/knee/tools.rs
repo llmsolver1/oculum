@@ -52,23 +52,26 @@ pub struct Tools {
     pub pins: Vec<(&'static str, V3, V3)>,
     /// Where the mallet meets the impactor.
     pub strike: V3,
+    /// Tip of each saw before its cut, in the frame of its bone: distal, tibial.
+    pub tips: [V3; 2],
 }
 
 /// The saw: `tip` is the middle of the cutting edge, the blade runs back along `-forward`.
-fn saw(tip: V3, forward: V3, normal: V3, wide: f32) -> (Solid, Solid) {
+/// `long` is the free length of the blade: guide and bone together must fit on it.
+fn saw(tip: V3, forward: V3, normal: V3, wide: f32, long: f32) -> (Solid, Solid) {
     let f = Frame::new(tip, normal, forward);
-    let blade = Solid::new(Bounds::new(v3(-wide, -1., -105.), v3(wide, 1., 1.5)), move |p| {
+    let blade = Solid::new(Bounds::new(v3(-wide, -1., -long - 30.), v3(wide, 1., 1.5)), move |p| {
         // Offset teeth on the front edge.
         let tooth = ((p.x / 2.4).rem_euclid(1.) - 0.5).abs() * 2.;
         let w = wide - 0.028 * (-p.z).min(70.);
-        let out = smax(p.x.abs() - w, (p.z - 0.2 + 1.5 * tooth).max(-p.z - 100.), 1.5);
+        let out = smax(p.x.abs() - w, (p.z - 0.2 + 1.5 * tooth).max(-p.z - long - 24.), 1.5);
         out.max(p.y.abs() - SAW * 0.5)
     });
     let hand = {
-        let body = Solid::rod(v3(0., 0., -92.), v3(0., 0., -210.), 17., 7.);
-        let nose = Solid::cone(v3(0., 0., -76.), v3(0., 0., -100.), 9., 15., 3.);
-        let grip = Solid::block(v3(14., 52., 17.), 9.).placed(Rigid::about(V3::ZERO, Quat::axis_deg(V3::X, -12.), v3(0., -58., -178.)));
-        let trigger = Solid::block(v3(5., 9., 5.), 3.).moved(v3(0., -26., -152.));
+        let body = Solid::rod(v3(0., 0., -long - 16.), v3(0., 0., -long - 118.), 14., 6.);
+        let nose = Solid::cone(v3(0., 0., -long), v3(0., 0., -long - 24.), 7.5, 13., 3.);
+        let grip = Solid::block(v3(11.5, 44., 14.), 8.).placed(Rigid::about(V3::ZERO, Quat::axis_deg(V3::X, -12.), v3(0., -50., -long - 92.)));
+        let trigger = Solid::block(v3(4., 8., 4.5), 2.5).moved(v3(0., -22., -long - 70.));
         nose.join(body, 5.).join(grip, 9.).or(trigger)
     };
     (f.place(blade), f.place(hand))
@@ -144,36 +147,56 @@ impl Tools {
             block = block.carve(&f.place(Solid::rod(v3(x, -30., mid), v3(x, 5., mid), 1.9, 0.)), 0.3);
             pins.push(("guide-four", f.world(v3(x, -24., mid)), f.world(v3(x * 0.96, 24., mid))));
         }
-        // Handles used to turn and hold the block.
-        let handles = f.place(Solid::rod(v3(30., -9.4, mid), v3(62., -9.4, mid), 3.5, 1.).or(Solid::rod(v3(-62., -9.4, mid), v3(-30., -9.4, mid), 3.5, 1.)));
-        s.insert("guide-four", block.join(handles, 1.));
+        // The handle stands on the inner side: the patella lies on the outer one.
+        let handle = f.place(Solid::rod(v3(30., -9.4, mid), v3(62., -9.4, mid), 3.5, 1.));
+        s.insert("guide-four", block.join(handle, 1.));
         s.insert("pins-four", Solid::all(pins[first..].iter().map(|(_, a, b)| pin(*a, *b))));
 
         // ---- tibial guide: block against the front of the tibia, rod along its axis
         let first = pins.len();
-        let shin = t.local(touch(&bones.tibia, t.world(v3(4., -9., 70.)), -t.z)).z;
-        let z0 = shin + 2.;
+        const ASIDE: f32 = 7.;
+        const BOW: f32 = 0.014;
+        // It touches the bone at its highest place, nowhere deeper.
+        let mut z0 = 0f32;
+        for i in -12..=12 {
+            for k in 0..=12 {
+                let (x, y) = (i as f32 * 2., 6. - k as f32 * 2.);
+                if let Some(q) = bones.tibia.hit(t.world(v3(ASIDE + x, y, 90.)), -t.z, 120.) {
+                    z0 = z0.max(t.local(q).z + BOW * x * x + 0.6);
+                }
+            }
+        }
         let cut = slot(p.tibial, SAW + 0.4);
         // The front of the block is curved around the bone.
-        let head = Solid::new(Bounds::new(v3(-29., -20., z0 - 14.), v3(33., 7., z0 + 16.)), move |q| {
-            let x = q.x - 2.;
-            let bow = z0 - 0.011 * x * x;
-            let d = v3(x.abs() - 30., (q.y + 6.5).abs() - 13., (q.z - bow - 6.5).abs() - 6.5) + v3(2., 2., 2.);
+        let head = Solid::new(Bounds::new(v3(ASIDE - 26., -20., z0 - 14.), v3(ASIDE + 26., 7., z0 + 16.)), move |q| {
+            let x = q.x - ASIDE;
+            let bow = z0 - BOW * x * x;
+            let d = v3(x.abs() - 25., (q.y + 6.5).abs() - 13., (q.z - bow - 6.5).abs() - 6.5) + v3(2., 2., 2.);
             d.max(V3::ZERO).len() + d.x.max(d.y).max(d.z).min(0.) - 2.
         });
         let head = t.place(head);
-        let window = t.place(Solid::block(v3(25., 40., 60.), 0.).moved(v3(2., 0., z0)));
+        let window = t.place(Solid::block(v3(20., 40., 60.), 0.).moved(v3(ASIDE, 0., z0)));
         let mut guide = Solid::new(head.b, move |q| smax(head.at(q), -(cut(q).max(window.at(q))), 0.3));
-        for (x, y) in [(-11., -12.), (15., -12.)] {
-            let x2 = x - 2.;
-            let zb = z0 - 0.011 * x2 * x2;
+        for (x, y) in [(ASIDE - 12., -12.), (ASIDE + 10., -12.)] {
+            let x2 = x - ASIDE;
+            let zb = z0 - BOW * x2 * x2;
             guide = guide.carve(&t.place(Solid::rod(v3(x, y, zb - 20.), v3(x, y, zb + 30.), 1.9, 0.)), 0.3);
-            pins.push(("guide-tibia", t.world(v3(x, y, zb + 19.)), t.world(v3(x * 0.9, y, zb - 30.))));
+            pins.push(("guide-tibia", t.world(v3(x, y, zb + 19.)), t.world(v3(x * 0.35, y - 2., zb - 34.))));
         }
+        // The rod runs along the shin to a clamp around the ankle, which sets its direction.
+        let ankle = t.local(p.ankle);
+        let (top, foot) = (v3(ASIDE, -14., z0 + 20.), v3(ankle.x, ankle.y + 26., ankle.z + 52.));
+        let clamp = Solid::new(Bounds::new(foot - v3(60., 12., 110.), foot + v3(60., 12., 12.)), move |q| {
+            // Two arms that reach around the ankle and stay open behind.
+            let d = v3(q.x - ankle.x, 0., q.z - ankle.z);
+            let ring = ((d.x / 0.9).hypot(d.z) - 46.).abs() - 1.6;
+            smax(smax(ring, (q.y - foot.y).abs() - 7., 1.), -d.z - 22., 1.)
+        });
         let rod = t.place(
-            Solid::rod(v3(2., -14., z0 + 20.), v3(2., -290., z0 + 20.), 5., 1.)
-                .join(Solid::rod(v3(2., -14., z0 + 8.), v3(2., -14., z0 + 22.), 6., 1.), 2.)
-                .or(Solid::rod(v3(2., -60., z0 + 20.), v3(2., -76., z0 + 20.), 8., 1.5)),
+            Solid::rod(top, foot, 5., 1.)
+                .join(Solid::rod(v3(ASIDE, -14., z0 + 8.), v3(ASIDE, -14., z0 + 22.), 6., 1.), 2.)
+                .or(Solid::rod(top.lerp(foot, 0.18), top.lerp(foot, 0.23), 8., 1.5))
+                .or(clamp.or(Solid::block(v3(8., 9., 6.), 2.).moved(foot - v3(0., 0., 1.)))),
         );
         s.insert("guide-tibia", guide.or(rod));
         s.insert("pins-tibia", Solid::all(pins[first..].iter().map(|(_, a, b)| pin(*a, *b))));
@@ -192,17 +215,17 @@ impl Tools {
         s.insert("guide-patella", k.place(jaw(1.).or(jaw(-1.))));
 
         // ---- saws, each at the start of its cut
-        let (b1, h1) = saw(f.world(v3(0., 0., front + 4.)), -f.z, f.y, 10.5);
+        let (b1, h1) = saw(f.world(v3(0., 0., front + 4.)), -f.z, f.y, 10.5, 98.);
         s.insert("saw-distal-blade", b1);
         s.insert("saw-distal", h1);
         let up4 = p.posterior_femur.n;
-        let (b2, h2) = saw(f.world(v3(0., -14., zp)), f.y, up4, 10.5);
+        let (b2, h2) = saw(f.world(v3(0., -14., zp)), f.y, up4, 10.5, 78.);
         s.insert("saw-four-blade", b2);
         s.insert("saw-four", h2);
-        let (b3, h3) = saw(t.world(v3(0., 0., z0 - 6.)), -t.z, t.y, 10.5);
+        let (b3, h3) = saw(t.world(v3(ASIDE, 0., z0 + 4.)), -t.z, t.y, 10.5, 98.);
         s.insert("saw-tibia-blade", b3);
         s.insert("saw-tibia", h3);
-        let (b4, h4) = saw(k.world(v3(half.0 + 12., 0., 0.)), -k.x, -k.z, 9.);
+        let (b4, h4) = saw(k.world(v3(half.0 + 12., 0., 0.)), -k.x, -k.z, 9., 76.);
         s.insert("saw-patella-blade", b4);
         s.insert("saw-patella", h4);
 
@@ -224,19 +247,30 @@ impl Tools {
         s.insert("knife-blade", blade);
         s.insert("knife", handle);
 
-        // ---- retractors, modelled at their place in the open wound of the flexed knee; the rig
-        // moves them with the edge they hold
+        // ---- retractors. The side ones hook over the rim of the tibia: `z` leads up along the shin,
+        // the origin lies on the bone at the joint line.
         let hohmann = |s: f32| {
-            let path = [v3(s * -4., -6., -34.), v3(s * 0., -2., -18.), v3(s * 4., 0., 0.), v3(s * 16., 2., 14.), v3(s * 40., 3., 20.), v3(s * 120., 4., 26.)];
-            strip(&path, V3::Y, &[1.5, 6., 9., 9., 7.5, 9.], 1.1)
+            let path = [v3(s * 1.2, 0., -15.), v3(s * 1.0, 0., -7.), v3(s * 2.2, 0., 1.), v3(s * 9., 0., 8.), v3(s * 26., 1., 13.), v3(s * 62., 2., 17.), v3(s * 135., 3., 14.)];
+            let blade = strip(&path, V3::Y, &[2., 5.5, 8., 8.5, 6.5, 6., 9.], 1.);
+            // A grip with a hole at its end.
+            let hole = Solid::rod(v3(s * 124., 3., -20.), v3(s * 124., 3., 50.), 4., 0.);
+            blade.carve(&hole, 0.4)
         };
         s.insert("retractor-medial", hohmann(1.));
         s.insert("retractor-lateral", hohmann(-1.));
-        // Behind the tibia: a forked blade that brings the plateau forward.
+        // Behind the tibia, in its frame: the tip holds the back edge of the plateau, the blade comes up
+        // through the notch of the femur, and the handle leads out in front.
         let fork = {
-            let blade = strip(&[v3(0., -26., -8.), v3(0., -10., -4.), v3(0., 6., 0.), v3(0., 22., 14.), v3(0., 30., 40.), v3(0., 34., 130.)], V3::X, &[10., 11., 11., 9., 7., 9.], 1.3);
-            let gap = Solid::block(v3(5., 14., 20.), 4.).moved(v3(0., -30., -8.));
-            blade.carve(&gap, 0.5)
+            let back = {
+                let mut z = 0f32;
+                for x in [-2., 3., 8.] {
+                    if let Some(q) = bones.tibia.hit(t.world(v3(x, -6., -80.)), t.z, 90.) {
+                        z = z.min(t.local(q).z);
+                    }
+                }
+                z - 1.8
+            };
+            strip(&[v3(3., -11., back + 0.6), v3(3., -4., back), v3(3., 6., back - 0.5), v3(3., 14., back + 3.), v3(4., 24., back + 15.), v3(9., 44., back + 34.), v3(26., 150., back + 62.)], V3::X, &[3., 5.5, 6.5, 6.5, 6., 6., 9.], 1.2)
         };
         s.insert("retractor-posterior", fork);
 
@@ -344,6 +378,6 @@ impl Tools {
         let barrel = Solid::rod(v3(0., 68., 0.), v3(0., 176., 0.), 17., 2.);
         let grip = Solid::block(v3(9., 11., 42.), 6.).moved(v3(0., 172., -44.));
         s.insert("cement-gun", barrel.join(grip, 5.).join(Solid::rod(v3(0., 172., 0.), v3(0., 236., 0.), 4., 1.), 2.));
-        Tools { solids: s, pins, strike }
+        Tools { solids: s, pins, strike, tips: [v3(0., 0., front + 4.), v3(ASIDE, 0., z0 + 4.)] }
     }
 }

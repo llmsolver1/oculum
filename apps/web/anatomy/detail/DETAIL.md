@@ -59,4 +59,4 @@ original, where it does. In short:
 * The `.surface` files hold estimated light, epicardial fat and contact for the heart, for shading only.
 
 To rebuild: `oculum-import build <Startup.blend> <isa_BP3D_4.0_obj_99.zip> <VH_F_United.glb> apps/web report.tsv`,
-then `oculum-import survey apps/web` and `oculum-import check apps/web`.
+then `oculum-import check apps/web`. The build is repeatable: the same originals give the same files.

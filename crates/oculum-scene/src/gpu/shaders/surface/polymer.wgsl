@@ -5,7 +5,7 @@ fn detail(r: Rest, m: Material) -> Look {
   let turned = fibres(r, r.t, .3, 14., 0.);
   look.albedo = mix(m.albedo, m.accent, saturate(exp(-r.thick * .35) * .8));
   look.albedo *= 1. + .015 * broad.x;
-  look.slope = turned.yzw * .006 * seen(.3, r.px);
+  look.slope = turned.yzw * .006 * seen(.3, r.fx);
   look.rough = saturate(m.roughness * (1. + .10 * broad.x));
   return look;
 }

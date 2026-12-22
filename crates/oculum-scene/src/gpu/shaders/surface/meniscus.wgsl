@@ -5,8 +5,8 @@ fn detail(r: Rest, m: Material) -> Look {
   let broad = flow(r.p / 7., r.px / 7.);
   let strand = fibres(r, r.t, f * 2.4, 14., 0.);
   let fibre = fibres(r, r.t, f * .8, 14., 2.3);
-  let s1 = seen(f * 1.8, r.px);
-  let s2 = seen(f * .6, r.px);
+  let s1 = seen(f * 1.8, r.fx);
+  let s2 = seen(f * .6, r.fx);
   look.albedo = m.albedo * (1. + .08 * broad.x + .08 * strand.x * s1 + .06 * fibre.x * s2);
   look.albedo = mix(look.albedo, m.accent, saturate((r.thick - 5.) * .10 + broad.x * .3) * .5);
   look.slope = (strand.yzw * .05 * s1 + fibre.yzw * .035 * s2) * saturate(m.relief * 33.);

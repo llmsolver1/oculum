@@ -79,8 +79,8 @@ pub fn pack(data: &[u8], parts: usize) -> Option<Vec<u8>> {
             .collect();
         planes(&mut out, &deltas, bytes);
     };
-    for axis in 0..3 {
-        stream(2, &|v| ((float(v, axis) - lo[axis]) / extent * STEPS).round() as i32);
+    for (axis, low) in lo.into_iter().enumerate() {
+        stream(2, &|v| ((float(v, axis) - low) / extent * STEPS).round() as i32);
     }
     for axis in 0..2 {
         stream(2, &|v| {

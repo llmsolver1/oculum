@@ -22,8 +22,8 @@ fn detail(r: Rest, m: Material) -> Look {
   ivory = mix(ivory, vec3f(.58, .16, .11), points * .6 + saturate(broad.x) * .16);
   look.albedo = mix(look.albedo, ivory, bare);
   look.slope = mottle.yzw * .006
-    + (nap.yzw * .10 * seen(m.feature, r.px) - tuft.yzw * .16 * (1. - smoothstep(0., .3, tuft.x)) * seen(1., r.px)) * frayed * (1. - bare)
-    + groove.yzw * .035 * bare * seen(.8, r.px);
+    + (nap.yzw * .10 * seen(m.feature, r.fx) - tuft.yzw * .16 * (1. - smoothstep(0., .3, tuft.x)) * seen(1., r.px)) * frayed * (1. - bare)
+    + groove.yzw * .035 * bare * seen(.8, r.fx);
   // The broken edge of the layer catches the light.
   let edge = bare * (1. - bare) * 4.;
   look.albedo *= 1. - .28 * edge;

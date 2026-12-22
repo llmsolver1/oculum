@@ -1,7 +1,7 @@
 //! Case teaching films. A single seekable clock drives the camera, tissue and
 //! perceived field. The independent timeline never edits the student's atlas.
 use crate::{
-    body, cells, eye,
+    body, cells, eye, soft,
     state::{AppState, CameraPreset, Mode, VisionScene},
     theme::*,
 };
@@ -358,6 +358,8 @@ struct Shot {
     params: [f32; eye::PARAMS],
     source: &'static str,
     shader: ElementShader,
+    /// The values of `simulation.wgsl`.
+    detail: [f32; 5],
     label: &'static str,
     point: Option<(f32, f32)>,
 }
@@ -455,6 +457,7 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
         Shot {
             params:u,
             source: eye::EYE_WGSL,
+            detail: [0.; 5],
             shader: ElementShader::new(eye::EYE_WGSL).uniforms(uniforms(&u)),
             label,
             point: eye::project_point(&cfg, aspect, point, w, h),
@@ -536,6 +539,7 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
         Shot {
             params:{let mut p=[0.; eye::PARAMS];p[..u.len()].copy_from_slice(&u);p},
             source: cells::CELLS_WGSL,
+            detail: [0.; 5],
             shader: ElementShader::new(cells::CELLS_WGSL).uniforms(uniforms(&u)),
             label,
             point,
@@ -547,9 +551,10 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
             Embolus | Occipital => 0.06 + 0.44 * lodged,
             _ => 0.5,
         };
+        let detail = [aspect, t, kind as u8 as f32, phase as f32, x];
         let shader = ElementShader::new(DETAIL)
             .texture(&s.caches.scene_base[VisionScene::Night.idx()])
-            .uniforms(uniforms(&[aspect, t, kind as u8 as f32, phase as f32, x]));
+            .uniforms(uniforms(&detail));
         let label = match kind {
             _ if phase == 3 => field_note(kind, t),
             Spasm if t < 0.10 => "Arterial wall",
@@ -567,6 +572,7 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
             params:[0.; eye::PARAMS],
             source: DETAIL,
             shader,
+            detail,
             label,
             point: (phase == 1).then_some((
                 w * x,
@@ -599,6 +605,11 @@ pub fn panels(s: &AppState, cx: &mut Cx<AppState>, m: &Metrics) -> (El, El, El) 
         {eye::tiles::playback::surface(p.film*4+step,scene.params,scene.source==cells::CELLS_WGSL,p.playing,w,h)}
         #[cfg(not(target_arch="wasm32"))]
         {unreachable!()}
+    }else if soft::on() {
+        let night=&s.caches.scene_base[VisionScene::Night.idx()];
+        let v=scene.detail;
+        (soft::layer(cx,soft::Slot::Simulation,(night.signature(),v.map(f32::to_bits)),[w,h],600_000.,
+            || soft::simulation(soft::Texture::new(night),v)),ShaderStatus::Ready)
     }else{
         let status=cx.shader_status(&ShaderSpec::new(scene.source));
         (eye::raster_layer(scene.shader,w,h,f32::INFINITY),status)

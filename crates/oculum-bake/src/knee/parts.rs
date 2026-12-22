@@ -90,6 +90,15 @@ impl Knee {
         Solid::new(area, move |p| f.at(p))
     }
 
+    /// Middle of the keel in the frame of the tibia, at the height of the cut.
+    pub fn keel(&self) -> V3 {
+        let t = self.plan.tibia;
+        let v: Vec<V3> = self.implants.keel_hole.dual(1.5).v.into_iter().map(|q| t.local(q)).collect();
+        let low = v.iter().map(|q| q.y).fold(f32::MAX, f32::min);
+        let tip: Vec<V3> = v.into_iter().filter(|q| q.y < low + 6.).collect();
+        let c = tip.iter().fold(V3::ZERO, |s, &q| s + q) * (1. / tip.len() as f32);
+        v3(c.x, 0., c.z)
+    }
     /// Outline of the whole leg: the scan at the knee, the body atlas elsewhere.
     pub fn long_skin(&self, body: &str) -> Solid {
         let (up, down) = (self.bones.thigh, self.bones.leg);
@@ -211,8 +220,12 @@ impl Knee {
         };
         out.push(banded("acl", "ligament", 0.12, 0.85));
         out.push(banded("pcl", "ligament", 0.12, 0.85));
-        out.push(banded("lcl", "ligament", 0.3, 0.92));
-        out.push(banded("mcl", "ligament", 0.6, 0.96));
+        for (key, from) in [("lcl", 0.08), ("mcl", 0.3)] {
+            let band = t.bands[key].clone();
+            let (a, c) = (band.clone(), band.clone());
+            out.push(Recipe::new(key, "ligament", Solid::new(band.bounds().grow(1.), move |q| band.at(q).0), move |q| Rig::collateral(key, a.at(q).1, from))
+                .along(move |q| c.at(q).2).fine(0.5, 0.03).bends(4.).from(SPL));
+        }
         // The extensor sheet, divided by the arthrotomy.
         let side = lateral(rig, &self.extensor());
         let split = |s: &Solid, medial: bool, gap: f32| {
@@ -371,7 +384,17 @@ impl Knee {
         out.push(Recipe::new("implant-button", "polyethylene", im.button.clone(), |_| rigid("button")).fine(0.4, 0.012));
         // Trials fill the cement gap, so they sit on bone.
         out.push(Recipe::new("trial-femoral", "instrument-steel", im.femoral.clone().or(im.cement_femur.clone()), |_| rigid("femoral-component")).fine(0.45, 0.02).along(move |_| brushed));
-        out.push(Recipe::new("trial-tray", "instrument-steel", im.tray.clone().or(im.cement_tibia.clone()), |_| rigid("tibial-tray")).fine(0.45, 0.02).along(move |_| brushed));
+        // The trial tray lies flat on the bone; the hole for the keel is punched after it has been tried.
+        let (flat, tf) = (im.tray.clone().or(im.cement_tibia.clone()), p.tibia);
+        let flat = Solid::new(flat.b, move |q| flat.at(q).max(-tf.local(q).y));
+        out.push(Recipe::new("trial-tray", "instrument-steel", flat, |_| rigid("tibial-tray")).fine(0.45, 0.02).along(move |_| brushed));
+        {
+            // The punch has the shape of the hole it makes.
+            let keel = im.keel_hole.clone();
+            let at = self.keel();
+            let hold = tf.place(Solid::rod(v3(at.x, 1., at.z), v3(at.x, 7., at.z), 17., 1.5).join(Solid::rod(v3(at.x, 5., at.z), v3(at.x, 104., at.z), 6.5, 1.5), 4.).or(Solid::rod(v3(at.x, 98., at.z), v3(at.x, 112., at.z), 14., 3.)));
+            out.push(Recipe::new("keel-punch", "instrument-steel", Solid::new(keel.b, move |q| keel.at(q) + 0.15).or(hold), |_| rigid("punch")).fine(0.6, 0.03).along(move |_| brushed));
+        }
         out.push(Recipe::new("trial-insert", "trial-plastic", im.insert.clone(), |_| rigid("insert")).fine(0.5, 0.02));
         out.push(Recipe::new("trial-button", "trial-plastic", im.button.clone().or(im.cement_patella.clone()), |_| rigid("button")).fine(0.45, 0.02));
         out.push(Recipe::new("cement-femur", "cement", im.cement_femur.clone(), |_| rigid("femur")).fine(0.45, 0.03));
@@ -470,7 +493,9 @@ impl Knee {
         for r in &mut out {
             if r.material == "muscle" && r.key != "wound-line" || matches!(r.material, "artery" | "vein" | "nerve") || UNDER.contains(&r.key.as_str()) || r.key.starts_with("capsule") || r.key.starts_with("retinaculum") {
                 let (f, s) = (r.solid.f.clone(), whole.clone());
-                r.solid = Solid::new(r.solid.b, move |q| smax(f(q), s.at(q) + 2.7, 0.6));
+                // The tendon and its muscle glide under the skin and need a little more room.
+                let room = if r.key.starts_with("extensor") || r.key == "rectus-femoris" { 4. } else { 2.7 };
+                r.solid = Solid::new(r.solid.b, move |q| smax(f(q), s.at(q) + room, 0.6));
             }
         }
         let _ = (y_axis, Station { at: V3::ZERO, side: V3::X, wide: 1., thin: 1. }, Band { s: vec![] });

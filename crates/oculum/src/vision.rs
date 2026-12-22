@@ -175,12 +175,26 @@ fn vision_left(s: &AppState, m: &Metrics) -> El {
 /* Centre workspace cards                                                     */
 /* -------------------------------------------------------------------------- */
 
-fn scene_card(s: &AppState, w: f32, phone: bool) -> El {
+fn scene_card(s: &AppState, cx: &Cx<AppState>, w: f32, phone: bool) -> El {
     let idx = s.vision_scene.idx();
     let surface = el().key("scene-canvas").w(w).h(w * SCENE_H as f32 / SCENE_W as f32)
         .radius(2.0).clip_rounded(2.0).fill(Color::BLACK).border(1.0, BORDER);
     let base = &s.caches.scene_base[idx];
     let scene = match visible(s) {
+        Some(frame) if base.size().0 > 1 && crate::soft::on() => {
+            let (fov, scene) = (s.scene_fov as f32, s.vision_scene);
+            surface.child(crate::soft::layer(
+                cx,
+                crate::soft::Slot::Vision,
+                (base.signature(), frame.field.signature(), fov.to_bits(), idx),
+                [w, w * SCENE_H as f32 / SCENE_W as f32],
+                400_000.,
+                || {
+                    let [picture, field] = [base, &frame.field].map(crate::soft::Texture::new);
+                    crate::soft::vision(picture, field, fov, scene.half_width_deg(), scene.surround())
+                },
+            ))
+        }
         Some(frame) if base.size().0 > 1 =>
             surface.shader(
                 ElementShader::new(VISION_WGSL).texture(base).texture(&frame.field).uniforms(
@@ -488,7 +502,7 @@ fn perimetry_card(s: &AppState, eye: MonocularEye, model_metrics: Option<FieldMe
         .child(col().w_full().min_w(0.0).padding(8.0).gap(4.0).child(body))
 }
 
-fn vision_stage(s: &AppState, m: &Metrics) -> El {
+fn vision_stage(s: &AppState, cx: &Cx<AppState>, m: &Metrics) -> El {
     let cw = m.center_w;
     let two_col = cw >= 620.0;
     let scene_w = if two_col {
@@ -501,14 +515,14 @@ fn vision_stage(s: &AppState, m: &Metrics) -> El {
         None => (None, None),
     };
     let top = if two_col {
-        let scene_col = col().w(scene_w).min_w(0.0).gap(8.0).child(scene_card(s, scene_w - 20.0, m.w < 860.0));
+        let scene_col = col().w(scene_w).min_w(0.0).gap(8.0).child(scene_card(s, cx, scene_w - 20.0, m.w < 860.0));
         let side_col = col().grow(1.0).min_w(0.0).gap(8.0).child(controls_card(s)).child(metrics_card(s));
         row().w_full().gap(8.0).items_start().child(scene_col).child(side_col)
     } else {
         col()
             .w_full()
             .gap(8.0)
-            .child(scene_card(s, scene_w.min(SCENE_W as f32), m.w < 860.0))
+            .child(scene_card(s, cx, scene_w.min(SCENE_W as f32), m.w < 860.0))
             .child(controls_card(s))
             .child(metrics_card(s))
     };
@@ -631,8 +645,8 @@ fn vision_right(s: &AppState, m: &Metrics) -> El {
     )
 }
 
-pub fn panels(s: &AppState, _cx: &mut Cx<AppState>, m: &Metrics) -> (El, El, El) {
-    (vision_left(s, m), vision_stage(s, m), vision_right(s, m))
+pub fn panels(s: &AppState, cx: &mut Cx<AppState>, m: &Metrics) -> (El, El, El) {
+    (vision_left(s, m), vision_stage(s, cx, m), vision_right(s, m))
 }
 
 pub fn _scene_dims() -> (usize, usize) {
