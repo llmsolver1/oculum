@@ -354,7 +354,7 @@ mod tests {
             v3(a.sin(), a.cos(), 0.) * if (u * 90.) as i32 % 2 == 0 { 1. } else { -1. }
         });
         assert!(fan.dot(V3::Y).abs() > 0.999, "{fan:?}");
-        let ring = with(&|u| v3((u * 6.283).cos(), (u * 6.283).sin(), 0.));
+        let ring = with(&|u| v3((u * std::f32::consts::TAU).cos(), (u * std::f32::consts::TAU).sin(), 0.));
         assert_eq!(ring, V3::ZERO);
     }
     #[test]
