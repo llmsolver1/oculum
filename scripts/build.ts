@@ -45,6 +45,15 @@ type Package = { name: string; dependencies: { name: string; path?: string; kind
 const meta: { packages: Package[]; target_directory: string } = await $`cargo metadata --format-version 1 --no-deps`.json();
 const target = meta.target_directory;
 
+/** Runs cargo and copies the file it made. Where several worktrees share one target folder,
+ * OCULUM_BUILD_LOCK names a lock file: it is held for this and nothing else, so no other worktree
+ * replaces the file in between, and nobody waits for the long steps that follow. */
+async function cargo(args: string[], env: Record<string, string | undefined>, from: string, to: string) {
+  const lock = process.env.OCULUM_BUILD_LOCK;
+  const run = ['bash', '-c', 'from=$1 to=$2; shift 2; cargo "$@" && cp "$from" "$to"', 'cargo', from, to, ...args];
+  await $`${lock ? ['flock', lock, ...run] : run}`.env(env);
+}
+
 /** The workspace crates the web app is made of, without the app itself. */
 function members(): string[] {
   const all = new Map(meta.packages.map(p => [p.name, p]));
@@ -78,9 +87,9 @@ async function program(stage: string) {
       '--config', `${profile}.package."*".opt-level=1`);
     for (const name of members()) args.push('--config', `${profile}.package."${name}".opt-level=1`);
   }
-  await $`cargo ${args}`.env(env);
+  const wasm = join(next, 'app.wasm');
+  await cargo(args, env, join(target, 'wasm32-unknown-unknown', release ? 'release' : opt.profile!, 'oculum_web.wasm'), wasm);
   say('compiled');
-  const wasm = join(target, 'wasm32-unknown-unknown', release ? 'release' : opt.profile!, 'oculum_web.wasm');
   const lock = Bun.TOML.parse(await Bun.file('Cargo.lock').text()) as { package: { name: string; version: string }[] };
   const version = lock.package.find(p => p.name === 'wasm-bindgen')!.version;
   const found = (await $`wasm-bindgen --version`.nothrow().text()).trim();
@@ -106,10 +115,12 @@ async function program(stage: string) {
 
 /** The preview renderer, the compact home survey and the poster. */
 async function first(stage: string, data: string) {
-  await $`cargo build --locked --profile first -p oculum-first --lib --target wasm32-unknown-unknown`;
-  await cp(join(target, 'wasm32-unknown-unknown/first/oculum_first.wasm'), join(stage, 'first.wasm'));
+  await cargo(['build', '--locked', '--profile', 'first', '-p', 'oculum-first', '--lib', '--target', 'wasm32-unknown-unknown'], process.env,
+    join(target, 'wasm32-unknown-unknown/first/oculum_first.wasm'), join(stage, 'first.wasm'));
+  const prepare = join(next, 'prepare-first');
+  await cargo(['build', '--locked', '--release', '-p', 'oculum-first', '--bin', 'prepare-first'], process.env, join(target, 'release/prepare-first'), prepare);
   await mkdir(join(data, 'anatomy'), { recursive: true });
-  const place = await $`cargo run --locked --release -q -p oculum-first --bin prepare-first -- ${web}/anatomy/survey-home.mesh ${join(data, 'anatomy')}`.text();
+  const place = await $`${prepare} ${web}/anatomy/survey-home.mesh ${join(data, 'anatomy')}`.text();
   await rename(join(data, 'anatomy/poster.jpg'), join(stage, 'poster.jpg'));
   return place.trim().split(' ').map(Number);
 }
@@ -144,6 +155,9 @@ async function modules(stage: string): Promise<string[]> {
 
 await rm(next, { recursive: true, force: true });
 const stage = join(next, 'b'), data = join(next, 'data');
+const paths = await dataFiles(web);
+const absent = (await namedFiles(web)).filter(p => !paths.includes(p));
+if (absent.length) throw new Error(`Named by a pack but not there: ${absent.join(', ')}`);
 await mkdir(stage, { recursive: true });
 await program(stage);
 for (const file of ['first.js', 'render.js', 'vision.js', 'loader.js']) await cp(join(web, file), join(stage, file));
@@ -156,9 +170,6 @@ for (const name of await walk(stage)) {
   const bytes = await Bun.file(join(stage, name)).bytes();
   files[name] = [sha(bytes), bytes.length];
 }
-const paths = await dataFiles(web);
-const absent = (await namedFiles(web)).filter(p => !paths.includes(p));
-if (absent.length) throw new Error(`Named by a pack but not there: ${absent.join(', ')}`);
 const source = async (path: string) => {
   const made = join(data, path);
   return await Bun.file(made).exists() ? made : join(web, path);
