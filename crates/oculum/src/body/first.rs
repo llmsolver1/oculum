@@ -16,12 +16,16 @@ struct Request {
 thread_local! {
     static ASKED: Cell<Option<Request>> = const { Cell::new(None) };
     static OVER: Cell<bool> = const { Cell::new(false) };
+    /// When a frame was last asked for.
+    static SINCE: Cell<f64> = const { Cell::new(0.) };
     /// The last preview frame.
     static FRAME: RefCell<Option<Pixels>> = const { RefCell::new(None) };
 }
 
 /// Most pixels of a preview frame: at rest and while the view moves.
 const PIXELS: [f32; 2] = [1_600_000., 420_000.];
+
+const LOOK_MS: f64 = 2_000.;
 
 /// There is a preview, and the stage has nothing better.
 pub(super) fn ready() -> bool {
@@ -51,6 +55,7 @@ pub(super) fn draw(b: &Body, w: f32, h: f32, scale: f32, moving: bool, visible: 
     let request = Request { size: [(w * density) as u32, (h * density) as u32], view: b.camera(w, h), layers };
     if ASKED.get() != Some(request) {
         ASKED.set(Some(request));
+        SINCE.set(crate::perf::now());
         if !crate::web::first_draw(request.size[0].max(1), request.size[1].max(1), request.view, layers) {
             OVER.set(true);
         }
@@ -73,8 +78,11 @@ pub(super) fn poll(b: &mut Body, tx: &mut Tx) -> bool {
     {
         b.angles = pose;
     }
-    // Frames arrive from the worker without waking the app.
-    tx.wake_after(std::time::Duration::from_millis(16));
+    // Frames arrive without waking the app. One can be drawn while the next is asked for, so look
+    // for a while after each request, and while the reader still turns the body on the boot page.
+    if crate::perf::now() - SINCE.get() < LOOK_MS || !crate::web::page_revealed() {
+        tx.wake_after(std::time::Duration::from_millis(16));
+    }
     let Some(frame) = crate::web::first_take() else { return false };
     if frame.width == 0 || frame.rgba.len() != (frame.width * frame.height * 4) as usize {
         return false;

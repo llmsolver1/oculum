@@ -67,6 +67,8 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(false) };
     /// The first worker has got the page's survey model.
     static GIVEN: Cell<bool> = const { Cell::new(false) };
+    /// The stage of a worker that has ended.
+    static OLD: RefCell<Option<HtmlElement>> = const { RefCell::new(None) };
     static STARTED: Cell<f64> = const { Cell::new(0.) };
     static RECOVERY: Cell<Recovery> = const { Cell::new(Recovery::new()) };
     /// Both the worker and its replacement failed: the text to show beside Retry.
@@ -192,6 +194,7 @@ pub(super) fn hide() {
         WAITS.set(None);
         send(&ToWorker::Hide, &[]);
         visible(false);
+        clear_old();
     }
 }
 fn visible(on: bool) {
@@ -360,6 +363,20 @@ fn give_canvas() {
     send(&ToWorker::Canvas, &moved);
 }
 
+/// Ends the worker. Its canvas keeps the last picture until the next worker has drawn one.
+fn disconnect() {
+    let stage = PORT.take().and_then(|mut p| p.stage.take());
+    if stage.is_some() {
+        clear_old();
+        OLD.set(stage);
+    }
+}
+fn clear_old() {
+    if let Some(stage) = OLD.take() {
+        stage.remove();
+    }
+}
+
 /// The renderer failed: start a new worker once, then keep the last picture and offer Retry.
 fn failed(reason: &str) {
     // One failure can be reported twice: by an error event and by its silence.
@@ -390,7 +407,7 @@ fn failed(reason: &str) {
                 }
             });
         } else {
-            drop(PORT.take());
+            disconnect();
         }
         REPLACING.set(false);
         connect();
@@ -401,7 +418,7 @@ fn failed(reason: &str) {
 pub(super) fn retry() {
     if BROKEN.take().is_some() {
         RECOVERY.set(Recovery::new());
-        drop(PORT.take());
+        disconnect();
         connect();
     }
     send(&ToWorker::RetryPacks, &[]);
@@ -474,6 +491,7 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Shown { id, news } => {
             worked();
+            clear_old();
             let Some(note) = CLIENT.with_borrow_mut(|c| c.news(id)) else { return };
             // The page only changes when labels or picking do. The picture itself is there.
             let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));

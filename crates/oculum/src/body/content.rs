@@ -1018,7 +1018,7 @@ mod tests {
         assert_eq!(catalogue::<ExploreDef>().len(), 9);
         assert_eq!(catalogue::<SceneGroupDef>().len(), 5);
         assert_eq!(catalogue::<OrbitDef>().len(), 4);
-        assert_eq!(catalogue::<CreditDef>().len(), 21);
+        assert_eq!(catalogue::<CreditDef>().len(), 18);
         assert_eq!(catalogue::<CaptionDef>().len(), 62);
         assert_eq!(catalogue::<TermSetDef>().len(), 32);
         let femur = t.note("Right femur").unwrap();

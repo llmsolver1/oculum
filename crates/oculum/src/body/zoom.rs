@@ -9,6 +9,7 @@ use rune::{ElementShader, ShaderSpec, ShaderUniforms};
 use serde::{Deserialize, Serialize};
 
 const COMMON: &str = concat!(include_str!("legibility.wgsl"), "\n", include_str!("zoom/common.wgsl"));
+mod motion;
 mod physiology;
 pub(super) mod photo;
 pub(super) mod location;
@@ -147,10 +148,6 @@ pub(super) struct LevelDef {
     /// Height of the resting view in metres, for the scale bar. A guide has none.
     #[serde(default)]
     pub span_m: f32,
-    /// All movement in the scene repeats exactly after this many seconds. Each moment is then
-    /// drawn once and becomes sharp; without it the scene is drawn anew all the time.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loop_s: Option<f32>,
     pub parts: Vec<PartDef>,
     /// Shown as a real section through the atlas meshes instead of the ray-marched scene.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -292,7 +289,6 @@ pub(crate) struct Level {
     pub span: f32,
     /// All movement repeats after this many seconds.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    pub period: Option<f32>,
     pub parts: Vec<Part>,
     /// Shown as a real section through the atlas meshes instead of a ray-marched scene.
     pub cut: Option<Cut>,
@@ -356,7 +352,6 @@ impl Level {
     choose_field: false,
     still: oculum_physiology::Phase::SlowFilling,
     span: 1.0,
-    period: None,
     parts: Vec::new(),
     cut: None,
     } }
@@ -464,7 +459,6 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef, pack:
             choose_field:lv.choose_field,
             still: physiology::still_phase(lv.still.as_deref())?,
             span: lv.span_m,
-            period: lv.loop_s.filter(|s| (0.2..=20.).contains(s)),
             parts: lv
                 .parts
                 .iter()

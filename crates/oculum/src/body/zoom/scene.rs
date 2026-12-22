@@ -10,10 +10,14 @@ use super::super::{
     quality,
     wire::{News, Params, Pose, Scene, Seen, Show},
 };
-use super::guide::{self, Grid};
+use super::{
+    guide::{self, Grid},
+    motion::{self, Motion},
+};
 use rune::ElementShader;
 use std::{
     cell::RefCell,
+    collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
 };
 
@@ -70,10 +74,16 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             params[1][1] = 0.;
             params[15] = [0.; 4];
             let rate = if handheld { 15. } else { 30. };
+            let shader = link::shader(spec.source(), spec.content_hash());
+            // A dive shows two scenes.
+            let motion = if turning { Motion::Free } else { motion(shader, spec.source(), i32::from(level.scene)) };
             (
-                Scene::March { shader: link::shader(spec.source(), spec.content_hash()), params },
-                Clock { t: super::physiology::moment(z), at, playing, end: None },
-                level.period.map(|period| Cycle { period, rate }),
+                Scene::March { shader, params },
+                match motion {
+                    Motion::Still => Clock { t: 0., at, playing: false, end: None },
+                    _ => Clock { t: super::physiology::moment(z), at, playing, end: None },
+                },
+                motion.period().map(|period| Cycle { period, rate }),
                 None,
                 (!turning).then(|| hash(Some(z.level)) as u32 | 1),
             )
@@ -111,6 +121,12 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             film: film(z, source, w, h),
         },
     );
+}
+
+/// What moves in a scene, looked up once.
+fn motion(shader: u32, source: &str, scene: i32) -> Motion {
+    thread_local! { static KNOWN: RefCell<HashMap<(u32, i32), Motion>> = RefCell::default(); }
+    KNOWN.with_borrow_mut(|k| *k.entry((shader, scene)).or_insert_with(|| motion::of(source, scene)))
 }
 
 /// Pictures made at build time that can stand in for a step of a guide.
