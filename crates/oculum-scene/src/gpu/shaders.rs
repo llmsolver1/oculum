@@ -34,7 +34,7 @@ pub const FLOW_PERIOD: f32 = 20.;
 const TONE: &str = include_str!("shaders/tone.wgsl");
 const SCENE: &str = include_str!("shaders/scene.wgsl");
 /// One detail function per `Surface`, by its number.
-pub const SURFACES: [(&str, &str); 19] = [
+pub const SURFACES: [(&str, &str); 21] = [
     ("plain", include_str!("shaders/surface/plain.wgsl")),
     ("cortical-bone", include_str!("shaders/surface/cortical-bone.wgsl")),
     ("cancellous-bone", include_str!("shaders/surface/cancellous-bone.wgsl")),
@@ -54,6 +54,8 @@ pub const SURFACES: [(&str, &str); 19] = [
     ("cloth", include_str!("shaders/surface/cloth.wgsl")),
     ("overlay", include_str!("shaders/surface/overlay.wgsl")),
     ("blood", include_str!("shaders/surface/blood.wgsl")),
+    ("heart-muscle", include_str!("shaders/surface/heart-muscle.wgsl")),
+    ("leaflet", include_str!("shaders/surface/leaflet.wgsl")),
 ];
 
 fn constants(c: Counts) -> String {
