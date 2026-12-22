@@ -38,7 +38,10 @@ impl Plan {
         self.file(c.wgsl);
         if let Some(files) = &c.mesh {
             self.file(&files.script);
+            // Several megabytes: on a metered connection only when the guide is opened.
+            let need = std::mem::replace(&mut self.need, self.need.max(Need::System));
             self.file(&files.scene);
+            self.need = need;
         }
         self.meshes(mesh_mask(&c.cut_parts, false));
         for path in c.levels.iter().filter_map(|l| l.photograph.as_deref()) {
@@ -186,9 +189,9 @@ mod tests {
         let knee = zoom::chain_index("knee-surgery").expect("the knee guide");
         let mut next = Plan { chains: vec![], files: vec![], need: Need::Next };
         next.chain(knee);
-        for file in ["packs/zoom-knee-surgery/guide.json", "packs/zoom-knee-surgery/knee.osc.gz"] {
-            assert!(has(&next, Need::Next, file), "{file}");
-        }
+        assert!(has(&next, Need::Next, "packs/zoom-knee-surgery/guide.json"));
+        assert!(has(&next, Need::System, "packs/zoom-knee-surgery/knee.osc.gz"));
+        assert!(next.files.iter().all(|(n, f)| *n != Need::Next || !f.ends_with(".osc.gz")), "not on a metered connection");
         assert!((0..ATLAS_SYSTEMS.len()).all(|i| {
             let other = Plan::other(0, i);
             !other.files.is_empty() && other.files.iter().all(|(n, _)| *n == Need::Rest)
