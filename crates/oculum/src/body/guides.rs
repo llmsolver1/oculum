@@ -15,11 +15,9 @@ use oculum_scene::{
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    io::Write,
     rc::Rc,
 };
-use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::{JsFuture, spawn_local};
+use wasm_bindgen_futures::spawn_local;
 use wgpu::*;
 
 /// Geometry sent to the GPU in one step.
@@ -340,27 +338,27 @@ impl Drawing {
 
 fn load(key: u32, url: String) {
     spawn_local(async move {
-        let mut reason = String::new();
-        let mut scene = None;
-        for (attempt, delay) in [0, 350, 1000].into_iter().enumerate() {
-            if delay > 0 {
-                crate::web::sleep(delay).await;
+        let share = Cell::new(0.);
+        let scene = crate::web::load_with(&url, "gzip", move |loaded| {
+            if loaded < share.get() + 0.02 {
+                return;
             }
-            let path = if attempt == 0 { url.clone() } else { format!("{url}?attempt={attempt}") };
-            match fetch(key, &path).await {
-                Ok(found) => {
-                    scene = Some(found);
-                    break;
+            share.set(loaded);
+            GUIDES.with_borrow_mut(|g| {
+                if let Some(Model::Loading(share)) = g.get_mut(&key).map(|g| &mut g.model) {
+                    *share = Some(loaded as f32);
                 }
-                Err(error) => reason = error,
-            }
-        }
+            });
+            wake();
+        })
+        .await
+        .and_then(|raw| if raw.length() as usize > MAX_BYTES { Err("the scene is too large".into()) } else { Scene::read(&raw.to_vec()) });
         GUIDES.with_borrow_mut(|g| {
             // Another guide may have taken its place meanwhile.
             if let Some(guide) = g.get_mut(&key).filter(|g| matches!(g.model, Model::Loading(_))) {
                 guide.model = match scene {
-                    Some(scene) => Model::Here(Rc::new(scene)),
-                    None => {
+                    Ok(scene) => Model::Here(Rc::new(scene)),
+                    Err(reason) => {
                         web_sys::console::warn_1(&format!("{url}: {reason}").into());
                         Model::Failed("The 3D model could not be downloaded.".into())
                     }
@@ -369,68 +367,4 @@ fn load(key: u32, url: String) {
         });
         wake();
     });
-}
-
-/// Inflates while it downloads, so a large scene is never one long task.
-async fn fetch(key: u32, url: &str) -> Result<Scene, String> {
-    let response = crate::web::asset_response(url, 180_000).await.ok_or("network failure")?;
-    if response.status() != 200 {
-        return Err(format!("HTTP {}", response.status()));
-    }
-    let size: Option<f64> = response.headers().get("content-length").ok().flatten().and_then(|v| v.parse().ok());
-    let reader: web_sys::ReadableStreamDefaultReader =
-        response.body().ok_or("missing body")?.get_reader().dyn_into().map_err(|_| "no reader")?;
-    enum Sink {
-        Start,
-        Gzip(flate2::write::GzDecoder<Vec<u8>>),
-        /// A server can announce and undo the compression itself.
-        Plain(Vec<u8>),
-    }
-    let mut sink = Sink::Start;
-    let (mut received, mut told) = (0f64, 0f64);
-    loop {
-        let chunk = JsFuture::from(reader.read()).await.map_err(|_| "the download stopped")?;
-        let field = |name: &str| js_sys::Reflect::get(&chunk, &name.into()).map_err(|_| "the download stopped");
-        if field("done")?.is_truthy() {
-            break;
-        }
-        let bytes = js_sys::Uint8Array::new(&field("value")?).to_vec();
-        received += bytes.len() as f64;
-        if matches!(sink, Sink::Start) && !bytes.is_empty() {
-            sink = if bytes[0] == 0x1f { Sink::Gzip(flate2::write::GzDecoder::new(vec![])) } else { Sink::Plain(vec![]) };
-        }
-        let length = match &mut sink {
-            Sink::Start => 0,
-            Sink::Gzip(out) => {
-                out.write_all(&bytes).map_err(|_| "gzip failed")?;
-                out.get_ref().len()
-            }
-            Sink::Plain(out) => {
-                out.extend_from_slice(&bytes);
-                out.len()
-            }
-        };
-        if length > MAX_BYTES {
-            let _ = reader.cancel();
-            return Err("the scene is too large".into());
-        }
-        // Without compression on the way, the announced size is the size of these bytes.
-        if let Some(size) = size.filter(|s| *s >= received)
-            && received / size >= told + 0.02
-        {
-            told = received / size;
-            GUIDES.with_borrow_mut(|g| {
-                if let Some(Model::Loading(share)) = g.get_mut(&key).map(|g| &mut g.model) {
-                    *share = Some(told as f32);
-                }
-            });
-            wake();
-        }
-    }
-    let raw = match sink {
-        Sink::Start => return Err("empty file".into()),
-        Sink::Gzip(out) => out.finish().map_err(|_| "gzip failed")?,
-        Sink::Plain(out) => out,
-    };
-    Scene::read(&raw)
 }

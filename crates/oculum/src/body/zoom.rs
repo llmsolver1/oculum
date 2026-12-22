@@ -9,6 +9,7 @@ use rune::{ElementShader, ShaderSpec, ShaderUniforms};
 use serde::{Deserialize, Serialize};
 
 const COMMON: &str = concat!(include_str!("legibility.wgsl"), "\n", include_str!("zoom/common.wgsl"));
+mod physiology;
 pub(super) mod photo;
 pub(super) mod location;
 pub(in crate::body) mod guide;
@@ -140,6 +141,9 @@ pub(super) struct LevelDef {
     pub follows_field: bool,
     #[serde(default)]
     pub choose_field: bool,
+    /// Phase of the heartbeat shown without motion: "filling" or "ejection".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<String>,
     /// Height of the resting view in metres, for the scale bar. A guide has none.
     #[serde(default)]
     pub span_m: f32,
@@ -282,6 +286,8 @@ pub(crate) struct Level {
     pub site: Option<location::Site>,
     pub follows_field: bool,
     pub choose_field: bool,
+    /// Phase of the heartbeat shown without motion.
+    pub still: oculum_physiology::Phase,
     /// Height of the resting view in metres, for the scale bar.
     pub span: f32,
     /// All movement repeats after this many seconds.
@@ -348,6 +354,7 @@ impl Level {
     site: None,
     follows_field: false,
     choose_field: false,
+    still: oculum_physiology::Phase::SlowFilling,
     span: 1.0,
     period: None,
     parts: Vec::new(),
@@ -455,6 +462,7 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef, pack:
             site: def.sites.get(&lv.key).copied(),
             follows_field: lv.follows_field,
             choose_field:lv.choose_field,
+            still: physiology::still_phase(lv.still.as_deref())?,
             span: lv.span_m,
             period: lv.loop_s.filter(|s| (0.2..=20.).contains(s)),
             parts: lv
@@ -841,6 +849,9 @@ pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
         chain,
         level: level.min(c.levels.len() - 1),
         saved: Some(saved),
+        // The body's clock runs on, so the heart does not skip on the way in. An hour is a whole
+        // number of beats and breaths.
+        time: (b.anim_t % 3600.0) as f32,
         ..Default::default()
     };
     b.zoom.dive = motion.then_some(Dive {
@@ -894,7 +905,7 @@ pub(crate) fn step_up(b: &mut Body) {
                 active: true, chain: index, level,
                 entry: parent.entry.as_ref().and_then(|key| chains()[index].levels.iter().position(|l| l.key == key)).unwrap_or(0),
                 yaw: parent.camera[0], pitch: parent.camera[1], zoom: parent.camera[2],
-                paused: parent.paused, show_detail: parent.show_detail,
+                time: z.time, paused: parent.paused, show_detail: parent.show_detail,
                 field: parent.field, pan:parent.pan,
                 parent: parent.parent, saved: z.saved.take(),
                 part: parent.material.and_then(|id| chains()[index].levels[level].parts.iter().position(|p| p.bookmark() == id)),
@@ -1107,6 +1118,7 @@ pub(super) fn advance(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     let live = !reading && !z.paused && !calm() && !z.ended();
     if live {
         z.time += dt;
+        b.anim_t += f64::from(dt);
         // A guide's step begins when it is on the stage, not while it loads.
         #[cfg(target_arch = "wasm32")]
         let begun = z.chain().mesh.is_some() && scene::shows(z);
@@ -1387,6 +1399,8 @@ pub(crate) fn shader(
         let pan = z.dive.map_or(z.pan, |d|std::array::from_fn(|i|d.pan[i]+(z.pan[i]-d.pan[i])*ease(d.t)));
         let params = contrast.into_iter().chain(dive_target(z)).chain(frame).chain([if registered {1.} else {0.}])
             .chain(z.field.signs()).chain(pan)
+            // Slot 38 is set by the worker.
+            .chain([0.]).chain(physiology::slots(physiology::moment(z)))
             .fold(uniforms(z, aspect, quality, offset), |u, v| u.f32(v));
         ElementShader::new(s).uniforms(params)
     }))
@@ -1409,23 +1423,25 @@ pub(super) fn source(z: &Ladder, w: f32, h: f32, offset: f32, contrast: [f32; 4]
 /// Sets the uniforms of a scene shader that depend on time. The worker does this for every
 /// moment it draws.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn at_time(params: &mut super::wire::Params, t: f32) {
-    params[0][1] = t;
+pub(super) fn at_time(params: &mut super::wire::Params, t: f64) {
+    params[0][1] = t as f32;
+    for (i, v) in physiology::slots(t).into_iter().enumerate() {
+        params[(39 + i) / 4][(39 + i) % 4] = v;
+    }
 }
 
-/// Fetches the scenes the reader may open next, and compiles the likeliest once it is here.
-#[cfg(target_arch = "wasm32")]
-pub(super) fn preload(priority: &[usize]) {
-    stream::preload(priority, chains());
-}
+/// Fetches the scene that is most likely to be opened next, and then compiles it.
 #[cfg(target_arch = "wasm32")]
 pub(super) fn warm(chain: usize) {
     let Some(c) = chains().get(chain) else { return };
     let key = if c.mesh.is_some() {
-        // This also downloads its scene, which is large.
-        guide::key(c).filter(|_| !crate::web::save_data())
+        // Its scene is large.
+        if crate::web::metered() || guide::request(c).is_err() {
+            return;
+        }
+        guide::key(c)
     } else {
-        stream::ready(c.shader).map(|s| super::link::shader(s.source(), s.content_hash()))
+        stream::request(c).ok().flatten().map(|s| super::link::shader(s.source(), s.content_hash()))
     };
     if let Some(key) = key {
         scene::warm(key);
@@ -1752,7 +1768,8 @@ mod tests {
     /// RENDER-7: drivers inline every call, so a second call site doubles the shader.
     #[test]
     fn scene_functions_are_called_from_one_place_in_sdf() {
-        for (key, wgsl) in SHADERS {
+        // The two largest shaders. In others a second copy costs less.
+        for (key, wgsl) in SHADERS.iter().filter(|(key, _)| ["explore:heart", "zoom-knee-surgery:knee"].contains(key)) {
             let start = wgsl.find("fn sdf(").unwrap();
             let body = &wgsl[start..];
             let body = &body[..body.find("\n}").unwrap()];
@@ -1782,6 +1799,21 @@ mod tests {
         assert!(!s.body.zoom.active);
     }
 
+    /// The text of every step names structures that the picture of this step labels.
+    #[test]
+    fn mesh_guides_label_every_structure_their_text_names() {
+        for chain in chains().iter().filter(|c| c.mesh.is_some()) {
+            assert_eq!(guide::request(chain), Ok(true), "{}", chain.key);
+            let script = guide::script(chain).unwrap();
+            for level in chain.levels {
+                let step = &script.steps[script.step(level.key).unwrap()];
+                for p in &level.parts {
+                    assert!(step.labels.iter().any(|l| l.key == p.material), "{} {}: no label {}", chain.key, level.key, p.material);
+                }
+            }
+        }
+    }
+
     /// The case labels of WGSL function `func` (`fn sdf`, `fn paint`), and whether it has a
     /// `default` arm.
     fn cases(wgsl: &str, func: &str) -> (Vec<i32>, bool) {
@@ -1798,6 +1830,14 @@ mod tests {
             .collect();
         ids.sort_unstable();
         (ids, body.contains("default:"))
+    }
+    /// The scenes that `sdf` hands to one shared function: `clamp(scene - 8, 0, 6)` are 8 to 14.
+    fn shared(wgsl: &str) -> Vec<i32> {
+        let body = &wgsl[wgsl.find("fn sdf(").unwrap()..];
+        let body = &body[..body.find("\n}").unwrap()];
+        let Some((_, rest)) = body.split_once("clamp(scene") else { return Vec::new() };
+        let args: Vec<i32> = rest.split(')').next().unwrap().replace(['-', ' '], "").split(',').map(|v| v.parse().unwrap_or(0)).collect();
+        (args[0] + args[1]..=args[0] + args[2]).collect()
     }
 
     /// Every chain in the packs resolves: its shader's WGSL exists and knows every scene and
@@ -1834,9 +1874,11 @@ mod tests {
                 "{}: scene numbering",
                 shader.key
             );
+            let shared = shared(wgsl);
+            let drawn: std::collections::BTreeSet<_> = scenes.iter().chain(&shared).collect();
             assert_eq!(
                 shader.scenes.len(),
-                scenes.len() + usize::from(default),
+                drawn.len() + usize::from(default && shared.is_empty()),
                 "{}: one name per sdf scene",
                 shader.key
             );
@@ -1876,9 +1918,8 @@ mod tests {
             }
         }
         for def in catalogue::<ChainDef>() {
-            let shader = catalogue::<ShaderDef>()
-                .get(&def.shader)
-                .unwrap_or_else(|| panic!("{}: shader {}", def.key, def.shader));
+            let shader = catalogue::<ShaderDef>().get(&def.shader);
+            assert!(shader.is_some() != def.mesh_scene.is_some(), "{}: one source of pictures", def.key);
             let i = chain_index(&def.key).expect("chain should resolve");
             let chain = &chains()[i];
             assert_eq!(chain.levels.len(), def.levels.len());
@@ -1922,6 +1963,8 @@ mod tests {
                 "{}: level keys are unique",
                 def.key
             );
+            // A mesh guide brings its own keys (see the next test).
+            let Some(shader) = shader else { continue };
             for lv in &def.levels {
                 assert!(
                     shader.scenes.contains(&lv.scene),

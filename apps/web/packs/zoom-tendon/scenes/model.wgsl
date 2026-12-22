@@ -40,7 +40,7 @@ fn fascicles(p:vec3f)->vec2f {
     let web=max(septa,-group);
     var h=U2(vec2f(group,1.),vec2f(coat,2.));
     h=U2(h,vec2f(web,3.));
-    let blood=sd_cap(q,vec3f(.207,.124,-.892),vec3f(.207,.124,.504),.023+.002*sin(T()*5.));
+    let blood=sd_cap(q,vec3f(.207,.124,-.892),vec3f(.207,.124,.504),.021+.004*pulse(0.));
     h=U2(h,vec2f(blood,4.));
     return vec2f(.816*h.x,h.y);
 }

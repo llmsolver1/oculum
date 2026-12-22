@@ -6,6 +6,7 @@ use crate::{
     theme::*,
 };
 use oculum_core::library::patient_case_analysis;
+use oculum_vision::{ScenarioFrameOptions, ScenarioId, frame_for_scenario};
 use rune::{
     Cx, El, ElementShader, LineCap, ScrollSpec, ShaderSpec, ShaderStatus, ShaderUniforms, Shape,
     Tx, canvas, col, el, row,
@@ -354,7 +355,7 @@ fn legend(kind: Mechanism, step: usize) -> &'static str {
 
 // Each anatomical shot has one moving annotation, projected with the render camera.
 struct Shot {
-    params: [f32;36],
+    params: [f32; eye::PARAMS],
     source: &'static str,
     shader: ElementShader,
     label: &'static str,
@@ -401,7 +402,7 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
         if phase == 2 {
             cfg.target = [-31., 20., -126.];
         }
-        let mut u = [0.; 36];
+        let mut u = [0.; eye::PARAMS];
         u[..10].copy_from_slice(&[
             aspect,
             player.elapsed,
@@ -420,18 +421,20 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
         u[16] = -1.;
         u[19..22].copy_from_slice(&[63., 16383., 16383.]);
         u[29] = 16383.;
+        // The chapter runs through 22 minutes of the same aura as the Vision Lab.
+        let aura = frame_for_scenario(ScenarioId::MigraineAura, f64::from(t) * 1320., &ScenarioFrameOptions::default());
+        let front = aura.cortex.map_or(0., |c| c.front_mm as f32);
         if phase == 2 {
-            u[23] = 3.;
-            u[24] = t * 1320.;
-            u[26] = (t * 5.).min(1.);
+            u[23] = eye::scenario_index(ScenarioId::MigraineAura);
+            u[24] = front;
+            u[26] = if kind == Aura { aura.cortex.map_or(0., |c| c.strength as f32) } else { (t * 5.).min(1.) };
             u[27] = if kind == Aura { 0. } else { 1. };
             u[28] = 1.;
         }
         let (point, label) = if phase == 2 && kind == Aura {
-            // Same unfolded map and propagation rate as oc_v1_sd / V1 shading.
-            let front = (27.8 + 66. * t).min(83.);
+            // The unfolded V1 map of oc_v1_sd: 83 mm along 34 mm of model.
             (
-                [-35., 22., -149. + 34. * front / 83.],
+                [-35., 22., -149. + 34. * front.min(83.) / 83.],
                 if front < 83. {
                     "Advancing wave"
                 } else {
@@ -531,7 +534,7 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
             eye::project_point_m(&cfg, aspect, anchor, w, h, false)
         };
         Shot {
-            params:{let mut p=[0.;36];p[..u.len()].copy_from_slice(&u);p},
+            params:{let mut p=[0.; eye::PARAMS];p[..u.len()].copy_from_slice(&u);p},
             source: cells::CELLS_WGSL,
             shader: ElementShader::new(cells::CELLS_WGSL).uniforms(uniforms(&u)),
             label,
@@ -561,7 +564,7 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
             _ => "Lodged embolus",
         };
         Shot {
-            params:[0.;36],
+            params:[0.; eye::PARAMS],
             source: DETAIL,
             shader,
             label,

@@ -66,6 +66,77 @@ impl Content for DdxLaneDef {
     }
 }
 
+/// What one set of answers to the three questions means (section `case_ddx_matches`). The key is
+/// eye, duration and sign: `"one-eye.brief.positive"`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DdxMatchDef {
+    pub key: String,
+    /// The branch these answers describe, if one of the branches does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    /// Needs urgent assessment even if vision has returned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub urgent: bool,
+    pub title: Text,
+    pub text: Text,
+}
+
+impl Content for DdxMatchDef {
+    const SECTION: &'static str = "case_ddx_matches";
+    fn key(&self) -> &str {
+        &self.key
+    }
+}
+
+/// Which eye sees the symptom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeenBy {
+    OneEye,
+    SameSide,
+    Unsure,
+}
+
+/// The answers to the three questions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answers {
+    pub seen_by: SeenBy,
+    /// Under an hour, against lasting.
+    pub brief: bool,
+    /// Lights or shimmer, against dark or missing.
+    pub positive: bool,
+}
+
+/// What the answers point to.
+#[derive(Clone, Copy, Debug)]
+pub struct DdxMatch {
+    /// Index into [`ddx_lanes`].
+    pub lane: Option<usize>,
+    pub urgent: bool,
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+/// The reading of a set of answers. Every combination has one, and all three answers count.
+pub fn ddx_match(answers: Answers) -> Option<DdxMatch> {
+    let key = [
+        match answers.seen_by {
+            SeenBy::OneEye => "one-eye",
+            SeenBy::SameSide => "same-side",
+            SeenBy::Unsure => "unsure",
+        },
+        if answers.brief { "brief" } else { "lasting" },
+        if answers.positive { "positive" } else { "negative" },
+    ]
+    .join(".");
+    let def = catalogue::<DdxMatchDef>().get(&key)?;
+    Some(DdxMatch {
+        lane: def.lane.as_deref().and_then(|lane| ddx_lanes().iter().position(|l| l.id == lane)),
+        urgent: def.urgent,
+        title: tr(&def.title),
+        text: tr(&def.text),
+    })
+}
+
 /// The card for one domain (section `case_ddx_categories`), keyed by its domain.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DdxCategoryDef {
@@ -361,6 +432,41 @@ mod tests {
             assert!(m.scenario.is_none_or(|id| crate::VISION_SCENARIOS.contains(&id)));
             assert!(crate::structure(m.atlas_structure).is_some());
         }
+    }
+
+    /// MATH-11: the third answer was ignored, so a dark episode matched "positive shimmer".
+    #[test]
+    fn all_twelve_answers_have_their_own_reading() {
+        let mut seen = std::collections::BTreeSet::new();
+        for seen_by in [SeenBy::OneEye, SeenBy::SameSide, SeenBy::Unsure] {
+            for brief in [true, false] {
+                for positive in [true, false] {
+                    let answers = Answers { seen_by, brief, positive };
+                    let m = ddx_match(answers).unwrap_or_else(|| panic!("no reading for {answers:?}"));
+                    assert!(seen.insert(m.title), "{} is used twice", m.title);
+                    let lane = m.lane.map(|i| ddx_lanes()[i].id);
+                    let expected = match (seen_by, brief, positive) {
+                        (SeenBy::OneEye, true, true) => Some("episodic-monocular"),
+                        (SeenBy::OneEye, false, false) => Some("stepwise-scotomas"),
+                        (SeenBy::SameSide, _, false) => Some("homonymous-sudden"),
+                        _ => None,
+                    };
+                    assert_eq!(lane, expected, "{answers:?}");
+                    // A branch that names a sign never matches the opposite answer.
+                    if let Some(i) = m.lane {
+                        let pattern = ddx_lanes()[i].pattern;
+                        assert_eq!(pattern.contains("positive"), positive, "{answers:?}: {pattern}");
+                        assert_eq!(pattern.contains("negative"), !positive, "{answers:?}: {pattern}");
+                    }
+                    // Loss of vision that could be a TIA or stroke is never presented as routine.
+                    let ischaemic = !positive && (brief || seen_by != SeenBy::OneEye);
+                    assert!(m.urgent || !ischaemic, "{answers:?} must be urgent");
+                }
+            }
+        }
+        assert_eq!(catalogue::<DdxMatchDef>().iter().count(), 12);
+        let aura = ddx_match(Answers { seen_by: SeenBy::SameSide, brief: true, positive: true }).unwrap();
+        assert!(aura.text.contains("migraine aura") && aura.text.contains("stroke") && !aura.urgent);
     }
 
     #[test]

@@ -924,6 +924,78 @@
       "color": "#a56410"
     }
   ],
+  "case_ddx_matches": [
+    {
+      "key": "one-eye.brief.positive",
+      "lane": "episodic-monocular",
+      "title": "@case.ddx.match.one-eye.brief.positive.title",
+      "text": "@case.ddx.match.one-eye.brief.positive.text"
+    },
+    {
+      "key": "one-eye.brief.negative",
+      "urgent": true,
+      "title": "@case.ddx.match.one-eye.brief.negative.title",
+      "text": "@case.ddx.match.one-eye.brief.negative.text"
+    },
+    {
+      "key": "one-eye.lasting.positive",
+      "title": "@case.ddx.match.one-eye.lasting.positive.title",
+      "text": "@case.ddx.match.one-eye.lasting.positive.text"
+    },
+    {
+      "key": "one-eye.lasting.negative",
+      "lane": "stepwise-scotomas",
+      "title": "@case.ddx.match.one-eye.lasting.negative.title",
+      "text": "@case.ddx.match.one-eye.lasting.negative.text"
+    },
+    {
+      "key": "same-side.brief.positive",
+      "title": "@case.ddx.match.same-side.brief.positive.title",
+      "text": "@case.ddx.match.same-side.brief.positive.text"
+    },
+    {
+      "key": "same-side.brief.negative",
+      "lane": "homonymous-sudden",
+      "urgent": true,
+      "title": "@case.ddx.match.same-side.brief.negative.title",
+      "text": "@case.ddx.match.same-side.brief.negative.text"
+    },
+    {
+      "key": "same-side.lasting.positive",
+      "urgent": true,
+      "title": "@case.ddx.match.same-side.lasting.positive.title",
+      "text": "@case.ddx.match.same-side.lasting.positive.text"
+    },
+    {
+      "key": "same-side.lasting.negative",
+      "lane": "homonymous-sudden",
+      "urgent": true,
+      "title": "@case.ddx.match.same-side.lasting.negative.title",
+      "text": "@case.ddx.match.same-side.lasting.negative.text"
+    },
+    {
+      "key": "unsure.brief.positive",
+      "title": "@case.ddx.match.unsure.brief.positive.title",
+      "text": "@case.ddx.match.unsure.brief.positive.text"
+    },
+    {
+      "key": "unsure.brief.negative",
+      "urgent": true,
+      "title": "@case.ddx.match.unsure.brief.negative.title",
+      "text": "@case.ddx.match.unsure.brief.negative.text"
+    },
+    {
+      "key": "unsure.lasting.positive",
+      "title": "@case.ddx.match.unsure.lasting.positive.title",
+      "text": "@case.ddx.match.unsure.lasting.positive.text"
+    },
+    {
+      "key": "unsure.lasting.negative",
+      "urgent": true,
+      "title": "@case.ddx.match.unsure.lasting.negative.title",
+      "text": "@case.ddx.match.unsure.lasting.negative.text"
+    }
+  ],
   "case_ddx_categories": [
     {
       "domain": "autoimmune",

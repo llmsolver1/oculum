@@ -19,6 +19,8 @@ mod controls;
 mod exams;
 mod film;
 #[cfg(target_arch = "wasm32")]
+mod first;
+#[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(target_arch = "wasm32")]
 mod guides;
@@ -38,9 +40,10 @@ mod march;
 mod menu;
 mod micro;
 mod zoom;
+pub(crate) use zoom::calm;
 mod muscles;
 mod notes;
-mod offline;
+pub(crate) mod offline;
 mod organs;
 mod phases;
 mod phone;
@@ -183,7 +186,6 @@ pub struct Body {
     tree: tree::Tree,
     flight: Option<Flight>,
     last_frame: f64,
-    pending_tissue: f64,
     muscle: muscles::Explorer,
     bone_opacity: f32,
     opacity: [f32; LAYER_COUNT],
@@ -292,7 +294,6 @@ impl Body {
             tree: Default::default(),
             flight: None,
             last_frame: 0.,
-            pending_tissue: 0.,
             orbit: false,
             muscle: Default::default(),
             bone_opacity: 1.,
@@ -934,10 +935,11 @@ impl Body {
         hash.finish()
     }
 
-    /// The stage has shown something. (A film has no ids.)
+    /// The stage has shown something: the worker, or before it the CPU preview. (Neither a film
+    /// nor the preview has ids.)
     fn on_stage(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
-        if link::any_picture() {
+        if link::any_picture() || first::ready() {
             return true;
         }
         !self.ids.is_empty()
@@ -1293,7 +1295,9 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         && !b.landmarks;
     let mask = mesh_mask(&visible,lungs);
     let home = b.overview && b.atlas_system.is_none() && b.only.is_none();
-    gpu::request(mask, home, handheld);
+    // Seen from near, the home view needs its full models like any other.
+    gpu::request(mask, home && b.half > 0.6, handheld);
+    first::draw(b, w, h, cx.env().scale, b.dragging || b.flight.is_some(), &visible);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     let walking = organ && preview.is_none() && b.specimen_view().is_some_and(|v| v.walk);
@@ -1469,7 +1473,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         dimmed,
     };
     // A heart by itself only beats; everywhere else the body breathes as well.
-    let heart = job.heart().map(|v| 60. / v.bpm);
+    let heart = job.heart().map(|_| (60. / oculum_physiology::HEART_RATE_BPM) as f32);
     let rate = if handheld { 0.5 } else { 1. };
     let cycle = (!walking).then(|| heart.map_or(phases::Cycle { period: BREATH, rate: 6. * rate }, |period| phases::Cycle { period, rate: 30. * rate }));
     let framing = Framing { view_key: b.view_key(), geometry, camera, stage: [w, h] };
@@ -1522,6 +1526,8 @@ fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         match event {
             link::Event::Thumb(tag, Some((rgba, [w, h]))) => thumbs::store(tag, w, h, rgba),
             link::Event::Thumb(tag, None) => thumbs::abandon(tag),
+            // Without a GPU and without a film the CPU preview goes on showing the whole body.
+            link::Event::Failed(_) if crate::web::no_gpu() && !b.zoom.active && b.only.is_none() => {}
             link::Event::Failed(message) => b.error = Some(message),
             link::Event::Shown { note: link::Note::Body(framing), news, ids } => shown(b, &framing, &news, ids),
             link::Event::Shown { note: link::Note::Scene(shot), news, ids } => zoom::scene::shown(shot, news, ids),
@@ -1534,16 +1540,6 @@ fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
 #[cfg(target_arch = "wasm32")]
 fn shown(b: &mut Body, framing: &Framing, news: &wire::News, ids: Option<Vec<u16>>) {
     let first = b.ids.is_empty();
-    if first && !cfg!(feature="review") && b.overview && b.atlas_system.is_none()
-        && b.only.is_none() && !b.dragging
-        && let Some(pose) = crate::web::first_orbit([framing.camera[4], framing.camera[5]])
-    {
-        b.angles = pose;
-        b.flight = None;
-        if [framing.camera[4], framing.camera[5]] != pose {
-            return;
-        }
-    }
     crate::perf::mark("body-frame-worker", f64::from(news.gpu_ms.unwrap_or(0.)));
     crate::perf::mark("body-frame-kpx", f64::from(news.pixels) / 1e3);
     let (Some(ids), Some(size)) = (ids, news.ids) else { return };
@@ -1559,6 +1555,12 @@ fn shown(b: &mut Body, framing: &Framing, news: &wire::News, ids: Option<Vec<u16
     if framing.view_key == b.view_key() {
         review::ready(b);
     }
+}
+
+/// The open view still waits for models, or for its first frame.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn downloading() -> bool {
+    gpu::downloading() || link::waits().is_some()
 }
 
 pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
@@ -1608,6 +1610,10 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     }
     changed |= fly_on(b, t, tx);
     b.last_frame = t;
+    #[cfg(target_arch = "wasm32")]
+    {
+        changed |= first::poll(b, tx);
+    }
     changed
 }
 
@@ -2764,7 +2770,7 @@ fn credits() -> El {
 /// True once the atlas has been still for a moment. Background preparation
 /// (eye shaders, offline files) then never competes with the first gestures.
 #[cfg(all(target_arch = "wasm32", not(feature = "review")))]
-fn calm(still: bool, cx: &mut Cx<AppState>) -> bool {
+fn at_rest(still: bool, cx: &mut Cx<AppState>) -> bool {
     thread_local! {
         static SINCE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
     }
@@ -2809,9 +2815,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             root=root.child(crate::shell::cards::progress_line(fraction,width,2.,GOLD)
                 .absolute((w-width)*0.5,h-5.).inert());
         }
-        if let Some(chip) = crate::shell::chrome::preparing_chip(s, w, h) {
-            root = root.child(chip);
-        }
         if s.ui.show_live {
             root = root.child(crate::shell::chrome::live_chip(s, w, h));
         }
@@ -2830,7 +2833,6 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     if b.overview && b.on_stage() {
         if crate::web::page_revealed() {
             preload::update(b);
-            offline::background();
         } else {
             cx.wake_at_unix(cx.unix_ms() + 50);
         }
@@ -2874,11 +2876,11 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        crate::publish_shader_state(b.on_stage() || (b.error.is_some() && crate::web::no_gpu()), b.error.is_some());
+        crate::publish_shader_state(link::any_picture() || crate::web::no_gpu(), b.error.is_some());
         #[cfg(not(feature = "review"))]
         {
-            let resting = calm(
-                b.on_stage() && b.flight.is_none() && !b.dragging && !b.muscle.playing,
+            let resting = at_rest(
+                link::any_picture() && b.flight.is_none() && !b.dragging && !b.muscle.playing,
                 cx,
             );
             if resting {
@@ -2891,7 +2893,10 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         render(s, cx, w, h);
     }
     let small = w < 980.0;
-    let stage = hole(el().key("body-stage").w_full().h_full(), BG)
+    let stage = hole(el().key("body-stage").w_full().h_full(), BG);
+    #[cfg(target_arch = "wasm32")]
+    let stage = first::layer(stage);
+    let stage = stage
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
             let b = &mut s.body;
             if !p.pressing && !b.dragging && b.question.is_none() {
@@ -4106,38 +4111,6 @@ pub(crate) fn shell_selection(s: &AppState) -> Option<String> {
         return Some(caption("orbit.connections").to_string());
     }
     SYSTEMS.get(b.system).map(|(name, _, _)| (*name).to_string())
-}
-
-/// Coarse active sub-workspace of the body atlas, used to choose sharded blocks.
-pub(crate) fn shell_region(s: &AppState) -> &'static str {
-    let b = &s.body;
-    if !s.body.active {
-        return "eye";
-    }
-    if b.offline {
-        "offline"
-    } else if b.micro.active {
-        "micro"
-    } else if b.plates.active {
-        "plates"
-    } else if b.imaging_ui.active
-        || b.volumes.active
-        || b.scans.active
-        || b.radiograph.active
-        || b.sections.active
-    {
-        "imaging"
-    } else if b.voxels.active {
-        "voxels"
-    } else if b.library.active {
-        "library"
-    } else if b.archive.active || b.practice.active {
-        "archive"
-    } else if b.other || b.question.is_some() || b.resources {
-        "other"
-    } else {
-        "home"
-    }
 }
 
 /// Open one of the body atlas tools from a shell sheet.

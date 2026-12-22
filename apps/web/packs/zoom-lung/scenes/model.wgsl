@@ -6,7 +6,7 @@
 // 41 basement membrane, 42 nucleus, 43 mitochondrion, 44 cell membrane, 45 microtubule,
 // 46 dynein arm, 47 radial spoke, 48 blood vessel
 
-fn breath() -> f32 { return 0.5 - 0.5 * cos(T() * 6.2832 / 4.5); }
+fn breath() -> f32 { return breathing(); }
 // Metachronal wave of the cilia: phase travels along x.
 fn ciliary(x: f32) -> f32 { return sin(T() * 9.0 - x * 9.0); }
 

@@ -13,7 +13,7 @@ use std::{
     rc::Rc,
 };
 use wasm_bindgen::{JsCast, JsValue, prelude::*};
-use web_sys::{HtmlCanvasElement, HtmlElement, MessageEvent, Worker, WorkerOptions, WorkerType};
+use web_sys::{HtmlCanvasElement, HtmlElement, MessageEvent, Worker};
 
 /// A worker that has not loaded after this long is given up.
 const START_MS: f64 = 45_000.;
@@ -65,6 +65,8 @@ thread_local! {
     static CLIENT: RefCell<Client<Note, Job>> = const { RefCell::new(Client::new()) };
     static PORT: RefCell<Option<Port>> = const { RefCell::new(None) };
     static READY: Cell<bool> = const { Cell::new(false) };
+    /// The first worker has got the page's survey model.
+    static GIVEN: Cell<bool> = const { Cell::new(false) };
     static STARTED: Cell<f64> = const { Cell::new(0.) };
     static RECOVERY: Cell<Recovery> = const { Cell::new(Recovery::new()) };
     /// Both the worker and its replacement failed: the text to show beside Retry.
@@ -323,10 +325,7 @@ pub(super) fn connect() {
         return;
     }
     STARTED.set(now());
-    let options = WorkerOptions::new();
-    options.set_type(WorkerType::Module);
-    options.set_name("OCULUM renderer");
-    let Ok(worker) = Worker::new_with_options("./render.js", &options) else {
+    let Ok(worker) = crate::web::worker("render.js", "OCULUM renderer") else {
         return failed("the worker could not be created");
     };
     let message = Closure::new(|event: MessageEvent| receive(&event.data()));
@@ -337,6 +336,10 @@ pub(super) fn connect() {
     worker.set_onmessage(Some(message.as_ref().unchecked_ref()));
     worker.set_onerror(Some(error.as_ref().unchecked_ref()));
     let sent = worker.post_message(&wasm_bindgen::module()).is_ok();
+    // The page has only one copy to give away. A replacement downloads its own.
+    if sent && !GIVEN.replace(true) {
+        crate::web::hand_over_survey(&worker);
+    }
     PORT.set(Some(Port { worker, stage: None, _message: message, _error: error }));
     if !sent {
         failed("the module could not be sent");

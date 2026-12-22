@@ -333,7 +333,7 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
         }
         Scene::March { shader, params } => {
             let mut params = *params;
-            super::zoom::at_time(&mut params, draw.t as f32);
+            super::zoom::at_time(&mut params, draw.t);
             Painting::March(March::new(dev, *shader, &params, size, shift, show.labels && look))
         }
         Scene::Guide { guide, pose } => {

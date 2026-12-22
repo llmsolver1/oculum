@@ -66,13 +66,13 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             let spec = shader.spec();
             let mut params: Params = shader.uniform_data().resolve().0;
             // Filled in by the worker: time, quality and size.
-            params[0][1] = 0.;
+            super::at_time(&mut params, 0.);
             params[1][1] = 0.;
             params[15] = [0.; 4];
             let rate = if handheld { 15. } else { 30. };
             (
                 Scene::March { shader: link::shader(spec.source(), spec.content_hash()), params },
-                Clock { t: f64::from(z.time), at, playing, end: None },
+                Clock { t: super::physiology::moment(z), at, playing, end: None },
                 level.period.map(|period| Cycle { period, rate }),
                 None,
                 (!turning).then(|| hash(Some(z.level)) as u32 | 1),

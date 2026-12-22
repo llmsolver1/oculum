@@ -63,6 +63,16 @@ fn to_triangle(p: V3, [a, b, c]: [V3; 3]) -> f32 {
 
 /// Signed distance of a closed surface, sampled every `h` mm. Exact near the surface.
 pub fn field(m: &Mesh, region: Option<Bounds>, h: f32) -> Field {
+    sampled(m, region, h, true).redistance()
+}
+/// Like [`field`], for a surface that is a thin hollow shell: all it encloses counts as inside.
+/// `air` is a point outside.
+pub fn filled(m: &Mesh, region: Option<Bounds>, h: f32, air: V3) -> Field {
+    // Without signs, because a wall thinner than a grid cell would lose them.
+    sampled(m, region, h, false).filled(air)
+}
+/// Distances near the surface, and more than 2.5 cells everywhere else.
+fn sampled(m: &Mesh, region: Option<Bounds>, h: f32, signed: bool) -> Field {
     let mut b = m.v.iter().fold(Bounds::new(m.v[0], m.v[0]), |b, &p| b.union(Bounds::new(p, p))).grow(4. * h);
     if let Some(r) = region {
         b = b.clip(r);
@@ -91,6 +101,9 @@ pub fn field(m: &Mesh, region: Option<Bounds>, h: f32) -> Field {
                     }
                 }
             }
+        }
+        if !signed {
+            return;
         }
         // Inside or outside by counting crossings along X. A tiny offset avoids hitting edges.
         let (oy, oz) = (h * 0.00137, h * 0.00213);
@@ -131,7 +144,7 @@ pub fn field(m: &Mesh, region: Option<Bounds>, h: f32) -> Field {
             }
         }
     });
-    f.redistance()
+    f
 }
 
 /// Rotation, scale and shift that carry one shape onto another.

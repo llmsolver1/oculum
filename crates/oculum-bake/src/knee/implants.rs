@@ -68,8 +68,7 @@ impl Implants {
             [0., -1., -zp + FEMORAL_METAL + CEMENT],
             [1., 0., 46.],
         ];
-        let ap = za - zp + ANTERIOR_METAL + FEMORAL_METAL + 2. * CEMENT;
-        let round = ap * 0.5 - 7.;
+        let round = ROUND;
         let half_width = 35.5f32;
         let shape = move |q: V3| -> f32 {
             let (x, y, z) = (q.x, q.y, q.z);
@@ -88,6 +87,8 @@ impl Implants {
             let mut o = smin(profile + relief * 0.94, least, 1.5);
             // Outline from the front: wide at the condyles, narrower at the top of the flange.
             let w = half_width - 7.5 * smooth((y - 6.) / 34.) - 1.5 * smooth((zp + 14. - z) / 16.);
+            // Like the bone, it narrows towards the front, more so on the inner side.
+            let w = w - (if x > 0. { 9. } else { 5. }) * smooth((z - (za - 26.)) / 30.) * (1. - 0.6 * smooth((y - 6.) / 34.));
             o = smax(o, x.abs() - w, 4.);
             // Rounded top edge of the flange and of the posterior condyles.
             let top = if z > 0. { 41. - 0.012 * x * x } else { 24. };
@@ -168,12 +169,14 @@ impl Implants {
             plate.min(rim).min(keel(q, 0.).max(q.y - y0 - 0.5))
         });
         // Lowest point of the femoral component in extension sits FEMORAL_METAL + CEMENT below
-        // the femoral cut. The insert fills the measured space, in 1 mm sizes.
-        let insert_mm = 9.;
+        // the femoral cut. With the tray, the insert replaces about the bone that was removed.
+        let insert_mm = 6.5;
         let gap = FEMORAL_METAL + 2. * CEMENT + TRAY + insert_mm;
         let e = edge.clone();
         let seat = CEMENT + TRAY;
-        let (sag_r, dish_z) = (44f32, -3.5f32);
+        let (sag_r, dish_z) = (44f32, -1f32);
+        // In a straight knee the condyles touch slightly behind the middle of the component.
+        let contact = (za + zp) * 0.5 - 5.;
         let insert = Solid::new(Bounds::new(v3(-44., seat - 0.1, -32.), v3(44., seat + insert_mm + 24., 34.)), move |q| {
             let wall = e(q) + 2.4;
             // Two shallow dishes that match the condyles, deeper towards the front lip.
@@ -184,14 +187,14 @@ impl Implants {
             let top = top.min(seat + insert_mm + 6.);
             let body = smax(wall, smax((q.y - top) * 0.93, seat - q.y, 0.3), 1.6);
             // The post between the condyles, leaning slightly back.
-            let c = v3(q.x, q.y - (seat + insert_mm), q.z + 1.5 + 0.08 * (q.y - seat));
+            let c = v3(q.x, q.y - (seat + insert_mm), q.z - 1.5 + 0.08 * (q.y - seat));
             let post = {
                 let d = v3(c.x.abs() - POST.x + 2.2, 0., c.z.abs() - POST.z + 2.2);
                 let side = d.x.max(0.).hypot(d.z.max(0.)) + d.x.max(d.z).min(0.) - 2.2;
                 smax(side, c.y - 19. + 0.035 * c.z * c.z, 2.5).max(seat - q.y)
             };
             // Shaped by the femoral component in its extension position.
-            let seated = fz(v3(q.x, q.y - gap, q.z + (za + zp) * 0.5 - dish_z));
+            let seated = fz(v3(q.x, q.y - gap, q.z + contact - dish_z));
             smax(smin(body, post, 2.5), 0.08 - seated, 0.2)
         });
 
@@ -238,7 +241,7 @@ impl Implants {
             insert_mm,
             gap,
             half_width,
-            contact_z: [(za + zp) * 0.5, dish_z],
+            contact_z: [contact, dish_z],
             cam: [cam_y, cam_z],
             keel_cover,
         }

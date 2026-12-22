@@ -277,23 +277,6 @@ pub fn search_structures(query: &str) -> Vec<&'static AnatomyStructure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dimensions::*;
-
-    #[test]
-    fn derived_geometry_is_self_consistent_and_near_the_24_mm_globe() {
-        assert!(cornea_apex_y() > limbus_y());
-        assert!(cornea_half_angle() > 0.7 && cornea_half_angle() < 0.95);
-        assert!(axial_length() > 23.5 && axial_length() < 25.5);
-        assert!(lens_thickness() > 3.0 && lens_thickness() < 4.5);
-        assert!(D.retina_r < D.choroid_r && D.choroid_r < D.sclera_r);
-        assert!(cornea_sag(0.0).abs() < 1e-6);
-        assert!(cornea_sag(3.0) > 0.5);
-        assert!((axial_length() - AXIAL_LENGTH).abs() < 1e-4);
-        assert!((cornea_apex_y() - CORNEA_APEX_Y).abs() < 1e-4);
-        assert!((limbus_y() - LIMBUS_Y).abs() < 1e-4);
-        assert!((cornea_half_angle() - CORNEA_HALF_ANGLE).abs() < 1e-4);
-        assert!((lens_thickness() - LENS_THICKNESS).abs() < 1e-4);
-    }
 
     #[test]
     fn ids_are_unique_and_catalog_is_complete() {

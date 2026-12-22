@@ -13,11 +13,10 @@ use crate::body::{
 use oculum_mesh::{self as mesh, HOME, Layout, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
 use std::{
     cell::{Cell, RefCell},
-    io::Read,
     ops::Range,
     rc::Rc,
 };
-use wasm_bindgen_futures::{JsFuture, spawn_local};
+use wasm_bindgen_futures::spawn_local;
 use wgpu::{util::DeviceExt, *};
 
 struct Layer {
@@ -160,6 +159,7 @@ pub(super) fn failed_detail() -> Option<&'static str> {
 /// key on this so a failed/unrelated pack invalidation does not rescan the picking plane.
 pub(super) fn resident_bits() -> u64 { MIRROR.with_borrow(|m| m.resident) }
 pub(super) fn progress() -> Option<f32> { MIRROR.with_borrow(|m| m.progress) }
+pub(super) fn downloading() -> bool { MIRROR.with_borrow(|m| m.downloading) }
 /// Tells the worker which packs the view needs. Returns whether all of them have arrived.
 pub(super) fn request(mask: u64, home: bool, handheld: bool) -> bool {
     let wanted = (mask, home, handheld);
@@ -501,6 +501,9 @@ fn start(i: usize) {
 /// Recompute the queue from the current view, never from an old navigation.
 /// Only one mobile detail upload at a time bounds peak decompression memory.
 fn request_local(mask: u64, home: bool, handheld: bool) -> bool {
+    // The survey shows the whole body well at that size. On a metered connection the full models
+    // wait until the reader comes closer or opens a system.
+    let mask = if home && resident() & (1 << HOME) != 0 && crate::web::metered() { 0 } else { mask };
     if idle() && LOST.replace(false) {
         GPU.set(None);
         RAW.with_borrow_mut(|r| *r = None);
@@ -508,6 +511,9 @@ fn request_local(mask: u64, home: bool, handheld: bool) -> bool {
     }
     let prev = VIEW.replace(mask);
     FAILED.set(FAILED.get() & !(mask & !prev));
+    if handheld && mask != prev {
+        trim(mask, HANDHELD_SPARE);
+    }
     let ready = resident();
     let available = ready | FAILED.get() | INFLIGHT.get();
     // At most one extra lane for an explicit new view when all current slots
@@ -637,115 +643,101 @@ impl Mesh {
     }
 }
 
-async fn load(path: &str, expected: Option<usize>, attempt: usize) -> Result<Mesh, &'static str> {
-    let url = if attempt == 0 {
-        path.to_owned()
-    } else {
-        format!("{path}?attempt={attempt}")
-    };
-    let preload = if path == "anatomy/survey-home.mesh" && attempt == 0 {
-        crate::web::boot_survey().await
-    } else {
-        None
-    };
-    let response: web_sys::Response = match preload {
-        Some(response) => response,
-        None => crate::web::asset_response(&url, if path.ends_with(".surface"){5000}else{90000})
-            .await.ok_or("network failure")?,
-    };
-    if response.status() != 200 {
-        return Err("HTTP failure");
+/// A file of this build, unpacked. The loader retries, and refuses content from another build.
+async fn load(path: &str, expected: Option<usize>) -> Result<Mesh, String> {
+    let data = crate::web::load(path, "gzip").await?;
+    let size = data.length() as usize;
+    if size > 256 * 1024 * 1024 || expected.is_some_and(|n| n != size) {
+        return Err("unexpected size".into());
     }
-    let limit = expected.unwrap_or(32 * 1024 * 1024);
-    let valid = |size| size <= limit && expected.is_none_or(|n| n == size);
-    // On retry use the independent Rust decoder. A failed native stream consumes
-    // the response body and cannot be decoded again without a fresh response.
-    if attempt == 0
-        && let Some(inflated) = crate::web::gunzip(&response).await
-    {
-        let data = inflated.map_err(|_| "native gzip failed")?;
-        return valid(data.length() as usize)
-            .then_some(Mesh::Js(data))
-            .ok_or("wrong size");
-    }
-    let bytes = JsFuture::from(response.array_buffer().map_err(|_| "missing body")?)
-        .await
-        .map_err(|_| "read failed")?;
-    let bytes = js_sys::Uint8Array::new(&bytes).to_vec();
-    let mut raw = Vec::new();
-    if bytes.starts_with(&[0x1f, 0x8b]) {
-        raw.try_reserve_exact(limit + 1)
-            .map_err(|_| "insufficient memory")?;
-        flate2::read::GzDecoder::new(&bytes[..])
-            .take((limit + 1) as u64)
-            .read_to_end(&mut raw)
-            .map_err(|_| "gzip failed")?;
-    } else {
-        // Some intermediaries apply Content-Encoding to a precompressed file.
-        raw = bytes;
-    }
-    valid(raw.len())
-        .then_some(Mesh::Wasm(raw))
-        .ok_or("wrong size")
+    Ok(Mesh::Js(data))
 }
 
-async fn fetch_pack(i: usize) -> Result<Arrival, String> {
-    let model = mesh::model(i);
-    let path = match i {
+/// Every file of a model, most important region first, in the order the renderer needs them. The
+/// loader has checked each one against the file list of this build.
+async fn load_model(m: &mesh::Model) -> Result<(Mesh, Layout, Option<Mesh>), String> {
+    let files = m.files();
+    if let [file] = files {
+        let mut mesh = load(file.mesh.path, Some(file.mesh.raw)).await?;
+        if m.id_base != 0 {
+            let mut data = mesh.into_vec();
+            m.rebase(&mut data).ok_or("invalid ids")?;
+            mesh = Mesh::Wasm(data);
+        }
+        let surface = match &file.surface {
+            Some(s) => load(s.path, Some(s.raw)).await.ok(),
+            None => None,
+        };
+        return Ok((mesh, file.layout(), surface));
+    }
+    let mut order: Vec<usize> = (0..files.len()).collect();
+    order.sort_by_key(|&i| files[i].priority);
+    let mut pieces = vec![Vec::new(); files.len()];
+    let mut surfaces = vec![Vec::new(); files.len()];
+    for i in order {
+        let file = &files[i];
+        pieces[i] = load(file.mesh.path, Some(file.mesh.raw)).await?.into_vec();
+        let surface = match &file.surface {
+            Some(s) => load(s.path, Some(s.raw)).await.ok().map(Mesh::into_vec),
+            None => None,
+        };
+        surfaces[i] = surface.unwrap_or_else(|| NEUTRAL_SURFACE.repeat(file.vertices));
+    }
+    let (mut data, layout) = m.join(&pieces).ok_or("invalid layout")?;
+    m.rebase(&mut data).ok_or("invalid ids")?;
+    let surface = files.iter().any(|f| f.surface.is_some()).then(|| Mesh::Wasm(surfaces.concat()));
+    Ok((Mesh::Wasm(data), layout, surface))
+}
+
+async fn fetch_pack(pack: usize) -> Result<Arrival, String> {
+    if let Some(model) = mesh::model(pack) {
+        let (mesh, layout, surface) = load_model(model).await.map_err(|e| format!("{}: {e}", model.file))?;
+        return Ok(Arrival { pack, layout, mesh, surface });
+    }
+    let path = match pack {
         RESPIRATORY_CONTEXT => "anatomy/respiratory-context.mesh",
         HOME => "anatomy/survey-home.mesh",
         SYSTEMS => "anatomy/survey-systems.mesh",
-        _ => model.ok_or_else(|| format!("Unknown model {i}"))?.file,
+        _ => return Err(format!("Unknown model {pack}")),
     };
-    let mut reason = "invalid layout";
-    for (attempt, delay) in [0, 350, 1000].into_iter().enumerate() {
-        if delay != 0 {
-            crate::web::sleep(delay).await;
-        }
-        let mut mesh = match load(path, model.map(mesh::Model::bytes), attempt).await {
-            Ok(data) => data,
-            Err(error) => {
-                reason = error;
-                continue;
-            }
-        };
-        let (layout, surface) = if let Some(m) = model {
-            if m.id_base != 0 {
-                let mut data = mesh.into_vec();
-                if m.rebase(&mut data).is_none() {
-                    continue;
+    let failed = |reason: String| format!("{path}: {reason}");
+    let data = load(path, None).await.map_err(failed)?.into_vec();
+    let layout = mesh::survey(&data, catalog().parts.len()).ok_or_else(|| failed("invalid layout".into()))?;
+    Ok(Arrival { pack, layout, mesh: Mesh::Wasm(data), surface: None })
+}
+/// Most geometry kept on a phone or tablet besides what the view shows, in bytes.
+const HANDHELD_SPARE: usize = 72 * 1024 * 1024;
+/// Free models of earlier views when they take more than `spare` bytes, the largest first. Their
+/// files stay in the browser's store, so coming back does not download them again.
+fn trim(view: u64, spare: usize) {
+    let mut old: Vec<_> = mesh::MODELS
+        .iter()
+        .filter(|m| resident() & !(view | SURVEYS) & (1 << m.slot) != 0)
+        .map(|m| (m.bytes(), m.slot))
+        .collect();
+    old.sort_unstable();
+    let mut total: usize = old.iter().map(|(bytes, _)| bytes).sum();
+    let mut freed = false;
+    while total > spare
+        && let Some((bytes, slot)) = old.pop()
+    {
+        total -= bytes;
+        ARRIVED.with_borrow_mut(|a| a.retain(|x| x.pack != slot));
+        GPU.with_borrow_mut(|g| {
+            if let Some(layer) = g.as_mut().and_then(|g| g.layers[slot].take()) {
+                layer.vertices.destroy();
+                layer.indices.destroy();
+                if let Some(surface) = layer.surface {
+                    surface.destroy();
                 }
-                mesh = Mesh::Wasm(data);
+                freed = true;
             }
-            let layout = m.layout(
-                catalog()
-                    .parts
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| p.pack() == i)
-                    .map(|(index, p)| (index + 1, p.index_count)),
-            );
-            let surface = match m.surface {
-                Some(file) => load(file, Some(m.vertices * 4), 0).await.ok(),
-                None => None,
-            };
-            (layout, surface)
-        } else {
-            let data = mesh.into_vec();
-            let Some(layout) = mesh::survey(&data, catalog().parts.len()) else {
-                continue;
-            };
-            mesh = Mesh::Wasm(data);
-            (layout, None)
-        };
-        return Ok(Arrival {
-            pack: i,
-            layout,
-            mesh,
-            surface,
         });
     }
-    Err(format!("{path}: {reason} after three attempts"))
+    if freed {
+        crate::perf::mark("body-trim", total as f64);
+        invalidate();
+    }
 }
 /// Uploads downloaded packs; the device must exist.
 fn install_arrived() {
@@ -1118,7 +1110,7 @@ impl Studio {
         let heart = job.heart();
         let mut section = [0.0; 4];
         if let Some(view) = heart {
-            section[3] = view.bpm / 60.0;
+            section[3] = (oculum_physiology::HEART_RATE_BPM / 60.0) as f32;
             if plane == 3 {
                 let [x, y] = view.cut_slope;
                 section[..3].copy_from_slice(&[x, y, 1.0]);

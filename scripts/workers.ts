@@ -16,6 +16,7 @@
 // real GPU. Writes report.json and screenshots; exits non-zero when a check fails.
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { createHash } from 'node:crypto';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
 const { values: opt } = parseArgs({ options: {
@@ -76,6 +77,7 @@ function simulate(setup: Setup) {
         else setTimeout(() => { this.tell('Ready'); this.tell({ Adapter: { label: 'Simulated GPU', software: false } }); }, 20);
         return;
       }
+      if (data[0] === 'file') return; // the page's survey model
       const m = JSON.parse(data[0]);
       if (m === 'Canvas') this.canvas = data[1];
       else if (m === 'Hide') { this.show = null; note('hide'); }
@@ -623,11 +625,16 @@ async function serveFilm(page: any) {
       files.set(file, encode(360, 240, (x, y) => (Math.hypot(x - 180 - yaw, y - 120) < 60 ? [230, 120 + yaw, 60 + hue] : [30 + hue / 2, 50 + y / 4, 80])));
     }
   }
+  files.set('manifest.json', Buffer.from(JSON.stringify({ schema: 1, size: [360, 240], background: '#0b0d11', steps })));
   await page.context().route('**/packs/atlas/film/**', (route: any) => {
-    const name = new URL(route.request().url()).pathname.split('/film/')[1];
-    if (name === 'manifest.json') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema: 1, size: [360, 240], background: '#0b0d11', steps }) });
-    const body = files.get(name);
-    return body ? route.fulfill({ contentType: 'image/png', body }) : route.fulfill({ status: 404 });
+    const body = files.get(new URL(route.request().url()).pathname.split('/film/')[1]);
+    return body ? route.fulfill({ body }) : route.fulfill({ status: 404 });
+  });
+  // The renderer loads only what is in the list of the build's files.
+  await page.context().route('**/files.json', async (route: any) => {
+    const list = await (await route.fetch()).json();
+    for (const [name, body] of files) list.files[`packs/atlas/film/${name}`] = [createHash('sha256').update(body).digest('base64'), body.length];
+    await route.fulfill({ json: list });
   });
 }
 if (opt.device) {

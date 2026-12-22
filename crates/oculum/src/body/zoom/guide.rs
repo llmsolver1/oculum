@@ -86,8 +86,8 @@ fn load(chain: &'static Chain, url: &'static str) {
     {
         SCRIPTS.with_borrow_mut(|s| s.insert(url, State::Loading));
         wasm_bindgen_futures::spawn_local(async move {
-            let text = super::stream::text(url, |t| t.starts_with('{')).await;
-            install(chain, url, text);
+            let file = crate::downloads::open(url, crate::downloads::Kind::Raw).await;
+            install(chain, url, file.ok().and_then(|f| String::from_utf8(f.bytes).ok()));
             crate::body::link::wake();
         });
     }

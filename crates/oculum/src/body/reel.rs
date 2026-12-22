@@ -113,9 +113,12 @@ impl Reel {
         }
         self.sets.insert(url.clone(), Set::default());
         spawn_local(async move {
+            // Most views have no film. The list of this build's files says so without a request.
             let text = async {
-                let response = crate::web::asset_response(&url, 20_000).await.filter(|r| r.status() == 200)?;
-                JsFuture::from(response.text().ok()?).await.ok()?.as_string()
+                if !crate::web::known(&url).await {
+                    return None;
+                }
+                String::from_utf8(crate::web::load(&url, "raw").await.ok()?.to_vec()).ok()
             };
             let manifest = match text.await.map(|t| Manifest::parse(&t)) {
                 Some(Ok(manifest)) => Ok(Rc::new(manifest)),
@@ -208,21 +211,10 @@ impl Reel {
 }
 
 async fn decode(url: &str) -> Option<ImageBitmap> {
-    for (attempt, delay) in [0, 400, 1_500].into_iter().enumerate() {
-        if delay > 0 {
-            crate::web::sleep(delay).await;
-        }
-        let path = if attempt == 0 { url.to_owned() } else { format!("{url}?attempt={attempt}") };
-        let Some(response) = crate::web::asset_response(&path, 30_000).await.filter(|r| r.status() == 200) else { continue };
-        let Ok(blob) = response.blob() else { continue };
-        let Ok(blob) = JsFuture::from(blob).await else { continue };
-        let global: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
-        let Ok(bitmap) = global.create_image_bitmap_with_blob(blob.unchecked_ref()) else { continue };
-        if let Ok(bitmap) = JsFuture::from(bitmap).await {
-            return bitmap.dyn_into().ok();
-        }
-    }
-    None
+    let bytes = crate::web::load(url, "raw").await.ok()?;
+    let blob = web_sys::Blob::new_with_u8_array_sequence(&js_sys::Array::of1(&bytes)).ok()?;
+    let global: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
+    JsFuture::from(global.create_image_bitmap_with_blob(&blob).ok()?).await.ok()?.dyn_into().ok()
 }
 
 impl PictureSource<Show> for Reel {

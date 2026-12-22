@@ -69,6 +69,11 @@ impl Field {
         let inside = mix(plane(0), plane(1), f[2]);
         if beyond > 0. { inside.max(0.) + beyond } else { inside }
     }
+    /// For fields that hold a share or an amount instead of a distance: outside, the edge counts.
+    pub fn value(&self, p: V3) -> f32 {
+        let b = self.bounds();
+        self.at(p.max(b.min).min(b.max))
+    }
     pub fn grad(&self, p: V3) -> V3 {
         let e = self.h * 0.75;
         let d = |a: V3| self.at(p + a * e) - self.at(p - a * e);

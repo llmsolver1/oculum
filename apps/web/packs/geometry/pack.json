@@ -43,7 +43,7 @@
     {"key":"lymphatic","centre":[0.0,0.955,0.005],"half":0.824},
     {"key":"reproductive","centre":[0.0,0.81,0.03],"half":0.157},
     {"key":"reproductive:female","centre":[0.0,0.891,0.0],"half":0.24,"min_width":0.354},
-    {"key":"heart","centre":[0.0225,1.301,0.0245],"half":0.081,"angles":[0.36,0.1],"include":["heart:coronary","heart:roots","heart:superior"],"cut_slope":[0.46,0.36],"bpm":70.0},
+    {"key":"heart","centre":[0.0225,1.301,0.0245],"half":0.081,"angles":[0.36,0.1],"include":["heart:coronary","heart:roots","heart:superior"],"cut_slope":[0.46,0.36]},
     {"key":"lung","centre":[0,1.257,0.01],"half":0.261,"angles":[0.025,0.04]}
   ],
   "tissues": [

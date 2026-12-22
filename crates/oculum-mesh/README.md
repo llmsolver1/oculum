@@ -43,6 +43,42 @@ across all layers. Indices are `u32`, zero-based within this mesh file.
 ambient visibility, fat mask, contact and a zero spare byte. The default
 record is `[255,0,0,0]`.
 
+## Files, regions and priorities
+
+A model is one slot: one bit in the app's visibility masks. Its geometry can be one file or
+several, one per body region. Both forms are valid, and an old manifest still builds.
+
+```json
+{"slot":16, "layer":0, "primary":true, "files":[
+  {"file":"detail/skeletal-trunk.mesh", "region":"trunk", "priority":0,
+   "bytes":812345, "sha256":"…", "inflated":"…"},
+  {"file":"detail/skeletal-hand.mesh", "region":"hand", "priority":2,
+   "surface":{"file":"detail/skeletal-hand.surface", "bytes":1234, "sha256":"…", "inflated":"…"}}
+]}
+```
+
+- Give a model either `file` or `files`, not both.
+- In a split model every catalogue part has a `region`, and each region has exactly one file.
+  A file holds its parts in catalogue order. Its indices start at 0 within that file.
+- Regions: `head` (with neck), `trunk`, `heart`, `arm`, `hand`, `leg`, `foot`, and `body` for an
+  undivided model.
+- `priority` 0 loads first. Compare it across all models of the current view. An undivided model has 1.
+- `composites` lists the files that carry their own part table (OCS1): slots 61 to 63.
+- `bytes` is the download size. `sha256` covers the shipped file, `inflated` its unpacked content.
+  `oculum-import manifest apps/web` writes all three. The build fails if a size is wrong,
+  `cargo test` fails if a digest is.
+
+In Rust:
+
+| Item | Use |
+|---|---|
+| `FILES` | Every mesh download with `slot`, `region`, `priority`, sizes and part table |
+| `Model::files()` | The files of one slot |
+| `File::layout()` | Byte ranges and draw ranges of one file on its own |
+| `Model::join()` | All files of a slot as one buffer, for a loader that draws a slot at once |
+| `Asset::verify()` | Whether a downloaded buffer, packed or unpacked, is the file this build expects |
+| `COMPOSITES`, `asset(path)` | Slots 61 to 63, and look-up by path |
+
 Run `cargo test -p oculum-mesh` to check the imported vertex ranges, part
 IDs, indices and sidecars. `scripts/web.sh build` packages the assets. New
 files load on demand; rebuild the optional survey meshes when changing the
@@ -70,4 +106,4 @@ the centre of the combined bounds. Keep titles and study text in `text/en.json`.
 Run `python3 scripts/survey.py` after changing the primary geometry, and
 `python3 scripts/survey.py --context` when the `lung:context` membership or
 geometry changes. Copy the verified `.mesh` outputs from `.tmp/survey/` to
-`apps/web/anatomy/` and run `python3 scripts/gen_blocks_manifest.py`.
+`apps/web/anatomy/`. The build lists and hashes every file by itself.

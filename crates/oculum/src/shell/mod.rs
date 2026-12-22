@@ -21,7 +21,6 @@ pub mod sheets;
 
 use rune::TextEdit;
 
-use crate::blocks::{self, ViewNeed, VIEW_TAGS};
 use crate::state::{AppState, Mode};
 
 pub use saved::SavedMoment;
@@ -195,47 +194,9 @@ impl AppState {
         saved::store(&self.ui.saved);
     }
 
-    /// Map the current workspace to one of the sharded block view needs.
-    fn block_tag(&self) -> u8 {
-        if self.body.active {
-            match crate::body::shell_region(self) {
-                "imaging" => 2,
-                "voxels" => 3,
-                "library" => 4,
-                "plates" | "micro" | "other" => 4,
-                _ => 0,
-            }
-        } else if self.mode == Mode::Atlas {
-            1
-        } else {
-            2
-        }
-    }
-
-    fn block_need(tag: u8) -> ViewNeed {
-        match tag {
-            0 => VIEW_TAGS[0], // home: registry + whole-body anatomy
-            1 => VIEW_TAGS[1], // eye: MR-Eye + detail meshes
-            2 => VIEW_TAGS[2], // imaging: scans, volumes, radiographs, exams
-            3 => VIEW_TAGS[3], // voxels / sections
-            _ => VIEW_TAGS[4], // library / extras / archive
-        }
-    }
-
-    /// Request all blocks for the active workspace (idempotent; dedup lives in the scheduler).
-    pub fn request_workspace_blocks(&mut self) -> bool {
-        let need = Self::block_need(self.block_tag());
-        blocks::request_view(&mut self.blocks, need)
-    }
-
     pub fn queue_sheet_close(&mut self, tx: &mut rune::Tx) {
         self.ui.close_at = Some(self.clock + 0.06);
         tx.wake_after(std::time::Duration::from_millis(70));
-    }
-
-    pub fn poll_blocks(&mut self, tx: &mut rune::Tx) -> bool {
-        // Views request their own files. Group downloads are explicit in the Blocks sheet.
-        blocks::poll(&mut self.blocks, tx)
     }
 }
 
@@ -248,15 +209,12 @@ pub fn overlay(s: &AppState, w: f32, h: f32) -> Option<rune::El> {
     Some(sheets::overlay(s, sheet, w, h))
 }
 
-/// Persistent HUD items (hint, live values, locator, block progress). Each returned element is
+/// Persistent HUD items (hint, live values, locator). Each returned element is
 /// absolutely positioned by its own builder, so callers append them to the root stack.
 pub fn hud(s: &AppState, w: f32, h: f32) -> Vec<rune::El> {
     let mut items = Vec::new();
     if s.ui.clean {
         return items;
-    }
-    if let Some(p) = chrome::preparing_chip(s, w, h) {
-        items.push(p);
     }
     if s.ui.show_live {
         items.push(chrome::live_chip(s, w, h));

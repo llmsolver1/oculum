@@ -1,4 +1,4 @@
-//! Linked MR reformats. Data and landmarks: scripts/scans.py.
+//! Linked MR reformats. Data: scripts/import-studies.ts.
 use super::{Body, chip};
 use crate::{eye::mri::cache::Asset, state::AppState, theme::*};
 use rune::{
