@@ -2,7 +2,7 @@
 use super::canvas::{Canvas, Shot};
 use super::ids::IdMap;
 use super::pipelines::{Key, Post, Studio};
-use super::plan::{Draw, FAINT, HIDDEN, OVERLAY, Order, Piece, SOLID, Work, cover, group_ghosts, overlaps};
+use super::plan::{Draw, FAINT, HIDDEN, FLUID, Order, Piece, SOLID, Work, cover, group_ghosts, has_body, overlaps};
 use super::pose::{Bounds, Mat4, fit_light, rows_of, view_projection};
 use super::readback::{Readback, TimeRead};
 use super::targets::{Shape, Targets};
@@ -196,7 +196,7 @@ pub fn begin(
             index: part.first_index..part.first_index + part.indices,
             vertex: part.first_vertex,
             cut: frame.cut.get(i).is_some_and(|&c| (c as usize) < frame.cuts.len().min(MAX_CUTS)),
-            fading: opacity < SOLID,
+            fading: opacity < SOLID || part.kind == FLUID,
             opacity,
             group: 0,
             rect,
@@ -204,7 +204,7 @@ pub fn begin(
             in_light: true,
             distance: (closest - camera.eye).len(),
         };
-        if part.kind != OVERLAY && opacity >= FAINT {
+        if has_body(part.kind) && opacity >= FAINT {
             everything = everything.union(bounds);
         }
         seen_bounds.push((i as u32, bounds));
@@ -298,7 +298,7 @@ pub fn begin(
         writes.push((scene.cuts.clone(), bytemuck::cast_slice(&cuts).to_vec()));
     }
 
-    let casters = solid.iter().chain(&ghosts).filter(|d| d.opacity >= FAINT && d.kind != OVERLAY && d.in_light);
+    let casters = solid.iter().chain(&ghosts).filter(|d| d.opacity >= FAINT && has_body(d.kind) && d.in_light);
     let shadow = ShadowKey {
         scene: scene.id,
         matrix: light.matrix,
@@ -638,7 +638,8 @@ impl Job {
             });
             self.mesh(&mut pass);
             pass.set_pipeline(&self.pipe(Key::Ids));
-            for d in self.solid.iter().filter(|d| d.in_view) {
+            let clear = self.ghosts.iter().filter(|d| d.kind == FLUID && d.opacity >= FAINT);
+            for d in self.solid.iter().chain(clear).filter(|d| d.in_view) {
                 Self::draw(&mut pass, d);
             }
         }

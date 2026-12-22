@@ -281,8 +281,8 @@ pub fn bone() -> (Scene, Script) {
         progress: vec![[0., -34.], [4., 44.]],
     }];
     let throw = |kind, rate| Spray {
-        joint: "saw".into(),
-        at: v3(0., 2., 29.),
+        joint: "root".into(),
+        at: v3(0., 1.5, 23.),
         dir: v3(0.35, 0.7, 0.9),
         kind,
         from: 0.2,
@@ -487,4 +487,36 @@ pub fn heart_parts() -> (Scene, Script) {
     stream.key = "stream".into();
     stream.camera = camera(v3(70., 20., 170.), v3(64., 2., 0.), 24.);
     (stage.scene, script(vec![s, close, stream]))
+}
+
+/// A sac that empties through a duct, in front of muscle and bone: clear fluid in motion.
+pub fn fluid() -> (Scene, Script) {
+    let mut stage = Stage::new("fluid");
+    let line = |t: f32| v3(6. * (t * 4.).sin() * t, 14. - 52. * t, 2. * (t * 3.).cos());
+    let nearest = move |p: V3| {
+        (0..=60).map(|i| i as f32 / 60.).map(|t| ((p - line(t)).len(), t)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+    };
+    let body = move |p: V3| {
+        let duct = (0..24).map(|i| capsule(p, line(i as f32 / 24.), line((i + 1) as f32 / 24.), 2.3, 2.3)).fold(f32::MAX, f32::min);
+        smin(duct, ellipsoid(p, v3(0., 14., 2.), v3(7., 12., 6.)), 4.)
+    };
+    let way = move |p: V3| {
+        let t = nearest(p).1;
+        line((t + 0.03).min(1.)) - line((t - 0.03).max(0.))
+    };
+    let clear = stage.preset("clear-fluid");
+    let (lo, hi) = (v3(-14., -46., -10.), v3(16., 32., 14.));
+    stage.add("fluid", clear, &Build { field: &body, min: lo, max: hi, cell: 0.5, tangent: &way, wear: &no_wear, skin: &still });
+    let up = |_: V3| v3(0.3, 1., 0.);
+    let slab = |p: V3| block(p, v3(-10., -6., -16.), v3(24., 44., 5.), 3.) - 0.6 * lumps(p, 9.);
+    let muscle = stage.preset("muscle");
+    stage.add("muscle", muscle, &Build { field: &slab, min: v3(-38., -54., -25.), max: v3(18., 42., -8.), cell: 0.8, tangent: &up, wear: &no_wear, skin: &still });
+    let bar = |p: V3| capsule(p, v3(16., -44., -14.), v3(24., 36., -14.), 7., 8.) - 0.3 * lumps(p, 7.);
+    let bone = stage.preset("cortical-bone");
+    stage.add("bone", bone, &Build { field: &bar, min: v3(6., -54., -24.), max: v3(35., 47., -4.), cell: 0.8, tangent: &up, wear: &no_wear, skin: &still });
+    let mut s = step("run", &["*"], camera(v3(-40., 20., 230.), v3(0., -6., 0.), 24.));
+    s.seconds = 4.;
+    s.flow = vec![Flow { parts: vec!["fluid".into()], keys: vec![[0., 0.], [4., 40.]] }];
+    s.labels = vec![Label { key: "fluid".into(), parts: vec!["fluid".into()] }];
+    (stage.scene, script(vec![s]))
 }

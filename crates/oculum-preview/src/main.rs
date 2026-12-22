@@ -29,7 +29,7 @@ mod native {
     pub const USAGE: &str = "\
 oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png [options]
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step, WxH each
-oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend heart-parts
+oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend heart-parts fluid
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview shaders DIR                                           every shader module as text
@@ -184,6 +184,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                     "bone" => scenes::bone(),
                     "bend" => scenes::bend(),
                     "heart-parts" => scenes::heart_parts(),
+                    "fluid" => scenes::fluid(),
                     other => return Err(format!("no test scene `{other}`")),
                 };
                 single(&scene, &script, args.at(2)?, args.at(3)?, args.at(4)?, args.at(5)?)

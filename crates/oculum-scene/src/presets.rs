@@ -53,6 +53,12 @@ pub fn all() -> Vec<Material> {
         tissue("valve-leaflet", Leaflet, [[0.69, 0.615, 0.505], [0.36, 0.135, 0.105]], [0.32, 0.8], [3.2, 2.3, 1.6], [0.030, 0.32]),
         tissue("chorda", Tendon, [[0.70, 0.66, 0.595], [0.56, 0.42, 0.34]], [0.27, 0.7], [1.6, 1.4, 1.1], [0.015, 0.30]),
         tissue("aorta-wall", Vessel, [[0.64, 0.405, 0.385], [0.72, 0.52, 0.485]], [0.42, 0.34], [2.8, 1.2, 0.95], [0.005, 0.7]),
+        Material {
+            wet: 1.,
+            relief: 0.5,
+            feature: 5.,
+            ..base("clear-fluid", Fluid, [0.05, 0.33, 0.48], [0.09, 0.60, 0.95], 0.12)
+        },
         metal("cobalt-chrome", PolishedMetal, [0.66, 0.655, 0.645], 0.075),
         metal("titanium", BrushedMetal, [0.53, 0.495, 0.45], 0.36),
         Material { scatter: [2.6, 2.6, 2.6], ..base("polyethylene", Polymer, [0.84, 0.85, 0.83], [0.78, 0.80, 0.80], 0.30) },
@@ -96,7 +102,7 @@ mod tests {
         for key in "skin fat muscle tendon ligament capsule periosteum cortical-bone cancellous-bone cartilage \
             meniscus artery vein nerve cobalt-chrome titanium polyethylene cement instrument-steel instrument-black \
             saw-blade drape tourniquet glove-blue overlay-green overlay-blue overlay-amber staple \
-            blood-venous blood-arterial myocardium endocardium epicardium epicardial-fat valve-leaflet chorda aorta-wall"
+            blood-venous blood-arterial myocardium endocardium epicardium epicardial-fat valve-leaflet chorda aorta-wall clear-fluid"
             .split_whitespace()
         {
             assert!(material(key).is_some(), "{key}");
