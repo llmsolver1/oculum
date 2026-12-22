@@ -1247,6 +1247,27 @@ async fn load(path: &str, expected: Option<usize>, attempt: usize) -> Result<Mes
         .ok_or("wrong size")
 }
 
+/// A model split by region, joined into the single buffer pair the renderer draws.
+async fn load_split(m: &mesh::Model, attempt: usize) -> Result<(Mesh, Layout, Option<Mesh>), &'static str> {
+    let (mut pieces, mut surface) = (vec![], vec![]);
+    for f in m.files() {
+        let data = load(f.mesh.path, Some(f.mesh.raw), attempt).await?.into_vec();
+        if !f.mesh.verify(&data) {
+            return Err("file from another build");
+        }
+        pieces.push(data);
+        let side = match &f.surface {
+            Some(s) => load(s.path, Some(s.raw), 0).await.ok().map(Mesh::into_vec),
+            None => None,
+        };
+        surface.extend(side.unwrap_or_else(|| [255, 0, 0, 0].repeat(f.vertices)));
+    }
+    let (mut data, layout) = m.join(&pieces).ok_or("invalid layout")?;
+    m.rebase(&mut data).ok_or("invalid layout")?;
+    let surface = m.files().iter().any(|f| f.surface.is_some()).then_some(Mesh::Wasm(surface));
+    Ok((Mesh::Wasm(data), layout, surface))
+}
+
 async fn fetch_pack(i: usize) -> Result<Arrival, String> {
     let model = mesh::model(i);
     let path = match i {
@@ -1259,6 +1280,15 @@ async fn fetch_pack(i: usize) -> Result<Arrival, String> {
     for (attempt, delay) in [0, 350, 1000].into_iter().enumerate() {
         if delay != 0 {
             crate::web::sleep(delay).await;
+        }
+        if let Some(m) = model.filter(|m| m.files().len() > 1) {
+            match load_split(m, attempt).await {
+                Ok((mesh, layout, surface)) => return Ok(Arrival { pack: i, layout, mesh, surface }),
+                Err(error) => {
+                    reason = error;
+                    continue;
+                }
+            }
         }
         let mut mesh = match load(path, model.map(mesh::Model::bytes), attempt).await {
             Ok(data) => data,

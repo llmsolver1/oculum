@@ -4,6 +4,7 @@ members = [
     "apps/web",
     "crates/oculum",
     "crates/oculum-content",
+    "crates/oculum-import",
     "crates/oculum-mesh",
     "crates/oculum-first",
     "crates/oculum-core",
