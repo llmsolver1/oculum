@@ -1079,7 +1079,8 @@ impl AppState {
             message: message.into(),
             action_label,
             action,
-            expires_at: self.clock + 8.0,
+            // Counted from the first poll that sees it: the clock stands still while idle.
+            expires_at: f64::INFINITY,
         });
     }
 

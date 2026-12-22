@@ -1192,6 +1192,7 @@ thread_local! {
     static WORKER_PIPE: RefCell<HashMap<String, WorkerPipe>> = RefCell::new(HashMap::new());
     static WORKER_TARGET: RefCell<Option<WorkerTarget>> = const { RefCell::new(None) };
     static WORKER_PROBE: RefCell<Option<WorkerProbeTarget>> = const { RefCell::new(None) };
+    /// Every job up to this id is cancelled. Ids only grow.
     static WORKER_CANCEL: Cell<u32> = const { Cell::new(0) };
     static WORKER_QUEUE: RefCell<VecDeque<SceneRequest>> = const { RefCell::new(VecDeque::new()) };
     static WORKER_ACTIVE: Cell<bool> = const { Cell::new(false) };
@@ -1207,7 +1208,7 @@ pub(in crate::body) fn worker_body_done() {
 fn pump_scene_queue() -> bool {
     if WORKER_ACTIVE.get() || super::super::gpu::worker_body_busy() { return false; }
     while let Some(req) = WORKER_QUEUE.with_borrow_mut(|q| q.pop_front()) {
-        if WORKER_CANCEL.get() == req.id { continue; }
+        if req.id <= WORKER_CANCEL.get() { continue; }
         WORKER_ACTIVE.set(true);
         spawn_local(async move { run_scene_job(req).await; });
         return true;
@@ -1313,7 +1314,7 @@ async fn run_scene_job(req: SceneRequest) {
             scene_release();
             return;
         };
-        if WORKER_CANCEL.get() == id { scene_release(); return; }
+        if id <= WORKER_CANCEL.get() { scene_release(); return; }
         let mut p = [0f32; 64];
         for (i, v) in params.iter().take(64).enumerate() { p[i] = *v; }
         p[60] = w as f32; p[61] = h as f32; p[62] = w as f32; p[63] = h as f32;
@@ -1553,7 +1554,7 @@ async fn run_scene_job(req: SceneRequest) {
 }
 
 #[wasm_bindgen]
-pub fn scene_cancel(id: u32) { WORKER_CANCEL.set(id); }
+pub fn scene_cancel(id: u32) { WORKER_CANCEL.set(WORKER_CANCEL.get().max(id)); }
 
 /// Worker entry point: precompile the frame pipeline while the user is still on
 /// the organ view, so the first ladder/guide image does not wait for cold shader
@@ -1697,8 +1698,8 @@ fn start_worker_frame(shot: Shot, generation: u64, source: String) {
 
 fn handle_frame_result(a: &Array) {
     let id = a.get(1).as_f64().unwrap_or(0.) as u32;
-    let Some(meta) = FRAME_META.with(|m| m.borrow_mut().take()) else { return; };
-    if meta.id != id { return; }
+    // Compare first: a late result of a cancelled job must leave the current one alone.
+    let Some(meta) = FRAME_META.with(|m| m.borrow_mut().take_if(|m| m.id == id)) else { return; };
     if a.get(2).as_string().is_some() {
         scene_worker_fallback("frame error");
         return;

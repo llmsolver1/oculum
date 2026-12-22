@@ -571,8 +571,7 @@ pub(super) fn overlay(s: &AppState, w: f32, h: f32) -> El {
             if e.touch {
                 s.body.pan_by(e.dx, e.dy, w, h);
             } else {
-                let delta = e.ticks.filter(|v| v.abs() > 0.001).unwrap_or(e.dy * 0.012);
-                s.body.half = (s.body.half * (-0.15 * delta).exp()).clamp(0.002, 3.);
+                s.body.zoom_at(wheel::factor(&e), e.x, e.y, w, h);
             }
             tx.instant();
             true
@@ -585,12 +584,13 @@ pub(super) fn overlay(s: &AppState, w: f32, h: f32) -> El {
         .on_drag(|s: &mut AppState, d: &mut Drag, tx: &mut Tx| {
             let b = &mut s.body;
             match d.phase {
-                Phase::Down => {
-                    b.interrupt();
-                    b.start = b.angles;
-                }
+                Phase::Down => {}
                 Phase::Move => {
                     if d.dx.abs() + d.dy.abs() > 3. {
+                        if !b.dragging {
+                            b.interrupt();
+                            b.start = b.angles;
+                        }
                         b.dragging = true;
                         b.angles = [
                             b.start[0] - d.dx * 0.008,

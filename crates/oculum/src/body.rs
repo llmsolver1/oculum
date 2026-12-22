@@ -33,6 +33,7 @@ pub(crate) use zoom::calm;
 mod muscles;
 mod notes;
 mod offline;
+mod organs;
 mod phone;
 mod plates;
 mod practice;
@@ -51,6 +52,10 @@ mod thumbs;
 pub(crate) mod tree;
 mod volumes;
 mod voxels;
+mod wheel;
+#[cfg(test)]
+#[path = "body/tests/navigation.rs"]
+mod navigation_tests;
 
 const LAYER_COUNT: usize = 19;
 // These views retain indexing for the mesh loader, classic study tools and atlas rails.
@@ -366,7 +371,7 @@ impl Body {
         to
     }
     fn fly(&mut self, pull: f32) {
-        if !self.ids.is_empty() {
+        if !self.ids.is_empty() && !zoom::calm() {
             self.flight = Some(Flight {
                 from: self.pose(),
                 elapsed: 0.,
@@ -381,8 +386,14 @@ impl Body {
             self.flight = Some(Flight { from, elapsed: 0., pull: 0., exit: None });
         }
     }
+    /// Stops a flight where the camera is now. The section is stored relative to the pivot,
+    /// so it is moved the other way and stays at the same place in the body.
     fn interrupt(&mut self) {
         let [x, y, z, half, yaw, pitch, px, py] = self.pose();
+        if self.plane != 0 {
+            let axis = self.plane.unsigned_abs() as usize - 1;
+            self.cut += (self.pivot[axis] - [x, y, z][axis]) * 1000.;
+        }
         self.pivot = [x, y, z];
         self.half = half;
         self.angles = [yaw, pitch];
@@ -475,7 +486,20 @@ impl Body {
     /// Half-height limits: the atlas stops at organ detail and the whole body; the classic
     /// workspace reaches cell scale. Shared by wheel, pinch, keys and the zoom buttons.
     pub(crate) fn zoom_range(&self) -> (f32, f32) {
+        if self.zoom.active && let Some(cut) = &self.zoom.current().cut {
+            return (cut.half * 0.3, cut.half * 2.2);
+        }
         if self.overview { ATLAS_ZOOM } else { (0.002, 3.0) }
+    }
+    /// Zooms by a button or key. During a flight the destination is scaled, never the pose
+    /// the camera happens to pass through.
+    pub(crate) fn zoom_step(&mut self, factor: f32) {
+        let from = self.pose();
+        let (lo, hi) = self.zoom_range();
+        self.half = (self.half / factor).clamp(lo, hi);
+        if self.flight.is_some() {
+            self.fly_from(from);
+        }
     }
     /// Zooms by `factor` (> 1 magnifies) keeping window point (x, y) in place.
     fn zoom_at(&mut self, factor: f32, x: f32, y: f32, w: f32, h: f32) {
@@ -544,6 +568,8 @@ impl Body {
     }
     /// Return to the reference overview: composite body, full framing, no card/selection.
     pub(crate) fn home_overview(&mut self) {
+        // Hidden layers belong to the view they were chosen in.
+        self.atlas_hidden_layers = 0;
         self.exposed_eye = false;
         self.story_back.clear();
         self.focused = None;
@@ -1031,8 +1057,8 @@ pub fn key(b: &mut Body, k: &Key, tx: &mut Tx) -> bool {
                 b.hide(i)
             }
         }
-        Key::Text(t) if t == "+" => b.half = (b.half / 1.2).max(0.002),
-        Key::Text(t) if t == "-" => b.half = (b.half * 1.2).min(3.0),
+        Key::Text(t) if t == "+" => b.zoom_step(1.2),
+        Key::Text(t) if t == "-" => b.zoom_step(1. / 1.2),
         _ => return false,
     }
     true
@@ -1779,6 +1805,7 @@ pub(crate) fn show_body(s: &mut AppState) {
     if s.body.zoom.active {
         zoom::leave(&mut s.body);
     }
+    s.body.zoom = Default::default();
     s.body.offline = false;
     s.body.library.active = false;
     s.body.voxels.active = false;
@@ -1788,7 +1815,9 @@ pub(crate) fn show_body(s: &mut AppState) {
     s.body.other = false;
     s.body.question = None;
     s.body.adding = false;
-    s.body.compare_mode = false;
+    if s.body.compare_mode {
+        compare::toggle(&mut s.body);
+    }
     s.body.tools = false;
     s.body.layers = false;
     s.body.phone = phone::Sheet::None;
@@ -2954,9 +2983,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 b.hover = None;
                 b.dragging = e.phase != GesturePhase::Ended;
             } else {
-                let d = e.ticks.filter(|v| v.abs() > 0.001).unwrap_or(e.dy * 0.012);
-                let factor = (-0.15 * d).exp();
-                b.zoom_at(1.0 / factor.max(0.05), e.x, e.y, w, h);
+                b.zoom_at(wheel::factor(&e), e.x, e.y, w, h);
             }
             tx.instant();
             true
@@ -2981,16 +3008,19 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 Phase::Down => {
                     #[cfg(target_arch = "wasm32")]
                     crate::eye::tiles::release_background();
-                    b.interrupt();
                     d.data = if d.press_mods().shift || d.press_mods().alt || d.press_mods().ctrl {
                         1.0
                     } else {
                         0.0
                     };
-                    b.start = if d.data > 0.0 { b.pan } else { b.angles };
                 }
                 Phase::Move => {
                     if d.dx.abs() + d.dy.abs() > 3.0 {
+                        if !b.dragging {
+                            // Only a real drag stops a flight; a click leaves it alone.
+                            b.interrupt();
+                            b.start = if d.data > 0.0 { b.pan } else { b.angles };
+                        }
                         b.dragging = true;
                         b.hover = None;
                         if d.data > 0.0 {
@@ -3531,96 +3561,37 @@ pub(crate) fn atlas_set_variant(s: &mut AppState, variant: u8) {
     s.body.set_variant(v);
     // Reset the scene cache key so the female/male layer set renders immediately.
     s.body.key = 0;
-}
-
-/// Choose representative structures for a clicked/picked part so clicking a small mesh on the
-/// overview opens the familiar organ-level view (heart, lung, liver, kidney, brain, ...).
-fn atlas_group(visible: &[usize], index: usize) -> Vec<usize> {
-    if index >= catalog().parts.len() {
-        return vec![];
-    }
-    let target = &catalog().parts[index];
-    let layer = target.layer;
-    let name = target.name.to_ascii_lowercase();
-    let by_layer = |want: usize| -> Vec<usize> {
-        visible
-            .iter()
-            .copied()
-            .filter(|&i| catalog().parts[i].layer == want)
-            .collect()
+    let layer = if v == 1 { 13 } else { 18 };
+    let elsewhere = |i: usize| catalog().parts.get(i).is_some_and(|p| p.layer == layer);
+    let b = &mut s.body;
+    let ladder = b.zoom.active;
+    let group = match b.zoom.saved.as_mut().filter(|_| ladder) {
+        Some(saved) => &mut saved.only,
+        None => &mut b.only,
     };
-    match layer {
-        5 | 7 | 10 | 13 | 18 => return by_layer(layer),
-        6 => {
-            let brain = target.bounds[0][1] > 1.46 || target.bounds[1][1] > 1.56;
-            if brain {
-                return visible.iter().copied().filter(|&i| {
-                    let p = &catalog().parts[i];
-                    p.layer == 6 && (p.bounds[0][1] + p.bounds[1][1]) * 0.5 > 1.48
-                }).collect();
-            } else {
-                return visible.iter().copied().filter(|&i| {
-                    let p = &catalog().parts[i];
-                    p.layer == 6 && (p.bounds[0][1] + p.bounds[1][1]) * 0.5 <= 1.48
-                }).collect();
-            }
-        }
-        15 => {
-            let token = target.name.split_whitespace().last().unwrap_or("nerve").to_ascii_lowercase();
-            let group: Vec<usize> = visible.iter().copied().filter(|&i| {
-                let n = catalog().parts[i].name.to_ascii_lowercase();
-                n == name || (n.ends_with(&token) && n.len() <= name.len() + 10)
-            }).collect();
-            return if group.is_empty() { vec![index] } else { group };
-        }
-        0 | 1 | 2 => {
-            let group: Vec<usize> = visible.iter().copied().filter(|&i| {
-                let n = catalog().parts[i].name.to_ascii_lowercase();
-                n == name || (n.len() > 4 && (name.contains(&n) || n.contains(&name)))
-            }).collect();
-            return if group.len() > 1 { group } else { vec![index] };
-        }
-        _ => {}
+    let Some(group) = group else { return };
+    if !group.iter().any(|&i| elsewhere(i)) {
+        return;
     }
-    let rule = catalogue::<content::GroupDef>().iter().find(|r| {
-        r.layer == LAYERS[layer].0 && (r.when.is_empty() || r.when.iter().any(|term| name.contains(term)))
-    });
-    let names = &search_index().parts;
-    let matches: Vec<_> = visible.iter().copied().filter(|&i| {
-        let n = &names[i].0;
-        catalog().parts[i].layer == layer && match rule {
-            Some(r) => r.include.iter().any(|term| n.contains(term)),
-            None => n.contains(&name),
-        }
-    }).collect();
-    if matches.is_empty() { vec![index] } else { matches }
-}
-
-fn atlas_major_title(layer: usize, name: &str) -> String {
-    let n = name.to_ascii_lowercase();
-    let Some(&(key, ..)) = LAYERS.get(layer) else {
-        return title_case(name);
-    };
-    catalogue::<content::TitleDef>()
-        .iter()
-        .find(|r| {
-            r.layers.iter().any(|k| k == key)
-                && (r.contains.is_empty() || r.contains.iter().any(|term| n.contains(term)))
-        })
-        .map_or_else(|| title_case(name), |r| tr(&r.title).to_string())
-}
-
-/// Primary parts an inside view may group from: the layers of `system` (or the composite
-/// overview) for the body variant, plus `layer` so a search hit on any layer has siblings.
-fn atlas_pool(b: &Body, system: Option<usize>, layer: usize) -> Vec<usize> {
-    let base = system.and_then(|i| ATLAS_SYSTEMS.get(i)).map_or(OVERVIEW_MASK, |sys| sys.mask);
-    let mask = atlas_layers(base, b.variant) | (1 << layer);
-    catalog()
-        .parts
-        .iter()
-        .enumerate()
-        .filter_map(|(i, p)| (p.primary() && mask & (1 << p.layer) != 0).then_some(i))
-        .collect()
+    group.retain(|&i| !elsewhere(i));
+    if !group.is_empty() {
+        b.selected = b.selected.filter(|&i| !elsewhere(i));
+        return;
+    }
+    // Nothing of the open organ exists in this body: show its counterpart instead.
+    if let Some(i) = atlas_system_index("reproductive") {
+        atlas_open_system(s, i);
+    }
+    s.push_toast(
+        crate::state::ToastKind::Info,
+        if v == 1 {
+            "That organ is not in the female body. Showing the female reproductive organs."
+        } else {
+            "That organ is not in the male body. Showing the male reproductive organs."
+        },
+        None,
+        None,
+    );
 }
 
 /// Swaps the reproductive layer for the body variant (13 male, 18 female).
@@ -3791,15 +3762,17 @@ pub(crate) fn atlas_open_part(s: &mut AppState, index: usize, title: Option<Stri
         return;
     };
     let origin = AtlasOrigin::capture(&s.body);
-    let pool = atlas_pool(&s.body, origin.parent, part.layer);
-    let group = if part.pack() >= 37 { vec![index] } else { atlas_group(&pool, index) };
-    let group = if group.is_empty() { vec![index] } else { group };
+    let (group, selected, organ) = if part.pack() >= 37 {
+        (vec![index], index, capitalized(&part.name))
+    } else {
+        organs::open(index)
+    };
     let title = match title {
         Some(t) => t,
-        None if from_overview => atlas_major_title(part.layer, &part.name),
+        None if from_overview => organ,
         None => capitalized(&part.name),
     };
-    atlas_enter(s, &origin, group, Some(index), title);
+    atlas_enter(s, &origin, group, Some(selected), title);
 }
 
 /// First letter in upper case (catalogue names are lower case).
@@ -3850,8 +3823,9 @@ pub(crate) fn atlas_deeper(s: &mut AppState) {
     let from = b.pose();
     b.focus(&[next]);
     b.half = b.half.clamp(ATLAS_ZOOM.0, ATLAS_ZOOM.1);
-    if !zoom::calm() { b.fly_from(from); }
+    b.fly_from(from);
     b.selected = Some(next);
+    b.atlas_hidden_layers &= !(1 << catalog().parts[next].layer);
     b.atlas_title = Some(capitalized(&catalog().parts[next].name));
     b.hover = None;
     b.key = 0;
@@ -3909,6 +3883,10 @@ pub(crate) fn atlas_open_classic(s: &mut AppState) {
 /// Recenter the current reference view: overview resets framing, inside views refit the group.
 pub(crate) fn atlas_recenter(s: &mut AppState) {
     let b = &mut s.body;
+    if b.zoom.active {
+        zoom::recenter(b);
+        return;
+    }
     b.flight = None;
     b.pan = [0.0; 2];
     b.angles = [0.0; 2];
@@ -3936,10 +3914,7 @@ pub(crate) fn atlas_recenter(s: &mut AppState) {
 
 pub(crate) fn atlas_zoom(s: &mut AppState, zoom_in: bool) {
     let b = &mut s.body;
-    b.interrupt();
-    let factor = if zoom_in { 1.24 } else { 1.0 / 1.24 };
-    let (lo, hi) = b.zoom_range();
-    b.half = (b.half / factor).clamp(lo, hi);
+    b.zoom_step(if zoom_in { 1.24 } else { 1.0 / 1.24 });
     b.key = 0;
 }
 
@@ -4445,7 +4420,7 @@ mod atlas_nav_tests {
         atlas_open_part(&mut s, cornea, None, true);
         let group = s.body.only.clone().unwrap();
         assert!(group.len() > 1, "the eye opens as a group, not one mesh");
-        assert!(group.iter().all(|&i| catalog().parts[i].layer == 12));
+        assert!(group.iter().all(|&i| catalog().parts[i].layer == 12 || catalog().parts[i].name.ends_with(" lens")));
         assert_eq!(s.body.atlas_parent, Some(senses));
         assert_eq!(s.body.atlas_title.as_deref(), Some("Eye"));
         atlas_up(&mut s);

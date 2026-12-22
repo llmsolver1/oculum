@@ -215,8 +215,16 @@ impl Plane {
 pub(crate) fn calm() -> bool {
     #[cfg(target_arch = "wasm32")]
     return crate::web::reduced_motion();
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    return CALM.get();
+    #[cfg(not(any(test, target_arch = "wasm32")))]
     false
+}
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! { static CALM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) fn set_calm(on: bool) {
+    CALM.set(on);
 }
 
 include!(concat!(env!("OUT_DIR"), "/shaders.rs"));
@@ -538,6 +546,8 @@ pub(crate) struct Ladder {
     pub entering_mesh: bool,
     /// Preserve the user's orbit when following a connection back out.
     trail: Vec<(usize,[f32;3],[f32;2])>,
+    /// The levels visited since the ladder was entered, oldest first, without the current one.
+    visited: Vec<usize>,
     /// Chosen part of the level (index into `parts`).
     pub part: Option<usize>,
     /// Temporary material highlight; leaving a row restores the selected material.
@@ -660,6 +670,7 @@ impl Ladder {
         if level == self.level {
             return;
         }
+        self.visited.push(self.level);
         self.entering_mesh = false;
         let motion = motion && self.current().photograph.is_none()
             && self.chain().levels[level].photograph.is_none();
@@ -703,6 +714,15 @@ impl Ladder {
         self.show_detail = false;
         self.map_open = false;
         self.last = 0.;
+    }
+    /// The level Back leads to, or `None` when it leaves. A guide retraces the steps taken;
+    /// a ladder zooms out one level, down to where it was entered.
+    fn back(&self) -> Option<usize> {
+        if self.chain().guide && let Some(&step) = self.visited.last() {
+            return Some(step);
+        }
+        let entered = self.level == self.entry && self.visited.is_empty();
+        (self.level > 0 && !entered).then(|| self.level - 1)
     }
     pub(crate) fn moving(&self) -> bool {
         self.dive.is_some() || self.dragging
@@ -812,7 +832,7 @@ pub(crate) fn step_up(b: &mut Body) {
     if station::back(b) {
         return;
     }
-    if b.zoom.level == b.zoom.entry || b.zoom.level == 0 {
+    let Some(level) = b.zoom.back() else {
         if let Some(parent) = b.zoom.parent.take()
             && let Some(index) = chain_index(&parent.chain)
             && let Some(level) = chains()[index].levels.iter().position(|l| l.key == parent.level)
@@ -832,10 +852,42 @@ pub(crate) fn step_up(b: &mut Body) {
             return;
         }
         leave(b);
-    } else {
-        let level = b.zoom.level - 1;
-        b.zoom.go(level, !calm());
-        sync(b);
+        return;
+    };
+    b.zoom.visited.pop();
+    b.zoom.go(level, !calm());
+    b.zoom.visited.pop();
+    sync(b);
+}
+
+/// Back to the level's own camera.
+pub(super) fn recenter(b: &mut Body) {
+    let z = &mut b.zoom;
+    [z.yaw, z.pitch, z.zoom] = [0.; 3];
+    z.pan = [0.; 2];
+    z.applied = None;
+    sync(b);
+}
+
+/// Zooms the open level by `factor` (> 1 magnifies), keeping the point `at` in place.
+/// `centre` is where the scene's camera looks on a stage of `size`.
+pub(super) fn zoom_at(b: &mut Body, factor: f32, at: [f32; 2], centre: [f32; 2], size: [f32; 2]) {
+    if b.zoom.current().cut.is_some() {
+        b.interrupt();
+        b.zoom_at(factor, at[0], at[1], size[0], size[1]);
+        return;
+    }
+    let z = &mut b.zoom;
+    let before = z.zoom;
+    z.zoom = (before - factor.max(0.05).ln()).clamp(-1.3, 0.9);
+    // The field guide is picked by position and a photograph pans with its orbit.
+    if z.current().choose_field || z.current().photograph.is_some() {
+        return;
+    }
+    let f = (before - z.zoom).exp();
+    for i in 0..2 {
+        let m = (at[i] - centre[i]) / size[i].max(1.);
+        z.pan[i] = (m - f * (m - z.pan[i])).clamp(-0.45, 0.45);
     }
 }
 

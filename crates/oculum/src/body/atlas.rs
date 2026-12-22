@@ -478,9 +478,12 @@ fn system_description(key: &str) -> String {
 
 fn organ_summary(title: &str, layer: usize) -> String {
     let t = title.to_ascii_lowercase();
+    let words = organs::words(title);
+    let key = LAYERS.get(layer).map(|l| l.0);
     if let Some(rule) = catalogue::<SummaryDef>()
         .iter()
-        .find(|r| r.equals.contains(&t) || r.contains.iter().any(|term| t.contains(term)))
+        .filter(|r| r.layers.is_empty() || r.layers.iter().any(|l| Some(l.as_str()) == key))
+        .find(|r| r.equals.contains(&t) || organs::says(&words, &r.words))
     {
         if let Some(text) = &rule.text {
             return tr(text).to_string();
@@ -1050,10 +1053,7 @@ fn back_and_home(back: impl Fn(&mut AppState) + 'static) -> El {
                 .radius(10.0)
                 .hover_fill(Color::srgb(0xfff2e4).alpha(0.08))
                 .child(text(caption("rail.home")).font(sans(14.0, 450.0).tracking(-0.168)).color(Color::srgb(0xd6d6d5)).single_line())
-                .on_press(|s: &mut AppState| {
-                    s.body.zoom.active = false;
-                    crate::body::atlas_home(s);
-                }),
+                .on_press(|s: &mut AppState| crate::body::atlas_home(s)),
         )
 }
 
@@ -2123,17 +2123,20 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             let on_cut = b.zoom.current().cut.is_some();
             match d.phase {
                 Phase::Down => {
-                    b.zoom.drag_from = if on_cut { b.angles } else { [b.zoom.yaw, b.zoom.pitch] };
+                    b.zoom.drag_from = [b.zoom.yaw, b.zoom.pitch];
                     if d.press_mods().shift && !on_cut && photo.is_none() && !b.zoom.current().choose_field {
                         d.data=1.;
                         b.zoom.drag_from=b.zoom.pan;
                     }
-                    if on_cut {
-                        b.interrupt();
-                    }
                 }
                 Phase::Move if b.zoom.current().choose_field => {}
+                Phase::Move if on_cut && !b.dragging && d.dx.abs() + d.dy.abs() <= 3. => {}
                 Phase::Move if on_cut => {
+                    if !b.dragging {
+                        // Only a real drag stops a flight.
+                        b.interrupt();
+                        b.zoom.drag_from = b.angles;
+                    }
                     let rate = (std::f32::consts::PI / (d.w * 0.86).max(1.0)).max(0.0054);
                     b.dragging = true;
                     b.angles = [b.zoom.drag_from[0] - d.dx * rate, (b.zoom.drag_from[1] + d.dy * rate).clamp(-1.52, 1.52)];
@@ -2175,14 +2178,8 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         })
         .on_magnify(move |s: &mut AppState, ev:rune::MagnifyEvent, tx:&mut rune::Tx| {
             let b=&mut s.body;
-            let scale=(1.+ev.delta).max(0.05);
             b.moving_until=tx.unix_ms()+150;
-            if let Some(cut)=&b.zoom.current().cut {
-                b.interrupt();
-                b.half=(b.half/scale).clamp(cut.half*0.3,cut.half*2.2);
-            } else {
-                b.zoom.zoom=(b.zoom.zoom-scale.ln()).clamp(-1.3,0.9);
-            }
+            zoom::zoom_at(b,1.+ev.delta,[ev.x,ev.y],field_centre,[w,h]);
             tx.instant();
             true
         })
@@ -2202,26 +2199,13 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                 tx.instant();
                 return true;
             }
-            let raw = if ev.dy.abs() > 0.01 { ev.dy } else { ev.dx };
-            let amount = match ev.ticks {
-                Some(t) if t.abs() > 1e-4 => t * 0.16,
-                _ if ev.precise => raw * 0.0012,
-                _ => raw.signum() * 0.16,
-            };
-            if amount.abs() < 1e-5 {
+            let factor = wheel::factor(&ev);
+            if factor == 1. {
                 return false;
             }
             let b = &mut s.body;
             b.moving_until = tx.unix_ms() + 150;
-            // Rune wheel dy/ticks are positive when the content moves down (wheel
-            // pushed forward / scrolled up). That must magnify, matching the whole-body
-            // studio: shrink the section half-height or camera distance (zoom.zoom).
-            if let Some(cut) = &b.zoom.current().cut {
-                b.interrupt();
-                b.half = (b.half * (-amount).exp()).clamp(cut.half * 0.3, cut.half * 2.2);
-            } else {
-                b.zoom.zoom = (b.zoom.zoom - amount).clamp(-1.3, 0.9);
-            }
+            zoom::zoom_at(b, factor, [ev.x, ev.y], field_centre, [w, h]);
             tx.instant();
             true
         });
@@ -2565,9 +2549,8 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 let b = &mut s.body;
                 b.moving_until = tx.unix_ms() + 150;
-                if let Some(cut) = &b.zoom.current().cut {
-                    b.fly(0.0);
-                    b.half = (b.half * by.exp()).clamp(cut.half * 0.3, cut.half * 2.2);
+                if b.zoom.current().cut.is_some() {
+                    b.zoom_step((-by).exp());
                 } else {
                     b.zoom.zoom = (b.zoom.zoom + by).clamp(-1.3, 0.9);
                 }
@@ -2590,12 +2573,7 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let recenter = round(&RESTORE, "Recenter this view").on_press(|s: &mut AppState, tx: &mut rune::Tx| {
         let b = &mut s.body;
         b.moving_until = tx.unix_ms() + 150;
-        b.zoom.yaw = 0.0;
-        b.zoom.pitch = 0.0;
-        b.zoom.zoom = 0.0;
-        b.zoom.pan = [0.;2];
-        b.zoom.applied = None;
-        super::zoom::sync(b);
+        super::zoom::recenter(b);
         tx.instant();
     });
     let mut pager = annotations::pager(s);
@@ -3410,6 +3388,56 @@ mod tests {
         assert!(organ_summary("Parathyroid glands",10).contains("calcium"));
     }
 
+    /// Every primary part gets a text about itself: a rule only answers for its own organ.
+    #[test]
+    fn summaries_match_whole_words_on_the_right_layer() {
+        let text = |key: &str| {
+            let r = catalogue::<SummaryDef>().get(key).unwrap();
+            r.text.as_ref().map_or_else(|| system_description(r.system.as_deref().unwrap()), |t| tr(t).to_string())
+        };
+        // Structures whose names merely contain the name of an organ.
+        for (name, wrong) in [
+            ("Left flexor retinaculum of wrist", "retina"), ("Circumflex artery of heart", "ear"),
+            ("Circumflex artery of heart", "heart"), ("Left interosseous membrane of forearm", "ear"),
+            ("Left spinalis capitis muscle", "spinal-cord"), ("Left anterior spinal artery", "spinal-cord"),
+            ("Anterior segmental artery of left lung", "lungs"), ("Left renal artery", "kidneys"),
+            ("Left inferior thyroid artery", "thyroid"), ("Left sternothyroid muscle", "thyroid"),
+            ("Left parotid gland", "glands"), ("Left lacrimal gland", "glands"),
+            ("Left aponeurosis of external abdominal oblique muscle", "muscles"),
+            ("Left common tendon sheath of fibularis muscles", "muscles"),
+            ("Left main bronchus", "lungs"), ("Left motor nucleus of facial nerve", "nerves"),
+        ] {
+            let p = catalog().parts.iter().find(|p| p.primary() && p.name == name).unwrap_or_else(|| panic!("{name}"));
+            assert_ne!(organ_summary(&p.name, p.layer), text(wrong), "{name}");
+        }
+        for (name, right) in [
+            ("Left lens", "eye"), ("Left retina", "retina"), ("Left tympanic membrane", "eardrum"),
+            ("Left sciatic nerve", "nerves"), ("Superior lobe of left lung", "lungs"), ("Left main bronchus", "airways"),
+            ("Anterior horn of spinal cord", "spinal-cord"), ("Left kidney", "kidneys"), ("Thyroid gland", "thyroid"),
+            ("Left superior parathyroid gland", "parathyroid"), ("Left deltoid", ""), ("Jejunum", "small-intestine"),
+            ("Left flexor retinaculum of wrist", "connective"), ("Left subcutaneous calcaneal bursa", "bursa"),
+            ("Left inferior tarsus", "tarsus"), ("Left testis", "reproductive"), ("Thoracic duct", ""),
+        ] {
+            let Some(p) = catalog().parts.iter().find(|p| p.primary() && p.name == name) else { continue };
+            assert_eq!(organ_summary(&p.name, p.layer), text(right), "{name}");
+        }
+        let mut hits = std::collections::BTreeMap::<&str, std::collections::BTreeSet<String>>::new();
+        for p in catalog().parts.iter().filter(|p| p.primary() && study_note(&p.name).is_none()) {
+            let words = organs::words(&p.name);
+            let key = LAYERS[p.layer].0;
+            let rule = catalogue::<SummaryDef>().iter()
+                .filter(|r| r.layers.is_empty() || r.layers.iter().any(|l| l == key))
+                .find(|r| r.equals.contains(&p.name.to_ascii_lowercase()) || organs::says(&words, &r.words));
+            hits.entry(rule.map_or("(layer)", |r| r.key.as_str())).or_default()
+                .insert(format!("{key}: {}", p.name.trim_start_matches("Left ").trim_start_matches("Right ")));
+        }
+        if let Ok(path) = std::env::var("SUMMARY_TABLE") {
+            let table: String = hits.iter().map(|(k, v)| format!("## {k}\n{}\n", v.iter().cloned().collect::<Vec<_>>().join("; "))).collect();
+            std::fs::write(path, table).unwrap();
+        }
+        assert!(hits.len() > 30, "{:?}", hits.keys());
+    }
+
     #[test]
     fn anatomical_names_pick_specific_ladders_before_generic_layer_links() {
         for (name,expected) in [
@@ -3417,7 +3445,7 @@ mod tests {
             ("Left optic chiasm","eye"),("Left calcaneal tendon","tendon")
         ] {
             let p=catalog().parts.iter().find(|p|p.name==name && p.primary()).unwrap_or_else(||panic!("{name}"));
-            let title=atlas_major_title(p.layer,&p.name);
+            let title=organs::open(catalog().parts.iter().position(|q|q.id==p.id).unwrap()).2;
             let Some((Explore::Ladder(i),_))=explore_target(&title,&p.name,p.layer,1) else {panic!("{name}");};
             assert_eq!(super::super::zoom::chains()[i].key,expected,"{name}");
         }

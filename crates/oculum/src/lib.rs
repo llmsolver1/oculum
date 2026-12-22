@@ -763,7 +763,11 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         if w>0. && h>0. { [w,h] } else { [1280.,860.] }
     });
     if s.body.active {
-        return body::view(s,cx,w,h);
+        let root = body::view(s,cx,w,h);
+        return match toasts_overlay(s, &Metrics::atlas(w, h, false, false)) {
+            Some(toasts) => root.child(toasts),
+            None => root,
+        };
     }
     let m = if s.mode==Mode::Atlas && s.mri.is_none(){
         Metrics::atlas(w,h,s.left_open,s.right_open)
@@ -842,6 +846,19 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     gesture::guard(root)
 }
 
+/// Removes notices whose time is over, in every workspace.
+fn expire_toasts(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    let before = s.toasts.len();
+    for toast in s.toasts.iter_mut().filter(|t| t.expires_at.is_infinite()) {
+        toast.expires_at = now + 8.;
+    }
+    s.toasts.retain(|t| t.expires_at > now);
+    if !s.toasts.is_empty() {
+        tx.wake_after(Duration::from_millis(500));
+    }
+    s.toasts.len() != before
+}
+
 fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     let mut deferred_close = false;
     if let Some(at) = s.ui.close_at {
@@ -872,9 +889,11 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     let mut shell_changed = s.poll_blocks(tx) || deferred_close || frame_tick;
     #[cfg(target_arch="wasm32")]
     let eye_changed = eye::tiles::poll(s,tx);
+    shell_changed |= expire_toasts(s, t, tx);
     if s.body.active {
         let reading = s.ui.sheet.is_some() || s.ui.atlas_tray;
         let body_changed = body::poll(&mut s.body, t, tx, reading);
+        s.clock = t;
         return body_changed || shell_changed;
     }
     #[cfg(target_arch="wasm32")]
@@ -958,17 +977,6 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
             }
         }
         tx.wake_after(Duration::from_millis(250));
-    }
-    if !s.toasts.is_empty() {
-        let before = s.toasts.len();
-        let now = s.clock;
-        s.toasts.retain(|t| t.expires_at > now);
-        if s.toasts.len() != before {
-            changed = true;
-        }
-        if !s.toasts.is_empty() {
-            tx.wake_after(Duration::from_millis(500));
-        }
     }
     changed |= vision::poll(s,t,tx);
     if s.mode == Mode::Optics && s.optics_dirty {

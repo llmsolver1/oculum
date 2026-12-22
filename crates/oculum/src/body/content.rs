@@ -11,7 +11,7 @@
 //! | `atlas_labels` | [`LabelDef`] | the home labels |
 //! | `atlas_notes` | [`NoteDef`] | `study_note`, the femur's clinical notes and landmarks |
 //! | `atlas_summaries` | [`SummaryDef`] | `organ_summary` |
-//! | `atlas_titles` | [`TitleDef`] | `atlas_major_title` |
+//! | `atlas_organs` | [`OrganDef`] | `organs::open` |
 //! | `atlas_explore` | [`ExploreDef`] | `explore_target` |
 //! | `atlas_organ_rails` | [`OrganRailDef`] | `heart_rail` |
 //! | `atlas_cut_rails` | [`CutRailDef`] | `section_rail` |
@@ -19,7 +19,6 @@
 //! | `atlas_classic_systems` | [`ClassicSystemDef`] | `SYSTEMS`, `load_system` framings, `systems.rs` menus |
 //! | `atlas_term_sets` | [`TermSetDef`] | the shared term lists of `systems.rs` |
 //! | `atlas_classic_scenes` | [`SceneGroupDef`] | the classic Scenes panel |
-//! | `atlas_groups` | [`GroupDef`] | name selectors for picks on the overview |
 //! | `atlas_captions` | [`CaptionDef`] | captions, hints and headings |
 //! | `atlas_credits` | [`CreditDef`] | attribution paragraphs and links |
 //! | `atlas_orbit` | [`OrbitDef`] | orbit titles and camera bookmarks |
@@ -225,16 +224,19 @@ pub(crate) struct NoteDef {
 }
 content!(NoteDef, "atlas_notes");
 
-/// One rule of the reading card's summary: the first rule whose `equals` matches the lower-case
-/// title, or one of whose `contains` terms it contains, gives the text (or that system's
-/// description).
+/// One rule of the reading card's summary: the first rule for the part's layer whose `equals`
+/// is the lower-case title, or one of whose `words` the title holds as whole words, gives the
+/// text (or that system's description).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct SummaryDef {
     pub key: String,
+    /// Empty: any layer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub equals: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contains: Vec<String>,
+    pub words: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<Text>,
     /// Key of the [`SystemDef`] whose description to use.
@@ -243,17 +245,17 @@ pub(crate) struct SummaryDef {
 }
 content!(SummaryDef, "atlas_summaries");
 
-/// One rule of an organ-level title for a part picked on the whole body: the first rule for
-/// the part's layer with no terms, or with a term its lower-case name contains.
+/// An organ made of several parts: the primary parts on `layers` whose names hold one of
+/// `words` as whole words (none listed: every part of those layers). The first match wins.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct TitleDef {
+pub(crate) struct OrganDef {
     pub key: String,
     pub layers: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contains: Vec<String>,
+    pub words: Vec<String>,
     pub title: Text,
 }
-content!(TitleDef, "atlas_titles");
+content!(OrganDef, "atlas_organs");
 
 /// Where a reading card's explore link leads (see `atlas::Explore`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -611,18 +613,6 @@ pub(crate) struct OrbitDef {
 }
 content!(OrbitDef, "atlas_orbit");
 
-/// Organ-level grouping for a pick. The first matching rule on the layer chooses
-/// siblings by lower-case catalogue name. Empty `when` is the catch-all for a layer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct GroupDef {
-    pub key: String,
-    pub layer: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub when: Vec<String>,
-    pub include: Vec<String>,
-}
-content!(GroupDef, "atlas_groups");
-
 /* ------------------------------ derived tables ----------------------------- */
 
 /// `(key, title, colour, description)` of a layer, as the details panel and lists read it.
@@ -888,7 +878,6 @@ mod tests {
         );
         assert_eq!(Registry::embedded().check(), Vec::new());
         let errors: Vec<String> = [
-            catalogue::<GroupDef>().errors(),
             catalogue::<CaptionDef>().errors(),
             catalogue::<CreditDef>().errors(),
             catalogue::<OrbitDef>().errors(),
@@ -898,7 +887,7 @@ mod tests {
             catalogue::<LabelDef>().errors(),
             catalogue::<NoteDef>().errors(),
             catalogue::<SummaryDef>().errors(),
-            catalogue::<TitleDef>().errors(),
+            catalogue::<OrganDef>().errors(),
             catalogue::<ExploreDef>().errors(),
             catalogue::<OrganRailDef>().errors(),
             catalogue::<CutRailDef>().errors(),
@@ -1008,15 +997,12 @@ mod tests {
         for label in catalogue::<LabelDef>() {
             check_layers(&label.parts.layers);
         }
-        assert_eq!(catalogue::<GroupDef>().len(), 13);
-        for rule in catalogue::<GroupDef>() {
-            assert!(t.layer(&rule.layer).is_some());
-            assert!(!rule.include.is_empty());
-        }
-        for title in catalogue::<TitleDef>() {
-            check_layers(&title.layers);
+        for organ in catalogue::<OrganDef>() {
+            assert!(!organ.layers.is_empty());
+            check_layers(&organ.layers);
         }
         for rule in catalogue::<SummaryDef>() {
+            check_layers(&rule.layers);
             assert_ne!(rule.text.is_some(), rule.system.is_some());
             if let Some(key) = &rule.system {
                 assert!(catalogue::<SystemDef>().get(key).is_some());
@@ -1029,7 +1015,6 @@ mod tests {
         assert_eq!(catalogue::<LabelDef>().len(), 10);
         assert_eq!(catalogue::<NoteDef>().len(), 38);
         assert!(catalogue::<SummaryDef>().len() >= 44);
-        assert_eq!(catalogue::<TitleDef>().len(), 31);
         assert_eq!(catalogue::<ExploreDef>().len(), 9);
         assert_eq!(catalogue::<SceneGroupDef>().len(), 5);
         assert_eq!(catalogue::<OrbitDef>().len(), 4);
