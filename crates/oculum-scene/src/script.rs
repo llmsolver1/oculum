@@ -38,6 +38,10 @@ pub struct Step {
     /// The moment shown when motion is off. It must show what the text describes.
     #[serde(default)]
     pub still: f32,
+    /// Key of an earlier step whose `motion` and `flow` this one shares. They are stored once and
+    /// copied by [`Script::parse`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moves_like: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub motion: Vec<Track>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -352,13 +356,43 @@ impl Camera {
     }
 }
 
+fn shorten(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Number(n) if n.is_f64() => {
+            let x = (n.as_f64().unwrap_or(0.) * 1e4).round() / 1e4;
+            // Whole numbers without a decimal point.
+            *v = if x.fract() == 0. && x.abs() < 1e9 { (x as i64).into() } else { x.into() };
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(shorten),
+        serde_json::Value::Object(o) => o.values_mut().for_each(shorten),
+        _ => {}
+    }
+}
+
 impl Script {
     pub fn parse(json: &str) -> Result<Script, String> {
-        let s: Script = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut s: Script = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if s.schema != 1 || s.steps.is_empty() {
             return Err("unsupported or empty script".into());
         }
+        for i in 0..s.steps.len() {
+            if let Some(key) = &s.steps[i].moves_like {
+                let from = s.steps[..i].iter().find(|o| o.key == *key).ok_or(format!("{}: no earlier step `{key}`", s.steps[i].key))?;
+                let (motion, flow) = (from.motion.clone(), from.flow.clone());
+                (s.steps[i].motion, s.steps[i].flow) = (motion, flow);
+            }
+        }
         Ok(s)
+    }
+    /// JSON without what `moves_like` can restore, and with numbers of four decimals.
+    pub fn write(&self) -> String {
+        let mut s = self.clone();
+        for step in s.steps.iter_mut().filter(|s| s.moves_like.is_some()) {
+            (step.motion, step.flow) = (vec![], vec![]);
+        }
+        let mut v = serde_json::to_value(&s).expect("plain data");
+        shorten(&mut v);
+        v.to_string()
     }
     pub fn step(&self, key: &str) -> Option<usize> {
         self.steps.iter().position(|s| s.key == key)
@@ -648,6 +682,18 @@ mod tests {
         }
         s.steps[1].shots.pop();
         assert!(s.problems(&scene).iter().any(|p| p.contains("camera jumps")));
+    }
+    #[test]
+    fn shared_movement_is_stored_once() {
+        let mut s = script();
+        let mut twin = s.steps[1].clone();
+        (twin.key, twin.moves_like) = ("twin".into(), Some(s.steps[1].key.clone()));
+        s.steps.push(twin);
+        let text = s.write();
+        assert_eq!(text.matches("\"motion\"").count(), s.steps[..2].iter().filter(|s| !s.motion.is_empty()).count());
+        let back = Script::parse(&text).unwrap();
+        assert_eq!(back.steps[2].motion, back.steps[1].motion);
+        assert!(Script::parse(&text.replace("\"moves_like\":\"", "\"moves_like\":\"no-")).is_err());
     }
     #[test]
     fn a_part_dissolves_and_comes_back() {

@@ -1,0 +1,17 @@
+[package]
+name = "oculum-stage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Rules of the 3D stage: what is drawn next, how well, and what each display frame shows"
+
+[dependencies]
+oculum-scene.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Plays scripted input on simulated devices, frame by frame, and prints a table.
+[[test]]
+name = "stage"
+harness = false

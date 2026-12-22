@@ -1,14 +1,13 @@
 //! What a picture will cost, before it is drawn. The time of a renderer is close to
 //! `a + b * x`, where `x` is pixels times samples: `a` is the part that does not depend on the
 //! size, such as moving vertices. Both are learned from every finished picture.
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
 /// Older pictures count this much less each time.
 const MEMORY: f64 = 0.88;
 
 /// A running least-squares line, and how much slower than that line the device is just now.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Fit {
+pub struct Fit {
     n: f64,
     x: f64,
     y: f64,
@@ -26,11 +25,11 @@ impl Fit {
     /// Work is counted in millions, so that the sums stay near one.
     const UNIT: f64 = 1e-6;
 
-    pub(crate) fn known(&self) -> bool {
+    pub fn known(&self) -> bool {
         self.seen > 0
     }
     /// Few pictures so far: every one can change the estimate a lot.
-    pub(crate) fn learning(&self) -> bool {
+    pub fn learning(&self) -> bool {
         self.seen < 4
     }
     fn line(&self) -> (f64, f64) {
@@ -42,7 +41,7 @@ impl Fit {
         (my - b * mx, b)
     }
     /// Expected GPU time in ms for `work` (pixels times samples).
-    pub(crate) fn predict(&self, work: f32) -> Option<f32> {
+    pub fn predict(&self, work: f32) -> Option<f32> {
         self.known().then(|| {
             let (a, b) = self.line();
             (a + b * f64::from(work) * Self::UNIT) as f32 * self.load
@@ -50,7 +49,7 @@ impl Fit {
     }
     /// The work that fits into `budget` ms. When the fixed part alone is over the budget, a
     /// tiny picture would be hardly faster, so it stops at one and a half times that part.
-    pub(crate) fn reach(&self, budget: f32) -> Option<f32> {
+    pub fn reach(&self, budget: f32) -> Option<f32> {
         self.known().then(|| {
             let (a, b) = self.line();
             let spare = (f64::from(budget / self.load) - a).max(a * 0.5);
@@ -58,7 +57,7 @@ impl Fit {
         })
     }
     /// A picture of `work` took `ms`.
-    pub(crate) fn observe(&mut self, work: f32, ms: f32) {
+    pub fn observe(&mut self, work: f32, ms: f32) {
         if !(work > 0. && ms > 0. && work.is_finite() && ms.is_finite()) {
             return;
         }
@@ -90,7 +89,7 @@ impl Fit {
 /// A device that needs more and more time for the same work is getting hot, or saves its
 /// battery. Working less lets it cool down, before it slows down for everything.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Heat {
+pub struct Heat {
     /// Time for a fixed amount of work when cool, and in the last seconds.
     cool: f32,
     warm: f32,
@@ -106,10 +105,10 @@ impl Default for Heat {
 const PROBE: f32 = 300_000.;
 impl Heat {
     /// Share of the usual budget to use.
-    pub(crate) fn share(&self) -> f32 {
+    pub fn share(&self) -> f32 {
         self.share
     }
-    pub(crate) fn observe(&mut self, fit: &Fit, now: f64) {
+    pub fn observe(&mut self, fit: &Fit, now: f64) {
         let Some(cost) = fit.predict(PROBE).filter(|_| !fit.learning()) else { return };
         if self.cool == 0. {
             (self.cool, self.warm, self.at) = (cost, cost, now);
@@ -131,11 +130,12 @@ impl Heat {
 
 /// The size of pictures that have to be ready in time. Falls at once, rises step by step.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Size {
+pub struct Size {
     /// Half-octaves below the full stage.
     step: u32,
-    /// Pictures in a row that left room for a better one.
+    /// Pictures in a row that left room for a better one, and that were too slow.
     good: u32,
+    slow: u32,
     /// How many of them it takes to grow by one step. Doubles when growing was a mistake.
     patience: u32,
     /// Pictures since the size last grew.
@@ -144,7 +144,7 @@ pub(crate) struct Size {
 }
 impl Default for Size {
     fn default() -> Self {
-        Self { step: 0, good: 0, patience: PATIENCE, grown: u32::MAX, set: false }
+        Self { step: 0, good: 0, slow: 0, patience: PATIENCE, grown: u32::MAX, set: false }
     }
 }
 const PATIENCE: u32 = 6;
@@ -166,25 +166,28 @@ fn step_for(full: f32, pixels: f32) -> u32 {
 
 impl Size {
     /// Pixels for the next picture on a stage of `full` pixels.
-    pub(crate) fn pixels(&mut self, fit: &Fit, full: f32, budget: f32) -> f32 {
+    pub fn pixels(&mut self, fit: &Fit, full: f32, budget: f32) -> f32 {
         let fits = step_for(full, fit.reach(budget).unwrap_or(UNKNOWN));
         if !self.set || fit.learning() {
             (self.step, self.good, self.set) = (fits, 0, true);
-        } else if fits > self.step {
+        } else if fits > self.step + 1 || fits > self.step && self.slow > 1 {
+            // Far too slow counts at once, a little only the second time: it can be chance.
             if self.grown < TRIAL {
                 self.patience = (self.patience * 2).min(MOST_PATIENCE);
             }
-            (self.step, self.good, self.grown) = (fits, 0, u32::MAX);
+            (self.step, self.good, self.slow, self.grown) = (fits, 0, 0, u32::MAX);
         } else if self.good >= self.patience && self.step > 0 {
             (self.step, self.good, self.grown) = (self.step - 1, 0, 0);
         }
         scaled(full, self.step)
     }
     /// A picture of the current size has been measured.
-    pub(crate) fn judge(&mut self, fit: &Fit, full: f32, budget: f32) {
+    pub fn judge(&mut self, fit: &Fit, full: f32, budget: f32) {
         let better = self.step > 0
             && fit.predict(scaled(full, self.step - 1)).is_some_and(|ms| ms <= budget * 0.8);
         self.good = if better { self.good + 1 } else { 0 };
+        let slow = fit.reach(budget).is_some_and(|pixels| step_for(full, pixels) > self.step);
+        self.slow = if slow { self.slow + 1 } else { 0 };
         self.grown = self.grown.saturating_add(1);
         if self.grown == TRIAL * 3 {
             self.patience = PATIENCE;

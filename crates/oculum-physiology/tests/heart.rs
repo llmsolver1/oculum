@@ -346,3 +346,20 @@ fn quiet_breathing_moves_half_a_litre_and_closes_its_loop() {
     assert!((inwards - 0.4).abs() < 0.01, "breathing out takes longer");
     assert!((b.at(4.0).inspired_ml - b.at(0.0).inspired_ml).abs() < 1e-9);
 }
+
+#[test]
+fn the_left_ventricle_untwists_early() {
+    let beat = CardiacCycle::RESTING;
+    let t = beat.timing();
+    assert!(beat.at(0.0).twist() < 1e-9 && beat.at(t.relaxation).twist() > 0.99);
+    let left = beat.at(t.filling).twist();
+    assert!((0.55..0.7).contains(&left), "{left}");
+    // Nearly all of it is gone when the chamber is half full again.
+    assert!(beat.at(t.slow_filling).twist() < 0.01);
+    let mut last = beat.at(t.relaxation).twist();
+    for i in 1..=100 {
+        let now = beat.at(t.relaxation + (beat.period_s() - t.relaxation - 1e-6) * f64::from(i) / 100.0).twist();
+        assert!(now <= last + 1e-9);
+        last = now;
+    }
+}

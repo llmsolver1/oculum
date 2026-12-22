@@ -221,6 +221,11 @@ impl Field {
         }
         self
     }
+    /// Removes what hangs on by less than `by` mm of thickness on either side.
+    pub fn without_flaps(self, by: f32) -> Field {
+        let core = self.clone().map(|_, d| d + by).redistance().largest().map(|_, d| d - by - 1.5);
+        self.map(|p, d| d.max(core.at(p)))
+    }
     /// Everything not connected to the outside point `air` becomes inside. Fills hollow shells,
     /// also where their wall is thinner than a grid cell.
     pub fn filled(self, air: V3) -> Field {

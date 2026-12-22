@@ -319,7 +319,7 @@ fn write(names: [&str; 3], joints: Vec<oculum_scene::Joint>, recipes: Vec<emit::
             println!("script: {p}");
         }
     }
-    fs::write(format!("{out}/{}.json", names[2]), serde_json::to_string(script).unwrap()).unwrap();
+    fs::write(format!("{out}/{}.json", names[2]), script.write()).unwrap();
     let mut big: Vec<_> = scene.parts.iter().map(|p| (p.indices / 3, p.key.as_str())).collect();
     big.sort_unstable_by(|a, b| b.cmp(a));
     println!("{} parts, {} triangles, {:.1} MB, {:.1} MB packed, {:.0} s", scene.parts.len(), scene.indices.len() / 3, bytes.len() as f32 / 1e6, zip.len() as f32 / 1e6, start.elapsed().as_secs_f32());
@@ -343,13 +343,13 @@ fn main() {
             let h = heart::parts::Heart::build(body);
             let rig = heart::rig::Rig::build(&h, &oculum_physiology::CardiacCycle::RESTING);
             let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/heart.osc")).unwrap()).unwrap();
-            let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/beat.json")).unwrap()).unwrap();
+            let script: oculum_scene::Script = oculum_scene::Script::parse(&fs::read_to_string(format!("{out}/beat.json")).unwrap()).unwrap();
             finish(heart::check::run(&h, &rig, &scene, &script));
         }
         ["heart-probe", body] => {
             let h = heart::parts::Heart::build(body);
             let rig = heart::rig::Rig::build(&h, &oculum_physiology::CardiacCycle::RESTING);
-            for (c, d) in [(v3(38., -26., -4.), V3::X), (v3(38., -26., -4.), V3::Y), (v3(-9., 26., 4.), V3::X), (v3(-9., 26., 4.), V3::Y)] {
+            for (c, d) in [(v3(-23., -25., -9.), V3::X), (v3(-23., -25., -9.), V3::Y), (v3(-23., -25., -9.), V3::Z)] {
                 for i in -5..=5 {
                     let p = c + d * (i as f32 * 0.6);
                     println!("{:5.1} {:5.1} {:5.1}  lv {:5.1} rv {:5.1} wall {:5.1}  {:?}", p.x, p.y, p.z, h.lv.at(p), h.rv.at(p), h.wall.at(p), rig.ventricle(p));
@@ -369,12 +369,12 @@ fn main() {
             for p in script.problems(&scene) {
                 println!("script: {p}");
             }
-            fs::write(format!("{out}/guide.json"), serde_json::to_string(&script).unwrap()).unwrap();
+            fs::write(format!("{out}/guide.json"), script.write()).unwrap();
         }
         ["check", scan, body, out] => {
             let k = knee::parts::Knee::build(scan, body);
             let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
-            let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/guide.json")).unwrap()).unwrap();
+            let script: oculum_scene::Script = oculum_scene::Script::parse(&fs::read_to_string(format!("{out}/guide.json")).unwrap()).unwrap();
             let r = knee::check::run(&k, &scene, &script, &k.whole_skin(body));
             finish(r);
         }

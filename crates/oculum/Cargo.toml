@@ -11,6 +11,7 @@ review = []
 [dependencies]
 oculum-mesh.workspace = true
 oculum-scene.workspace = true
+oculum-stage.workspace = true
 oculum-content.workspace = true
 oculum-core.workspace = true
 oculum-optics.workspace = true

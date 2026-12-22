@@ -85,8 +85,9 @@ pub fn recipes(first: u8) -> Vec<Recipe> {
     });
     for i in 0..CELLS {
         let j = first + i as u8;
-        for (name, material) in [("dark", "blood-venous"), ("bright", "blood-arterial")] {
-            out.push(Recipe::new(&format!("{}-{name}", cell(i)), material, disc(8.6), move |_| ([j, 0, 0, 0], [1., 0., 0., 0.])).fine(0.5, 0.03));
+        // The bright one lies just inside the dark one.
+        for (name, material, r) in [("dark", "blood-venous", 8.6), ("bright", "blood-arterial", 8.45)] {
+            out.push(Recipe::new(&format!("{}-{name}", cell(i)), material, disc(r), move |_| ([j, 0, 0, 0], [1., 0., 0., 0.])).fine(0.5, 0.03));
         }
     }
     for i in 0..DOTS * 2 {
@@ -129,8 +130,8 @@ pub fn motion() -> (Vec<Track>, Vec<Fade>) {
         for (name, bright) in [("dark", false), ("bright", true)] {
             let keys = times.iter().map(|&s| {
                 let u = place(s);
-                // The bright cell is drawn over the dark one, which goes once it is covered.
-                let share = if bright { red(u) } else if red(u) < 0.999 { 1. } else { 0. };
+                // The dark cell dissolves and shows the bright one, which has been inside it.
+                let share = if !bright { 1. - red(u) } else if u > 0.3 { 1. } else { 0. };
                 [s * SECONDS, share * edge(u)]
             }).collect();
             fades.push(Fade { parts: vec![format!("{}-{name}", cell(i))], keys });
@@ -144,7 +145,7 @@ pub fn motion() -> (Vec<Track>, Vec<Fade>) {
         let blood = way(u) + v3(0., 0., 3.);
         let air = blood + v3(((k * 37) % 17) as f32 - 8., 44. + ((k * 23) % 13) as f32, 6.);
         let (from, to) = if gas { (air, blood) } else { (blood + v3(5., 2., 2.), air + v3(9., -6., 3.)) };
-        let start = ((k * 5 + usize::from(!gas) * 3) % 11) as f32 / 11.;
+        let start = ((k * 5 + usize::from(!gas) * 3) % 11) as f32 / 11. + 0.045;
         let place = |s: f32| {
             // Three crossings in a loop.
             let w = (3. * s + start).fract();

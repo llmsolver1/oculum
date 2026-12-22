@@ -312,16 +312,16 @@ mod tests {
         Field::from_fn(Bounds::new(v3(-12., -12., -12.), v3(12., 12., 12.)), 0.7, |p| p.len() - 9.)
     }
     #[test]
-    fn extraction_is_closed_outward_and_exact() {
-        let m = Mesh::extract(&ball(), |p| p.len() - 9.);
+    fn extraction_is_closed_and_outward() {
+        let m = Mesh::extract_raw(&ball());
         assert_eq!(m.open_edges(), 0);
         let want = 4. / 3. * std::f32::consts::PI * 729.;
         assert!((m.volume() / want - 1.).abs() < 0.01, "{}", m.volume());
-        assert!(m.v.iter().all(|p| (p.len() - 9.).abs() < 1e-3));
+        assert!(m.v.iter().all(|p| (p.len() - 9.).abs() < 0.05));
     }
     #[test]
     fn simplifying_respects_the_error_limit() {
-        let mut m = Mesh::extract(&ball(), |p| p.len() - 9.);
+        let mut m = Mesh::extract_raw(&ball());
         let before = m.f.len();
         m.simplify(0.05, 1e9, |_| 1.);
         assert!(m.f.len() * 4 < before, "{} of {before}", m.f.len());

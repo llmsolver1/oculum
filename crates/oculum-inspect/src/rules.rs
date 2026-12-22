@@ -253,6 +253,10 @@ pub fn look(m: &Model, script: &Script, step: usize) -> Vec<Flaw> {
     // A flat face at the very end of a long part: there the model stops, not the body.
     for (i, p) in m.scene.parts.iter().enumerate().filter(|(i, p)| p.max.y - p.min.y > 130. && !m.shapes[*i].tool && !p.key.ends_with("-cut")) {
         for (y, side) in [(p.max.y, 1f32), (p.min.y, -1.)] {
+            // Bones and muscles end by themselves near the middle; a model stops far from it.
+            if y.abs() < 100. && p.max.y - p.min.y < 400. && p.min.y < 100. {
+                continue;
+            }
             let v = &m.shapes[i].v;
             let mut area = 0.;
             let mut rim: Vec<u32> = vec![];
@@ -265,12 +269,18 @@ pub fn look(m: &Model, script: &Script, step: usize) -> Vec<Flaw> {
                 }
             }
             // Thin shells have a narrow edge there, solid parts a face.
-            let goes_on = m.scene.parts.iter().enumerate().any(|(k, o)| k != i && o.material == p.material && ((if side > 0. { o.min.y } else { o.max.y }) - y).abs() < 3.);
+            let goes_on = m.scene.parts.iter().enumerate().any(|(k, o)| k != i && o.material == p.material && ((if side > 0. { o.min.y } else { o.max.y }) - y).abs() < 5.);
             if area < 90. || goes_on {
                 continue;
             }
             rim.sort_unstable();
             rim.dedup();
+            // A tube that is cut open is meant to show its end; a filled face is not.
+            let c = rim.iter().fold(V3::ZERO, |s, &k| s + v[k as usize].pos) * (1. / rim.len().max(1) as f32);
+            let far = rim.iter().map(|&k| (v[k as usize].pos - c).len()).fold(0., f32::max);
+            if area < 0.5 * std::f32::consts::PI * far * far {
+                continue;
+            }
             let show: Vec<_> = moments.iter().map(|x| {
                 let n = rim.iter().filter(|&&k| {
                     let q = x.pic.lens.see(at(&v[k as usize], &x.frame));
@@ -320,8 +330,8 @@ pub fn look(m: &Model, script: &Script, step: usize) -> Vec<Flaw> {
     if s.seconds > 0. {
         let dead: Vec<_> = moments.iter().map(|x| (x.t, busy(x) == 0 && !fading(x.t))).collect();
         for (a, b) in spans(&dead, 1.6) {
-            // The last second of a procedure shows the result.
-            if !s.once || b < s.seconds - 0.4 || b - a > 3.2 {
+            // A loop may rest for three seconds to be read, a procedure shows its result at the end.
+            if if s.once { b < s.seconds - 0.4 || b - a > 3.2 } else { b - a > 3. } {
                 add(0.5 + (b - a) * 0.2, "standstill", a, b, "nothing moves".into());
             }
         }

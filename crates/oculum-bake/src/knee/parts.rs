@@ -76,7 +76,7 @@ impl Knee {
     pub fn whole_skin(&self, body: &str) -> Solid {
         let (near, far) = (self.tissue.skin.clone(), self.long_skin(body));
         let area = far.b;
-        let f = cache::field("whole-skin-4", || Field::from_fn(area, 1.3, |p| {
+        let f = cache::field("whole-skin-5", || Field::from_fn(area, 1.3, |p| {
             let w = smooth((p.y.abs() - 70.) / 30.);
             near.at(p) * (1. - w) + if w > 0. { far.at(p) * w } else { 0. }
         }).largest());
@@ -88,7 +88,7 @@ impl Knee {
         let (up, down) = (self.bones.thigh, self.bones.leg);
         let near = self.tissue.skin.clone();
         let area = Bounds::new(v3(-150., -455., -140.), v3(135., 304., 175.));
-        let f = cache::field("long-skin-11", || {
+        let f = cache::field("long-skin-12", || {
             let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
             let region = Bounds::new(v3(-260., -5., -170.), v3(8., 850., 190.));
             // The atlas skin is a hollow shell.
@@ -125,7 +125,7 @@ impl Knee {
                 let body = b + (a - b) * u;
                 let w = smooth((p.y.abs() - 74.) / 36.);
                 if w < 1. { near.at(p) * (1. - w) + body * w } else { body }
-            }).blur(1.5).largest()
+            }).blur(1.5).largest().without_flaps(9.)
         });
         Solid::new(area, move |p| f.at(p))
     }
@@ -271,10 +271,10 @@ impl Knee {
         // The retinacula beside the patella: the part of that layer that stays in view when the rest has
         // been faded out. Their borders lie under the vasti, the collateral ligaments and at the shin.
         let band = {
-            let (d, e, metal) = (t.deep.clone(), ex.clone(), im.femoral.clone());
+            let (d, e, metal, tray, poly) = (t.deep.clone(), ex.clone(), im.femoral.clone(), im.tray.clone(), im.insert.clone());
             Solid::new(t.deep.b, move |q| {
                 // It also has to pass over the implant.
-                let s = smin(d.at(q) + 0.5, metal.at(q) - 2.4, 5.);
+                let s = smin(d.at(q) + 0.5, metal.at(q).min(tray.at(q)).min(poly.at(q)) - 2.4, 5.);
                 let near = ((q.y - 1.).abs() - 47.).max(-6. - q.z);
                 smax(smax(smax(s, -s - 1.3, 0.1), 1. - e.at(q), 0.5), near, 1.)
             })
@@ -287,17 +287,26 @@ impl Knee {
         }
         let part = |s: Solid, medial: bool| Solid::new(s.b, move |q| {
             let d = q.x - incision_x(q.y);
-            let g = if q.y > INCISION[0] && q.y < INCISION[1] && q.z > 0. { 0.04 } else { 0. };
+            // Outside the cut the halves overlap a little, so that no crack shows.
+            let g = if q.y > INCISION[0] && q.y < INCISION[1] && q.z > 0. { 0.04 } else { -0.2 };
             smax(s.at(q), if medial { g - d } else { d + g }, if g > 0. { 0.3 } else { 0.02 })
         });
         const SKIN: f32 = 2.2;
         let whole = self.whole_skin(body);
-        let fat = { let (b, s, d) = (t.skin.b, whole.clone(), t.deep.clone()); Solid::new(b, move |q| smax(s.at(q) + SKIN + 2.5 * smooth((q.y.abs() - 104.) / 20.), 0.15 - d.at(q), 0.2)) };
+        let fat = { let (b, s, d) = (t.skin.b, whole.clone(), t.deep.clone()); Solid::new(b, move |q| {
+            let outer = s.at(q) + SKIN + 2.5 * smooth((q.y.abs() - 104.) / 20.);
+            // At least 2.4 mm everywhere, also over the kneecap, or it would have holes.
+            smax(outer, (0.15 - d.at(q)).min(-outer - 2.4), 0.2)
+        }) };
         let hide = { let s = whole.clone(); Solid::new(s.b, move |q| { let d = s.at(q); smax(d, -d - SKIN, 0.1) }) };
         for (n, m, s, h) in [("fat", "fat", &fat, 1.), ("skin", "skin", &hide, 1.2)] {
             for (side, medial) in [("medial", true), ("lateral", false)] {
                 let r = rig.clone();
-                out.push(Recipe::new(&format!("{n}-{side}"), m, part(s.clone(), medial), move |q| r.cover(q, medial)).like(s)
+                // Every depth goes with the skin above it. Otherwise the deep fat, which lies nearer to the
+                // cut, would swing further than the skin and come out through it.
+                let above = whole.clone();
+                let foot = move |q: V3| q - above.grad(q, 1.).unit_or(V3::Z) * above.at(q);
+                out.push(Recipe::new(&format!("{n}-{side}"), m, part(s.clone(), medial), move |q| r.cover(foot(q), medial)).like(s)
                     // Fat hides its own small bumps; skin does not.
                     .fine(h, if n == "fat" { 0.11 } else { 0.06 }).bends(7.).from(SPL));
             }

@@ -1020,7 +1020,7 @@ mod tests {
         assert_eq!(catalogue::<OrbitDef>().len(), 4);
         assert_eq!(catalogue::<CreditDef>().len(), 18);
         assert_eq!(catalogue::<CaptionDef>().len(), 62);
-        assert_eq!(catalogue::<TermSetDef>().len(), 32);
+        assert_eq!(catalogue::<TermSetDef>().len(), 31);
         let femur = t.note("Right femur").unwrap();
         assert_eq!((femur.clinical.len(), femur.landmarks.len()), (5, 7));
         for note in catalogue::<NoteDef>() {

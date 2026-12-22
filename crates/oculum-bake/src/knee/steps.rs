@@ -3,9 +3,10 @@ use super::parts::Knee;
 use super::plan::{Frame, size::*};
 use super::parts::STITCHES;
 use super::rig::{ARTHROTOMY, INCISION, Tie, incision_x, joint, joints};
-use crate::solid::Plane;
+use crate::solid::{Plane, Solid};
 use oculum_scene::format::Joint;
 use oculum_scene::math::{Quat, Rigid, V3, v3};
+use oculum_scene::spray::{Spray, SprayKind};
 use oculum_scene::script::{Camera, Cut, Fade, Ghost, Key, Label, Script, Shot, Step, Track};
 use std::collections::BTreeMap;
 
@@ -128,15 +129,15 @@ impl<'a> Author<'a> {
     }
     /// The needle holder sets one stitch after another.
     fn sew(&self, m: &mut Moves, points: &[[V3; 3]], shanks: V3, from: f32, each: f32) {
-        for (i, [at, across, up]) in points.iter().enumerate() {
+        for (i, [at, _, up]) in points.iter().enumerate() {
             let t = from + i as f32 * each;
             let pose = |turn: f32, lift: f32| {
-                let base = Frame::new(*at + *up * lift, shanks, *across).rigid();
-                Rigid::about(*at, Quat::axis_deg(across.cross(*up), turn), V3::ZERO).then_inner(base)
+                let base = Frame::new(*at + *up * lift, shanks, V3::X).rigid();
+                Rigid::about(*at, Quat::axis_deg(shanks.cross(V3::X).unit(), turn), V3::ZERO).then_inner(base)
             };
-            self.at(m, "hand", t, pose(-11., 7.));
-            self.at(m, "hand", t + each * 0.42, pose(2., 1.));
-            self.at(m, "hand", t + each * 0.72, pose(11., 4.));
+            self.at(m, "hand", t, pose(-5., 6.));
+            self.at(m, "hand", t + each * 0.42, pose(1., 1.));
+            self.at(m, "hand", t + each * 0.72, pose(5., 4.));
         }
     }
     /// Blade strokes: a quick side-to-side shake on top of a slow path.
@@ -149,6 +150,12 @@ impl<'a> Author<'a> {
             r.p = r.p + across * shake;
             self.at_linear(m, "saw", from + (to - from) * u, r);
         }
+    }
+    /// Bone dust from the mouth of a saw cut: where a blade going `toward` through `middle` meets the bone.
+    fn dust(joint: &str, bone: &Solid, plane: Plane, middle: V3, toward: V3, fly: V3, [from, to]: [f32; 2]) -> Spray {
+        let on = middle - plane.n * plane.at(middle);
+        let at = bone.hit(on - toward * 90., toward, 180.).unwrap_or(on);
+        Spray { joint: joint.into(), at: at - toward * 1.5, dir: fly.unit(), kind: SprayKind::BoneDust, from, to, rate: 95. }
     }
     fn cut(parts: &[&str], p: Plane, toward: V3, progress: Vec<[f32; 2]>) -> Cut {
         Cut { parts: list(parts), normal: p.n, offset: p.d, toward, width: SAW, progress }
@@ -186,7 +193,7 @@ impl<'a> Author<'a> {
                 key: "overview".into(),
                 show: with(&[&intact, &ligaments, &["meniscus-*", "far-*"], &VESSELS]),
                 ghost: vec![Ghost { parts: list(&["long-skin"]), opacity: 0.12 }, Ghost { parts: list(&["extensor", "extensor-cuff"]), opacity: 0.3 }],
-                camera: Self::cam(v3(190., 10., 520.), v3(0., 0., 0.), up, 24.),
+                camera: Self::cam(v3(170., 10., 460.), v3(0., 0., 0.), up, 24.),
                 seconds: 8.,
                 still: 0.,
                 motion: Self::tracks(m),
@@ -227,7 +234,7 @@ impl<'a> Author<'a> {
             steps.push(Step {
                 key: "prep".into(),
                 show: list(&["long-skin", "tourniquet", "ink"]),
-                camera: Self::cam(v3(420., 330., 900.), v3(4., 66., 0.), up, 27.),
+                camera: Self::cam(v3(390., 270., 830.), v3(2., 44., 0.), up, 27.),
                 motion: Self::tracks(m),
                 labels: vec![Self::label("tourniquet", &["tourniquet"]), Self::label("skin", &["long-skin", "ink"])],
                 ..Default::default()
@@ -250,7 +257,7 @@ impl<'a> Author<'a> {
             let (q, _, out) = self.on_bent_skin(INCISION[1], bent, leg);
             self.at(&mut m, "tool", 0., Rigid { p: q + out * 60., ..Frame::new(q, (out * 0.9 + V3::Y * 0.4).unit(), out).rigid() });
             let (q, _, out) = self.on_bent_skin(INCISION[0], bent, leg);
-            self.at(&mut m, "tool", 4.6, Rigid { p: q + out * 60. + V3::X * 300., ..Frame::new(q, out, V3::X).rigid() });
+            self.at(&mut m, "tool", 5., Rigid { p: q + out * 60. + V3::X * 300., ..Frame::new(q, out, V3::X).rigid() });
             // The skin has faded out; the knife returns and opens the joint beside the patella.
             let poses = [("tibia", leg), ("patella", r.patella_tracking(bent, false))];
             let on = |y: f32| {
@@ -300,7 +307,9 @@ impl<'a> Author<'a> {
                     Self::fade(&["skin-*"], &[[0., 1.], [5.8, 1.], [7.4, 0.]]),
                     Self::fade(&["fat-medial", "fat-lateral"], &[[0., 1.], [6.1, 1.], [7.7, 0.]]),
                     Self::fade(&["capsule-*"], &[[0., 1.], [6.4, 1.], [8., 0.]]),
-                    Self::fade(&["retinaculum-lateral"], &[[0., 1.], [9.6, 1.], [10.8, 0.]]),
+                    // Seen once the skin is open.
+                    Self::fade(&["retinaculum-medial"], &[[0., 0.], [5.2, 0.], [6., 1.]]),
+                    Self::fade(&["retinaculum-lateral"], &[[0., 0.], [5.2, 0.], [6., 1.], [9.6, 1.], [10.8, 0.]]),
                     Self::fade(&["fat-pad-*", "acl", "pcl", "meniscus-*"], &[[0., 1.], [12., 1.], [13.6, 0.]]),
                 ],
                 labels: vec![
@@ -408,6 +417,7 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 4.4,
                 motion: Self::tracks(m),
+                sprays: vec![Self::dust("femur", &self.k.bones.femur, p.distal_femur, f.o, -f.z, f.z - f.y * 0.7, [1.3, 5.])],
                 cuts: vec![Self::cut(&["femur-*", "cartilage-distal-slab", "cartilage-anterior-piece", "cartilage-posterior-piece", "cartilage-chamfer-*"], p.distal_femur, -f.z, vec![[1., -start - 6.], [5., -start - 6. + depth]])],
                 labels: vec![Self::label("cutting-guide", &["guide-distal", "pins-distal"]), Self::label("saw-blade", &["saw-distal*"]), Self::label("cut-bone", &["femur-*"])],
                 ..Default::default()
@@ -430,25 +440,26 @@ impl<'a> Author<'a> {
                 (v3(0., -12., zp + 10.5 + 12.), v3(0., -r2, -r2), v3(0., r2, -r2), 42., p.posterior_chamfer, ["femur-chamfer-back", "cartilage-chamfer-back"]),
                 (v3(0., -12., za - 9.5 - 12.), v3(0., r2, -r2), v3(0., r2, r2), 42., p.anterior_chamfer, ["femur-chamfer-front", "cartilage-chamfer-front"]),
             ];
-            let mut cuts = vec![];
+            let (mut cuts, mut sprays) = (vec![], vec![]);
             for (i, (at, n, fwd, depth, plane, parts)) in runs.into_iter().enumerate() {
                 let (at, n, fwd) = (f.world(at), f.dir(n), f.dir(fwd));
                 let pose = |d: f32| { let mut q = slot(at, n, fwd); q.p = q.p + fwd * d; q };
-                let s = 0.3 + i as f32 * 2.6 + if i == 3 { 0.5 } else { 0. };
+                let s = 0.3 + i as f32 * 2.6 + [0., 0., 0.5, 1.6][i];
                 self.at(&mut m, "saw", s, pose(-32.));
                 self.saw(&mut m, s + 0.4, s + 1.5, f.x, |u| pose(depth * u));
                 self.at(&mut m, "saw", s + 1.85, pose(-32.));
                 let from = at.dot(fwd);
                 cuts.push(Self::cut(&parts, plane, fwd, vec![[s + 0.4, from], [s + 1.5, from + depth]]));
+                sprays.push(Self::dust("femur", &self.k.bones.femur, plane, at, fwd, f.z * if i == 1 { -0.5 } else { 0.9 } - fwd * 0.6, [s + 0.6, s + 1.5]));
             }
-            self.at(&mut m, "saw", 11.9, Rigid { p: f.y * -190. + f.x * 90., ..Rigid::ID });
-            for (time, d) in [(0., 0.), (11., 0.), (12.2, 1.), (14.4, 1.)] {
+            self.at(&mut m, "saw", 13., Rigid { p: f.y * -190. + f.x * 90., ..Rigid::ID });
+            for (time, d) in [(0., 0.), (12.1, 0.), (13.3, 1.), (18.5, 1.)] {
                 self.at(&mut m, "guide", time, shift((f.y * -120. + f.x * 150.) * d));
             }
             let camera = self.surgeon(0.3, 0.7, 560., f.world(v3(0., 0., 0.)));
             let bowl = Self::bowl(&camera, 104., 62.);
             let outside = (bowl.o - camera.target) * 1.6;
-            self.visit(&mut m, "bowl", bowl.rigid(), outside, [11.2, 12.4, 15.6, 17.]);
+            self.visit(&mut m, "bowl", bowl.rigid(), outside, [12.3, 13.5, 16.7, 18.1]);
             let mid = (za + zp) * 0.5;
             for (i, (j, at, lift, spot)) in [
                 ("anterior-piece", v3(0., 14., za + 3.), f.z * 26. - f.y * 34., v3(-16., -20., 14.)),
@@ -457,18 +468,19 @@ impl<'a> Author<'a> {
                 ("posterior-piece", v3(0., 10., zp - 4.), f.y * -48. - f.z * 8., v3(16., -13., -14.)),
                 ("box-piece", v3(0., 7., mid), f.y * -46., v3(0., -8., 2.)),
             ].into_iter().enumerate() {
-                let t = 12.1 + i as f32 * 0.42;
-                self.into_bowl(&mut m, j, Rigid::ID, f.world(at), lift, f.y, &bowl, spot, [t, t + 1.5], [15.6, 17.], outside);
+                let t = 13.2 + i as f32 * 0.42;
+                self.into_bowl(&mut m, j, Rigid::ID, f.world(at), lift, f.y, &bowl, spot, [t, t + 1.5], [16.7, 18.1], outside);
             }
             steps.push(Step {
                 key: "femoral-prep".into(),
                 show: with(&[&["femur-cut", "femur-box-piece", "femur-anterior-piece*", "femur-posterior-piece*", "femur-chamfer-*", "femur-box-piece*", "femur-cut-cut", "cartilage-anterior-piece", "cartilage-posterior-piece", "cartilage-chamfer-*"], &["tibia", "patella", "cartilage-tibia-*", "cartilage-patella"], &field, &MUSCLES, &["retractor-medial", "retractor-lateral", "guide-four", "pins-four", "saw-four*", "bowl"]]),
                 camera,
-                seconds: 17.4,
+                seconds: 18.5,
                 once: true,
-                still: 15.4,
+                still: 16.5,
                 motion: Self::tracks(m),
                 cuts,
+                sprays,
                 labels: vec![Self::label("cutting-guide", &["guide-four", "pins-four"]), Self::label("cut-bone", &["femur-cut-cut"]), Self::label("cortical-bone", &["femur-cut"])],
                 ..Default::default()
             });
@@ -506,6 +518,7 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 4.,
                 motion: Self::tracks(m),
+                sprays: vec![Self::dust("tibia", &self.k.bones.tibia, p.tibial, t.o, -t.z, t.z + t.y * 0.5, [1.5, 4.6])],
                 cuts: vec![Self::cut(&["tibia-*", "cartilage-tibia-*"], p.tibial, -t.z, vec![[1., -start - 10.], [4.6, -start - 10. + depth]])],
                 labels: vec![Self::label("cutting-guide", &["guide-tibia", "pins-tibia"]), Self::label("saw-blade", &["saw-tibia*"]), Self::label("artery", &["popliteal-artery", "popliteal-vein", "tibial-nerve"])],
                 ..Default::default()
@@ -578,6 +591,7 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 10.4,
                 motion: Self::tracks(m),
+                sprays: vec![Self::dust("patella", &self.k.bones.patella, p.patellar, k.o, -k.x, k.x - k.z * 0.6, [1., 3.6])],
                 cuts: vec![Self::cut(&["patella-cut*", "patella-slab*", "cartilage-patella"], p.patellar, -k.x, vec![[0.8, start - 6.], [3.6, start + 56.]])],
                 labels: vec![Self::label("cut-bone", &["patella-cut*"]), Self::label("patellar-button", &["trial-button"]), Self::label("tendon", &["extensor", "extensor-cuff"])],
                 ..Default::default()
@@ -712,9 +726,9 @@ impl<'a> Author<'a> {
             };
             let shanks = v3(0.62, -0.34, 0.7).unit();
             let (each, deep, skin) = (0.4, 2., 10.6);
-            let aside = |m: &mut Moves, time: f32| self.at(m, "hand", time, Rigid { p: v3(290., 20., 60.), ..Frame::new(V3::ZERO, shanks, V3::X).rigid() });
+            let aside = |m: &mut Moves, time: f32| self.at(m, "hand", time, Rigid { p: v3(215., 10., 40.), ..Frame::new(V3::ZERO, shanks, V3::X).rigid() });
             aside(&mut m, 0.);
-            aside(&mut m, 1.);
+            aside(&mut m, 0.4);
             self.sew(&mut m, &moved(true), shanks, deep, each);
             aside(&mut m, deep + each * STITCHES as f32 + 1.2);
             aside(&mut m, skin - 1.3);

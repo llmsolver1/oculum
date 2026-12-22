@@ -6,6 +6,7 @@
 //        the real worker and a small film: without WebGPU, with a software GPU, and with a
 //        software GPU that claims to be a real one, which has to give up during a drag
 //        [--film DIR]  then the same for the knee guide, with a film made by `oculum-preview film`
+//        (the pack of that build has to name it: "film": "film/manifest.json" in mesh_scene)
 //
 // The page, its UI and the message protocol are real. The render worker is simulated: it draws
 // plain colours on the page's stage after a set time, so every ordering and every failure can be
@@ -86,6 +87,7 @@ function simulate(setup: Setup) {
       const m = JSON.parse(data[0]);
       if (m === 'Canvas') this.canvas = data[1];
       else if (m === 'Hide') { this.show = null; note('hide'); }
+      else if (m === 'RetryPacks') { this.broken = ''; this.draw(); }
       else if (m.Guide) { this.guides.set(m.Guide.key, JSON.parse(m.Guide.script)); note('guide', { scene: m.Guide.scene }); }
       else if (m.Packs || m.Preview) {
         const mask = (m.Packs ?? m.Preview).mask;
@@ -125,7 +127,7 @@ function simulate(setup: Setup) {
       this.paint();
       this.draw();
     }
-    look = ''; broken = ''; failing = false; compiling: any = null;
+    painted = false; look = ''; broken = ''; failing = false; compiling: any = null;
     /** With the next display frame: the last picture, moved. Its left edge marks the camera. */
     paint() {
       if (this.frame) return;
@@ -139,6 +141,7 @@ function simulate(setup: Setup) {
         let sum = 0; for (const v of JSON.stringify(this.show.scene.Body?.view ?? this.show.scene)) sum = (sum * 31 + v.charCodeAt(0)) % 360;
         c.fillStyle = `hsl(${sum} 90% 60%)`; c.fillRect(w * 0.42, h * 0.36, w * 0.08, h * 0.12);
         note('moved', { id: this.show.id });
+        if (!this.painted) { this.painted = true; requestAnimationFrame(() => this.tell('Painted')); }
       });
     }
     /** One picture after another: small and quick first, then full and sharp. */
@@ -550,7 +553,7 @@ await guided('guide-steps', { sceneMs: 8 }, async s => {
   const from = await s.now();
   await goStep(s, 'planning'); await sleep(1600);
   const change = (await shows(from)).filter(e => pose(e).from), progress = change.map(e => pose(e).from[2]);
-  check(change.length >= 6, `only ${change.length} pictures of the change`);
+  check(change.length >= 10, `only ${change.length} pictures of the change`);
   check(change.every(e => pose(e).from[0] === at('overview') && pose(e).step === at('planning') && e.show.joins), 'the change names the wrong steps');
   check(progress.every((v, i) => !i || v >= progress[i - 1]), `progress goes back: ${progress}`);
   const turn = await s.now();
