@@ -166,7 +166,7 @@ impl<'a> Author<'a> {
         let with = |sets: &[&[&str]]| -> Vec<String> { sets.iter().flat_map(|s| list(s)).collect() };
         // What covers the leg, and what stays when it has been faded out.
         let cover = ["skin-*", "fat-medial", "fat-lateral", "capsule-*"];
-        let field = ["extensor", "extensor-cuff", "retinaculum-*", "lcl", "mcl", "fibula"];
+        let field = ["extensor", "extensor-cuff", "retinaculum-medial", "lcl", "mcl", "fibula"];
         const FLAP: f32 = 58.;
         const SLEEVE: f32 = 40.;
         const VARUS: f32 = 4.;
@@ -250,7 +250,7 @@ impl<'a> Author<'a> {
             let (q, _, out) = self.on_bent_skin(INCISION[1], bent, leg);
             self.at(&mut m, "tool", 0., Rigid { p: q + out * 60., ..Frame::new(q, (out * 0.9 + V3::Y * 0.4).unit(), out).rigid() });
             let (q, _, out) = self.on_bent_skin(INCISION[0], bent, leg);
-            self.at(&mut m, "tool", 4.6, Rigid { p: q + out * 210. + V3::X * 120., ..Frame::new(q, out, V3::X).rigid() });
+            self.at(&mut m, "tool", 4.6, Rigid { p: q + out * 60. + V3::X * 300., ..Frame::new(q, out, V3::X).rigid() });
             // The skin has faded out; the knife returns and opens the joint beside the patella.
             let poses = [("tibia", leg), ("patella", r.patella_tracking(bent, false))];
             let on = |y: f32| {
@@ -265,11 +265,11 @@ impl<'a> Author<'a> {
                 let pose = Frame::new(line[i], (dir * -0.75 + out * 0.66).unit(), out).rigid();
                 let time = 8.2 + 2. * i as f32 / n as f32;
                 if i == 0 {
-                    self.at(&mut m, "tool", 7.2, Rigid { p: line[0] + out * 210. + V3::X * 120., ..pose });
+                    self.at(&mut m, "tool", 7.2, Rigid { p: line[0] + out * 60. + V3::X * 300., ..pose });
                 }
                 self.at_linear(&mut m, "tool", time, pose);
                 if i == n {
-                    self.at(&mut m, "tool", 11.4, Rigid { p: line[n] + out * 210. + V3::X * 120., ..pose });
+                    self.at(&mut m, "tool", 11.4, Rigid { p: line[n] + out * 60. + V3::X * 300., ..pose });
                 }
             }
             for (time, flap, sleeve, turn) in [(0., 0., 0., 0.), (2.2, 0., 0., 0.), (3.7, 5., 0., 0.), (5.4, FLAP, 0., 0.), (9., FLAP, 0., 0.), (10.4, FLAP, 6., 0.), (12.8, FLAP, SLEEVE, evert), (14., FLAP, SLEEVE, evert)] {
@@ -283,7 +283,7 @@ impl<'a> Author<'a> {
             self.retractors(&mut m, bent, 4., 5.2);
             steps.push(Step {
                 key: "approach".into(),
-                show: with(&[&intact, &field, &cover, &ligaments, &MUSCLES, &["meniscus-*", "fat-pad-*", "knife*", "retractor-medial", "retractor-lateral"]]),
+                show: with(&[&intact, &field, &cover, &ligaments, &MUSCLES, &["meniscus-*", "fat-pad-*", "retinaculum-lateral", "knife*", "retractor-medial", "retractor-lateral"]]),
                 camera: self.surgeon(0.16, 0.9, 760., v3(0., 0., 10.)),
                 seconds: 14.,
                 once: true,
@@ -300,6 +300,7 @@ impl<'a> Author<'a> {
                     Self::fade(&["skin-*"], &[[0., 1.], [5.8, 1.], [7.4, 0.]]),
                     Self::fade(&["fat-medial", "fat-lateral"], &[[0., 1.], [6.1, 1.], [7.7, 0.]]),
                     Self::fade(&["capsule-*"], &[[0., 1.], [6.4, 1.], [8., 0.]]),
+                    Self::fade(&["retinaculum-lateral"], &[[0., 1.], [9.6, 1.], [10.8, 0.]]),
                     Self::fade(&["fat-pad-*", "acl", "pcl", "meniscus-*"], &[[0., 1.], [12., 1.], [13.6, 0.]]),
                 ],
                 labels: vec![
@@ -405,7 +406,7 @@ impl<'a> Author<'a> {
                 camera,
                 seconds: 10.4,
                 once: true,
-                still: 8.5,
+                still: 4.4,
                 motion: Self::tracks(m),
                 cuts: vec![Self::cut(&["femur-*", "cartilage-distal-slab", "cartilage-anterior-piece", "cartilage-posterior-piece", "cartilage-chamfer-*"], p.distal_femur, -f.z, vec![[1., -start - 6.], [5., -start - 6. + depth]])],
                 labels: vec![Self::label("cutting-guide", &["guide-distal", "pins-distal"]), Self::label("saw-blade", &["saw-distal*"]), Self::label("cut-bone", &["femur-*"])],
@@ -503,7 +504,7 @@ impl<'a> Author<'a> {
                 camera,
                 seconds: 10.4,
                 once: true,
-                still: 8.3,
+                still: 4.,
                 motion: Self::tracks(m),
                 cuts: vec![Self::cut(&["tibia-*", "cartilage-tibia-*"], p.tibial, -t.z, vec![[1., -start - 10.], [4.6, -start - 10. + depth]])],
                 labels: vec![Self::label("cutting-guide", &["guide-tibia", "pins-tibia"]), Self::label("saw-blade", &["saw-tibia*"]), Self::label("artery", &["popliteal-artery", "popliteal-vein", "tibial-nerve"])],
@@ -519,7 +520,7 @@ impl<'a> Author<'a> {
                 let base = r.leg_spaced(0., gap);
                 Rigid::about(f.world(v3(-24., -gap * 0.5, 0.)), Quat::axis_deg(f.z, v), V3::ZERO).then_inner(base)
             };
-            for (time, v) in [(0., 3.2), (1.6, 3.2), (4.4, 0.), (7., 0.), (8., 3.2)] {
+            for (time, v) in [(0., 3.2), (0.7, 3.2), (2.7, 0.), (3.7, 0.), (5., 3.2)] {
                 let leg = tilt(v);
                 self.at(&mut m, "tibia", time, leg);
                 self.at(&mut m, "guide", time, leg);
@@ -534,8 +535,8 @@ impl<'a> Author<'a> {
                 key: "balance".into(),
                 show: with(&[&femur_done, &tibia_done, &["patella", "cartilage-patella"], &field, &MUSCLES, &["tensioner-*"]]),
                 camera: Self::cam(v3(80., -10., 360.), v3(0., -8., 6.), up, 26.),
-                seconds: 8.,
-                still: 5.5,
+                seconds: 5.,
+                still: 3.2,
                 motion: Self::tracks(m),
                 labels: vec![Self::label("instrument", &["tensioner-*"]), Self::label("ligament", &["mcl"]), Self::label("cut-bone", &["femur-cut-cut", "tibia-cut-cut"])],
                 ..Default::default()
@@ -668,7 +669,7 @@ impl<'a> Author<'a> {
             self.at(&mut m, "tool", 11.4, shift(f.y * -300. + f.x * 160.));
             steps.push(Step {
                 key: "final".into(),
-                show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "cement-*", "cement-gun*", "impactor", "mallet*"], &field, &MUSCLES, &["retractor-medial", "retractor-lateral"]]),
+                show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "cement-tibia", "cement-femur", "cement-patella", "cement-gun*", "impactor", "mallet*"], &field, &MUSCLES, &["retractor-medial", "retractor-lateral"]]),
                 camera,
                 seconds: 15.4,
                 once: true,
@@ -681,7 +682,7 @@ impl<'a> Author<'a> {
         }
         steps.push(Step {
             key: "check".into(),
-            show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "cement-*", "lcl", "mcl", "extensor", "extensor-cuff", "fibula", "far-*", "axis-*"]]),
+            show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "cement-tibia", "cement-femur", "cement-patella", "lcl", "mcl", "extensor", "extensor-cuff", "fibula", "far-*", "axis-*"]]),
             ghost: vec![Ghost { parts: list(&["long-skin"]), opacity: 0.12 }],
             camera: Self::cam(v3(260., 0., 470.), v3(2., -6., 0.), up, 25.),
             seconds: 10.,
@@ -711,7 +712,7 @@ impl<'a> Author<'a> {
             };
             let shanks = v3(0.62, -0.34, 0.7).unit();
             let (each, deep, skin) = (0.4, 2., 10.6);
-            let aside = |m: &mut Moves, time: f32| self.at(m, "hand", time, Rigid { p: shanks * 330., ..Frame::new(V3::ZERO, shanks, V3::X).rigid() });
+            let aside = |m: &mut Moves, time: f32| self.at(m, "hand", time, Rigid { p: v3(290., 20., 60.), ..Frame::new(V3::ZERO, shanks, V3::X).rigid() });
             aside(&mut m, 0.);
             aside(&mut m, 1.);
             self.sew(&mut m, &moved(true), shanks, deep, each);
@@ -745,14 +746,14 @@ impl<'a> Author<'a> {
             steps.push(Step {
                 shots,
                 key: "closure".into(),
-                show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "wound-line", "stitch-*", "deep-stitch-*", "needle*"], &field, &cover, &MUSCLES]),
+                show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "wound-line", "stitch-*", "deep-stitch-*", "needle*", "retinaculum-lateral"], &field, &cover, &MUSCLES]),
                 camera,
                 seconds: 17.,
                 once: true,
-                still: 16.6,
+                still: 8.9,
                 motion: Self::tracks(m),
                 fades,
-                labels: vec![Self::label("scar", &["wound-line", "stitch-*"]), Self::label("skin", &["skin-*"]), Self::label("tendon", &["capsule-*", "extensor", "extensor-cuff"])],
+                labels: vec![Self::label("scar", &["wound-line", "stitch-*", "deep-stitch-*"]), Self::label("skin", &["skin-*"]), Self::label("tendon", &["capsule-*", "extensor", "extensor-cuff"])],
                 ..Default::default()
             });
         }

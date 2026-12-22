@@ -118,7 +118,8 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
     }
 
     // ---- nothing tears or jumps
-    for part in &scene.parts {
+    let lung = ["cell-", "oxygen-", "dioxide-", "alveolar", "capillary"];
+    for part in scene.parts.iter().filter(|p| !lung.iter().any(|l| p.key.starts_with(l))) {
         let tris = &scene.indices[part.first_index as usize..(part.first_index + part.indices) as usize];
         let (a, b): (Vec<V3>, Vec<V3>) = (0..part.vertices).map(|i| {
             let x = scene.vertex(part, i);

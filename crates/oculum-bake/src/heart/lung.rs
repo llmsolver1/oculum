@@ -10,8 +10,9 @@ use oculum_scene::script::{Fade, Key, Track};
 /// Middle of the picture, far from the heart.
 pub const AT: V3 = v3(1000., 0., 0.);
 pub const CELLS: usize = 9;
-const DOTS: usize = 8;
-pub const SECONDS: f32 = 6.;
+/// Of each gas. A scene has room for 64 joints, and the heart takes 45.
+const DOTS: usize = 5;
+pub const SECONDS: f32 = 14.;
 
 /// The capillary: passes below the large air space, close to its wall.
 fn way(u: f32) -> V3 {
@@ -33,7 +34,7 @@ fn cell(i: usize) -> &'static str {
     ["cell-0", "cell-1", "cell-2", "cell-3", "cell-4", "cell-5", "cell-6", "cell-7", "cell-8"][i]
 }
 fn dot(i: usize) -> &'static str {
-    ["oxygen-0", "oxygen-1", "oxygen-2", "oxygen-3", "oxygen-4", "oxygen-5", "oxygen-6", "oxygen-7", "dioxide-0", "dioxide-1", "dioxide-2", "dioxide-3", "dioxide-4", "dioxide-5", "dioxide-6", "dioxide-7"][i]
+    ["oxygen-0", "oxygen-1", "oxygen-2", "oxygen-3", "oxygen-4", "dioxide-0", "dioxide-1", "dioxide-2", "dioxide-3", "dioxide-4"][i]
 }
 
 pub fn joints() -> Vec<Joint> {
@@ -63,7 +64,7 @@ pub fn recipes(first: u8) -> Vec<Recipe> {
         smax(shell, q.z - 14. + 0.0016 * (q.x * q.x + (q.y - 30.) * (q.y - 30.)), 1.2)
     });
     out.push(Recipe::new("alveolar-wall", "alveolus", wall.baked(0.9), still).fine(1.1, 0.06).bends(8.));
-    let area = Bounds::new(AT + v3(-104., -52., -8.), AT + v3(104., 24., 34.));
+    let area = Bounds::new(AT + v3(-112., -56., -12.), AT + v3(112., 34., 40.));
     let tube = |r: f32| Solid::new(area, move |p| {
         let (u, _) = along(p);
         (p - way(u)).len() - r - 0.5 * (u * 40.).sin()
@@ -95,31 +96,39 @@ pub fn recipes(first: u8) -> Vec<Recipe> {
     out
 }
 
-/// Every cell moves on by one place in a loop, so the row never ends.
+/// `n` even moments of a loop, and two around the moment something starts again, so that it does not
+/// fly back.
+fn moments(n: usize, again: f32) -> Vec<f32> {
+    let mut out: Vec<f32> = (0..=n).map(|k| k as f32 / n as f32).filter(|s| (s - again).abs() > 0.006).collect();
+    out.extend([again - 0.002, again + 0.002].into_iter().filter(|s| (0. ..=1.).contains(s)));
+    out.sort_by(f32::total_cmp);
+    out
+}
+
+/// Each cell travels the whole way once in a loop, and starts again where it cannot be seen.
 pub fn motion() -> (Vec<Track>, Vec<Fade>) {
-    const N: usize = 24;
+    const N: usize = 60;
     let (mut tracks, mut fades) = (vec![], vec![]);
     let red = |u: f32| smooth((u - 0.36) / 0.26);
+    let edge = |u: f32| smooth(u / 0.07) * smooth((1. - u) / 0.07);
     for i in 0..CELLS {
-        let at = |s: f32| (i as f32 + s) / CELLS as f32;
-        let keys = (0..=N).map(|k| {
-            let s = k as f32 / N as f32;
-            let u = at(s);
+        let start = (i as f32 + 0.5) / CELLS as f32;
+        let place = |s: f32| (s + start).fract();
+        let times = moments(N, 1. - start);
+        let keys = times.iter().map(|&s| {
+            let u = place(s);
             // Cells tumble a little and lean along the vessel.
-            let lean = 58. + 16. * (u * 19.).sin();
             let (_, dir) = along(way(u));
-            let q = Quat::axis_deg(dir, 40. * (u * 11. + i as f32).sin()) * Quat::axis_deg(V3::Z, lean + dir.y.atan2(dir.x).to_degrees());
+            let q = Quat::axis_deg(dir, 34. * (u * 17.).sin()) * Quat::axis_deg(V3::Z, 58. + 16. * (u * 19.).sin() + dir.y.atan2(dir.x).to_degrees());
             let half = q.w.clamp(-1., 1.).acos();
             let axis = q.v.unit_or(V3::Y);
             Key { t: s * SECONDS, turn: Some([axis.x, axis.y, axis.z, (2. * half).to_degrees()]), shift: way(u) - AT, stretch: None, linear: true }
         }).collect();
         tracks.push(Track { joint: cell(i).into(), keys });
-        // Dark on the way in, bright on the way out. At the ends of the row a cell fades in and out.
-        let edge = |u: f32| smooth(u / 0.07) * smooth((1. - u) / 0.07);
+        // Dark on the way in, bright on the way out.
         for (name, bright) in [("dark", false), ("bright", true)] {
-            let keys = (0..=N).map(|k| {
-                let s = k as f32 / N as f32;
-                let u = at(s);
+            let keys = times.iter().map(|&s| {
+                let u = place(s);
                 // The bright cell is drawn over the dark one, which goes once it is covered.
                 let share = if bright { red(u) } else if red(u) < 0.999 { 1. } else { 0. };
                 [s * SECONDS, share * edge(u)]
@@ -137,14 +146,16 @@ pub fn motion() -> (Vec<Track>, Vec<Fade>) {
         let (from, to) = if gas { (air, blood) } else { (blood + v3(5., 2., 2.), air + v3(9., -6., 3.)) };
         let start = ((k * 5 + usize::from(!gas) * 3) % 11) as f32 / 11.;
         let place = |s: f32| {
-            let w = (s + start).fract();
+            // Three crossings in a loop.
+            let w = (3. * s + start).fract();
             let sway = v3((w * 23. + k as f32).sin() * 2.4, 0., (w * 19. + k as f32).cos() * 1.6) * (w * (1. - w) * 4.);
             (from.lerp(to, w) + sway, smooth(w / 0.12) * smooth((1. - w) / 0.12))
         };
-        // Two keys at the moment it starts again, so that it does not fly back.
-        let again = (1. - start).clamp(0.02, 0.98);
-        let mut times: Vec<f32> = (0..=N).map(|k| k as f32 / N as f32).filter(|s| (s - again).abs() > 0.01).collect();
-        times.extend([again - 0.004, again + 0.004]);
+        let mut times = moments(N, (1. - start) / 3.);
+        for again in [(2. - start) / 3., (3. - start) / 3.] {
+            times.retain(|s| (s - again).abs() > 0.006);
+            times.extend([again - 0.002, again + 0.002].into_iter().filter(|s| *s < 1.));
+        }
         times.sort_by(f32::total_cmp);
         tracks.push(Track { joint: dot(i).into(), keys: times.iter().map(|&s| Key { t: s * SECONDS, shift: place(s).0 - AT, linear: true, ..Default::default() }).collect() });
         fades.push(Fade { parts: vec![dot(i).into()], keys: times.iter().map(|&s| [s * SECONDS, place(s).1]).collect() });

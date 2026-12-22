@@ -9,7 +9,7 @@ use super::tissue::Tissue;
 use super::tools::Tools;
 use crate::cache;
 use crate::emit::Recipe;
-use crate::field::{Bounds, Field, smax};
+use crate::field::{Bounds, Field, smax, smin};
 use crate::import::{self, Similar};
 use crate::solid::{Plane, Solid};
 use oculum_scene::math::{V3, smooth, v3};
@@ -76,10 +76,10 @@ impl Knee {
     pub fn whole_skin(&self, body: &str) -> Solid {
         let (near, far) = (self.tissue.skin.clone(), self.long_skin(body));
         let area = far.b;
-        let f = cache::field("whole-skin-3", || Field::from_fn(area, 1.3, |p| {
+        let f = cache::field("whole-skin-4", || Field::from_fn(area, 1.3, |p| {
             let w = smooth((p.y.abs() - 70.) / 30.);
             near.at(p) * (1. - w) + if w > 0. { far.at(p) * w } else { 0. }
-        }));
+        }).largest());
         Solid::new(area, move |p| f.at(p))
     }
 
@@ -271,9 +271,10 @@ impl Knee {
         // The retinacula beside the patella: the part of that layer that stays in view when the rest has
         // been faded out. Their borders lie under the vasti, the collateral ligaments and at the shin.
         let band = {
-            let (d, e) = (t.deep.clone(), ex.clone());
+            let (d, e, metal) = (t.deep.clone(), ex.clone(), im.femoral.clone());
             Solid::new(t.deep.b, move |q| {
-                let s = d.at(q) + 0.5;
+                // It also has to pass over the implant.
+                let s = smin(d.at(q) + 0.5, metal.at(q) - 2.4, 5.);
                 let near = ((q.y - 1.).abs() - 47.).max(-6. - q.z);
                 smax(smax(smax(s, -s - 1.3, 0.1), 1. - e.at(q), 0.5), near, 1.)
             })

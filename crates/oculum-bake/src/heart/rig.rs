@@ -113,7 +113,7 @@ impl Rig {
             // About this axis the free edge moves towards the middle of the ring.
             let axis = ring.out.cross(-side).unit();
             let hinge = if inlet { ring.at + side * ring.r } else { ring.at + side * (ring.r - 0.6) };
-            (key, valve, Flap { ring, hinge, axis, side, closed: if inlet { 42. } else { 0. }, open: if inlet { -24. } else { 0. } })
+            (key, valve, Flap { ring, hinge, axis, side, closed: if inlet { 42. } else { 0. }, open: match key { "tricuspid-septal" => -4., "mitral-posterior" => -10., _ if inlet => -24., _ => 0. } })
         }).collect();
         // Chambers and wall as one body. In the atlas they are separate, with hairline gaps between
         // them, which are closed here.
@@ -230,7 +230,10 @@ impl Rig {
             return four(vec![(base, 1. - free), (joint(key), free)]);
         }
         let h = (p - f.ring.at).dot(f.ring.out);
-        let (free, cord) = (smooth((h - 1.) / 5.), smooth((h - 17.) / 15.));
+        // The base of a leaflet lies at the ring; what reaches inwards from there swings as well.
+        let q = p - f.ring.at;
+        let inward = 1. - (q - f.ring.out * h).len() / f.ring.r;
+        let (free, cord) = (smooth((h - 1.) / 5.).max(smooth((inward - 0.04) / 0.16)), smooth((h - 17.) / 15.));
         let mut w = vec![(base, 1. - free), (joint(key), free * (1. - cord))];
         let (joints, shares) = self.ventricle(p);
         w.extend(joints.into_iter().zip(shares).map(|(j, s)| (j, s * free * cord)));
