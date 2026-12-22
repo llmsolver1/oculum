@@ -936,7 +936,7 @@ pub fn render_optics_diagram(trace: &RayTraceResult, ev: &OpticsEvaluation) -> C
         cv.line(x, mapy(-max_spot), x, mapy(max_spot), orange, 2.0, 0.95);
         cv.line(x - 5.0, mapy(-max_spot), x + 5.0, mapy(-max_spot), orange, 2.0, 0.95);
         cv.line(x - 5.0, mapy(max_spot), x + 5.0, mapy(max_spot), orange, 2.0, 0.95);
-        cv.text(&format!("SPOT {:.2} MM", trace.retinal_spot_mm), (x + 10.0) as i32, (mapy(0.0) - 8.0) as i32, 2, Rgb::new(255.0, 180.0, 138.0), 0.95, 0);
+        cv.text(&format!("SPOT {:.2} MM", trace.retinal_spot_mm), (x + 10.0) as i32, (mapy(0.0) + 14.0) as i32, 2, Rgb::new(255.0, 180.0, 138.0), 0.95, 0);
     }
 
     // labels
@@ -944,7 +944,7 @@ pub fn render_optics_diagram(trace: &RayTraceResult, ev: &OpticsEvaluation) -> C
     cv.text("CORNEA", (mapx(0.1) - 18.0) as i32, (mapy(5.2) - 22.0) as i32, 2, cyan, 0.92, 1);
     cv.text("LENS", mapx(5.4) as i32, (mapy(5.2) - 22.0) as i32, 2, cyan, 0.92, 1);
     cv.text("RETINA", rx as i32, 12, 2, Rgb::new(255.0, 170.0, 170.0), 0.95, 1);
-    cv.text(&format!("AXIAL LENGTH {:.1} MM", trace.retina_z), rx as i32, DIAG_H as i32 - 24, 1, gc, 0.62, 0);
+    cv.text(&format!("AXIAL LENGTH {:.1} MM", trace.retina_z), rx as i32 + 8, 32, 1, gc, 0.62, 0);
     let col = match RefractionClass::of(ev.refraction_d) {
         RefractionClass::Emmetropic => Rgb::new(79.0, 209.0, 197.0),
         RefractionClass::Myopic => Rgb::new(255.0, 184.0, 107.0),
@@ -1477,14 +1477,17 @@ pub fn render_flash_view(mech: usize, t: f32) -> Canvas {
         cv.line(cx - 4.0, cy, cx + 4.0, cy, c8(200, 70, 58), 1.6, 0.9);
         cv.line(cx, cy - 4.0, cx, cy + 4.0, c8(200, 70, 58), 1.6, 0.9);
         if idx == 0 && arc > 0.02 {
-            let (fx, fy) = (x + PANEL_W * 0.84, PANEL_TOP + PANEL_H * 0.34);
-            for k in 0..7 {
-                let a0 = -0.6 + k as f32 * 0.2;
-                let r0 = 10.0 + (k as f32 % 2.0) * 5.0;
-                let a1 = a0 + 0.12;
-                cv.line(fx - r0 * a0.cos(), fy - r0 * a0.sin(), fx - r0 * a1.cos(), fy - r0 * a1.sin(), c8(255, 240, 195), 2.2, arc);
+            // A curved streak along the upper outer edge, outlined so that it shows on the pale page.
+            let at = |k: usize| {
+                let a = 0.15 + 0.06 * k as f32;
+                (cx + 0.43 * PANEL_W * a.cos(), cy - 0.43 * PANEL_H * a.sin())
+            };
+            for (colour, width) in [(c8(150, 92, 20), 5.0), (c8(255, 244, 205), 2.4)] {
+                for k in 0..14 {
+                    let (p, q) = (at(k), at(k + 1));
+                    cv.line(p.0, p.1, q.0, q.1, colour, width, arc.sqrt());
+                }
             }
-            cv.glow(fx - 12.0, fy, 28.0, gold, 2.0, 0.75 * arc);
         }
     }
     let phase = |on: &str, off: &str| if lost > 0.1 || lit > 0.1 { on.to_string() } else { off.to_string() };
