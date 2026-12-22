@@ -20,40 +20,17 @@ pub(in crate::body) struct Anchor {
 
 /// Use the middle of a broad span of the actual ID. Tie-break in favour of
 /// the image centre, so a nearly rectangular surface gets a central label.
-pub(in crate::body) fn anchors(bytes: &[u8], w: u32, h: u32, alpha: bool) -> Vec<Anchor> {
-    if w == 0 || h == 0 || bytes.len() != w as usize * h as usize * 4 {
+pub(in crate::body) fn anchors(ids: &[u16], w: u32, h: u32) -> Vec<Anchor> {
+    if w == 0 || h == 0 || ids.len() != w as usize * h as usize {
         return Vec::new();
     }
-    let mut list = vec![
-        Anchor::default();
-        if alpha {
-            256
-        } else {
-            catalog().parts.len() + 1
-        }
-    ];
-    for (y, row) in bytes.chunks_exact(4 * w as usize).enumerate() {
+    let mut list = vec![Anchor::default(); catalog().parts.len() + 1];
+    for (y, row) in ids.chunks_exact(w as usize).enumerate() {
         let y = (y as f32 + 0.5) / h as f32;
         let mut start = 0;
         let mut id = 0;
-        for (x, pixel) in row
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .enumerate()
-            .map(|(x, p)| {
-                (
-                    x,
-                    if alpha {
-                        p[3] as usize
-                    } else {
-                        u32::from_le_bytes(*p) as usize
-                    },
-                )
-            })
-            .chain([(w as usize, 0)])
-        {
-            if pixel == id {
+        for (x, cell) in row.iter().map(|&c| usize::from(c)).chain([0]).enumerate() {
+            if cell == id {
                 continue;
             }
             if id > 0
@@ -68,7 +45,7 @@ pub(in crate::body) fn anchors(bytes: &[u8], w: u32, h: u32, alpha: bool) -> Vec
                 }
             }
             start = x;
-            id = pixel;
+            id = cell;
         }
     }
     list.retain(|a| a.area > 0);
@@ -115,8 +92,9 @@ struct Item {
     area: u32,
 }
 
-fn pack(items: &[Item], [left, top, right, bottom]: Rect) -> Vec<Vec<Label>> {
-    let mut pages: Vec<Vec<Label>> = Vec::new();
+/// Places `items` on pages without overlaps. `pages` may already hold labels that stay.
+fn pack(items: &[Item], [left, top, right, bottom]: Rect, mut pages: Vec<Vec<Label>>) -> Vec<Vec<Label>> {
+    let kept = pages.iter().map(Vec::len).sum::<usize>();
     let width = (right - left) * 0.39;
     let capacity = ((bottom - top) / 30.).floor().max(1.) as usize * 2;
     for (index, item) in items.iter().enumerate() {
@@ -138,7 +116,7 @@ fn pack(items: &[Item], [left, top, right, bottom]: Rect) -> Vec<Vec<Label>> {
                 let offset = ((step + 1) / 2) as f32 * 28. * if step % 2 == 0 { -1. } else { 1. };
                 let t = (y - height * 0.5 + offset).clamp(top, (bottom - height).max(top));
                 options.push(Label {
-                    index,
+                    index: kept + index,
                     rect: [l, t, l + label_w, t + height],
                     from: [x, y],
                     to: [end, t + height * 0.5],
@@ -190,6 +168,8 @@ struct Slot {
 struct Layout {
     key: u64,
     pages: Vec<Vec<Slot>>,
+    /// The picture the labels were last matched with.
+    seen: u64,
 }
 struct Plan {
     count: usize,
@@ -234,11 +214,7 @@ fn pixel_id(b: &Body, x: i32, y: i32) -> usize {
     if x < 0 || y < 0 || x >= w || y >= h {
         return 0;
     }
-    let pos = ((y as usize) * b.size[0] as usize + x as usize) * 4;
-    b.ids
-        .get(pos..pos + 4)
-        .and_then(|p| p.try_into().ok())
-        .map_or(0, |p| u32::from_le_bytes(p) as usize)
+    b.ids.get(y as usize * b.size[0] as usize + x as usize).map_or(0, |&id| usize::from(id))
 }
 
 /// Keep a leader on the same visible surface patch when a new ID frame only
@@ -277,7 +253,7 @@ fn mesh(b: &Body) -> Vec<Anchor> {
     }
     #[cfg(target_arch = "wasm32")]
     let anchor_started = crate::perf::now();
-    let mut fresh = anchors(&b.ids, b.size[0], b.size[1], false);
+    let mut fresh = anchors(&b.ids, b.size[0], b.size[1]);
     #[cfg(target_arch = "wasm32")]
     crate::perf::mark("label-anchors", crate::perf::now() - anchor_started);
     let view = b.view_key();
@@ -340,7 +316,7 @@ fn items(
     let points = if procedural {
         #[cfg(target_arch = "wasm32")]
         {
-            zoom::tiles::visible(&b.zoom, w, h, offset)
+            zoom::scene::visible(&b.zoom, w, h, offset)
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -407,6 +383,50 @@ fn layout_key(s: &AppState, w: f32, h: f32, bounds: Rect) -> u64 {
     hash.finish()
 }
 
+/// Changes when structures may have come into view or gone.
+fn picture_key(b: &Body) -> u64 {
+    let mut hash = DefaultHasher::new();
+    if b.zoom.active && b.zoom.current().cut.is_none() {
+        #[cfg(target_arch = "wasm32")]
+        zoom::scene::look().hash(&mut hash);
+    } else {
+        mesh_frame_key(b).hash(&mut hash);
+    }
+    hash.finish()
+}
+
+/// Labels for the structures in view. One that was there keeps its place, one that is hidden
+/// now goes, and new ones take free space.
+fn arrange(entries: Vec<Item>, old: Vec<Vec<Slot>>, bounds: Rect) -> Vec<Vec<Slot>> {
+    let at: HashMap<usize, Point> = entries.iter().map(|e| (e.id, e.at)).collect();
+    let mut kept: Vec<Slot> = Vec::new();
+    let mut pages: Vec<Vec<Label>> = Vec::new();
+    for page in old {
+        let mut labels = Vec::new();
+        for slot in page {
+            if let Some(&from) = at.get(&slot.id) {
+                labels.push(Label { index: kept.len(), rect: slot.rect, from, to: slot.to });
+                kept.push(slot);
+            }
+        }
+        if !labels.is_empty() {
+            pages.push(labels);
+        }
+    }
+    let new: Vec<Item> = entries.into_iter().filter(|e| kept.iter().all(|k| k.id != e.id)).collect();
+    pack(&new, bounds, pages)
+        .into_iter()
+        .map(|page| {
+            page.into_iter()
+                .map(|l| match l.index.checked_sub(kept.len()) {
+                    None => kept[l.index].clone(),
+                    Some(i) => Slot { id: new[i].id, name: new[i].name.clone(), rect: l.rect, to: l.to },
+                })
+                .collect()
+        })
+        .collect()
+}
+
 fn active_plan(s: &AppState, transition: bool) -> bool {
     let b = &s.body;
     s.ui.atlas_labels
@@ -451,35 +471,23 @@ pub(super) fn prepare(
         if compact { bottom - 46. } else { bottom },
     ];
     let key = layout_key(s, w, h, bounds);
+    // While the view moves, labels keep their places and lose their leaders one by one.
+    let resting = !b.dragging && !b.zoom.dragging && b.flight.is_none();
     let (count, slots) = LAYOUT.with_borrow_mut(|layout| {
-        if layout.as_ref().is_none_or(|l| l.key != key) {
+        let fresh = layout.as_ref().is_none_or(|l| l.key != key);
+        let picture = picture_key(b);
+        if fresh || (resting && layout.as_ref().is_some_and(|l| l.seen != picture)) {
             let mut entries = items(b, w, h, photo, offset);
             entries.retain(|e| e.at[0] > 0. && e.at[0] < w && e.at[1] >= 0. && e.at[1] < h);
             entries.sort_by_key(|e| (std::cmp::Reverse(e.area.ilog2()), e.id));
-            let raw = pack(&entries, bounds);
-            if raw.is_empty() {
-                *layout = None;
+            let old = layout.take().filter(|_| !fresh).map(|l| l.pages).unwrap_or_default();
+            let pages = arrange(entries, old, bounds);
+            if pages.is_empty() {
                 return (0, Vec::new());
             }
-            let pages: Vec<Vec<Slot>> = raw
-                .into_iter()
-                .map(|page| {
-                    page.into_iter()
-                        .map(|l| {
-                            let it = &entries[l.index];
-                            Slot {
-                                id: it.id,
-                                name: it.name.clone(),
-                                rect: l.rect,
-                                to: l.to,
-                            }
-                        })
-                        .collect()
-                })
-                .collect();
-            *layout = Some(Layout { key, pages });
+            *layout = Some(Layout { key, pages, seen: picture });
         }
-        let layout = layout.as_ref().unwrap();
+        let Some(layout) = layout else { return (0, Vec::new()) };
         let count = layout.pages.len();
         let current = s.ui.annotation_page % count;
         (count, layout.pages[current].clone())
@@ -595,7 +603,8 @@ pub(super) fn overlay(
                 .inert(),
         );
     }
-    for slot in &slots {
+    // A label without a visible structure would point at nothing.
+    for slot in slots.iter().filter(|slot| positions.contains_key(&slot.id)) {
         let [x, y, r, d] = slot.rect;
         let id = slot.id;
         let part = slot.name.clone();
@@ -665,17 +674,43 @@ mod tests {
         assert!(!hold_previous(previous, [0.80, 0.65], false));
     }
 
+    /// STATE-20, RENDER-15: after a turn, hidden structures lose their labels, visible ones
+    /// keep theirs in place, and new ones get one.
+    #[test]
+    fn labels_follow_what_is_visible() {
+        let item = |id: usize, x: f32, y: f32| Item { id, name: format!("Structure {id}"), at: [x, y], area: 9 };
+        let bounds = [0., 0., 700., 500.];
+        let before = arrange((0..12).map(|i| item(i, 300. + 9. * i as f32, 30. + 38. * i as f32)).collect(), vec![], bounds);
+        let place = |pages: &[Vec<Slot>], id: usize| pages.iter().flatten().find(|s| s.id == id).map(|s| s.rect);
+        let after = arrange((6..18).map(|i| item(i, 280. + 7. * i as f32, 20. + 26. * i as f32)).collect(), before.clone(), bounds);
+        for id in 0..6 {
+            assert!(place(&before, id).is_some() && place(&after, id).is_none(), "{id} is hidden");
+        }
+        for id in 6..12 {
+            assert_eq!(place(&before, id), place(&after, id), "{id} stays");
+        }
+        for id in 12..18 {
+            assert!(place(&after, id).is_some(), "{id} came into view");
+        }
+        for page in &after {
+            for (i, a) in page.iter().enumerate() {
+                let [l, t, r, d] = a.rect;
+                assert!(page[..i].iter().all(|b| r <= b.rect[0] || b.rect[2] <= l || d <= b.rect[1] || b.rect[3] <= t));
+            }
+        }
+    }
+
     #[test]
     fn hollow_surface_and_dense_layout() {
-        let mut pixels = vec![0; 4 * 15 * 15];
+        let mut pixels = vec![0u16; 15 * 15];
         for y in 0..15 {
             for x in 0..15 {
                 if !(3..12).contains(&y) || !(3..12).contains(&x) {
-                    pixels[4 * (y * 15 + x) + 3] = 17;
+                    pixels[y * 15 + x] = 17;
                 }
             }
         }
-        let a = anchors(&pixels, 15, 15, true);
+        let a = anchors(&pixels, 15, 15);
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].id, 17);
         assert!((a[0].point[1] - 0.5).abs() > 0.25);
@@ -688,7 +723,7 @@ mod tests {
                     area: 5,
                 })
                 .collect::<Vec<_>>();
-            let pages = pack(&items, [0., 0., w, h]);
+            let pages = pack(&items, [0., 0., w, h], vec![]);
             assert_eq!(pages.iter().map(Vec::len).sum::<usize>(), items.len());
             for page in pages {
                 for (i, l) in page.iter().enumerate() {

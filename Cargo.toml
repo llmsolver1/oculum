@@ -4,11 +4,13 @@ members = [
     "apps/web",
     "crates/oculum",
     "crates/oculum-content",
+    "crates/oculum-import",
     "crates/oculum-mesh",
     "crates/oculum-first",
     "crates/oculum-core",
     "crates/oculum-optics",
     "crates/oculum-vision",
+    "crates/oculum-physiology",
     "crates/oculum-ajika",
     "crates/oculum-serve",
     "crates/oculum-wgslcheck",
@@ -25,13 +27,14 @@ publish = false
 
 [workspace.dependencies]
 # Rune: GPU-rendered Rust UI framework, pinned like anomalyco/opencode-rune pins it.
-rune = { git = "https://github.com/anomalyco/rune", rev = "ebb7f1ed090048f6df9c74b5cbfdab7a657c76b1", default-features = true }
+rune = { git = "https://github.com/anomalyco/rune", rev = "ebb7f1ed090048f6df9c74b5cbfdab7a657c76b1", default-features = false }
 
 oculum-content = { path = "crates/oculum-content" }
 oculum-mesh = { path = "crates/oculum-mesh" }
 oculum-core = { path = "crates/oculum-core" }
 oculum-optics = { path = "crates/oculum-optics" }
 oculum-vision = { path = "crates/oculum-vision" }
+oculum-physiology = { path = "crates/oculum-physiology" }
 oculum-scene = { path = "crates/oculum-scene" }
 
 [profile.dev]

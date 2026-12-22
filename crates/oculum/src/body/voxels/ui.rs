@@ -307,7 +307,7 @@ fn panel(v: &Viewer, w: f32, h: f32) -> El {
         );
     }
     panel.child(layers).child(rule_line()).child(para(
-        "Mesh-derived blocks · Z-Anatomy, BodyParts3D, CAHID & Easy Anat · CC BY-SA 4.0",
+        "Blocks made from the meshes · Z-Anatomy, BodyParts3D, A. Winkler, CAHID · CC BY-SA 4.0",
         10.,
         MUTED,
     ))

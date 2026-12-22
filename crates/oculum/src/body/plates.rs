@@ -364,7 +364,7 @@ fn distance(a: Point, b: Point) -> f32 {
 fn markers(b: &Body, ids: &[usize], w: f32, h: f32, right: f32, bottom: f32) -> Vec<Option<Point>> {
     let mut marks = vec![None; ids.len()];
     let [nx, ny] = b.size.map(|v| v as usize);
-    if nx == 0 || ny == 0 || b.ids.len() != nx * ny * 4 {
+    if nx == 0 || ny == 0 || b.ids.len() != nx * ny {
         return marks;
     }
     let mut slots = vec![None; catalog().parts.len() + 1];
@@ -387,8 +387,7 @@ fn markers(b: &Body, ids: &[usize], w: f32, h: f32, right: f32, bottom: f32) -> 
             if px < 16. || px > right - 16. {
                 continue;
             }
-            let pos = 4 * (y * nx + x);
-            let id = u32::from_le_bytes(b.ids[pos..pos + 4].try_into().unwrap()) as usize;
+            let id = usize::from(b.ids[y * nx + x]);
             if let Some(&Some(n)) = slots.get(id) {
                 points[n].push([px, py]);
                 sums[n][0] += px;
@@ -571,8 +570,7 @@ pub(super) fn overlay(s: &AppState, w: f32, h: f32) -> El {
             if e.touch {
                 s.body.pan_by(e.dx, e.dy, w, h);
             } else {
-                let delta = e.ticks.filter(|v| v.abs() > 0.001).unwrap_or(e.dy * 0.012);
-                s.body.half = (s.body.half * (-0.15 * delta).exp()).clamp(0.002, 3.);
+                s.body.zoom_at(wheel::factor(&e), e.x, e.y, w, h);
             }
             tx.instant();
             true
@@ -585,12 +583,13 @@ pub(super) fn overlay(s: &AppState, w: f32, h: f32) -> El {
         .on_drag(|s: &mut AppState, d: &mut Drag, tx: &mut Tx| {
             let b = &mut s.body;
             match d.phase {
-                Phase::Down => {
-                    b.interrupt();
-                    b.start = b.angles;
-                }
+                Phase::Down => {}
                 Phase::Move => {
                     if d.dx.abs() + d.dy.abs() > 3. {
+                        if !b.dragging {
+                            b.interrupt();
+                            b.start = b.angles;
+                        }
                         b.dragging = true;
                         b.angles = [
                             b.start[0] - d.dx * 0.008,

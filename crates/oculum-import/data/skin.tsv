@@ -1,0 +1,77 @@
+# Seed lines for the skin maps, left side, millimetres (X left, Y up, Z front). Each point of the
+# skin belongs to the nearest line, measured along the surface. The right side mirrors them.
+# `a > b` is a line, `;` starts a new one. `ring f s b from to`: a band round the trunk with its
+# height in front, at the side and behind, between two angles (0 front, 180 back).
+# Schematic: real territories overlap and vary.
+# Dermatomes follow the ISNCSCI key sensory points: C2 behind the ear, C3 supraclavicular fossa,
+# C4 acromioclavicular joint, C5 lateral elbow, C6 thumb, C7 middle finger, C8 little finger,
+# T1 medial elbow, T2 axilla, T4 nipple, T6 xiphoid, T10 umbilicus, T12 mid inguinal ligament,
+# L2 front of the thigh, L3 medial femoral condyle, L4 medial malleolus, L5 dorsum of the foot,
+# S1 lateral heel, S2 popliteal fossa, S3 gluteal fold, S4-S5 perianal.
+dermatome V1	0,1640,98 > 40,1640,75 > 30,1700,30 > 0,1712,20; 3,1588,108 > 3,1610,98; 33,1610,80
+dermatome V2	22,1572,92 > 45,1582,72 > 60,1602,50; 6,1552,100 > 22,1555,88
+dermatome V3	6,1518,95 > 35,1522,70 > 56,1545,35 > 68,1590,15 > 70,1625,5
+dermatome C2	12,1487,45 > 45,1492,15 > 58,1520,-15 > 70,1570,-45 > 45,1610,-108 > 0,1610,-125; 45,1610,-108 > 30,1690,-60 > 0,1700,-55
+dermatome C3	8,1450,45 > 45,1448,20 > 58,1450,-25 > 45,1470,-65 > 5,1485,-88
+dermatome C4	12,1398,80 > 60,1398,62 > 115,1396,30 > 160,1412,-20; 160,1412,-40 > 110,1418,-85 > 50,1432,-100 > 5,1440,-105
+dermatome C5	215,1372,-10 > 238,1300,-25 > 253,1200,-20 > 268,1120,0; 222,1270,15 > 228,1180,22; 178,1390,-70 > 192,1340,-88 > 208,1285,-85
+dermatome C6	277,1060,5 > 280,980,12 > 286,900,18 > 298,850,30 > 318,815,52 > 328,780,66; 262,1150,-55 > 272,1040,-35
+dermatome C7	220,1240,-75 > 226,1130,-80 > 242,1040,-62 > 250,960,-50 > 258,880,-25 > 272,815,8 > 278,745,48 > 284,708,82; 272,820,48 > 280,745,80
+dermatome C8	230,950,-35 > 232,880,-15 > 240,812,12 > 232,755,48 > 229,728,78; 236,860,22 > 238,810,46 > 231,755,68
+dermatome T1	176,1150,-20 > 186,1105,-15 > 203,1040,0 > 215,960,12
+dermatome T2	ring 1352 1352 1405 0 55; ring 1352 1352 1405 140 180; 160,1285,-15 > 168,1215,-20
+dermatome T3	ring 1318 1318 1378 0 60; ring 1318 1330 1378 125 180; 148,1290,-5
+dermatome T4	ring 1280 1282 1351 0 180
+dermatome T5	ring 1250 1256 1324 0 180
+dermatome T6	ring 1222 1230 1297 0 180
+dermatome T7	ring 1177 1198 1270 0 180
+dermatome T8	ring 1131 1165 1242 0 180
+dermatome T9	ring 1086 1131 1214 0 180
+dermatome T10	ring 1040 1096 1186 0 180
+dermatome T11	ring 1000 1062 1158 0 180
+dermatome T12	ring 955 1028 1130 0 180
+dermatome L1	4,1098,-98 > 90,1080,-85 > 145,1015,-40 > 150,960,20 > 100,910,65 > 45,880,72 > 15,885,75
+dermatome L2	4,1066,-96 > 95,1040,-98 > 158,955,-50 > 166,880,5 > 130,825,68 > 65,785,82 > 16,790,30
+dermatome L3	4,1036,-98 > 90,1010,-110 > 152,920,-80 > 168,815,-30 > 155,700,35 > 108,610,68 > 60,540,52 > 32,480,0 > 34,450,-25; 18,680,0 > 22,560,5
+dermatome L4	4,1010,-105 > 85,982,-120 > 142,890,-95 > 162,750,-50 > 150,620,-15 > 122,510,20 > 88,440,30 > 68,370,16 > 56,300,5 > 52,200,-15 > 48,95,-45 > 52,45,5
+dermatome L5	4,985,-110 > 78,955,-128 > 130,860,-112 > 145,730,-78 > 142,600,-62 > 134,480,-45 > 130,380,-35 > 124,260,-20 > 112,150,-18 > 98,75,20 > 100,45,60 > 98,30,98; 88,40,60 > 78,24,112; 82,2,50 > 85,8,100
+dermatome S1	4,965,-115 > 58,925,-138 > 102,835,-128 > 116,700,-92 > 114,560,-86 > 112,420,-84 > 116,300,-98 > 110,180,-88 > 105,90,-75 > 103,30,-70 > 128,20,0 > 142,16,65; 78,0,-70 > 118,2,20 > 135,8,80
+dermatome S2	62,790,-118 > 68,690,-95 > 68,560,-86 > 78,440,-80 > 72,330,-108 > 74,230,-98 > 72,130,-85; 30,880,-140
+dermatome S3	12,905,-128 > 24,870,-135 > 30,828,-108; 10,800,40 > 6,835,85
+dermatome S4-S5	5,860,-100 > 6,835,-70 > 5,815,-30
+territory ophthalmic nerve	0,1640,98 > 40,1640,75 > 30,1700,30 > 0,1712,20; 3,1588,108 > 3,1610,98; 33,1610,80
+territory maxillary nerve	22,1572,92 > 45,1582,72 > 60,1602,50; 6,1552,100 > 22,1555,88
+territory mandibular nerve	6,1518,95 > 35,1522,70 > 56,1550,35 > 68,1595,15 > 70,1625,5
+territory greater occipital nerve	0,1590,-122 > 30,1600,-115 > 25,1690,-60 > 0,1700,-50
+territory lesser occipital nerve	62,1565,-70 > 73,1615,-45
+territory great auricular nerve	55,1512,5 > 64,1540,-10 > 68,1570,-25
+territory transverse cervical nerve	6,1465,42 > 40,1475,28 > 50,1488,10
+territory supraclavicular nerves	15,1400,78 > 60,1398,62 > 115,1396,30 > 165,1412,-20 > 180,1395,-60
+territory posterior rami of spinal nerves	5,1530,-90 > 8,1450,-105 > 30,1400,-125 > 35,1300,-140 > 35,1180,-125 > 30,1060,-100 > 22,1000,-108
+territory anterior cutaneous branches of intercostal nerves	25,1360,95 > 38,1290,118 > 38,1200,112 > 38,1100,105 > 34,980,98
+territory lateral cutaneous branches of intercostal nerves	128,1300,68 > 150,1240,20 > 145,1150,10 > 142,1060,5; 145,1240,-60 > 125,1140,-70
+territory axillary nerve	222,1360,-10 > 240,1300,-28 > 246,1255,-30; 215,1330,-80
+territory medial cutaneous nerve of arm	165,1270,-15 > 170,1210,-20 > 180,1130,-20
+territory medial cutaneous nerve of forearm	212,1200,20 > 195,1085,5 > 210,985,8 > 232,895,8; 215,1000,-30
+territory musculocutaneous nerve	260,1080,22 > 270,990,28 > 280,900,30 > 290,850,38
+territory radial nerve	215,1260,-78 > 226,1130,-80 > 250,1010,-58 > 265,890,-22 > 288,818,10 > 303,768,32; 262,1170,-20; 300,840,25 > 322,800,45
+territory median nerve	295,815,58 > 282,770,62 > 280,740,80 > 285,708,92; 300,770,55 > 315,718,86; 308,810,62 > 327,780,75; 280,720,72 > 315,722,68
+territory ulnar nerve	240,840,38 > 238,805,48 > 230,745,72; 242,840,2 > 240,800,14 > 230,745,50
+territory iliohypogastric nerve	150,985,-50 > 155,955,-35; 28,930,90 > 60,935,85
+territory ilio-inguinal nerve	14,890,78 > 26,865,68 > 20,835,45
+territory genitofemoral nerve	80,868,74 > 70,840,78
+territory lateral cutaneous nerve of thigh	150,900,25 > 164,820,15 > 163,700,5 > 148,560,5 > 138,500,-5
+territory femoral nerve	95,790,82 > 88,680,80 > 82,580,68 > 80,490,42; 35,620,50 > 40,520,25
+territory obturator nerve	16,760,-15 > 18,680,-10 > 22,600,-15
+territory posterior cutaneous nerve of thigh	75,820,-122 > 82,720,-102 > 82,600,-90 > 82,480,-85 > 84,410,-92
+territory saphenous nerve	42,450,0 > 52,360,2 > 54,230,-10 > 48,110,-35 > 50,55,0; 52,300,-70
+territory common fibular nerve	132,420,-30 > 134,350,-38 > 128,290,-55
+territory superficial fibular nerve	118,270,-5 > 116,180,-12 > 105,90,15 > 102,45,60 > 105,28,100; 78,30,95 > 76,24,120
+territory deep fibular nerve	89,24,100 > 90,20,112
+territory sural nerve	96,250,-106 > 108,150,-82 > 116,60,-60 > 132,24,5 > 144,16,62
+territory calcaneal branches of tibial nerve	62,20,-70 > 78,0,-70 > 95,12,-72; 80,30,-94
+territory medial plantar nerve	68,4,0 > 76,3,60 > 84,8,105; 108,10,115
+territory lateral plantar nerve	108,2,0 > 122,3,50 > 138,10,85
+territory superior clunial nerves	60,985,-120 > 115,960,-105 > 90,910,-135
+territory middle clunial nerves	14,935,-128 > 40,905,-140
+territory pudendal nerve	5,860,-100 > 6,835,-70 > 6,810,-20 > 10,805,40 > 6,840,88

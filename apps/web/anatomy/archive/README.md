@@ -9,9 +9,9 @@ US copyright expired). Commons descriptions also credit Spalteholz (112,
 
 Original dimensions and printed labels retained. Indexed RGB, up to 256
 colors; full-color originals reduced to this palette size. The viewing notes
-and detail framing are editorial additions. Run `python3 scripts/archive.py`
-with Pillow to rebuild from hash-checked originals, optionally passing a
-directory of downloaded PNGs. `sources.tsv` pins the Commons description
+and detail framing are editorial additions. Rebuild with
+`oculum-import archive <downloads> apps/web crates/oculum/src/body/archive/sources.rs`:
+it downloads missing originals into that folder and checks their hashes. `sources.tsv` pins the Commons description
 revision and SHA-256 of each original (checked against Commons imageinfo
 SHA-1 at review). The app requests individual .idx files from its own host.
 

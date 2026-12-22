@@ -21,6 +21,8 @@ pub struct Recipe {
     pub wear: Box<dyn Fn(V3) -> f32 + Sync>,
     /// The uncut bone. Faces inside it are saw cuts and become `<key>-cut` in cancellous bone.
     pub whole: Option<Solid>,
+    /// Faces that become a part of their own: ending of its key, material, and which points.
+    pub split: Vec<(&'static str, &'static str, Box<dyn Fn(V3) -> bool + Sync>)>,
     pub source: &'static str,
 }
 impl Recipe {
@@ -36,6 +38,7 @@ impl Recipe {
             tangent: Box::new(|_| V3::Y),
             wear: Box::new(|_| 0.),
             whole: None,
+            split: vec![],
             source: "modelled",
         }
     }
@@ -57,6 +60,10 @@ impl Recipe {
     }
     pub fn sawn(mut self, whole: &Solid) -> Recipe {
         self.whole = Some(whole.clone());
+        self
+    }
+    pub fn split(mut self, name: &'static str, material: &'static str, which: impl Fn(V3) -> bool + Sync + 'static) -> Recipe {
+        self.split.push((name, material, Box::new(which)));
         self
     }
     pub fn from(mut self, source: &'static str) -> Recipe {
@@ -230,11 +237,16 @@ pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
         })).collect();
         scene.push(key, material(mat), r.source, &v, &i);
     };
-    let tris: Vec<[u32; 3]> = idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    let mut tris: Vec<[u32; 3]> = idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    let centre = |t: &[u32; 3]| t.iter().fold(V3::ZERO, |s, &k| s + baked[k as usize].p) * (1. / 3.);
+    for (name, mat, which) in &r.split {
+        let (own, rest): (Vec<_>, Vec<_>) = tris.into_iter().partition(|t| which(centre(t)));
+        add(&format!("{}-{name}", r.key), mat, &own, None);
+        tris = rest;
+    }
     match &r.whole {
         None => add(&r.key, r.material, &tris, None),
         Some(w) => {
-            let centre = |t: &[u32; 3]| t.iter().fold(V3::ZERO, |s, &k| s + baked[k as usize].p) * (1. / 3.);
             let (cut, skin): (Vec<_>, Vec<_>) = tris.into_iter().partition(|t| w.at(centre(t)) < -0.22);
             add(&r.key, r.material, &skin, None);
             // The dense rim of a sawn surface.

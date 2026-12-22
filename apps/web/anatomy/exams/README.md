@@ -11,7 +11,7 @@ The three proton-density turbo spin echo acquisitions are of the same
 cadaveric left knee (archive specimen oks003). This is an anatomy teaching
 sample. No clinical diagnosis or normality is asserted.
 
-`python3 scripts/exams.py` verifies source SHA-256 digests and exports 35
+`bun scripts/import-studies.ts exams` verifies source SHA-256 digests and exports 35
 consecutive slices per plane (0.352 mm in-plane, 2.8 mm spacing). Each
 480 × 480 frame is windowed to 8-bit grayscale, cropped by 16 pixels at
 each long-axis end and padded on the shorter axis. The files contain raw

@@ -207,7 +207,7 @@ fn touch_pinch_zooms_and_two_fingers_pan_without_selecting() {
         // Every pixel hits part 0, so a misplaced tap would select it and open its sheet.
         rt.update(|s, tx| {
             s.body.size = [1, 1];
-            s.body.ids = vec![1, 0, 0, 0];
+            s.body.ids = vec![1];
             s.body.presented_view=s.body.view_key();
             s.body.selected = None;
             s.body.phone = phone::Sheet::None;

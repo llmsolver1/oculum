@@ -3,17 +3,13 @@
 //! front, framed to its bounds, with a transparent background. Previews are cached per body
 //! variant and rendered one at a time between body frames, so the stage never stalls.
 use super::*;
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-};
+use std::{cell::RefCell, collections::HashMap};
 
 /// Preview side in points (the reference uses 26–38 px organ images).
 pub(super) const SIDE: f32 = 30.0;
 
 thread_local! {
     static READY: RefCell<HashMap<u32, Pixels>> = RefCell::new(HashMap::new());
-    static PENDING: Cell<Option<u32>> = const { Cell::new(None) };
     static FAILED: RefCell<std::collections::HashSet<u32>> = RefCell::new(Default::default());
 }
 
@@ -29,9 +25,6 @@ pub(super) fn get(variant: u8, system: usize, entry: usize) -> Option<Pixels> {
 /// Stores a rendered preview (straight-alpha RGBA).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(super) fn store(tag: u32, width: u32, height: u32, rgba: Vec<u8>) {
-    if PENDING.get() == Some(tag) {
-        PENDING.set(None);
-    }
     #[cfg(target_arch = "wasm32")]
     crate::perf::mark("thumb-store", 1.);
     let pixels = Pixels::new();
@@ -41,21 +34,12 @@ pub(super) fn store(tag: u32, width: u32, height: u32, rgba: Vec<u8>) {
     });
 }
 
-/// A preview job is in flight.
+/// This preview cannot be drawn: the rail keeps its placeholder instead of retrying forever.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(super) fn pending() -> bool {
-    PENDING.get().is_some()
-}
-
-/// The in-flight preview failed: mark it done (empty) so the rail keeps its placeholder
-/// instead of retrying forever.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(super) fn abandon() {
-    if let Some(tag) = PENDING.take() {
-        FAILED.with_borrow_mut(|f| f.insert(tag));
-        #[cfg(target_arch = "wasm32")]
-        crate::perf::mark("thumb-fail", 1.);
-    }
+pub(super) fn abandon(tag: u32) {
+    FAILED.with_borrow_mut(|f| f.insert(tag));
+    #[cfg(target_arch = "wasm32")]
+    crate::perf::mark("thumb-fail", 1.);
 }
 
 /// Front-view camera framing `group`: centre and half-height with a margin.
@@ -79,12 +63,9 @@ pub(super) fn framing(group: &[usize]) -> Option<([f32; 3], f32)> {
 }
 
 /// The next missing preview for the open system as a studio job, at `scale` device pixels
-/// per point. One preview is in flight at a time.
+/// per point.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
-    if PENDING.get().is_some() {
-        return None;
-    }
+pub(super) fn next(b: &Body, scale: f32) -> Option<(u32, wire::BodyJob)> {
     let system = b.atlas_system.or(b.atlas_parent)?;
     let found = atlas::system_entries(b.variant, system)
         .iter()
@@ -138,17 +119,14 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
         0., 0., f32::from(b.variant), 0., // reference proportions, no breathing
     ];
     let side = (SIDE * scale.clamp(1.0, 2.0)).round() as u32;
-    PENDING.set(Some(tag));
     crate::perf::mark("thumb-job", 1.);
-    Some(gpu::Job {
-        view_key: b.view_key(),
-        key: 0x5448_5542_0000_0000 | u64::from(tag),
-        geometry: 0,
-        tag: gpu::Tag::Thumb(tag),
+    let job = wire::BodyJob {
         width: side,
         height: side,
         scale: 3.0,
-        stage: [SIDE, SIDE],
+        ids: None,
+        walk: false,
+        preview: true,
         vignette: 0.,
         contrast: [0.; 4],
         dither: false,
@@ -159,7 +137,8 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<gpu::Job> {
         colors,
         mask,
         dimmed: Vec::new(),
-    })
+    };
+    Some((tag, job))
 }
 
 #[cfg(test)]

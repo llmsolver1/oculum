@@ -33,10 +33,10 @@ impl<T: 'static> Asset<T> {
         {
             let target = asset.clone();
             wasm_bindgen_futures::spawn_local(async move {
-                let result = fetch(url)
+                let result = crate::downloads::open(url, crate::downloads::Kind::Raw)
                     .await
                     .ok()
-                    .and_then(decode)
+                    .and_then(|file| decode(file.bytes))
                     .map(Rc::new)
                     .ok_or(());
                 let _ = target.result.set(result);
@@ -74,21 +74,6 @@ impl<T: 'static> Asset<T> {
             .w_full()
             .h_full()
     }
-}
-
-#[cfg(all(target_arch = "wasm32", not(test)))]
-async fn fetch(url: &str) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-    let window = web_sys::window().ok_or("Missing window")?;
-    let response = JsFuture::from(window.fetch_with_str(url))
-        .await?
-        .dyn_into::<web_sys::Response>()?;
-    if !response.ok() {
-        return Err("MRI unavailable".into());
-    }
-    let buffer = JsFuture::from(response.array_buffer()?).await?;
-    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
 #[cfg(test)]

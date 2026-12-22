@@ -9,7 +9,7 @@ fn cortex(p:vec3f)->vec2f {
     let b = vec3f(abs(q.x),q.y-row*0.43,q.z-0.24);
     let c = vec3f(0.4+0.085*sin(row*2.+sign(q.x)),0.06*sign(q.x),0.);
     let twig = sd_cone_cap(b,vec3f(abs(q.x)-abs(a),-0.1,0.),c,0.028,0.016);
-    d=U2(d,vec2f(max(abs(q.y)-0.75,smin(trunk,twig,0.03))-0.003*sin(T()*5.),2.));
+    d=U2(d,vec2f(max(abs(q.y)-0.75,smin(trunk,twig,0.03))-0.006*pulse(0.)+0.003,2.));
     let g=length(b-c);
     d=U2(d,vec2f(max(g-0.139,b.z-0.061),3.));
     d=U2(d,vec2f(g-0.112+0.009*sin(b.x*92.)*sin(b.y*83.),4.));
@@ -24,7 +24,7 @@ fn cortex(p:vec3f)->vec2f {
 fn tuft(p:vec3f,whole:bool)->vec2f {
     let s=select(1.0,0.78,whole);
     let q=p/s;
-    let beat=0.005*sin(5.2*T());
+    let beat=0.010*pulse(0.)-0.005;
     var d=vec2f(sd_ell(q,vec3f(0.49,0.46,0.39)),6.);
     for(var i=cz();i<6;i++){
         let a=f32(i)*1.0472+0.24;

@@ -28,8 +28,8 @@ fn baseline_tables_and_calibration() {
     }
     let od_final = field_metrics(&make_baseline_model(MonocularEye::OD, 2026.0), 0.0);
     let os_final = field_metrics(&make_baseline_model(MonocularEye::OS, 2026.0), 0.0);
-    assert!((7.3..8.0).contains(&od_final.central30_loss_pct), "OD={}", od_final.central30_loss_pct);
-    assert!((2.2..3.0).contains(&os_final.central30_loss_pct), "OS={}", os_final.central30_loss_pct);
+    assert!((7.5..8.5).contains(&od_final.central30_loss_pct), "OD={}", od_final.central30_loss_pct);
+    assert!((2.4..3.2).contains(&os_final.central30_loss_pct), "OS={}", os_final.central30_loss_pct);
     assert_eq!(od_final.lesion_count, 12);
     assert_eq!(os_final.lesion_count, 7);
     assert!(od_final.full_field_loss_pct < od_final.central30_loss_pct);
@@ -108,8 +108,6 @@ fn aura_is_homonymous_grows_and_resolves_tia_persists() {
             start_radius_deg: 3.0,
             cortical_speed_mm_per_min: 3.0,
             max_radius_deg: 88.0,
-            border_width_deg: 1.5,
-            duration_min: Some(40.0),
             macular_sparing_deg: None,
         });
         m
@@ -127,9 +125,9 @@ fn aura_is_homonymous_grows_and_resolves_tia_persists() {
     let late_speed = r(12.0) - r(10.0);
     assert!(late_speed > 4.0 * early_speed, "border should accelerate: {early_speed} vs {late_speed}");
     assert!((r(60.0) - 88.0).abs() < 1e-9, "capped at max radius");
-    assert!(aura_trailing_radius_deg(&dynamics, 5.0).is_none());
-    let trail12 = aura_trailing_radius_deg(&dynamics, 12.0).unwrap();
-    assert!((trail12 - r(12.0 - AURA_RECOVERY_LAG_MIN)).abs() < 1e-9 && trail12 > 5.0);
+    // Published speed and magnification: 0.65 deg/min at 3 deg, the edge of the field after 18 min.
+    assert!(((r(0.1) - r(0.0)) / 0.1 - 0.65).abs() < 0.02);
+    assert!(r(17.0) < 88.0 && r(18.5) >= 88.0);
 
     let t = 10.0 * 60.0;
     for eye in [MonocularEye::OD, MonocularEye::OS] {
@@ -149,8 +147,9 @@ fn aura_is_homonymous_grows_and_resolves_tia_persists() {
         .fold(0.0_f64, f64::max);
     assert!(border_glow > 0.2, "border glow={border_glow}");
     // Negative scotoma behind the front early on, recovering from fixation outward later.
-    assert!(evaluate_field(&m, 1.0, 0.0, t5).transmission < 0.4);
-    assert!(evaluate_field(&m, 1.0, 0.0, t20).transmission > 0.9);
+    assert!(evaluate_field(&m, 4.0, 0.0, t5).transmission < 0.2);
+    assert!(evaluate_field(&m, 4.0, 0.0, t20).transmission > 0.95);
+    assert!(evaluate_field(&m, 1.0, 0.0, t5).transmission > 0.99, "the wave starts at 3 deg and runs outwards");
     assert!(evaluate_field(&m, 60.0, 0.0, t20).transmission < 0.4);
     assert!(evaluate_field(&m, 25.0, 0.0, t5).transmission > 0.9);
     let resolved = evaluate_field(&m, 12.0, 0.0, 45.0 * 60.0);
@@ -226,35 +225,36 @@ fn scenario_frames_behave() {
     let f14 = compute_scenario_frame(ScenarioId::Baseline, 2014.0, &baseline.time, &ScenarioFrameOptions::default());
     let f26 = compute_scenario_frame(ScenarioId::Baseline, 2026.0, &baseline.time, &ScenarioFrameOptions::default());
     assert!(field_metrics(&f26.od, 0.0).central30_loss_pct > field_metrics(&f14.od, 0.0).central30_loss_pct);
-    assert!(f26.overlays.len() > f14.overlays.len());
-    assert!(f26.overlays.iter().all(|o| o.kind_str() == "retinal-pat"));
+    assert!(f26.overlay(MonocularEye::OD).marks.len() == 12 && f14.overlay(MonocularEye::OD).marks.is_empty());
+    assert_eq!(f26.overlay(MonocularEye::OS).marks.len(), 7);
     assert!(f26.time_label.contains("2026"));
 
     let vaso = scenario_by_id(ScenarioId::Vasospasm);
     let peak = compute_scenario_frame(ScenarioId::Vasospasm, 180.0, &vaso.time, &ScenarioFrameOptions::default());
     let late = compute_scenario_frame(ScenarioId::Vasospasm, 600.0, &vaso.time, &ScenarioFrameOptions::default());
-    assert!(peak.overlays.iter().any(|o| o.kind_str() == "vessel-spasm"));
-    assert!(peak.overlays.iter().any(|o| o.kind_str() == "shimmer"));
+    assert_eq!(peak.overlay(MonocularEye::OD).vessel.unwrap().state, VesselState::Narrowed);
+    assert!(peak.overlay(MonocularEye::OS).vessel.is_none() && late.overlay(MonocularEye::OD).vessel.is_none());
     assert!(field_metrics(&peak.od, 180.0).central30_loss_pct > field_metrics(&late.od, 600.0).central30_loss_pct);
     assert!(late.caption.to_lowercase().contains("residual"));
     let os_opts = ScenarioFrameOptions { eye: Some(MonocularEye::OS), ..Default::default() };
     let os_peak = compute_scenario_frame(ScenarioId::Vasospasm, 180.0, &vaso.time, &os_opts);
     assert!(os_peak.os.vasospasm.is_some());
     assert!(os_peak.od.vasospasm.is_none());
-    assert!(os_peak.overlays.iter().any(|o| matches!(o, OverlaySpec::VesselSpasm { eye: MonocularEye::OS, .. })));
-    assert!(evaluate_field(&os_peak.os, 7.5, 3.0, 180.0).transmission < 0.2);
+    assert!(os_peak.overlay(MonocularEye::OS).vessel.is_some() && os_peak.overlay(MonocularEye::OD).marks.is_empty());
+    assert!(evaluate_field(&os_peak.os, -7.5, 3.0, 180.0).transmission < 0.2);
     assert!(evaluate_field(&os_peak.os, 30.0, 20.0, 180.0).transmission > 0.85);
 
     let aura = scenario_by_id(ScenarioId::MigraineAura);
     let aura_f = compute_scenario_frame(ScenarioId::MigraineAura, 900.0, &aura.time, &ScenarioFrameOptions { aura_mode: AuraMode::Aura, ..Default::default() });
     let tia_f = compute_scenario_frame(ScenarioId::MigraineAura, 900.0, &aura.time, &ScenarioFrameOptions { aura_mode: AuraMode::Tia, ..Default::default() });
-    let mA = field_metrics(&aura_f.od, 900.0);
-    let mT = field_metrics(&tia_f.od, 900.0);
-    assert!(mA.peak_glow > 0.2);
-    assert!(mT.peak_glow < 0.2);
-    assert!(mA.peak_glow > mT.peak_glow + 0.2);
-    assert!(mT.central30_loss_pct > mA.central30_loss_pct);
-    assert!(tia_f.overlays.iter().any(|o| matches!(o, OverlaySpec::CorticalWave { mode: AuraMode::Tia, .. })));
+    let aura_metrics = field_metrics(&aura_f.od, 900.0);
+    let tia_metrics = field_metrics(&tia_f.od, 900.0);
+    assert!(aura_metrics.peak_glow > 0.2);
+    assert!(tia_metrics.peak_glow < 0.2);
+    assert!(aura_metrics.peak_glow > tia_metrics.peak_glow + 0.2);
+    assert!(tia_metrics.central30_loss_pct > aura_metrics.central30_loss_pct);
+    assert_eq!(tia_f.cortex.unwrap().mode, AuraMode::Tia);
+    assert_eq!(aura_f.cortex.unwrap().hemisphere, Side::Left, "the right half-field lies in the left cortex");
 }
 
 #[test]
@@ -264,8 +264,7 @@ fn field_locations_match_vessels_and_labels() {
     let peak = compute_scenario_frame(ScenarioId::Vasospasm, 180.0, &vaso.time, &ScenarioFrameOptions::default());
     let v = peak.od.vasospasm.unwrap();
     assert!(v.center.y > 0.0, "patch must be in the superior field");
-    assert!(peak.overlays.iter().any(|o| matches!(o, OverlaySpec::VesselSpasm { vessel: VesselId::InferiorTemporal, .. })));
-    assert!(!peak.overlays.iter().any(|o| matches!(o, OverlaySpec::VesselSpasm { vessel: VesselId::SuperiorTemporal, .. })));
+    assert_eq!(peak.vessels[0].unwrap().artery, RetinalArtery::InferiorTemporal);
 
     // Susac OS: superotemporal artery ↔ inferonasal field (OS nasal = +x), below the raphe.
     let susac = scenario_by_id(ScenarioId::Susac);
@@ -278,7 +277,17 @@ fn field_locations_match_vessels_and_labels() {
     assert!(evaluate_field(&os, -30.0, -20.0, 0.0).transmission > 0.95, "inferotemporal OS field spared");
     assert!(evaluate_field(&os, 15.0, 10.0, 0.0).transmission > 0.95, "superior OS field spared (raphe)");
     assert!(f.os.sectors[0].label.unwrap().contains("Inferonasal field"));
-    assert!(f.overlays.iter().any(|o| matches!(o, OverlaySpec::VesselOcclusion { eye: MonocularEye::OS, vessel: VesselId::SuperiorTemporal, .. })));
+    assert_eq!(f.vessels[1].unwrap().artery, RetinalArtery::SuperiorTemporal);
+    assert_eq!(f.vessels[0].unwrap().artery, RetinalArtery::InferiorNasal);
+    // Susac OD: inferonasal artery, so superior temporal field. Everything else is spared.
+    let mut od = f.od.clone();
+    od.scotomas.clear();
+    od.haze = 0.0;
+    od.include_blind_spot = false;
+    assert!(evaluate_field(&od, 32.0, 18.0, 0.0).transmission < 0.3, "superotemporal OD field should be lost");
+    for (x, y) in [(-20.0, 18.0), (32.0, -20.0), (-20.0, -18.0), (0.0, 0.0)] {
+        assert!(evaluate_field(&od, x, y, 0.0).transmission > 0.95, "({x}, {y}) spared");
+    }
 
     // Baseline labels name the FIELD side: OS temporal is −x, nasal is +x.
     for s in BASELINE_OS.iter().chain(BASELINE_OD.iter()) {
@@ -309,11 +318,7 @@ fn every_scenario_builds_and_accumulations_move_monotonically() {
         assert!(od.central30_loss_pct.is_finite() && (0.0..=100.0).contains(&od.central30_loss_pct));
         assert!(os.central30_loss_pct.is_finite() && (0.0..=100.0).contains(&os.central30_loss_pct));
         assert!(f.caption.len() > 20);
-        if matches!(s.id, ScenarioId::Vzv | ScenarioId::Infectious) {
-            assert!(f.overlays.iter().any(|o| matches!(o, OverlaySpec::Particles { species: ParticleSpecies::Virus, .. })));
-        }
         if s.id == ScenarioId::Susac {
-            assert!(f.overlays.iter().any(|o| matches!(o, OverlaySpec::Particles { species: ParticleSpecies::Immune, .. })));
             assert!(!f.od.sectors.is_empty() && !f.os.sectors.is_empty());
         }
         if s.id == ScenarioId::Immune {
@@ -327,5 +332,5 @@ fn every_scenario_builds_and_accumulations_move_monotonically() {
     let mito = scenario_by_id(ScenarioId::Mitochondrial);
     let morning = compute_scenario_frame(ScenarioId::Mitochondrial, 3600.0, &mito.time, &ScenarioFrameOptions::default());
     let evening = compute_scenario_frame(ScenarioId::Mitochondrial, 75600.0, &mito.time, &ScenarioFrameOptions::default());
-    assert!(field_metrics(&evening.od, 75600.0).central30_loss_pct > field_metrics(&morning.od, 36000.0).central30_loss_pct);
+    assert!(field_metrics(&evening.od, 75600.0).central30_loss_pct > field_metrics(&morning.od, 3600.0).central30_loss_pct);
 }
