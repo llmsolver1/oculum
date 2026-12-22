@@ -213,6 +213,28 @@ mod tests {
 
     #[test]
     #[ignore = "needs a Vulkan driver"]
+    fn a_dissolving_part_mixes_with_what_is_under_it() {
+        let (scene, script) = scenes::dissolve();
+        let studio = Studio::new();
+        let view = view(&script, 0);
+        let gpu = studio.upload(&scene, &view);
+        let shoot = |step, t| {
+            let canvas = canvas(&studio);
+            studio.draw(&gpu, &script.frame(&scene, step, t, None), &view, &canvas, 1);
+            studio.read(canvas.color())
+        };
+        let (dark, bright) = (shoot(0, 0.), shoot(1, 0.));
+        for t in [0.2, 0.5, 0.8] {
+            let mixed = shoot(2, t);
+            // How far each channel lies above the brighter of the two parts.
+            let over = mixed.iter().zip(&dark).zip(&bright).map(|((m, d), b)| m.saturating_sub(*d.max(b)));
+            let (worst, wrong) = over.fold((0, 0), |(worst, n), v| (v.max(worst), n + usize::from(v > 8)));
+            assert!(wrong < 40, "{wrong} values paler than both parts at {t} s, by up to {worst}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
     fn a_stopped_job_leaves_the_canvas_whole() {
         let (scene, script) = scenes::bend();
         let studio = Studio::new();

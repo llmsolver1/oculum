@@ -192,6 +192,9 @@ pub struct Frame {
     pub joints: Vec<Affine>,
     /// One per part: 0 hidden to 1 solid.
     pub opacity: Vec<f32>,
+    /// One per part: 1 for see-through context, drawn as clear glass, 0 for a part that is solid or
+    /// dissolving, which keeps its own colour.
+    pub glass: Vec<f32>,
     /// One per part: index into `cuts`, or `u32::MAX`.
     pub cut: Vec<u32>,
     pub cuts: Vec<FrameCut>,
@@ -491,7 +494,8 @@ impl Script {
         let own = track.map(|track| track.at(t)).unwrap_or_default().affine(j);
         j.parent.map_or(own, |p| self.joint_at(scene, step, t, p as usize).then_inner(own))
     }
-    fn opacities(&self, scene: &Scene, step: usize, t: f32) -> Vec<f32> {
+    /// Opacity and glass of each part.
+    fn shares(&self, scene: &Scene, step: usize, t: f32) -> Vec<[f32; 2]> {
         let s = &self.steps[step];
         scene
             .parts
@@ -505,7 +509,8 @@ impl Script {
                     0.
                 };
                 let fade = s.fades.iter().find(|f| any(&f.parts, &p.key));
-                base * fade.map_or(1., |f| sample_with(&f.keys, t, smooth).clamp(0., 1.))
+                let opacity = base * fade.map_or(1., |f| sample_with(&f.keys, t, smooth).clamp(0., 1.));
+                [opacity, f32::from(base > 0. && base < 1.)]
             })
             .collect()
     }
@@ -525,7 +530,7 @@ impl Script {
         let s = &self.steps[step];
         let t = self.local_time(step, t);
         let mut locals = self.locals(scene, step, t);
-        let mut opacity = self.opacities(scene, step, t);
+        let mut shares = self.shares(scene, step, t);
         let mut camera = s.camera_at(t);
         if let Some((old, old_t, progress)) = from.filter(|f| f.0 < self.steps.len() && f.2 < 1.) {
             let u = smooth(progress);
@@ -533,8 +538,10 @@ impl Script {
             for (now, was) in locals.iter_mut().zip(before) {
                 *now = blend(was, *now, u);
             }
-            for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old, self.local_time(old, old_t))) {
-                *now = was + (*now - was) * u;
+            for (now, was) in shares.iter_mut().zip(self.shares(scene, old, self.local_time(old, old_t))) {
+                let (a, b) = (was[0] * (1. - u), now[0] * u);
+                // Each step counts for what it adds, so a part that comes or goes keeps its look.
+                *now = [a + b, (a * was[1] + b * now[1]) / (a + b).max(1e-6)];
             }
             camera = self.steps[old].camera_at(self.local_time(old, old_t)).blend(camera, u);
         }
@@ -570,7 +577,8 @@ impl Script {
             .map(|p| s.flow.iter().find(|f| any(&f.parts, &p.key)).map_or(0., |f| sample(&f.keys, t)))
             .collect();
         let motes = motes(self, scene, step, t);
-        Frame { joints, opacity, cut, cuts, flow, motes, label, camera }
+        let (opacity, glass) = shares.into_iter().map(|[o, g]| (o, g)).unzip();
+        Frame { joints, opacity, glass, cut, cuts, flow, motes, label, camera }
     }
 }
 
@@ -705,6 +713,7 @@ mod tests {
         assert!(1. - at(0.02) < 0.002, "eased at the start");
         // Leaving in the middle of a fade starts the next step from what is on screen.
         assert_eq!(s.frame(&scene, 0, 0., Some((1, 2., 0.))).opacity[0], 0.);
+        assert_eq!(s.frame(&scene, 1, 0.5, None).glass[0], 0., "a dissolving part is no glass");
         s.steps[1].fades[0].keys.pop();
         assert!(s.problems(&scene).iter().any(|p| p.contains("fade") && p.contains("jumps")));
     }

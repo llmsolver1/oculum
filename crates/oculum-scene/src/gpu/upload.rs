@@ -9,7 +9,7 @@ use wgpu::*;
 pub const MAX_CUTS: usize = 16;
 /// Size of `Frame` in `scene.wgsl`.
 pub const FRAME_BYTES: u64 = 2 * 64 + 16 * 16;
-pub const PART_BYTES: u64 = 64;
+pub const PART_BYTES: u64 = 80;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]

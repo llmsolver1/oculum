@@ -38,6 +38,7 @@ struct Part {
   axis_x: f32,         // the way most of its fibres run, or 0
   axis_y: f32,
   axis_z: f32,
+  glass: f32,          // 1 see-through context, 0 solid or dissolving
 };
 struct Material {
   albedo: vec3f,
