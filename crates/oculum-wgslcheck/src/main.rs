@@ -27,7 +27,6 @@ fn main() {
             "crates/oculum/src/eye/resample.wgsl".into(),
             "crates/oculum/src/cells/model.wgsl".into(),
             "crates/oculum/src/body/model.wgsl".into(),
-            "crates/oculum/src/body/flight.wgsl".into(),
             "crates/oculum/src/body/zoom/photo.wgsl".into(),
             "crates/oculum/src/simulation.wgsl".into(),
             "crates/oculum/src/vision.wgsl".into(),
@@ -52,13 +51,9 @@ fn main() {
             let core = include_str!("../../oculum/src/body/zoom/common.wgsl");
             body = format!("{legibility}\n{core}\n{body}");
         }
-        let mut sources = vec![format!("{PRELUDE}\n{body}")];
-        if path.contains("/scenes/") {
-            let rows = include_str!("../../oculum/src/body/zoom/tiles.wgsl");
-            sources.push(format!("{rows}\n{body}"));
-            let probes = include_str!("../../oculum/src/body/zoom/probe.wgsl");
-            sources.push(format!("{probes}\n{body}"));
-        }
+        // Scenes are drawn off-screen by `body/march.rs`; everything else is a Rune element.
+        let head = if path.contains("/scenes/") { include_str!("../../oculum/src/body/zoom/frame.wgsl") } else { PRELUDE };
+        let mut sources = vec![format!("{head}\n{body}")];
         if path.ends_with("eye/model.wgsl")
             || path.ends_with("eye/preview.wgsl")
             || path.ends_with("cells/model.wgsl")
