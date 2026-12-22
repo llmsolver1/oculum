@@ -87,7 +87,10 @@ struct Look {
 const PI = 3.14159265;
 fn square(v: f32) -> f32 { return v * v; }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); }
-fn level(px: f32) -> f32 { return log2(max(px * 8., 1e-4)); }
+// One whole mip level, chosen per pixel by chance: half the reads of blending two, and the grain
+// between levels is lost in the pattern.
+var<private> chance: f32;
+fn level(px: f32) -> f32 { return max(floor(log2(max(px * 8., 1e-4)) + chance), 0.); }
 // The volumes repeat every 8 features. Turned by this odd angle, no flat cut through them ever
 // shows the period or the grid.
 const SPIN = mat3x3f(.651855, .578202, -.490680, -.370768, .807431, .458897, .661526, -.117206, .740707);
@@ -307,6 +310,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let rn = normalize(in.rest_normal) * face;
   let rt = normalize(in.rest_tangent - rn * dot(rn, in.rest_tangent) + vec3f(1e-6, 0., 0.));
   let rb = cross(rn, rt);
+  chance = dither(in.at.xy + 41.);
   let dx = dpdx(in.rest.xyz);
   let dy = dpdy(in.rest.xyz);
   let la = length(dx);
@@ -322,7 +326,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let held = holder(in, unpack4xU8(part.top));
   let rest = Rest(in.rest.xyz, held.p, back(held.turn, t0), back(held.turn, b0), max(world_px, 1e-4),
     part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
-    flow(in.rest.xyz / 120., px / 120.).x * 1.2, baked.x, baked.y * 20., baked.z, baked.w);
+    dot(sin(in.rest.zxy * vec3f(.021, .017, .026) + vec3f(0., 1.7, 4.1)), vec3f(.5)), baked.x, baked.y * 20., baked.z, baked.w);
   var look = detail(rest, m);
   // A faint part is smooth glass: fine relief on it would only be noise over what is inside.
   let body = smoothstep(.45, 1., part.opacity);
