@@ -4123,6 +4123,20 @@ pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
     if let Some(diagram)=&m.diagram {micro::restore(s,diagram);}
 }
 
+/// A section through the open view, for tests.
+#[cfg(test)]
+pub(crate) fn section_example(s: &mut AppState) {
+    let b = &mut s.body;
+    b.flight = None;
+    b.angles = [0.3, -0.2];
+    (b.plane, b.cut, b.anim_t) = (2, 14.5, 3.25);
+}
+/// Ends a camera flight at its target, for tests.
+#[cfg(test)]
+pub(crate) fn land(s: &mut AppState) {
+    s.body.flight = None;
+}
+
 /// A classic view with everything a moment has to keep, for tests.
 #[cfg(test)]
 pub(crate) fn classic_example(s: &mut AppState) {
