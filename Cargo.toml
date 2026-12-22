@@ -14,6 +14,8 @@ members = [
     "crates/oculum-serve",
     "crates/oculum-wgslcheck",
     "crates/oculum-scene",
+    "crates/oculum-bake",
+    "crates/oculum-preview",
 ]
 
 [workspace.package]

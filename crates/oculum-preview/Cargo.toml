@@ -1,0 +1,12 @@
+[package]
+name = "oculum-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Renders scene files to PNG with the renderer the browser uses. Native only."
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oculum-scene = { workspace = true, features = ["gpu"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "vulkan"] }
+png = "0.18"
