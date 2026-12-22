@@ -23,6 +23,8 @@ pub struct Implants {
     /// Hole for the keel in the tibia, in the scene.
     pub keel_hole: Solid,
     pub peg_holes: Solid,
+    /// Two holes for the pegs of the femoral component, in the scene.
+    pub femur_holes: Solid,
     /// Distance between the bone cuts in extension with the implant in place.
     pub gap: f32,
     /// Femoral frame Z over the lowest point of the dish in full extension.
@@ -48,6 +50,8 @@ fn crown(x: f32) -> f32 {
 impl Implants {
     pub fn build(p: &Plan, tibia: &Solid) -> Implants {
         let (za, zp) = (p.anterior, p.posterior);
+        // Pegs stand in front of the middle, 21 mm to either side.
+        let (peg_x, peg_z) = (21f32, (zp + za) * 0.5 + 7.);
         let (ca, cp) = (9.5f32, 10.5f32);
         let r2 = std::f32::consts::FRAC_1_SQRT_2;
         // Bone outline in the femoral frame: distal, anterior, posterior and chamfer faces.
@@ -114,10 +118,10 @@ impl Implants {
                 smax(y.hypot(z) - 4.5, q.x.abs() - BOX_HALF, 0.3)
             };
             let peg = |x: f32| {
-                let r = (q.x - x).hypot(q.z - (zp + za) * 0.5 - 7.);
+                let r = (q.x - x).hypot(q.z - peg_z);
                 smax(r - 3., (q.y - 5.).abs() - 8., 0.8)
             };
-            let body = metal.min(house).min(peg(21.)).min(peg(-21.));
+            let body = metal.min(house).min(peg(peg_x)).min(peg(-peg_x));
             smax(body, -notch(q), 0.8).min(cam)
         };
         let femoral = p.femur.place(Solid::new(b, fz));
@@ -210,8 +214,12 @@ impl Implants {
         let femur_cement = Solid::new(b, move |q| {
             let layer = (inner(q) - CEMENT).max(-inner(q));
             // It ends just inside the metal, with the excess removed.
-            smax(layer, shape(q) + 0.8, 0.5).max(-box_out(q))
+            let sheet = smax(layer, shape(q) + 0.8, 0.5).max(-box_out(q));
+            // It also fills the space around the pegs.
+            let r = (q.x.abs() - peg_x).hypot(q.z - peg_z);
+            sheet.min((r - 3.55).max(3.05 - r).max(q.y - 13.2).max(-q.y - 0.5))
         });
+        let femur_holes = Solid::rod(v3(peg_x, -3., peg_z), v3(peg_x, 13.8, peg_z), 3.7, 0.4).or(Solid::rod(v3(-peg_x, -3., peg_z), v3(-peg_x, 13.8, peg_z), 3.7, 0.4));
         let e = edge.clone();
         let tibia_cement = Solid::new(tb, move |q| {
             let layer = smax(e(q) + 0.5, (q.y - CEMENT * 0.5).abs() - CEMENT * 0.5, 0.3);
@@ -235,6 +243,7 @@ impl Implants {
             box_cut: p.femur.place(box_cut),
             keel_hole: p.tibia.place(keel_hole),
             peg_holes: p.patella.place(holes),
+            femur_holes: p.femur.place(femur_holes),
             gap,
             contact_z: [contact, dish_z],
             cam: [cam_y, cam_z],

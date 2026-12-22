@@ -7,6 +7,7 @@ use super::plan::Plan;
 use super::rig::{ARTHROTOMY, INCISION, Rig, arthrotomy_x, incision_x, rigid};
 use super::tissue::Tissue;
 use super::tools::Tools;
+use super::weights::lateral;
 use crate::cache;
 use crate::emit::Recipe;
 use crate::field::{Bounds, Field, smax, smin};
@@ -24,6 +25,12 @@ fn taper(s: &Solid) -> Solid {
     let s = s.clone();
     Solid::new(s.b, move |q| s.at(q) + 3.4 * smooth((q.y - 84.) / 42.))
 }
+
+/// Outer surface of the deep layer above metal and insert, in mm.
+const OVER_METAL: f32 = 4.4;
+/// Longest edge on sawn bone, in mm. The dense rim is stored in the corners of the triangles; larger ones have all
+/// corners on the rim and look solid from edge to edge.
+const SAWN_EDGE: f32 = 2.6;
 
 /// Stitches in the capsule, and as many in the skin.
 pub const STITCHES: usize = 12;
@@ -166,7 +173,10 @@ impl Knee {
             cart = cart.minus(region);
         }
         out.push(Recipe::new("femur-box-piece", "cortical-bone", rest.clone().and(&im.box_cut), |_| rigid("box-piece")).sawn(&b.femur).like(&b.femur).like(&after).fine(0.7, 0.04).from(SPL));
-        out.push(Recipe::new("femur-cut", "cortical-bone", rest.minus(&im.box_cut), |_| rigid("femur")).sawn(&b.femur).like(&b.femur).like(&after).fine(0.7, 0.04).from(SPL_BODY));
+        let rest = rest.minus(&im.box_cut);
+        // What the drill takes out for the pegs; shown as long as the holes are not made yet.
+        out.push(Recipe::new("femur-plugs", "cortical-bone", rest.clone().and(&im.femur_holes), |_| rigid("femur")).sawn(&b.femur).like(&after).fine(0.6, 0.04).from(SPL));
+        out.push(Recipe::new("femur-cut", "cortical-bone", rest.minus(&im.femur_holes), |_| rigid("femur")).sawn(&b.femur).like(&b.femur).like(&after).fine(0.7, 0.04).from(SPL_BODY));
         out.push(Recipe::new("cartilage-femur", "cartilage", t.cartilage["femur"].solid.clone(), |_| rigid("femur")).fine(0.6, 0.04).from(SPL).worn(self.fray(true)));
 
         // ---- tibia and fibula
@@ -204,6 +214,7 @@ impl Knee {
         out.push(banded("lcl", "ligament", 0.3, 0.92));
         out.push(banded("mcl", "ligament", 0.6, 0.96));
         // The extensor sheet, divided by the arthrotomy.
+        let side = lateral(rig, &self.extensor());
         let split = |s: &Solid, medial: bool, gap: f32| {
             let s = s.clone();
             Solid::new(s.b, move |q| {
@@ -223,8 +234,8 @@ impl Knee {
         out.push(Recipe::new("extensor-cuff", "tendon", split(ex, true, 0.05), move |q| r.capsule_medial(q)).like(ex).fine(0.6, 0.04).bends(5.).along(grain).from(SPL));
         {
             let band = t.bands["iliotibial-tract"].clone();
-            let (a, r) = (band.clone(), rig.clone());
-            out.push(Recipe::new("iliotibial-tract", "tendon", taper(&Solid::new(band.bounds().grow(1.), move |q| band.at(q).0)), move |q| r.soft(q))
+            let a = band.clone();
+            out.push(Recipe::new("iliotibial-tract", "tendon", taper(&Solid::new(band.bounds().grow(1.), move |q| band.at(q).0)), side.clone())
                 .along(move |q| a.at(q).2).fine(0.6, 0.04).bends(6.).from(SPL));
         }
         for (k, dir) in [("biceps-tendon", v3(-0.1, 1., 0.05)), ("adductor-tendon", v3(0., 1., 0.1))] {
@@ -237,7 +248,8 @@ impl Knee {
             let r = rig.clone();
             let key = m.key;
             let (along, white) = (m.along, m.tendon);
-            out.push(Recipe::new(m.key, "muscle", m.solid, move |q| match key { "vastus-medialis" => r.vastus(q), "rectus-femoris" => r.extensor(q), _ => r.soft(q) })
+            let side = side.clone();
+            out.push(Recipe::new(m.key, "muscle", m.solid, move |q| match key { "vastus-lateralis" => side(q), "vastus-medialis" => r.vastus(q), "rectus-femoris" => r.extensor(q), _ => r.soft(q) })
                 .fine(1.1, 0.09).bends(8.).from("SPL Knee Atlas; Z-Anatomy").along(move |q| along(q)).worn(move |q| white(q)));
         }
 
@@ -257,32 +269,45 @@ impl Knee {
         out.push(Recipe::new("fat-pad-lateral", "fat", split(pad, false, 0.2), move |q| r.extensor(q)).fine(0.8, 0.06).bends(5.).from(SPL));
         let r = rig.clone();
         out.push(Recipe::new("fat-pad-medial", "fat", split(pad, true, 0.2), move |q| r.capsule_medial(q)).fine(0.8, 0.06).bends(5.).from(SPL));
-        let fascia = {
-            let (d, e) = (t.deep.clone(), ex.clone());
+        // The iliotibial tract is a part of this layer: the sheet ends at its borders.
+        let tract = { let b = t.bands["iliotibial-tract"].clone(); Solid::new(b.bounds().grow(4.), move |q| b.at(q).0).baked(0.6) };
+        // The layer under the fat. In front it also has to pass over the implant, with room for the
+        // few mm by which the metal moves against it.
+        let deep = {
+            let (d, metal, tray, poly) = (t.deep.clone(), im.femoral.clone(), im.tray.clone(), im.insert.clone());
             Solid::new(t.deep.b, move |q| {
-                let s = d.at(q);
-                smax(smax(s, -s - 1.5, 0.1), 1.2 - e.at(q), 0.5)
+                let base = d.at(q);
+                if q.y.abs() > 60. || q.z < -20. || base > 14. { return base; }
+                let room = OVER_METAL * smooth((q.z + 16.) / 12.);
+                smin(base, metal.at(q).min(tray.at(q)).min(poly.at(q)) - room, 5.)
             })
         };
-        let r = rig.clone();
-        out.push(Recipe::new("capsule-lateral", "capsule", split(&fascia, false, 0.05), move |q| r.capsule_lateral(q)).like(&fascia).fine(1.05, 0.16).bends(9.).from(SPL));
+        let fascia = {
+            let (d, e, i) = (deep.clone(), ex.clone(), tract.clone());
+            Solid::new(t.deep.b, move |q| {
+                let s = d.at(q);
+                smax(smax(smax(s, -s - 1.5, 0.1), 1.2 - e.at(q), 0.5), 0.1 - i.at(q), 0.4)
+            })
+        };
+        out.push(Recipe::new("posterior-capsule", "capsule", t.capsule_back.clone(), { let r = rig.clone(); move |q| r.soft(q) }).fine(0.7, 0.06).bends(4.).from(SPL));
+        out.push(Recipe::new("capsule-lateral", "capsule", split(&fascia, false, 0.05), side.clone()).like(&fascia).fine(1.05, 0.16).bends(9.).from(SPL));
         let r = rig.clone();
         out.push(Recipe::new("capsule-medial", "capsule", split(&fascia, true, 0.05), move |q| r.capsule_medial(q)).like(&fascia).fine(1.05, 0.16).bends(9.).from(SPL));
         // The retinacula beside the patella: the part of that layer that stays in view when the rest has
         // been faded out. Their borders lie under the vasti, the collateral ligaments and at the shin.
         let band = {
-            let (d, e, metal, tray, poly) = (t.deep.clone(), ex.clone(), im.femoral.clone(), im.tray.clone(), im.insert.clone());
+            let (d, e, i) = (deep.clone(), ex.clone(), tract.clone());
             Solid::new(t.deep.b, move |q| {
-                // It also has to pass over the implant.
-                let s = smin(d.at(q) + 0.5, metal.at(q).min(tray.at(q)).min(poly.at(q)) - 2.4, 5.);
+                let s = d.at(q) + 0.5;
                 let near = ((q.y - 1.).abs() - 47.).max(-6. - q.z);
-                smax(smax(smax(s, -s - 1.3, 0.1), 1. - e.at(q), 0.5), near, 1.)
+                // It is grown onto the extensor and the iliotibial tract, without a gap.
+                smax(smax(smax(smax(s, -s - 1.3, 0.1), -0.3 - e.at(q), 0.3), -0.2 - i.at(q), 0.3), near, 1.)
             })
         };
         for (k, medial) in [("retinaculum-medial", true), ("retinaculum-lateral", false)] {
             let r = rig.clone();
             let slant = if medial { v3(-0.75, 0.6, 0.2) } else { v3(0.75, 0.6, 0.2) };
-            out.push(Recipe::new(k, "ligament", split(&band, medial, 0.05), move |q| if medial { r.capsule_medial(q) } else { r.capsule_lateral(q) }).like(&band)
+            out.push(Recipe::new(k, "ligament", split(&band, medial, 0.05), { let side = side.clone(); move |q| if medial { r.capsule_medial(q) } else { side(q) } }).like(&band)
                 .fine(0.7, 0.06).bends(5.).along(move |_| slant).from(SPL));
         }
         let part = |s: Solid, medial: bool| Solid::new(s.b, move |q| {
@@ -293,7 +318,7 @@ impl Knee {
         });
         const SKIN: f32 = 2.2;
         let whole = self.whole_skin(body);
-        let fat = { let (b, s, d) = (t.skin.b, whole.clone(), t.deep.clone()); Solid::new(b, move |q| {
+        let fat = { let (b, s, d) = (t.skin.b, whole.clone(), deep.clone()); Solid::new(b, move |q| {
             let outer = s.at(q) + SKIN + 2.5 * smooth((q.y.abs() - 104.) / 20.);
             // At least 2.4 mm everywhere, also over the kneecap, or it would have holes.
             smax(outer, (0.15 - d.at(q)).min(-outer - 2.4), 0.2)
@@ -435,6 +460,11 @@ impl Knee {
         };
         out.push(Recipe::new("plane-femur", "overlay-amber", frame_of(p.femur, 46., 40., 0.), |_| rigid("femur")).fine(0.6, 0.04));
         out.push(Recipe::new("plane-tibia", "overlay-amber", frame_of(p.tibia, 46., 38., 0.), |_| rigid("tibia")).fine(0.6, 0.04));
+        for r in &mut out {
+            if r.whole.is_some() {
+                r.longest = SAWN_EDGE;
+            }
+        }
         // Deep tissue stays under the skin.
         const UNDER: [&str; 9] = ["extensor", "extensor-cuff", "mcl", "lcl", "iliotibial-tract", "biceps-tendon", "adductor-tendon", "fat-pad-lateral", "fat-pad-medial"];
         for r in &mut out {

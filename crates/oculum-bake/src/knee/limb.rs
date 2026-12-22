@@ -1,9 +1,10 @@
 //! Muscles over the whole limb: the scan at the knee, Z-Anatomy above and below it. Where the two
 //! meet, the atlas muscle is brought to the thickness and place it has in the scan.
 use super::bones::Bones;
-use super::tissue::Tissue;
+use super::band::{Band, Station};
+use super::tissue::{Tissue, clear_of};
 use crate::cache;
-use crate::field::{Bounds, Field};
+use crate::field::{Bounds, Field, smax, smin};
 use crate::import::{self, Similar};
 use crate::solid::Solid;
 use oculum_scene::math::{V3, smooth, v3};
@@ -78,8 +79,105 @@ const LIST: [Entry; 20] = [
     ("calcaneal-tendon", None, &["calcaneal-tendon"], [NONE, NONE], -100.),
 ];
 
+/// Half width and half thickness of a tendon at one point of its course.
+type Mark = (V3, f32, f32);
+/// A tendon through a few marks. It is drawn over what lies under it, `clear` mm away from it; both
+/// ends stay where they are.
+fn tendon(marks: &[Mark], under: &[&Solid]) -> Band {
+    let mut s = vec![];
+    for w in marks.windows(2) {
+        let n = ((w[1].0 - w[0].0).len() / 2.).ceil().max(1.) as usize;
+        for i in 0..n {
+            let k = i as f32 / n as f32;
+            s.push(Station { at: w[0].0.lerp(w[1].0, k), side: V3::X, wide: w[0].1 + (w[1].1 - w[0].1) * k, thin: w[0].2 + (w[1].2 - w[0].2) * k });
+        }
+    }
+    let end = marks[marks.len() - 1];
+    s.push(Station { at: end.0, side: V3::X, wide: end.1, thin: end.2 });
+    let last = s.len() - 1;
+    let mut b = Band { s };
+    for _ in 0..50 {
+        for i in 1..last {
+            let e = b.s[i];
+            // Close to an end the tendon may sink into its bone.
+            let near_end = (last - i).min(i) as f32 * 2.;
+            let clear = (e.thin + 0.4).min(near_end * 0.5 - 1.);
+            b.s[i].at = under.iter().fold(e.at, |p, u| clear_of(p, u, clear));
+        }
+        b = b.smoothed(1);
+    }
+    for i in 0..=last {
+        let along = b.s[(i + 1).min(last)].at - b.s[i.saturating_sub(1)].at;
+        let p = b.s[i].at;
+        let bed = under.iter().min_by(|a, c| a.at(p).total_cmp(&c.at(p))).unwrap();
+        b.s[i].side = along.cross(bed.grad(p, 1.)).unit_or(V3::X);
+    }
+    b.smoothed(2)
+}
+/// Point on a bone seen from outside at height `y`, `angle` degrees from medial (0) to the front (90).
+fn on_bone(bone: &Solid, y: f32, angle: f32) -> V3 {
+    let c = section(&|p| bone.at(p), bone.b, y).expect("bone at this height").0;
+    let d = v3(angle.to_radians().cos(), 0., angle.to_radians().sin());
+    bone.hit(c + d * 70., -d, 90.).expect("bone in this direction") - d * 0.8
+}
+/// Tendons that lead a muscle to its bone. The labels of the scan stop where a tendon becomes thinner than
+/// a slice, so these are laid by anatomy: from the end of the labelled muscle to its footprint.
+fn tendons(key: &str, near: &Solid, t: &Tissue, bones: &Bones) -> Vec<Band> {
+    // Middle of the labelled part at a height, or at the nearest height above it that has one.
+    let mid = |y: f32| -> V3 {
+        for k in 0..30 {
+            let y = y + k as f32 * 0.7;
+            let (mut c, mut n) = (V3::ZERO, 0f32);
+            for i in 0..=((near.b.max.x - near.b.min.x) / 0.5) as usize {
+                for j in 0..=((near.b.max.z - near.b.min.z) / 0.5) as usize {
+                    let p = v3(near.b.min.x + i as f32 * 0.5, y, near.b.min.z + j as f32 * 0.5);
+                    if near.at(p) < 0. {
+                        (c, n) = (c + p, n + 1.);
+                    }
+                }
+            }
+            if n > 4. {
+                return c * (1. / n);
+            }
+        }
+        panic!("{key} has no section near {y}")
+    };
+    let (fem, tib) = (&bones.femur, &bones.tibia);
+    let mcl = { let b = t.bands["mcl"].clone(); Solid::new(b.bounds().grow(4.), move |p| b.at(p).0) };
+    match key {
+        // Goose foot: three tendons side by side on the inner front of the shin, 4 to 5 cm below the
+        // joint, over the collateral ligament. Sartorius is a broad sheet and lies furthest forward and up.
+        "sartorius" => vec![tendon(&[(mid(4.), 5., 2.2), (mid(-12.), 5., 1.6), (v3(35., -34., -7.), 5., 1.2), (v3(17., -50., 3.), 5.5, 1.1), (on_bone(tib, -58., 58.), 6., 1.)], &[fem, tib, &mcl])],
+        "gracilis" => vec![tendon(&[(mid(4.), 1.8, 1.8), (mid(-11.), 1.8, 1.7), (v3(33., -34., -14.), 1.9, 1.5), (v3(15., -56., -1.), 2.6, 1.2), (on_bone(tib, -65., 48.), 3.4, 1.)], &[fem, tib, &mcl])],
+        "semitendinosus" => vec![tendon(&[(mid(-34.), 2.1, 2.1), (mid(-46.), 2.1, 1.9), (v3(15., -62., -6.), 2.6, 1.4), (on_bone(tib, -72., 40.), 3.6, 1.)], &[tib, &mcl])],
+        // The main slip, to the back of the inner condyle just under the joint.
+        "semimembranosus" => vec![tendon(&[(mid(8.), 5., 4.), (mid(-7.), 4.6, 3.4), (v3(27., -20., -34.), 4.4, 2.8), (on_bone(tib, -30., -38.), 5., 2.2)], &[fem, tib])],
+        // A sheet to the outer edge of the quadriceps tendon and a slip to the upper outer corner of the patella.
+        "vastus-lateralis" => {
+            let e = &t.solids["extensor"];
+            let edge = |y: f32| {
+                let from = v3(-66., y, 26.);
+                e.hit(from, V3::X, 60.).unwrap_or(v3(-29., y, 30.)) + V3::X * 1.6
+            };
+            let run = |top: f32, y: f32, wide: f32| tendon(&[(mid(top) + v3(-2., 0., 5.), wide, 1.6), (v3(-37., (top + y) * 0.5, 14.), wide, 1.3), (edge(y), wide * 0.9, 1.1)], &[fem]);
+            vec![run(112., 92., 9.), run(96., 74., 9.), run(80., 57., 8.), run(64., 39., 7.)]
+        }
+        // Both heads start on the femur above their condyle.
+        "gastrocnemius-medial" => vec![tendon(&[(mid(2.), 6., 3.), (mid(13.), 5.5, 2.4), (fem.hit(v3(13., 24., -70.), V3::Z, 80.).expect("femur") + V3::Z, 5., 1.6)], &[fem])],
+        "gastrocnemius-lateral" => vec![tendon(&[(mid(2.), 5.5, 3.), (mid(13.), 5., 2.4), (fem.hit(v3(-22., 25., -70.), V3::Z, 80.).expect("femur") + V3::Z, 4.6, 1.6)], &[fem])],
+        _ => vec![],
+    }
+}
+
 pub fn build(t: &Tissue, bones: &Bones, body: &str) -> Vec<Long> {
     let (thigh, leg) = (bones.thigh, bones.leg);
+    // Everything the muscles leave room for: vessels and nerves, and the capsule behind the joint.
+    let sheath: Vec<Band> = ["popliteal-artery", "popliteal-vein", "tibial-nerve", "peroneal-nerve"].iter().map(|k| t.bands[k].clone()).collect();
+    let area = sheath.iter().skip(1).fold(sheath[0].bounds(), |b, s| b.union(s.bounds())).union(t.capsule_back.b).grow(6.);
+    let room = Arc::new(cache::field("limb-room-1", || Field::from_fn(area, 0.8, |p| {
+        let cords = sheath.iter().map(|s| s.at(p).0).fold(f32::MAX, f32::min);
+        cords.min(t.capsule_back.at(p))
+    })));
     LIST.iter().map(|&(key, label, files, lean, from)| {
         let near = label.map(|l| t.solids[l].clone());
         let mesh = files.iter().map(|f| import::obj(format!("{body}/right-leg/muscle--{f}.r.obj"))).reduce(|mut a, b| {
@@ -151,6 +249,32 @@ pub fn build(t: &Tissue, bones: &Bones, body: &str) -> Vec<Long> {
             let q = if p.y > 0. { thigh.undo(above(p)) } else { leg.undo(below(p)) };
             1. - smooth((w.at(q) - 0.8) / 2.6)
         });
-        Long { key, solid: Solid::new(b, move |p| f.at(p)), along: Arc::new(along), tendon: Arc::new(tendon) }
+        let muscle = Solid::new(b, move |p| f.at(p));
+        let behind = matches!(key, "popliteus" | "soleus" | "semimembranosus" | "semitendinosus" | "biceps-femoris" | "adductor-magnus" | "vastus-lateralis") || key.starts_with("gastrocnemius");
+        let bare = muscle.clone();
+        let muscle = if !behind { muscle } else {
+            let room = room.clone();
+            Solid::new(muscle.b, move |p| {
+                let d = bare.at(p);
+                if d > 6. { d } else { smax(d, 0.5 - room.at(p), 0.8) }
+            })
+        };
+        let cords = Arc::new(near.as_ref().map_or(vec![], |n| tendons(key, n, t, bones)));
+        if cords.is_empty() {
+            return Long { key, solid: muscle, along: Arc::new(along), tendon: Arc::new(tendon) };
+        }
+        let b = cords.iter().fold(muscle.b, |b, c| b.union(c.bounds().grow(2.)));
+        let nearest = { let c = cords.clone(); move |p: V3| c.iter().map(|c| c.at(p)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap() };
+        // The distance alone is needed very often, so it is sampled once.
+        let cord = Solid::new(b, move |p| cords.iter().map(|c| c.at(p).0).fold(f32::MAX, f32::min)).baked(0.55);
+        let (n1, n2, n3) = (cord.clone(), nearest, cord);
+        let m1 = muscle.clone();
+        Long {
+            key,
+            solid: Solid::new(b, move |p| smin(muscle.at(p), n1.at(p), 2.5)),
+            along: Arc::new(move |p| { let c = n2(p); let w = 1. - smooth((c.0 + 0.5) / 3.); let u = c.2 * along(p).dot(c.2).signum(); along(p).lerp(u, w).unit_or(V3::Y) }),
+            // White where the tendon is the surface, fading into the red over a few mm.
+            tendon: Arc::new(move |p| tendon(p).max((1. - smooth((n3.at(p) - 0.2) / 1.2)) * smooth((m1.at(p) + 1.8) / 2.6))),
+        }
     }).collect()
 }

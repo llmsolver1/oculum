@@ -222,6 +222,7 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script, skin: &Solid) -> Report {
         r.within(&format!("shin turned by the operation at {flex}°, degrees"), 2. * turn.w.abs().min(1.).acos().to_degrees(), 0., 8.);
     }
     r.within("tray front to the inner third of the tubercle, degrees", note("tray turned from the inner third of the tubercle, degrees"), -10., 10.);
+    super::check_anatomy::run(&mut r, bones, p.tibia.o.y, scene, script);
     // The cam works from behind the post.
     let (post, cam) = (p.tibia, p.femur);
     let bent = rig.leg_implanted(100.);

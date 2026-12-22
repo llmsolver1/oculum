@@ -36,6 +36,9 @@ impl Limb {
         (v3(c.x + (p.x - centre.x) / g, y, c.z + (p.z - centre.z) / g), g)
     }
 }
+fn v3box(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> Bounds {
+    Bounds::new(v3(a, b, c), v3(d, e, f))
+}
 fn region() -> Bounds {
     Bounds::new(v3(-74., BOTTOM, -72.), v3(78., TOP, 72.))
 }
@@ -50,9 +53,81 @@ pub struct Tissue {
     pub skin: Solid,
     /// Everything under the subcutaneous fat.
     pub deep: Solid,
+    /// The back of the joint capsule: from above the condyles, over the notch, to the tibia.
+    pub capsule_back: Solid,
     pub cartilage: HashMap<&'static str, Cartilage>,
     pub solids: HashMap<&'static str, Solid>,
     pub bands: HashMap<&'static str, Band>,
+}
+
+/// Carries a point that is less than `clear` mm outside `solid` out to that distance.
+pub fn clear_of(p: V3, solid: &Solid, clear: f32) -> V3 {
+    let d = solid.at(p);
+    if d < clear { p + solid.grad(p, 0.6).unit_or(V3::Z) * (clear - d).min(1.5) } else { p }
+}
+
+/// Popliteal artery, vein and tibial nerve as one bundle. The labels of the scan run into each other
+/// below the joint line. Here each keeps its own round section; they lie one behind the other (artery next to
+/// the bone, then the vein, then the nerve) and all of them behind the femur, the capsule, popliteus and the tibia.
+fn bundle(bands: &mut HashMap<&'static str, Band>, front: &[(Solid, f32)]) {
+    const KEYS: [&str; 3] = ["popliteal-artery", "popliteal-vein", "tibial-nerve"];
+    const RADIUS: [f32; 3] = [3., 3.4, 2.3];
+    const GAP: f32 = 0.6;
+    let step = 1.5;
+    let n = ((TOP - BOTTOM + 7.) / step) as usize;
+    let level = |i: usize| BOTTOM - 3.5 + i as f32 * step;
+    let on = |b: &Band, y: f32| b.s.iter().min_by(|a, c| (a.at.y - y).abs().total_cmp(&(c.at.y - y).abs())).unwrap().at;
+    let measured: Vec<[V3; 3]> = (0..=n).map(|i| KEYS.map(|k| V3 { y: level(i), ..on(&bands[k], level(i)) })).collect();
+    let mut way = measured.clone();
+    // Where the labels are one lump, the vein starts behind the artery.
+    for w in &mut way {
+        let apart = RADIUS[0] + RADIUS[1] + GAP;
+        let d = V3 { y: 0., ..w[1] - w[0] };
+        if d.len() < apart || d.z > -0.5 * apart {
+            w[1] = w[0] + v3(-0.35, 0., -0.94) * apart;
+        }
+    }
+    for round in 0..500 {
+        for (w, m) in way.iter_mut().zip(&measured) {
+            for k in 0..3 {
+                w[k] = w[k] + (m[k] - w[k]) * 0.03;
+            }
+            for (a, b) in [(0, 1), (1, 2), (0, 2)] {
+                let apart = RADIUS[a] + RADIUS[b] + GAP;
+                let d = V3 { y: 0., ..w[b] - w[a] };
+                // The one further back also has to stay further back.
+                let short = apart - d.len();
+                if short > 0. {
+                    let u = (d.unit_or(-V3::Z) - V3::Z * 0.6).unit();
+                    (w[a], w[b]) = (w[a] - u * (short * 0.3), w[b] + u * (short * 0.7));
+                }
+                let level = w[a].z - w[b].z - 0.45 * apart;
+                if level < 0. {
+                    w[b].z += level * 0.5;
+                }
+            }
+            for k in 0..3 {
+                for (s, clear) in front {
+                    let q = clear_of(w[k], s, RADIUS[k] + clear);
+                    // Only backwards or to the side: never through to the front.
+                    w[k] = v3(q.x, w[k].y, q.z.min(w[k].z + 0.2));
+                }
+            }
+        }
+        // Smooth along the course, except in the last rounds, which settle the distances.
+        if round < 470 {
+            let old = way.clone();
+            for i in 1..n {
+                for k in 0..3 {
+                    way[i][k] = old[i - 1][k] * 0.25 + old[i][k] * 0.5 + old[i + 1][k] * 0.25;
+                }
+            }
+        }
+    }
+    for (k, key) in KEYS.into_iter().enumerate() {
+        let s = way.iter().map(|w| Station { at: w[k], side: V3::X, wide: RADIUS[k], thin: RADIUS[k] }).collect();
+        bands.insert(key, Band { s }.smoothed(2));
+    }
 }
 
 /// Nearest-point lookup.
@@ -290,6 +365,22 @@ impl Tissue {
             solids.insert(name, f.into());
         }
 
+        // The label of the adductor tendon ends 34 mm below its muscle.
+        {
+            let (low, vm, fem) = (solids["adductor-tendon"].clone(), solids["vastus-medialis"].clone(), bones.femur.clone());
+            let mut way: Vec<V3> = (0..=24).map(|i| v3(33., 32., -1.5).lerp(v3(30.5, 88., 8.), i as f32 / 24.)).collect();
+            for _ in 0..60 {
+                for p in &mut way[2..] {
+                    *p = clear_of(clear_of(*p, &fem, 3.), &vm, 1.8);
+                }
+                let old = way.clone();
+                for i in 1..old.len() - 1 {
+                    way[i] = old[i - 1] * 0.25 + old[i] * 0.5 + old[i + 1] * 0.25;
+                }
+            }
+            solids.insert("adductor-tendon", low.join(Solid::wire(way, 2.1), 2.));
+        }
+
         // ---- cords and bands
         let mut bands: HashMap<&'static str, Band> = HashMap::new();
         let fit = |l: &[i16], axis: Option<V3>, s: f32| Band::fit(&a.points(l), axis, s);
@@ -352,6 +443,14 @@ impl Tissue {
         }
         let itb = fit(&[43], Some(V3::Y), 5.).shape(|_, s| Station { wide: s.wide.clamp(11., 15.), thin: 1.1, ..s });
         let bottom = itb.s[0];
+        // Everything it runs over. It is a thickening of the fascia, so it lies on top of the fat pad,
+        // the muscle and the capsule, not between them.
+        let floor = {
+            let parts: Vec<Solid> = ["fat-pad", "vastus-lateralis", "meniscus-lateral"].iter().map(|k| solids[k].clone()).chain([fem.clone()]).collect();
+            let b = Bounds::new(v3(-66., -40., -34.), v3(-10., TOP, 48.));
+            let f = cache::field("itb-floor-1", || Field::from_fn(b, 0.8, |p| parts.iter().map(|s| s.at(p)).fold(12., f32::min)).redistance().map(|_, d| d - 5.).redistance().map(|_, d| d + 5.).blur(1.5));
+            Solid::new(b, move |p| f.at(p))
+        };
         let n = 30;
         let mut course = vec![];
         for i in 0..n {
@@ -365,7 +464,21 @@ impl Tissue {
             course.push(Station { at: p, side: v3(0.25, 0., 1.).unit().lerp(bottom.side * bottom.side.z.signum(), t).unit(), wide: 7. + (bottom.wide - 7.) * t, thin: 1.1 });
         }
         course.extend(itb.s.iter().map(|s| Station { side: s.side * s.side.z.signum(), ..*s }));
-        let itb = root(Band { s: course }.smoothed(8), tib, &Solid::ball(v3(0., 900., 0.), 1.));
+        let mut course = Band { s: course }.smoothed(8);
+        for _ in 0..40 {
+            let last = course.s.len() - 1;
+            for (i, s) in course.s.iter_mut().enumerate() {
+                // The foot stays on its tubercle; the rest comes to lie on the floor, neither in it nor off it.
+                let free = smooth((i as f32 / last as f32 - 0.04) / 0.10);
+                let d = (1.9 - floor.at(s.at)).clamp(-1., 1.5) * free;
+                let out = V3 { y: 0., ..floor.grad(s.at, 1.) }.unit_or(-V3::X);
+                s.at = s.at + out * d;
+                let side = V3::Y.cross(out);
+                s.side = s.side.lerp(side * side.z.signum(), 0.5 * free).unit();
+            }
+            course = course.smoothed(2);
+        }
+        let itb = root(course, tib, &Solid::ball(v3(0., 900., 0.), 1.));
         let top = itb.s[itb.s.len() - 1].at;
         bands.insert("iliotibial-tract", itb.extend(true, v3(top.x + limb.up[1].x * 22., TOP + 3., top.z)));
         let round = |b: Band, lo: f32, hi: f32| b.shape(move |_, s| { let r = (s.wide * s.thin).sqrt().clamp(lo, hi); Station { wide: r, thin: r, ..s } });
@@ -390,6 +503,29 @@ impl Tissue {
             ("sural-nerve", 64, 0.9, 1.2),
         ] {
             bands.insert(name, run_on(round(fit(&[l], Some(V3::Y), 4.), lo, hi)));
+        }
+
+        // ---- the capsule behind the joint: a sheet drawn over the condyles and across the notch
+        let capsule_back = {
+            let mut parts = vec![fem.clone(), tib.clone(), solids["meniscus-lateral"].clone(), solids["meniscus-medial"].clone()];
+            parts.extend(["acl", "pcl"].map(|k| { let b = bands[k].clone(); Solid::new(b.bounds().grow(3.), move |p| b.at(p).0) }));
+            let b = Bounds::new(v3(-56., -52., -62.), v3(56., 44., 16.));
+            let f = cache::field("capsule-back-1", || {
+                let all = Field::from_fn(b, 0.9, |p| parts.iter().map(|s| s.at(p)).fold(16., f32::min)).redistance();
+                all.map(|_, d| d - 14.).redistance().map(|_, d| d + 14.).blur(1.6)
+            });
+            Solid::new(v3box(-46., -36., -56., 46., 30., -8.), move |p| {
+                let d = f.at(p) - 1.5;
+                // Its upper edge follows the condyles, its lower edge the rim of the shin bone.
+                let top = p.y - 27. + 0.004 * p.x * p.x;
+                let low = -33.5 - p.y;
+                smax(smax(d, -d - 1.5, 0.1), top.max(low).max(p.z + 10. - 0.1 * p.x.abs()), 0.8)
+            })
+        };
+        {
+            // Muscle and tendon that the vessels pass behind, and the least distance to each.
+            let front = [(fem.clone(), 1.6), (tib.clone(), 2.6), (fib.clone(), 1.6), (solids["popliteus"].clone(), 0.5), (capsule_back.clone(), 0.5)];
+            bundle(&mut bands, &front);
         }
 
         // The quadriceps tendon, the thin layer over the patella and the patellar tendon are one
@@ -423,7 +559,7 @@ impl Tissue {
                     Solid::new(b.bounds().grow(3.), move |p| b.at(p).0)
                 })).collect();
             let s = skin.clone();
-            let f = cache::field("deep-8", || {
+            let f = cache::field("deep-9", || {
                 let all = Field::from_fn(region(), 1., |p| {
                     parts.iter().filter(|s| {
                         let b = s.b.grow(14.);
@@ -435,6 +571,6 @@ impl Tissue {
             });
             Solid::new(region(), move |p| smax(f.at(p), s.at(p) + 3.4, 1.))
         };
-        Tissue { skin, deep, cartilage: cart, solids, bands }
+        Tissue { skin, deep, capsule_back, cartilage: cart, solids, bands }
     }
 }
