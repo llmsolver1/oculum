@@ -161,7 +161,7 @@ fn frame_report(db: &Db<'_>, key: String) -> ajika::Result<FrameReport> {
         tier: sc.tier.label().to_string(),
         caption: report.caption.clone(),
         time_label: report.time_label.clone(),
-        overlay_count: report.overlays.len() as u32,
+        overlay_count: [MonocularEye::OD, MonocularEye::OS].map(|e| report.overlay(e).marks.len() as u32).iter().sum(),
         od_central30: od.central30_loss_pct,
         os_central30: os.central30_loss_pct,
         ou_central30: ou.central30_loss_pct,
