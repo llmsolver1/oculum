@@ -342,6 +342,17 @@ fn main() {
             let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/beat.json")).unwrap()).unwrap();
             finish(heart::check::run(&h, &rig, &scene, &script));
         }
+        ["heart-probe", body] => {
+            let h = heart::parts::Heart::build(body);
+            let rig = heart::rig::Rig::build(&h, &oculum_physiology::CardiacCycle::RESTING);
+            for (c, d) in [(v3(38., -26., -4.), V3::X), (v3(38., -26., -4.), V3::Y), (v3(-9., 26., 4.), V3::X), (v3(-9., 26., 4.), V3::Y)] {
+                for i in -5..=5 {
+                    let p = c + d * (i as f32 * 0.6);
+                    println!("{:5.1} {:5.1} {:5.1}  lv {:5.1} rv {:5.1} wall {:5.1}  {:?}", p.x, p.y, p.z, h.lv.at(p), h.rv.at(p), h.wall.at(p), rig.ventricle(p));
+                }
+                println!();
+            }
+        }
         ["heart-slices", body, out] => heart_slices(body, out),
         ["slices", dir, out] => slices(dir, out),
         ["implants", scan, body, out] => implants(scan, body, out),
@@ -360,7 +371,7 @@ fn main() {
             let k = knee::parts::Knee::build(scan, body);
             let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
             let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/guide.json")).unwrap()).unwrap();
-            let r = knee::check::run(&k, &scene, &script);
+            let r = knee::check::run(&k, &scene, &script, &k.whole_skin(body));
             finish(r);
         }
         ["leg", body] => {

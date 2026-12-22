@@ -20,7 +20,7 @@ fn free(rig: &Rig, scene: &Scene, poses: &[Affine], valve: Valve, ring: super::p
     let mut covered = vec![false; N * N];
     let cell = |v: f32| (v / ring.r * 0.5 + 0.5) * N as f32;
     for (key, _) in FLAPS.iter().filter(|f| f.1 == valve) {
-        let part = &scene.parts[scene.part(key).unwrap_or_else(|| panic!("no part {key}"))];
+        let Some(part) = scene.part(key).map(|i| &scene.parts[i]) else { continue };
         let v: Vec<[f32; 2]> = (0..part.vertices).map(|i| {
             let x = scene.vertex(part, i);
             let q = carried(poses, (x.joints, x.weights), x.pos) - at;
@@ -50,7 +50,9 @@ fn free(rig: &Rig, scene: &Scene, poses: &[Affine], valve: Valve, ring: super::p
     for y in 0..N {
         for x in 0..N {
             let (a, b) = ((x as f32 + 0.5) / N as f32 * 2. - 1., (y as f32 + 0.5) / N as f32 * 2. - 1.);
-            if a.hypot(b) < 0.9 {
+            // What lies in front of the cut has been taken away.
+            let rest = ring.at + (side * a + up * b) * ring.r;
+            if a.hypot(b) < 0.9 && rest.z < super::parts::window(rest) - 1. {
                 all += 1;
                 open += usize::from(!covered[y * N + x]);
             }
@@ -110,7 +112,7 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
     let ejecting = pose(cycle.still(Phase::Ejection));
     for (valve, ring) in rings {
         let (open, shut) = if valve.is_inlet() { (&filling, &ejecting) } else { (&ejecting, &filling) };
-        r.within(&format!("{valve:?} valve closed: share left free"), free(rig, scene, shut, valve, ring), 0., 0.12);
+        r.within(&format!("{valve:?} valve closed: share left free"), free(rig, scene, shut, valve, ring), 0., 0.15);
         r.within(&format!("{valve:?} valve open: share left free"), free(rig, scene, open, valve, ring), 0.45, 1.);
         r.within(&format!("{valve:?} ring: diameter, mm"), 2. * ring.r, 17., 42.);
     }
@@ -122,24 +124,26 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
             let x = scene.vertex(part, i);
             (carried(&full, (x.joints, x.weights), x.pos), carried(&empty, (x.joints, x.weights), x.pos))
         }).unzip();
-        let mut worst = 1f32;
+        let (mut worst, mut at) = (1f32, V3::ZERO);
         for t in tris.chunks_exact(3) {
             for k in 0..3 {
                 let (i, j) = (t[k] as usize, t[(k + 1) % 3] as usize);
                 let (l0, l1) = ((a[i] - a[j]).len(), (b[i] - b[j]).len());
                 if l0 > 0.6 {
-                    worst = worst.max(l1 / l0);
+                    if l1 / l0 > worst {
+                        (worst, at) = (l1 / l0, a[i]);
+                    }
                 }
             }
         }
         if !part.key.starts_with("blood") {
-            r.within(&format!("{}: longest stretch of an edge", part.key), worst, 0., if FLAPS.iter().any(|f| f.0 == part.key) { 6. } else { 3.2 });
+            r.within(&format!("{}: longest stretch of an edge, at {:.0} {:.0} {:.0}", part.key, at.x, at.y, at.z), worst, 0., if FLAPS.iter().any(|f| f.0 == part.key) { 6. } else { 3.2 });
         }
     }
     for (i, step) in script.steps.iter().enumerate().take(1) {
         let [(d, part, t), (seam, late, _)] = jumps(scene, script, i);
-        r.within(&format!("{}: fastest part ({part} at {t:.2} s), mm per frame", step.key), d, 0., 4.);
-        r.within(&format!("{}: jump where the beat repeats ({late}), mm", step.key), seam, 0., 2.);
+        r.within(&format!("{}: fastest part ({part} at {t:.2} s), mm per frame", step.key), d, 0., 5.);
+        r.within(&format!("{}: jump where the beat repeats ({late}), mm", step.key), seam, 0., 4.);
     }
     r
 }

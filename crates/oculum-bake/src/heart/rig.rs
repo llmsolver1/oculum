@@ -3,6 +3,7 @@
 //! keeps its volume.
 use super::parts::{Heart, Ring, Way};
 use crate::emit::Tie;
+use crate::field::Field;
 use crate::solid::Solid;
 use oculum_physiology::{CardiacCycle, CardiacState, Chamber, HeartSide, Valve};
 use oculum_scene::format::Joint;
@@ -109,9 +110,14 @@ impl Rig {
             // About this axis the free edge moves towards the middle of the ring.
             let axis = ring.out.cross(-side).unit();
             let hinge = if inlet { ring.at + side * ring.r } else { ring.at + side * (ring.r - 0.6) };
-            (key, valve, Flap { ring, hinge, axis, side, closed: if inlet { 42. } else { 0. }, open: if inlet { -14. } else { 0. } })
+            (key, valve, Flap { ring, hinge, axis, side, closed: if inlet { 42. } else { 0. }, open: if inlet { -24. } else { 0. } })
         }).collect();
-        let outer = Solid::all([&h.wall, &h.lv, &h.rv].map(Clone::clone));
+        // Chambers and wall as one body. In the atlas they are separate, with hairline gaps between
+        // them, which are closed here.
+        let all = Solid::all([&h.wall, &h.lv, &h.rv].map(Clone::clone));
+        let outer: Solid = crate::cache::field("heart-outer-1", || {
+            Field::from_fn(all.b.grow(8.), 1.2, |p| all.at(p)).map(|_, d| d - 2.).redistance().map(|_, d| d + 2.)
+        }).into();
         let veins = Solid::all(["superior-vena-cava", "inferior-vena-cava"].map(|n| Solid::from(h.source.field(n, 0.7, 0.7))));
         Rig {
             ways: h.ways(),
@@ -168,9 +174,12 @@ impl Rig {
     pub fn ventricle(&self, p: V3) -> Tie {
         let (l, out) = (self.lv.at(p).max(0.), (-self.outer.at(p)).max(0.));
         // 0 at the lining, 1 at the outer surface.
-        let depth = l / (l + out + 1e-3);
+        // Where there is no wall, at the valves, both are close: the lining counts.
+        let depth = l / (l + out).max(6.);
         // The septum belongs to the left ventricle; only the free wall of the right one is its own.
-        let right = smooth((l - 12.) / 9.);
+        let (c, a, _) = self.axis[0];
+        let q = p - c;
+        let right = smooth((l - 11.) / 11.) * smooth(((q - a * q.dot(a)).dot(self.towards_right) - 4.) / 18.);
         let mut w = vec![];
         for (i, s) in self.levels(0, p).into_iter().enumerate() {
             w.push((joint("lv-in-0") + i as u8, s * (1. - depth) * (1. - right)));
@@ -336,7 +345,8 @@ impl Rig {
         for (name, valve, f) in &self.flaps {
             let o = s.opening(*valve) as f32;
             out.push((name, if valve.is_inlet() {
-                key(V3::ZERO, Some([f.axis.x, f.axis.y, f.axis.z, f.closed + (f.open - f.closed) * o]), None)
+                // Opening, a leaflet folds back against the wall.
+                key(V3::ZERO, Some([f.axis.x, f.axis.y, f.axis.z, f.closed + (f.open - f.closed) * o]), Some([1., 1., 1. - 0.6 * o]))
             } else {
                 // An open cusp lies against the wall.
                 key(f.ring.out * (0.18 * f.ring.r * o), None, Some([1., 1. + 0.1 * o, 1. - 0.86 * o]))

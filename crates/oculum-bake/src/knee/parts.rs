@@ -55,15 +55,14 @@ impl Knee {
     }
     /// A point of the opening at a height: of the joint capsule beside the patella, or of the skin.
     pub fn opening(&self, deep: bool, y: f32) -> V3 {
-        let x = if deep { arthrotomy_x(y) } else { incision_x(y) };
-        let surface = if deep { self.extensor() } else { self.tissue.skin.clone() };
-        // Below the patella the line runs beside the tendon.
-        let front = |s: &Solid, dx: f32| s.hit(v3(x + dx, y, 74.), -V3::Z, 90.);
-        [0., -1., 1., -2., 2., -3.5, 3.5, -5.].iter().find_map(|dx| front(&surface, *dx)).or_else(|| front(&self.tissue.deep, 0.)).unwrap_or_else(|| panic!("nothing to open at {y}"))
+        let (x, surface) = if deep { (arthrotomy_x(y), &self.tissue.deep) } else { (incision_x(y), &self.tissue.skin) };
+        let q = surface.hit(v3(x, y, 78.), -V3::Z, 95.).unwrap_or_else(|| panic!("nothing to open at {y}"));
+        // The capsule lies just under the fascia that is found here.
+        if deep { q - V3::Z * 0.6 } else { q }
     }
     /// Places of the stitches: point on the surface, direction across the wound, outwards.
     pub fn stitches(&self, deep: bool) -> Vec<[V3; 3]> {
-        let (surface, range) = if deep { (self.extensor(), [ARTHROTOMY[0] + 8., ARTHROTOMY[1] - 18.]) } else { (self.tissue.skin.clone(), [INCISION[0] + 6., INCISION[1] - 6.]) };
+        let (surface, range) = if deep { (self.tissue.deep.clone(), [ARTHROTOMY[0] + 16., ARTHROTOMY[1] - 18.]) } else { (self.tissue.skin.clone(), [INCISION[0] + 6., INCISION[1] - 6.]) };
         let line = |y: f32| if deep { arthrotomy_x(y) } else { incision_x(y) };
         (0..STITCHES).map(|i| {
             let y = range[0] + i as f32 * (range[1] - range[0]) / (STITCHES - 1) as f32;
@@ -74,10 +73,10 @@ impl Knee {
         }).collect()
     }
     /// The same outline, fine enough to cut: the scan at the knee, the rest of the leg beyond.
-    fn whole_skin(&self, body: &str) -> Solid {
+    pub fn whole_skin(&self, body: &str) -> Solid {
         let (near, far) = (self.tissue.skin.clone(), self.long_skin(body));
         let area = far.b;
-        let f = cache::field("whole-skin-2", || Field::from_fn(area, 1.3, |p| {
+        let f = cache::field("whole-skin-3", || Field::from_fn(area, 1.3, |p| {
             let w = smooth((p.y.abs() - 70.) / 30.);
             near.at(p) * (1. - w) + if w > 0. { far.at(p) * w } else { 0. }
         }));
@@ -88,8 +87,8 @@ impl Knee {
     pub fn long_skin(&self, body: &str) -> Solid {
         let (up, down) = (self.bones.thigh, self.bones.leg);
         let near = self.tissue.skin.clone();
-        let area = Bounds::new(v3(-150., -455., -140.), v3(135., 345., 175.));
-        let f = cache::field("long-skin-10", || {
+        let area = Bounds::new(v3(-150., -455., -140.), v3(135., 304., 175.));
+        let f = cache::field("long-skin-11", || {
             let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
             let region = Bounds::new(v3(-260., -5., -170.), v3(8., 850., 190.));
             // The atlas skin is a hollow shell.
@@ -156,27 +155,28 @@ impl Knee {
             ("chamfer-back", beyond(p.posterior_chamfer, 70.)),
         ];
         let mut rest = b.femur.clone();
+        let after = b.femur.clone().minus(&regions[0].1);
         let mut cart = t.cartilage["femur"].solid.clone();
         for (name, region) in &regions {
             let key = format!("femur-{name}");
             let joint: &'static str = name;
-            out.push(Recipe::new(&key, "cortical-bone", rest.clone().and(region), move |_| rigid(joint)).sawn(&b.femur).fine(0.7, 0.04).from(SPL));
-            out.push(Recipe::new(&format!("cartilage-{name}"), "cartilage", cart.clone().and(region).within(b.femur.b), move |_| rigid(joint)).fine(0.6, 0.04).from(SPL).worn(self.fray(true)));
+            out.push(Recipe::new(&key, "cortical-bone", rest.clone().and(region), move |_| rigid(joint)).sawn(&b.femur).like(&b.femur).like(&after).fine(0.7, 0.04).from(SPL));
+            out.push(Recipe::new(&format!("cartilage-{name}"), "cartilage", cart.clone().and(region).within(b.femur.b), move |_| rigid(joint)).like(&t.cartilage["femur"].solid).fine(0.6, 0.04).from(SPL).worn(self.fray(true)));
             rest = rest.minus(region);
             cart = cart.minus(region);
         }
-        out.push(Recipe::new("femur-box-piece", "cortical-bone", rest.clone().and(&im.box_cut), |_| rigid("box-piece")).sawn(&b.femur).fine(0.7, 0.04).from(SPL));
-        out.push(Recipe::new("femur-cut", "cortical-bone", rest.minus(&im.box_cut), |_| rigid("femur")).sawn(&b.femur).fine(0.7, 0.04).from(SPL_BODY));
+        out.push(Recipe::new("femur-box-piece", "cortical-bone", rest.clone().and(&im.box_cut), |_| rigid("box-piece")).sawn(&b.femur).like(&b.femur).like(&after).fine(0.7, 0.04).from(SPL));
+        out.push(Recipe::new("femur-cut", "cortical-bone", rest.minus(&im.box_cut), |_| rigid("femur")).sawn(&b.femur).like(&b.femur).like(&after).fine(0.7, 0.04).from(SPL_BODY));
         out.push(Recipe::new("cartilage-femur", "cartilage", t.cartilage["femur"].solid.clone(), |_| rigid("femur")).fine(0.6, 0.04).from(SPL).worn(self.fray(true)));
 
         // ---- tibia and fibula
         out.push(Recipe::new("tibia", "cortical-bone", b.tibia.clone(), |_| rigid("tibia")).from(SPL_BODY));
         out.push(Recipe::new("fibula", "cortical-bone", b.fibula.clone(), |_| rigid("tibia")).from(SPL_BODY));
         let slab = Solid::new(b.tibia.b, { let q = p.tibial; move |x| -q.at(x) });
-        out.push(Recipe::new("tibia-slab", "cortical-bone", b.tibia.clone().and(&slab), |_| rigid("tibial-slab")).sawn(&b.tibia).fine(0.7, 0.04).from(SPL));
+        out.push(Recipe::new("tibia-slab", "cortical-bone", b.tibia.clone().and(&slab), |_| rigid("tibial-slab")).sawn(&b.tibia).like(&b.tibia).fine(0.7, 0.04).from(SPL));
         let low = b.tibia.clone().cut(p.tibial);
-        out.push(Recipe::new("tibia-plug", "cortical-bone", low.clone().and(&im.keel_hole), |_| rigid("tibia")).sawn(&b.tibia).fine(0.7, 0.04).from(SPL));
-        out.push(Recipe::new("tibia-cut", "cortical-bone", low.minus(&im.keel_hole), |_| rigid("tibia")).sawn(&b.tibia).fine(0.7, 0.04).from(SPL_BODY));
+        out.push(Recipe::new("tibia-plug", "cortical-bone", low.clone().and(&im.keel_hole), |_| rigid("tibia")).sawn(&b.tibia).like(&low).fine(0.7, 0.04).from(SPL));
+        out.push(Recipe::new("tibia-cut", "cortical-bone", low.clone().minus(&im.keel_hole), |_| rigid("tibia")).sawn(&b.tibia).like(&b.tibia).like(&low).fine(0.7, 0.04).from(SPL_BODY));
         for k in ["tibia-medial", "tibia-lateral"] {
             out.push(Recipe::new(&format!("cartilage-{k}"), "cartilage", t.cartilage[k].solid.clone(), |_| rigid("tibial-slab")).fine(0.6, 0.04).from(SPL).worn(self.fray(false)));
         }
@@ -218,9 +218,9 @@ impl Knee {
         let (qt, pt) = (t.bands["quadriceps-tendon"].clone(), t.bands["patellar-tendon"].clone());
         let grain = move |q: V3| if q.y > 30. { qt.at(q).2 } else { pt.at(q).2 };
         let r = rig.clone();
-        out.push(Recipe::new("extensor", "tendon", split(ex, false, 0.05), move |q| r.extensor(q)).fine(0.6, 0.04).bends(5.).along(grain.clone()).from(SPL));
+        out.push(Recipe::new("extensor", "tendon", split(ex, false, 0.05), move |q| r.extensor(q)).like(ex).fine(0.6, 0.04).bends(5.).along(grain.clone()).from(SPL));
         let r = rig.clone();
-        out.push(Recipe::new("extensor-cuff", "tendon", split(ex, true, 0.05), move |q| r.capsule_medial(q)).fine(0.6, 0.04).bends(5.).along(grain).from(SPL));
+        out.push(Recipe::new("extensor-cuff", "tendon", split(ex, true, 0.05), move |q| r.capsule_medial(q)).like(ex).fine(0.6, 0.04).bends(5.).along(grain).from(SPL));
         {
             let band = t.bands["iliotibial-tract"].clone();
             let (a, r) = (band.clone(), rig.clone());
@@ -265,9 +265,25 @@ impl Knee {
             })
         };
         let r = rig.clone();
-        out.push(Recipe::new("capsule-lateral", "capsule", split(&fascia, false, 0.05), move |q| r.capsule_lateral(q)).fine(1.05, 0.16).bends(9.).from(SPL));
+        out.push(Recipe::new("capsule-lateral", "capsule", split(&fascia, false, 0.05), move |q| r.capsule_lateral(q)).like(&fascia).fine(1.05, 0.16).bends(9.).from(SPL));
         let r = rig.clone();
-        out.push(Recipe::new("capsule-medial", "capsule", split(&fascia, true, 0.05), move |q| r.capsule_medial(q)).fine(1.05, 0.16).bends(9.).from(SPL));
+        out.push(Recipe::new("capsule-medial", "capsule", split(&fascia, true, 0.05), move |q| r.capsule_medial(q)).like(&fascia).fine(1.05, 0.16).bends(9.).from(SPL));
+        // The retinacula beside the patella: the part of that layer that stays in view when the rest has
+        // been faded out. Their borders lie under the vasti, the collateral ligaments and at the shin.
+        let band = {
+            let (d, e) = (t.deep.clone(), ex.clone());
+            Solid::new(t.deep.b, move |q| {
+                let s = d.at(q) + 0.5;
+                let near = ((q.y - 1.).abs() - 47.).max(-6. - q.z);
+                smax(smax(smax(s, -s - 1.3, 0.1), 1. - e.at(q), 0.5), near, 1.)
+            })
+        };
+        for (k, medial) in [("retinaculum-medial", true), ("retinaculum-lateral", false)] {
+            let r = rig.clone();
+            let slant = if medial { v3(-0.75, 0.6, 0.2) } else { v3(0.75, 0.6, 0.2) };
+            out.push(Recipe::new(k, "ligament", split(&band, medial, 0.05), move |q| if medial { r.capsule_medial(q) } else { r.capsule_lateral(q) }).like(&band)
+                .fine(0.7, 0.06).bends(5.).along(move |_| slant).from(SPL));
+        }
         let part = |s: Solid, medial: bool| Solid::new(s.b, move |q| {
             let d = q.x - incision_x(q.y);
             let g = if q.y > INCISION[0] && q.y < INCISION[1] && q.z > 0. { 0.04 } else { 0. };
@@ -275,12 +291,13 @@ impl Knee {
         });
         const SKIN: f32 = 2.2;
         let whole = self.whole_skin(body);
-        let fat = { let (s, d) = (t.skin.clone(), t.deep.clone()); Solid::new(s.b, move |q| smax(s.at(q) + SKIN, 0.15 - d.at(q), 0.2)) };
+        let fat = { let (b, s, d) = (t.skin.b, whole.clone(), t.deep.clone()); Solid::new(b, move |q| smax(s.at(q) + SKIN + 2.5 * smooth((q.y.abs() - 104.) / 20.), 0.15 - d.at(q), 0.2)) };
         let hide = { let s = whole.clone(); Solid::new(s.b, move |q| { let d = s.at(q); smax(d, -d - SKIN, 0.1) }) };
         for (n, m, s, h) in [("fat", "fat", &fat, 1.), ("skin", "skin", &hide, 1.2)] {
             for (side, medial) in [("medial", true), ("lateral", false)] {
                 let r = rig.clone();
-                out.push(Recipe::new(&format!("{n}-{side}"), m, part(s.clone(), medial), move |q| r.cover(q, medial))// Fat hides its own small bumps; skin does not.
+                out.push(Recipe::new(&format!("{n}-{side}"), m, part(s.clone(), medial), move |q| r.cover(q, medial)).like(s)
+                    // Fat hides its own small bumps; skin does not.
                     .fine(h, if n == "fat" { 0.11 } else { 0.06 }).bends(7.).from(SPL));
             }
         }
@@ -411,7 +428,7 @@ impl Knee {
         // Deep tissue stays under the skin.
         const UNDER: [&str; 9] = ["extensor", "extensor-cuff", "mcl", "lcl", "iliotibial-tract", "biceps-tendon", "adductor-tendon", "fat-pad-lateral", "fat-pad-medial"];
         for r in &mut out {
-            if r.material == "muscle" && r.key != "wound-line" || matches!(r.material, "artery" | "vein" | "nerve") || UNDER.contains(&r.key.as_str()) {
+            if r.material == "muscle" && r.key != "wound-line" || matches!(r.material, "artery" | "vein" | "nerve") || UNDER.contains(&r.key.as_str()) || r.key.starts_with("capsule") || r.key.starts_with("retinaculum") {
                 let (f, s) = (r.solid.f.clone(), whole.clone());
                 r.solid = Solid::new(r.solid.b, move |q| smax(f(q), s.at(q) + 2.7, 0.6));
             }

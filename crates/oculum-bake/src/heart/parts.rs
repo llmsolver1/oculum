@@ -57,8 +57,10 @@ fn mean(v: &[V3]) -> V3 {
 pub fn window(p: V3) -> f32 {
     let left = smooth((p.x + 2.) / 24.);
     let z = 15. - 19. * left - 10. * smooth((p.y - 6.) / 14.) * smooth((p.x - 8.) / 14.);
+    // The pulmonary valve lies furthest forward and is cut through its middle.
+    let z = z + 11. * (-((p.x - 1.).powi(2) + (p.y - 47.).powi(2)) / 420.).exp();
     // The great vessels stay whole above their roots.
-    z + 60. * smooth((p.y - 58.) / 10.)
+    z + 60. * smooth((p.y - 62.) / 10.)
 }
 
 /// A way of the blood through one side of the heart.
@@ -419,6 +421,10 @@ impl Heart {
         for (key, valve, f) in rig.flaps.iter().filter(|f| !f.1.is_inlet()) {
             let (r, k) = (rig.clone(), *key);
             let f = opened(cusp(f.ring, f.side));
+            // A cusp in front of the cut goes with the front wall.
+            if f.dual(0.6).f.is_empty() {
+                continue;
+            }
             let _ = valve;
             out.push(Recipe::new(k, "valve-leaflet", f, move |p| r.flap(k, p)).fine(0.26, 0.02).bends(1.8));
         }

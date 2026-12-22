@@ -103,14 +103,13 @@ pub fn jumps(scene: &Scene, script: &Script, index: usize) -> [(f32, String, f32
     [worst, seam]
 }
 
-pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
+pub fn run(k: &Knee, scene: &Scene, script: &Script, skin: &Solid) -> Report {
     let mut r = Report { lines: vec![], failed: 0 };
     let (p, im, rig, bones) = (&k.plan, &k.implants, &k.rig, &k.bones);
 
     // ---- anatomy
     let outside = ["implant", "trial", "cement", "guide", "pins", "saw", "knife", "retractor", "tensioner", "probe", "impactor", "tracker", "skin", "long", "tourniquet", "bowl", "mallet", "needle", "stitch", "deep-stitch", "axis", "centres", "plane", "wound", "scar", "ink"];
-    let skin = &k.tissue.skin;
-    for part in scene.parts.iter().filter(|q| !outside.iter().any(|o| q.key.starts_with(o))) {
+    for part in scene.parts.iter().filter(|q| !outside.iter().any(|o| q.key.starts_with(o)) && !q.key.starts_with("far")) {
         let worst = (0..part.vertices).map(|i| scene.vertex(part, i).pos).filter(|v| v.y.abs() < 110.).map(|v| skin.at(v)).fold(f32::MIN, f32::max);
         if worst > -1.2 {
             r.within(&format!("{} lies under the skin", part.key), worst, -999., -1.2);

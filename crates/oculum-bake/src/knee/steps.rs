@@ -6,13 +6,13 @@ use super::rig::{ARTHROTOMY, INCISION, Tie, incision_x, joint, joints};
 use crate::solid::Plane;
 use oculum_scene::format::Joint;
 use oculum_scene::math::{Quat, Rigid, V3, v3};
-use oculum_scene::script::{Camera, Cut, Fade, Ghost, Key, Label, Script, Step, Track};
+use oculum_scene::script::{Camera, Cut, Fade, Ghost, Key, Label, Script, Shot, Step, Track};
 use std::collections::BTreeMap;
 
-const MUSCLES: [&str; 20] = [
+const MUSCLES: [&str; 21] = [
     "vastus-*", "rectus-femoris", "biceps-femoris", "semi*", "gracilis", "sartorius", "adductor-magnus", "gastrocnemius-*", "popliteus", "soleus",
     "tibialis-anterior", "extensor-digitorum", "extensor-hallucis", "flexor-digitorum", "peroneus-longus", "calcaneal-tendon",
-    "iliotibial-tract", "biceps-tendon", "adductor-tendon", "far-*",
+    "iliotibial-tract", "biceps-tendon", "adductor-tendon", "far-tibia", "far-fibula",
 ];
 const VESSELS: [&str; 7] = ["popliteal-artery", "popliteal-vein", "tibial-nerve", "peroneal-nerve", "small-saphenous-vein", "sural-nerve", "saphenous-vein"];
 
@@ -85,6 +85,9 @@ impl<'a> Author<'a> {
         let f = self.k.plan.femur;
         let d = (f.y * -1. + f.x * side + f.z * high).unit();
         Self::cam(at + d * distance, at, f.z, 26.)
+    }
+    fn shot(t: f32, c: Camera) -> Shot {
+        Shot { t, eye: c.eye, target: c.target, fov: c.fov, up: c.up }
     }
     fn fade(parts: &[&str], keys: &[[f32; 2]]) -> Fade {
         Fade { parts: list(parts), keys: keys.to_vec() }
@@ -163,7 +166,7 @@ impl<'a> Author<'a> {
         let with = |sets: &[&[&str]]| -> Vec<String> { sets.iter().flat_map(|s| list(s)).collect() };
         // What covers the leg, and what stays when it has been faded out.
         let cover = ["skin-*", "fat-medial", "fat-lateral", "capsule-*"];
-        let field = ["extensor", "extensor-cuff", "lcl", "mcl", "fibula"];
+        let field = ["extensor", "extensor-cuff", "retinaculum-*", "lcl", "mcl", "fibula"];
         const FLAP: f32 = 58.;
         const SLEEVE: f32 = 40.;
         const VARUS: f32 = 4.;
@@ -285,6 +288,13 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 5.4,
                 motion: Self::tracks(m),
+                // From the whole leg to the joint.
+                shots: vec![
+                    Self::shot(0., self.surgeon(0.1, 0.95, 840., v3(0., -8., 0.))),
+                    Self::shot(3.8, self.surgeon(0.16, 0.9, 700., v3(0., 0., 8.))),
+                    Self::shot(8., self.surgeon(0.22, 0.88, 640., v3(2., 4., 6.))),
+                    Self::shot(14., self.surgeon(0.24, 0.85, 520., v3(2., -4., 0.))),
+                ],
                 fades: vec![
                     Self::fade(&["skin-*"], &[[0., 1.], [5.8, 1.], [7.4, 0.]]),
                     Self::fade(&["fat-medial", "fat-lateral"], &[[0., 1.], [6.1, 1.], [7.7, 0.]]),
@@ -612,13 +622,13 @@ impl<'a> Author<'a> {
             // The gun runs over a cut surface and leaves a layer behind.
             let mut spread = |from: f32, to: f32, spots: &[V3]| {
                 let gun = |at: V3| Frame::new(at + toward * 3., (toward * 0.7 - V3::X * 0.55 + f.z * 0.25).unit(), f.z).rigid();
-                let out = toward * 160. - V3::X * 210.;
-                self.at(&mut m, "hand", from - 0.7, Rigid { p: gun(spots[0]).p + out, ..gun(spots[0]) });
+                let out = toward * 130. - V3::X * 190.;
+                self.at(&mut m, "hand", from - 0.8, Rigid { p: gun(spots[0]).p + out, ..gun(spots[0]) });
                 for (i, q) in spots.iter().enumerate() {
                     self.at(&mut m, "hand", from + (to - from) * i as f32 / (spots.len() - 1) as f32, gun(*q));
                 }
                 let last = gun(spots[spots.len() - 1]);
-                self.at(&mut m, "hand", to + 0.8, Rigid { p: last.p + out, ..last });
+                self.at(&mut m, "hand", to + 1., Rigid { p: last.p + out, ..last });
             };
             spread(0.8, 2.4, &[v3(-26., 1., 8.), v3(-20., 1., -8.), v3(0., 1., 6.), v3(20., 1., -8.), v3(26., 1., 8.)].map(|q| leg.apply(t.world(q))));
             let mid = (p.anterior + p.posterior) * 0.5;
@@ -704,10 +714,10 @@ impl<'a> Author<'a> {
             aside(&mut m, 0.);
             aside(&mut m, 1.);
             self.sew(&mut m, &moved(true), shanks, deep, each);
-            aside(&mut m, deep + each * STITCHES as f32 + 0.9);
-            aside(&mut m, skin - 0.9);
+            aside(&mut m, deep + each * STITCHES as f32 + 1.2);
+            aside(&mut m, skin - 1.3);
             self.sew(&mut m, &moved(false), shanks, skin, each);
-            aside(&mut m, skin + each * STITCHES as f32 + 0.9);
+            aside(&mut m, skin + each * STITCHES as f32 + 1.3);
             let mut fades = vec![
                 Self::fade(&["capsule-*"], &[[0., 0.], [6.6, 0.], [8., 1.]]),
                 Self::fade(&["fat-medial", "fat-lateral"], &[[0., 0.], [6.9, 0.], [8.3, 1.]]),
@@ -722,7 +732,17 @@ impl<'a> Author<'a> {
                     fades.push(Self::fade(&[&name], &[[time, 0.], [time + 0.14, 1.]]));
                 }
             }
+            // Closer for the stitches, back for the whole leg at the end.
+            let shots = vec![
+                Self::shot(0., camera),
+                Self::shot(3., Self::cam(v3(80., -20., 390.), v3(0., 16., 16.), up, 26.)),
+                Self::shot(6.8, Self::cam(v3(80., -20., 400.), v3(0., 14., 16.), up, 26.)),
+                Self::shot(9.6, camera),
+                Self::shot(15., Self::cam(v3(90., -20., 500.), v3(-2., 12., 14.), up, 26.)),
+                Self::shot(17., Self::cam(v3(150., -30., 820.), v3(-4., 0., 0.), up, 26.)),
+            ];
             steps.push(Step {
+                shots,
                 key: "closure".into(),
                 show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "wound-line", "stitch-*", "deep-stitch-*", "needle*"], &field, &cover, &MUSCLES]),
                 camera,
