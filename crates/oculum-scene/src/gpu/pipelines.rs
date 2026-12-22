@@ -108,12 +108,12 @@ impl Layouts {
         let buffer = |ty, dynamic| BindingType::Buffer { ty, has_dynamic_offset: dynamic, min_binding_size: None };
         let uniform = buffer(BufferBindingType::Uniform, false);
         let storage = buffer(BufferBindingType::Storage { read_only: true }, false);
-        let (both, vs, fs) = (ShaderStages::VERTEX_FRAGMENT, ShaderStages::VERTEX, ShaderStages::FRAGMENT);
+        let (both, fs) = (ShaderStages::VERTEX_FRAGMENT, ShaderStages::FRAGMENT);
         let scene = group(
             "scene",
             &[
                 entry(0, both, uniform),
-                entry(1, vs, uniform),
+                entry(1, both, uniform),
                 entry(2, both, storage),
                 entry(3, fs, storage),
                 entry(4, both, uniform),

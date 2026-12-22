@@ -157,6 +157,6 @@ impl SceneGpu {
     }
     /// The joint that carries most of a part, for [`super::ids::Anchor`].
     pub fn main_joint(&self, part: usize) -> usize {
-        self.parts[part].reach.main as usize
+        self.parts[part].reach.top[0] as usize
     }
 }
