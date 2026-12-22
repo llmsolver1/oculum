@@ -6,9 +6,9 @@ fn weave(at: vec2f, px: f32) -> vec4f {
   let over = fract((cell.x + cell.y) * .5) < .25;
   let along = select(u.yx, u.xy, over);
   let arch = cos(along.x * PI);
-  let bulge = sqrt(max(1. - along.y * along.y * 3.4, 0.));
+  let bulge = sqrt(max(1. - along.y * along.y * 2.6, .1));
   let d = vec2f(-sin(along.x * PI) * .9, -along.y * 2.2 / max(bulge, .35));
-  return vec4f(arch * bulge, select(d.yx, d.xy, over), saturate(arch * .65 + .35) * bulge) * vec4f(1., 1., 1., 1.);
+  return vec4f(arch * bulge, select(d.yx, d.xy, over), saturate(arch * .45 + .55) * saturate(bulge * 1.15));
 }
 fn detail(r: Rest, m: Material) -> Look {
   var look = from_material(m);
@@ -24,9 +24,9 @@ fn detail(r: Rest, m: Material) -> Look {
   let bent = r.p + (crumple.yzw * .25 + slub.yzw * .02) * f;
   let thread = weave(vec2f(dot(bent, u), dot(bent, w)) / f, r.px / f);
   let s = seen(f * .9, r.px);
-  look.albedo = mix(m.accent, m.albedo, mix(.72, thread.w, s)) * (1. + .10 * broad.x + .10 * slub.x * s);
+  look.albedo = mix(m.accent, m.albedo, mix(.80, thread.w, s)) * (1. + .10 * broad.x + .10 * slub.x * s);
   look.slope = (u * thread.y + w * thread.z) * -.42 * s + crumple.yzw * .05;
-  look.cavity = mix(.9, .45 + .55 * thread.w, s);
+  look.cavity = mix(.95, .62 + .38 * thread.w, s);
   look.sheen = m.albedo * .5 + vec3f(.02);
   stain(&look, smoothstep(.35, .7, r.wear + crumple.x * .2));
   return look;

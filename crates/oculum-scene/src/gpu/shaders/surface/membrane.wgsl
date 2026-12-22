@@ -10,8 +10,11 @@ fn detail(r: Rest, m: Material) -> Look {
   let s1 = seen(f, r.px);
   look.albedo = m.albedo * (1. + .14 * broad.x + .09 * fold.x + .07 * fibre.x * seen(.5, r.px));
   look.albedo = mix(look.albedo, look.albedo * vec3f(.95, .72, .66), saturate(broad.x + .25) * .6);
-  let vessels = line(web, .045, r.px / (f * 1.9)) * smoothstep(-.35, .3, broad.x)
-    + line(twig, .05, r.px / (f * .7)) * .55 * smoothstep(-.1, .5, fold.x);
+  // Widths taper to nothing, so the web breaks into branches instead of closed rings.
+  let thick = saturate(broad.x * 1.6 + fold.x * .7 + .25);
+  let thin = saturate(fold.x * 1.8 - broad.x * .5 + .1);
+  let vessels = line(web, .060 * thick, r.px / (f * 1.9)) * smoothstep(0., .3, thick)
+    + line(twig, .075 * thin, r.px / (f * .7)) * .6 * smoothstep(0., .35, thin);
   look.albedo = mix(look.albedo, m.accent, saturate(vessels) * .62 * s1);
   let rise = m.relief / f;
   look.slope = fold.yzw * rise * 1.1 + twig.yzw * rise * .30 * s1 + fibre.yzw * .03 * seen(.5, r.px);

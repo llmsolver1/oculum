@@ -49,6 +49,7 @@ struct Rest {
   b: vec3f,            // across the fibres
   view: vec3f,         // towards the eye
   px: f32,             // size of a pixel on the surface in mm
+  stagger: f32,        // keeps fibres from ending in line; must vary slowly or it bends them
   open: f32,
   thick: f32,          // mm
   curve: f32,
@@ -73,36 +74,40 @@ const PI = 3.14159265;
 fn square(v: f32) -> f32 { return v * v; }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); }
 fn level(px: f32) -> f32 { return log2(max(px * 8., 1e-4)); }
+// The volumes repeat every 8 features. Turned by this odd angle, no flat cut through them ever
+// shows the period or the grid.
+const SPIN = mat3x3f(.651855, .578202, -.490680, -.370768, .807431, .458897, .661526, -.117206, .740707);
 // Smooth noise in x (-1 to 1) and its slope. `p` in features, `px` in features per pixel.
 fn flow(p: vec3f, px: f32) -> vec4f {
-  let s = textureSampleLevel(flow_map, wrap, p / 8., level(px)) * 2. - 1.;
-  return vec4f(s.x, s.yzw * 3.);
+  let s = textureSampleLevel(flow_map, wrap, SPIN * p / 8., level(px)) * 2. - 1.;
+  return vec4f(s.x, (s.yzw * 3.) * SPIN);
 }
 // Distance to the nearest cell wall and its slope.
 fn cells(p: vec3f, px: f32) -> vec4f {
-  let s = textureSampleLevel(cell_map, wrap, p / 8., level(px));
-  return vec4f(s.x, (s.yzw * 2. - 1.) * 3.);
+  let s = textureSampleLevel(cell_map, wrap, SPIN * p / 8., level(px));
+  return vec4f(s.x, ((s.yzw * 2. - 1.) * 3.) * SPIN);
 }
 // Distance to the cell centre, two random numbers, distance to round voids.
 fn blobs(p: vec3f, px: f32) -> vec4f {
-  let s = textureSampleLevel(blob_map, wrap, p / 8., level(px));
+  let s = textureSampleLevel(blob_map, wrap, SPIN * p / 8., level(px));
   return vec4f(s.xyz, s.w * 2. - 1.);
 }
 // Noise drawn out along `t` into fibres `long` features long. Plain stretched coordinates shear
 // wherever `t` turns, because they depend on the distance to the origin. Here each point slides
 // back along its own fibre by a sawtooth, so the position across the fibre stays exact; two
-// teeth cross-fade to hide the jumps.
+// teeth cross-fade to hide the jumps. Teeth are short, because on a curved fibre the pattern
+// drifts sideways with the distance it slides.
 fn fibres(r: Rest, t: vec3f, feature: f32, long: f32, seed: f32) -> vec4f {
   let q = r.p / feature + seed;
   let px = r.px / feature;
-  let tooth = long * 1.6;
-  let along = dot(r.p - r.home, t) / (feature * tooth);
+  let tooth = min(long * 1.6, 14.);
+  let along = dot(r.p - r.home, t) / (feature * tooth) + r.stagger + seed;
   let keep = 1. - 1. / long;
   let f1 = fract(along);
   let f2 = fract(along + .5);
   let w1 = 1. - abs(f1 * 2. - 1.);
   let w2 = 1. - w1;
-  let s = (flow(q - t * (f1 * tooth * keep), px) * w1 + flow(q - t * (f2 * tooth * keep) + 3.7, px) * w2)
+  let s = (flow(q - t * ((f1 - .5) * tooth * keep), px) * w1 + flow(q - t * ((f2 - .5) * tooth * keep) + 3.7, px) * w2)
     / sqrt(w1 * w1 + w2 * w2);
   return vec4f(s.x, s.yzw - t * (dot(s.yzw, t) * keep));
 }
@@ -111,9 +116,11 @@ fn seen(feature: f32, px: f32) -> f32 { return 1. - smoothstep(.22, .75, px / fe
 // A thin line where `v` crosses zero, `width` in features, never thinner than a pixel.
 fn line(v: vec4f, width: f32, px: f32) -> f32 {
   let d = abs(v.x) / max(length(v.yzw), .45);
-  let w = max(width, px * .8);
-  return (1. - smoothstep(w * .4, w, d)) * min(width / w * 1.3, 1.);
+  let w = max(width, px * .8) + 1e-4;
+  return (1. - smoothstep(w * .4, w, d)) * min(width / w * 1.3, 1.) * smoothstep(.35, .95, length(v.yzw));
 }
+// The floor of the valleys in `fibres`: long gaps that taper at both ends.
+fn gaps(v: vec4f, from_: f32, to: f32) -> f32 { return smoothstep(from_, to, -v.x); }
 fn from_material(m: Material) -> Look {
   return Look(m.albedo, m.roughness, m.metal, m.wet, vec3f(0.), .45, m.scatter, 1., 0., 0., vec3f(0.));
 }
@@ -238,6 +245,12 @@ fn reach_of(ao: f32, ndv: f32, rough: f32) -> f32 {
   return saturate(pow(ndv + ao, exp2(-16. * rough - 1.)) - 1. + ao);
 }
 
+// Relief can tip a normal past the horizon, where the light equations blow up.
+fn towards(n: vec3f, v: vec3f) -> vec3f {
+  let d = dot(n, v);
+  return select(n, normalize(n + v * (.06 - d)), d < .06);
+}
+
 struct Lit { color: vec3f, soft: vec3f, spread: f32, share: f32 };
 fn light(in: Varying, front: bool) -> Lit {
   let part = parts[in.part];
@@ -258,7 +271,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let px = max(sqrt(la * lb), max(la, lb) * .4);
   let local = vec3f(dot(v, t0), dot(v, b0), dot(v, n0));
   let rest = Rest(in.rest.xyz, part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
-    saturate(in.rest.w), in.world.w * 20., in.normal.w, in.tangent.w);
+    flow(in.rest.xyz / 120., px / 120.).x * 1.2, saturate(in.rest.w), in.world.w * 20., in.normal.w, in.tangent.w);
   var look = detail(rest, m);
   if (!front) {
     // Seen through an open cut: the raw inside of the part.
@@ -266,12 +279,11 @@ fn light(in: Varying, front: bool) -> Lit {
     look.albedo = vec3f(.22, .03, .02);
     look.metal = 0.;
   }
-  if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., 0.); }
 
   let slope = vec2f(dot(look.slope, rt), dot(look.slope, rb));
-  let n = normalize(n0 - t0 * slope.x - b0 * slope.y);
+  let n = towards(normalize(n0 - t0 * slope.x - b0 * slope.y), v);
   let film_slope = slope * look.film;
-  let nc = normalize(n0 - t0 * film_slope.x - b0 * film_slope.y);
+  let nc = towards(normalize(n0 - t0 * film_slope.x - b0 * film_slope.y), v);
   // Fast changes of direction inside a pixel make the highlight wider instead of noisy.
   let ddx = dpdx(n);
   let ddy = dpdy(n);
@@ -280,6 +292,8 @@ fn light(in: Varying, front: bool) -> Lit {
   let cdx = dpdx(nc);
   let cdy = dpdy(nc);
   let film_rough = sqrt(sqrt(square(square(mix(.30, .10, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
+  // Only here: browsers reject derivatives after a branch that depends on the pixel.
+  if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., 0.); }
 
   let ndv = clamp(dot(n, v), .02, 1.);
   let l = frame.key.xyz;
@@ -340,7 +354,7 @@ fn light(in: Varying, front: bool) -> Lit {
     let film_share = studio_share(film_rough, cv);
     var sky = reflection(reflect(-v, nc), film_rough);
     // The lamps are far brighter than the room; the film is where that shows.
-    sky *= 1. + 1.5 * smoothstep(.6, 3., luma(sky));
+    sky *= 1. + .9 * smoothstep(.2, 3., luma(sky));
     sky = mix(around, sky, film_open);
     let film = sky * (.04 * film_share.x + film_share.y) * look.wet
       + lamp(nc, v, l, film_rough, vec3f(.04)) * look.wet * frame.key_color.rgb * sun.open;

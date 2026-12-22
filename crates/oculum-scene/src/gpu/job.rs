@@ -1,6 +1,7 @@
 //! One picture as a list of bounded pieces of work.
 use super::ids::IdMap;
 use super::pipelines::{Key, Post, Studio};
+use super::readback::{Readback, TimeRead};
 use super::pose::{Bounds, dual_quats, fit_light, view_projection};
 use super::targets::{BLOOM, Shape, Targets};
 use super::upload::{FRAME_BYTES, MAX_CUTS, PART_BYTES, SceneGpu};
@@ -11,8 +12,6 @@ use crate::script::Frame;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
 use wgpu::*;
 
 const OVERLAY: u32 = Surface::Overlay as u32;
@@ -78,10 +77,13 @@ pub struct Job {
     vertices: Buffer,
     indices: Buffer,
     ids: Option<IdRead>,
+    /// Names of the passes recorded so far, for the clock.
+    names: Vec<&'static str>,
+    times: Option<TimeRead>,
 }
 
-/// Pipelines for a scene with these surface kinds.
-pub fn keys(kinds: &[u32], q: &Quality, gather: bool) -> Vec<Key> {
+/// Pipelines every picture needs.
+fn common_keys(q: &Quality, gather: bool) -> Vec<Key> {
     let mut out = vec![
         Key::Shadow { holes: false },
         Key::Shadow { holes: true },
@@ -107,16 +109,18 @@ pub fn keys(kinds: &[u32], q: &Quality, gather: bool) -> Vec<Key> {
         posts.extend([Post::Gather, Post::PresentGathered]);
     }
     out.extend(posts.into_iter().map(|p| Key::Post(p, q.counts)));
+    out
+}
+/// Every pipeline a scene with these surface kinds can need, the usual ones first.
+pub fn keys(kinds: &[u32], q: &Quality) -> Vec<Key> {
     let mut kinds = kinds.to_vec();
     kinds.sort_unstable();
     kinds.dedup();
-    for kind in kinds {
-        for cut in [false, true] {
-            for ghost in [false, true] {
-                out.push(surface(kind, cut, ghost, q));
-            }
-        }
+    let mut out = common_keys(q, false);
+    for (cut, ghost) in [(false, false), (false, true), (true, false), (true, true)] {
+        out.extend(kinds.iter().map(|&kind| surface(kind, cut, ghost, q)));
     }
+    out.extend(common_keys(q, true));
     out
 }
 fn surface(kind: u32, cut: bool, ghost: bool, q: &Quality) -> Key {
@@ -185,12 +189,6 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
     let key = (scene.id, frame.clone(), View { sample: 0, ids: false, time: 0., slice: None, ..view.clone() });
     let same = core.still.borrow().as_ref() == Some(&key);
     let sample = if same { view.sample } else { 0 };
-    let kinds: Vec<u32> = scene.parts.iter().map(|p| p.kind).collect();
-    if !core.pipes.want(dev, &keys(&kinds, &q, view.sample > 0)) {
-        return None;
-    }
-    *core.still.borrow_mut() = Some(key);
-
     let shape = Shape::new(view, &q);
     let targets = {
         let mut slot = core.targets.borrow_mut();
@@ -256,11 +254,19 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
     if everything.is_empty() {
         everything = Bounds { min: camera.target - v3(1., 1., 1.), max: camera.target + v3(1., 1., 1.) };
     }
+    let mut wanted = common_keys(&q, view.sample > 0);
+    wanted.extend(solid.iter().map(|d: &Draw| surface(d.kind, d.cut, false, &q)));
+    wanted.extend(ghosts.iter().map(|d: &Draw| surface(d.kind, d.cut, true, &q)));
+    if !core.pipes.want(dev, &wanted) {
+        return None;
+    }
+    *core.still.borrow_mut() = Some(key);
+
     // The key light hangs over the viewer's left shoulder and turns with the camera.
-    let key = (right * -0.55 + up * 0.72 + back * 0.62).unit();
+    let lamp = (right * -0.66 + up * 0.74 + back * 0.50).unit();
     let half_height = tan[1] * distance;
     let focus = half_height * (1. + aspect * aspect).sqrt() * 1.15;
-    let light = fit_light(key, everything, (camera.target, focus), q.shadow as f32);
+    let light = fit_light(lamp, everything, (camera.target, focus), q.shadow as f32);
     for d in solid.iter_mut().chain(&mut ghosts) {
         let b = seen_bounds.iter().find(|(p, _)| *p == d.part).unwrap().1;
         let (c, r) = (b.centre(), b.radius());
@@ -281,7 +287,7 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
         four(up, tan[1]),
         four(back, near),
         [size[0], size[1], shape.output[0] as f32, shape.output[1] as f32],
-        four(key, 0.11),
+        four(lamp, 0.11),
         [1.30, 1.215, 1.09, view.exposure.exp2()],
         four(right, 0.),
         four(up, 0.),
@@ -340,6 +346,8 @@ pub fn begin(core: &Rc<Core>, dev: &Device, scene: &SceneGpu, frame: &Frame, vie
         vertices: scene.vertices.clone(),
         indices: scene.indices.clone(),
         ids: None,
+        names: vec![],
+        times: None,
         targets,
         core: core.clone(),
     })
@@ -452,11 +460,19 @@ impl Job {
                 break;
             }
         }
-        queue.submit([encoder.finish()]);
         if self.work.is_empty()
-            && let Some(ids) = &self.ids
+            && let Some(clock) = &self.core.clock
         {
-            ids.start();
+            self.times = Some(clock.read(dev, &mut encoder, &self.names));
+        }
+        queue.submit([encoder.finish()]);
+        if self.work.is_empty() {
+            if let Some(ids) = &self.ids {
+                ids.read.start();
+            }
+            if let Some(times) = &self.times {
+                times.read.start();
+            }
         }
         self.progress()
     }
@@ -472,6 +488,10 @@ impl Job {
     pub fn take_ids(&mut self) -> Option<IdRead> {
         if self.work.is_empty() { self.ids.take() } else { None }
     }
+    /// GPU time of each pass, when the device was made with `Features::TIMESTAMP_QUERY`.
+    pub fn take_times(&mut self) -> Option<TimeRead> {
+        if self.work.is_empty() { self.times.take() } else { None }
+    }
 
     fn pipe(&self, key: Key) -> RenderPipeline {
         self.core.pipes.get(key).expect("begin() waits for every pipeline")
@@ -486,6 +506,23 @@ impl Job {
     }
     fn record(&mut self, dev: &Device, encoder: &mut CommandEncoder, work: &Work) {
         let t = self.targets.clone();
+        let core = self.core.clone();
+        let number = self.names.len() as u32;
+        self.names.push(match work {
+            Work::Shadow { .. } => "shadow",
+            Work::Normals { .. } => "normals",
+            Work::Depth { .. } => "depth",
+            Work::Main { .. } => "main",
+            Work::Bloom { .. } => "bloom",
+            Work::Ids => "ids",
+            Work::Screen { pass, .. } => match pass {
+                Post::Occlusion => "occlusion",
+                Post::OcclusionBlur => "occlusion blur",
+                Post::SoftenX | Post::SoftenY => "diffusion",
+                _ => "finish",
+            },
+        });
+        let clock = || core.clock.as_ref().and_then(|c| c.mark(number));
         let counts = self.quality.counts;
         let samples = self.quality.samples;
         let load = |first: bool, clear: Color| if first { LoadOp::Clear(clear) } else { LoadOp::Load };
@@ -510,6 +547,7 @@ impl Job {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("shadow"),
                     depth_stencil_attachment: depth(&t.shadow, far(*first, 1.), StoreOp::Store),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -523,6 +561,7 @@ impl Job {
                     label: Some("normals"),
                     color_attachments: &[color(&t.half_normal, load(*first, Color::BLACK), StoreOp::Store)],
                     depth_stencil_attachment: depth(&t.half_depth, far(*first, 0.), StoreOp::Store),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -537,6 +576,7 @@ impl Job {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("depth"),
                     depth_stencil_attachment: depth(&t.depth, far(*first, 0.), StoreOp::Store),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -573,6 +613,7 @@ impl Job {
                     label: Some("main"),
                     color_attachments: &targets[..1 + counts.scatter as usize],
                     depth_stencil_attachment: depth(&t.depth, depth_load, keep),
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
@@ -615,6 +656,7 @@ impl Job {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("screen"),
                     color_attachments: &[color(view, load(fresh, Color::BLACK), StoreOp::Store)],
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 if let Some([x, y, w, h]) = *tile {
@@ -634,6 +676,7 @@ impl Job {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("bloom"),
                     color_attachments: &[color(view, load(true, Color::BLACK), StoreOp::Store)],
+                    timestamp_writes: clock(),
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.pipe(Key::Post(which, counts)));
@@ -641,10 +684,16 @@ impl Job {
                 pass.set_bind_group(1, group, &[]);
                 pass.draw(0..3, 0..1);
             }
-            Work::Ids => self.record_ids(dev, encoder, &t),
+            Work::Ids => self.record_ids(dev, encoder, &t, clock()),
         }
     }
-    fn record_ids(&mut self, dev: &Device, encoder: &mut CommandEncoder, t: &Targets) {
+    fn record_ids(
+        &mut self,
+        dev: &Device,
+        encoder: &mut CommandEncoder,
+        t: &Targets,
+        timestamp_writes: Option<RenderPassTimestampWrites>,
+    ) {
         let [width, height] = t.shape.ids;
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -660,6 +709,7 @@ impl Job {
                     depth_ops: Some(Operations { load: LoadOp::Clear(0.), store: StoreOp::Discard }),
                     stencil_ops: None,
                 }),
+                timestamp_writes,
                 ..Default::default()
             });
             self.mesh(&mut pass);
@@ -672,14 +722,7 @@ impl Job {
         let size = u64::from(row * height);
         let mut pool = self.core.readbacks.borrow_mut();
         pool.retain(|b| b.size() == size);
-        let buffer = pool.pop().unwrap_or_else(|| {
-            dev.create_buffer(&BufferDescriptor {
-                label: Some("ids readback"),
-                size,
-                usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            })
-        });
+        let buffer = pool.pop().unwrap_or_else(|| Readback::make(dev, size));
         encoder.copy_texture_to_buffer(
             t.ids.as_image_copy(),
             TexelCopyBufferInfo {
@@ -688,54 +731,34 @@ impl Job {
             },
             Extent3d { width, height, depth_or_array_layers: 1 },
         );
-        self.ids = Some(IdRead { core: self.core.clone(), buffer, row, width, height, state: Default::default() });
+        self.ids = Some(IdRead { core: self.core.clone(), read: Readback::new(buffer), row, width, height });
     }
 }
-
-const PENDING: u8 = 0;
-const MAPPED: u8 = 1;
-const FAILED: u8 = 2;
 
 /// An id picture being copied back. Ask [`IdRead::get`] now and then; it never waits.
 pub struct IdRead {
     core: Rc<Core>,
-    buffer: Buffer,
+    read: Readback,
     row: u32,
     width: u32,
     height: u32,
-    state: Arc<AtomicU8>,
 }
 impl IdRead {
-    fn start(&self) {
-        let state = self.state.clone();
-        self.buffer.map_async(MapMode::Read, .., move |result| {
-            state.store(if result.is_ok() { MAPPED } else { FAILED }, Ordering::Release);
-        });
-    }
     /// `None` while the copy is on its way. Natively, poll the device to move it along.
     pub fn get(&self) -> Option<Result<IdMap, String>> {
-        match self.state.load(Ordering::Acquire) {
-            PENDING => return None,
-            FAILED => return Some(Err("the id picture could not be read back".into())),
-            _ => {}
-        }
-        let mut map = IdMap { width: self.width, height: self.height, ..Default::default() };
-        {
-            let bytes = match self.buffer.get_mapped_range(..) {
-                Ok(bytes) => bytes,
-                Err(e) => return Some(Err(format!("{e:?}"))),
-            };
+        let map = self.read.get(|bytes| {
+            let mut map = IdMap { width: self.width, height: self.height, ..Default::default() };
             for row in bytes.chunks_exact(self.row as usize) {
-                for cell in row[..self.width as usize * 8].chunks_exact(8) {
-                    map.ids.push(u32::from_le_bytes(cell[..4].try_into().unwrap()));
-                    map.depth.push(f32::from_le_bytes(cell[4..].try_into().unwrap()));
+                let (cells, _) = row[..self.width as usize * 8].as_chunks::<4>();
+                for [id, depth] in cells.as_chunks::<2>().0 {
+                    map.ids.push(u32::from_le_bytes(*id));
+                    map.depth.push(f32::from_le_bytes(*depth));
                 }
             }
-        }
-        self.buffer.unmap();
-        self.state.store(FAILED, Ordering::Release);
-        self.core.readbacks.borrow_mut().push(self.buffer.clone());
-        Some(Ok(map))
+            map
+        })?;
+        self.core.readbacks.borrow_mut().push(self.read.buffer.clone());
+        Some(map)
     }
 }
 

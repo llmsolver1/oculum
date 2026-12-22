@@ -207,6 +207,13 @@ impl Pipelines {
                 self.slots.borrow_mut().insert(key, Slot::Waiting);
                 self.waiting.set(self.waiting.get() + 1);
                 self.start(dev, key);
+            } else if state == Some(false) {
+                // Something waits for it now, so it goes next.
+                let mut queue = self.queue.borrow_mut();
+                if let Some(i) = queue.iter().position(|k| *k == key) {
+                    let key = queue.remove(i);
+                    queue.push(key);
+                }
             }
             ready &= state == Some(true);
         }

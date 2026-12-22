@@ -4,6 +4,7 @@ mod job;
 mod noise;
 mod pipelines;
 mod pose;
+mod readback;
 pub mod shaders;
 mod stock;
 mod targets;
@@ -11,6 +12,7 @@ mod upload;
 
 pub use ids::{Anchor, Hit, IdMap, Spot};
 pub use job::{IdRead, Job, Progress};
+pub use readback::TimeRead;
 pub use shaders::Counts;
 pub use upload::SceneGpu;
 
@@ -36,7 +38,9 @@ pub struct Quality {
 }
 impl Quality {
     pub const DESKTOP: Quality = Quality { scale: 1., samples: 4, shadow: 2048, bloom: true, counts: Counts::HIGH };
-    pub const PHONE: Quality = Quality { scale: 1., samples: 4, shadow: 1024, bloom: true, counts: Counts::LOW };
+    pub const PHONE: Quality = Quality { scale: 1., samples: 4, shadow: 1024, bloom: true, counts: Counts::MEDIUM };
+    /// For weak or hot devices.
+    pub const LIGHT: Quality = Quality { scale: 0.8, samples: 4, shadow: 1024, bloom: false, counts: Counts::LOW };
 }
 
 /// Limits for one `Job::step`.
@@ -102,6 +106,7 @@ pub(crate) struct Core {
     /// The picture the running average belongs to.
     still: RefCell<Option<(u64, Frame, View)>>,
     readbacks: RefCell<Vec<Buffer>>,
+    clock: Option<readback::Clock>,
     empty: BindGroup,
     clamp: Sampler,
 }
@@ -127,6 +132,7 @@ impl Renderer {
             side: Default::default(),
             still: Default::default(),
             readbacks: Default::default(),
+            clock: readback::Clock::new(dev, queue),
             empty,
             clamp: dev.create_sampler(&stock::linear(AddressMode::ClampToEdge)),
             pipes,
@@ -157,7 +163,7 @@ impl Renderer {
     /// Makes the buffers and starts compiling the shaders this scene needs at `quality`.
     pub fn upload(&self, dev: &Device, queue: &Queue, scene: &Scene, quality: &Quality) -> SceneGpu {
         let kinds: Vec<u32> = scene.materials.iter().map(|m| m.surface as u32).collect();
-        self.core.pipes.want(dev, &job::keys(&kinds, quality, false));
+        self.core.pipes.want(dev, &job::keys(&kinds, quality));
         SceneGpu::new(dev, queue, &self.core.pipes, scene)
     }
     /// Plans one picture. `None` until the scene is uploaded and its shaders are compiled; call

@@ -19,9 +19,9 @@ fn detail(r: Rest, m: Material) -> Look {
   look.albedo = mix(look.albedo, look.albedo * vec3f(.74, .86, .98), (1. - smoothstep(0., .075, abs(vein.x))) * .28);
   look.albedo *= 1. - .22 * pores;
   let rise = m.relief / f;
-  look.slope = crease.yzw * exp(-crease.x * 9.) * rise * 2.3 * s1 + fine.yzw * exp(-fine.x * 8.) * rise * 1.4 * s2
+  look.slope = crease.yzw * exp(-crease.x * 7.) * rise * 2.6 * s1 + fine.yzw * exp(-fine.x * 7.) * rise * 1.5 * s2
     + speck.yzw * rise * .18;
-  look.cavity = 1. - .35 * pores - .12 * exp(-crease.x * 16.) * s1;
+  look.cavity = 1. - .45 * pores - .26 * exp(-crease.x * 13.) * s1 - .12 * exp(-fine.x * 13.) * s2;
   look.rough = saturate(m.roughness * (1. + .14 * mottle.x) - .05 * exp(-crease.x * 7.) * s1);
   look.sheen = vec3f(.045, .032, .028);
   stain(&look, smoothstep(.45, .8, r.wear + .25 * mottle.x));

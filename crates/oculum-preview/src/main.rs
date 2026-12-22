@@ -29,7 +29,8 @@ oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png [options]
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step, WxH each
 oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
 oculum-preview materials OUT.png [options]
-options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples N --phone --slices --ids";
+oculum-preview shaders DIR                                           every shader module as text
+options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples N --phone --light --slices --ids";
 
     struct Args {
         plain: Vec<String>,
@@ -41,7 +42,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             let mut args = std::env::args().skip(1).peekable();
             while let Some(a) = args.next() {
                 match a.strip_prefix("--") {
-                    Some(flag @ ("phone" | "slices" | "ids")) => {
+                    Some(flag @ ("phone" | "light" | "slices" | "ids")) => {
                         named.insert(flag.to_string(), String::new());
                     }
                     Some(key) => {
@@ -92,7 +93,11 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             camera,
             highlight,
             exposure: args.number("exposure", 0.)?,
-            quality: if args.named.contains_key("phone") { Quality::PHONE } else { Quality::DESKTOP },
+            quality: match (args.named.contains_key("phone"), args.named.contains_key("light")) {
+                (_, true) => Quality::LIGHT,
+                (true, _) => Quality::PHONE,
+                _ => Quality::DESKTOP,
+            },
             slice: args.named.contains_key("slices").then_some(Slice { triangles: 60_000, pixels: 160_000 }),
             ids: args.named.contains_key("ids"),
             ..Default::default()
@@ -114,9 +119,8 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             let view = view(&args, script, i, size(wh)?)?;
             let studio = draw::Studio::new();
             let gpu = studio.upload(scene, &view);
-            let start = std::time::Instant::now();
             let (pixels, ids) = studio.draw(&gpu, &script.frame(scene, i, time, None), &view, samples);
-            eprintln!("drawn in {:.2} s, {} triangles", start.elapsed().as_secs_f32(), scene.indices.len() / 3);
+            eprintln!("{} triangles", scene.indices.len() / 3);
             draw::save(out, view.width, view.height, &pixels);
             for spot in ids.map(|m| m.spots(&[])).unwrap_or_default() {
                 println!("{}: {spot:?}", script.steps[i].labels[spot.label as usize - 1].key);
@@ -127,6 +131,15 @@ options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples
             "shot" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?)?;
                 single(&scene, &script, args.at(3)?, args.at(4)?, args.at(5)?, args.at(6)?)
+            }
+            "shaders" => {
+                let dir = args.at(1)?;
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                for (name, text) in oculum_scene::gpu::shaders::all() {
+                    let path = format!("{dir}/{}.wgsl", name.replace(' ', "-"));
+                    std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
+                }
+                Ok(())
             }
             "materials" => {
                 let (scene, script) = scenes::materials();

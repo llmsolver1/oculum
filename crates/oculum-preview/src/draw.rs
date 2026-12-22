@@ -43,8 +43,11 @@ impl Studio {
     /// Draws one picture, averaging `samples` of them when more than one.
     pub fn draw(&self, scene: &SceneGpu, frame: &Frame, view: &View, samples: u32) -> (Vec<u8>, Option<IdMap>) {
         let mut out = None;
+        let mut compile = std::time::Duration::ZERO;
+        let start = std::time::Instant::now();
         for sample in if samples > 1 { 1..samples + 1 } else { 0..1 } {
             let view = View { sample, ..view.clone() };
+            let waiting = std::time::Instant::now();
             let mut job = loop {
                 if let Some(job) = self.renderer.begin(&self.dev, scene, frame, &view) {
                     break job;
@@ -54,12 +57,14 @@ impl Studio {
                 }
                 self.renderer.poll(&self.dev, &self.queue);
             };
+            compile += waiting.elapsed();
             while !job.step(&self.dev, &self.queue).finished() {
                 self.dev.poll(PollType::wait_indefinitely()).expect("the device works");
             }
             self.dev.poll(PollType::wait_indefinitely()).expect("the device works");
             out = Some(job);
         }
+        eprintln!("start-up {:.1} s, drawing {:.1} s", compile.as_secs_f32(), (start.elapsed() - compile).as_secs_f32());
         let mut job = out.expect("at least one sample");
         let pixels = self.read(job.output());
         let ids = job.take_ids().map(|read| loop {
