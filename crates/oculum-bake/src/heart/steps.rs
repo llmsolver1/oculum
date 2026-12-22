@@ -14,6 +14,7 @@ const MOMENTS: usize = 60;
 pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script) {
     let period = cycle.period_s();
     let seconds = period as f32 * SLOWER;
+    let joints = rig.joints();
     let mut keys: BTreeMap<&'static str, Vec<_>> = BTreeMap::new();
     let mut flows: Vec<(&str, Vec<[f32; 2]>)> = [("blood-right-in", 9.), ("blood-right-cava", 7.), ("blood-right-out", 9.), ("blood-left-in", 9.), ("blood-left-out", 10.)].map(|(k, _)| (k, vec![])).to_vec();
     for i in 0..=MOMENTS {
@@ -21,7 +22,7 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
         // Just before the end, not the first moment of the next beat.
         let s = cycle.at(period * u.min(1. - 1e-6));
         let t = seconds * u as f32;
-        for (joint, k) in rig.keys(&s, t) {
+        for (joint, k) in rig.keys(&joints, cycle, period * u.min(1. - 1e-6), t) {
             keys.entry(joint).or_default().push(k);
         }
         let gone = |v: Valve| (s.passed(v) / s.stroke_ml()) as f32;
@@ -61,5 +62,5 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
         step("blood-left-eject", near(h.aortic, v3(0.35, -0.1, 1.), 250.), Phase::Ejection, vec![arterial.clone(), aor.clone(), muscle]),
         step("blood-cycle", cam(v3(60., 30., 440.), v3(4., 6., 0.), 25.), Phase::RapidFilling, vec![venous, arterial, tri, mit, pul, aor]),
     ];
-    (rig.joints(), Script { schema: 1, scene: "heart.osc".into(), steps })
+    (joints, Script { schema: 1, scene: "heart.osc".into(), steps })
 }

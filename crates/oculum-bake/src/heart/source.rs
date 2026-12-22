@@ -10,6 +10,18 @@ use std::fs;
 /// Middle of the heart in the body atlas.
 pub const CENTRE: V3 = v3(26., 1296., 26.);
 
+/// The front of the heart is taken away, but some papillary muscles and their cords reach far
+/// forward. They are pressed back to the cut, together, so that every cord keeps its hold.
+fn tucked(name: &str, p: V3) -> V3 {
+    let left = name.contains("mitral") || name.contains("papillary-muscle-of-left");
+    if !left && !name.contains("tricuspid") && !name.contains("papillary-muscle-of-right") {
+        return p;
+    }
+    let from = if left { -10. } else { 13. };
+    let s = (p.z - from).max(0.);
+    V3 { z: p.z.min(from) + 0.15 * s + 0.85 * 5. * (1. - (-s / 5.).exp()), ..p }
+}
+
 pub struct Source {
     dir: String,
     files: Vec<String>,
@@ -28,7 +40,7 @@ impl Source {
         for f in self.files.iter().filter(|f| f.starts_with(&start)) {
             let m = import::obj(format!("{}/{f}", self.dir));
             let first = out.v.len() as u32;
-            out.v.extend(m.v.iter().map(|&p| p - CENTRE));
+            out.v.extend(m.v.iter().map(|&p| tucked(name, p - CENTRE)));
             out.f.extend(m.f.iter().map(|t| t.map(|i| i + first)));
         }
         assert!(!out.f.is_empty(), "no mesh called {name}");
@@ -40,7 +52,7 @@ impl Source {
     }
     /// The same under another cache key.
     pub fn field_of(&self, key: &str, name: &str, h: f32, soft: f32) -> Field {
-        cache::field(&format!("heart-{key}-1"), || {
+        cache::field(&format!("heart-{key}-2"), || {
             let m = self.mesh(name);
             let b = m.v.iter().fold(Bounds::new(m.v[0], m.v[0]), |b, &p| b.union(Bounds::new(p, p)));
             import::field(&m, Some(b.grow(6.)), h).blur(soft)

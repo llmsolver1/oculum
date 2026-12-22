@@ -40,7 +40,7 @@ fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -
     let mut hidden = vec![];
     for (i, part) in scene.parts.iter().enumerate().filter(|(i, _)| frame.opacity[*i] > 0.) {
         let outer = part.key.starts_with("skin-");
-        if ["drape", "wound", "staples"].iter().any(|n| part.key.starts_with(n)) {
+        if ["wound", "stitch"].iter().any(|n| part.key.starts_with(n)) {
             continue;
         }
         let v: Vec<Vertex> = (0..part.vertices).map(|n| scene.vertex(&scene.parts[i], n)).filter(|v| v.pos.y.abs() < 92.).collect();
@@ -108,7 +108,7 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
     let (p, im, rig, bones) = (&k.plan, &k.implants, &k.rig, &k.bones);
 
     // ---- anatomy
-    let outside = ["implant", "trial", "cement", "guide", "pins", "saw", "knife", "retractor", "tensioner", "probe", "impactor", "tracker", "skin", "long", "tourniquet", "drape", "axis", "centres", "plane", "staples", "wound", "scar", "ink"];
+    let outside = ["implant", "trial", "cement", "guide", "pins", "saw", "knife", "retractor", "tensioner", "probe", "impactor", "tracker", "skin", "long", "tourniquet", "bowl", "mallet", "needle", "stitch", "deep-stitch", "axis", "centres", "plane", "wound", "scar", "ink"];
     let skin = &k.tissue.skin;
     for part in scene.parts.iter().filter(|q| !outside.iter().any(|o| q.key.starts_with(o))) {
         let worst = (0..part.vertices).map(|i| scene.vertex(part, i).pos).filter(|v| v.y.abs() < 110.).map(|v| skin.at(v)).fold(f32::MIN, f32::max);
@@ -116,7 +116,7 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
             r.within(&format!("{} lies under the skin", part.key), worst, -999., -1.2);
         }
     }
-    for (key, worst, at) in shows_through(k, scene, script, "closure", 7.4) {
+    for (key, worst, at) in shows_through(k, scene, script, "closure", 16.6) {
         if worst > -0.3 {
             r.within(&format!("{key} hidden by the closed skin at {:.0} {:.0} {:.0}", at.x, at.y, at.z), worst, -99., -0.3);
         }

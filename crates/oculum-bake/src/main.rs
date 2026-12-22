@@ -255,6 +255,9 @@ fn materials() -> Vec<oculum_scene::Material> {
             all.push(like(key, from, albedo));
         }
     }
+    all.push(like("great-vein", "aorta-wall", [0.47, 0.32, 0.38]));
+    all.push(like("suture", "instrument-black", [0.02, 0.03, 0.09]));
+    all.push(like("suture-pale", "polyethylene", [0.42, 0.36, 0.62]));
     all.push(like("scar", "skin", [0.60, 0.22, 0.17]));
     all.push(like("ink", "instrument-black", [0.09, 0.03, 0.16]));
     all.push(like("trial-plastic", "glove-blue", [0.03, 0.17, 0.33]));
