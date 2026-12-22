@@ -600,24 +600,8 @@ fn knee_scene(p: vec3f, stage: i32) -> vec2f {
 }
 
 fn sdf(p: vec3f, scene: i32) -> vec2f {
-    switch scene {
-        case 0: { return knee_scene(p, 0); }
-        case 1: { return knee_scene(p, 1); }
-        case 2: { return knee_scene(p, 2); }
-        case 3: { return knee_scene(p, 3); }
-        case 4: { return knee_scene(p, 4); }
-        case 5: { return knee_scene(p, 5); }
-        case 6: { return knee_scene(p, 6); }
-        case 7: { return knee_scene(p, 7); }
-        case 8: { return knee_scene(p, 8); }
-        case 9: { return knee_scene(p, 9); }
-        case 10: { return knee_scene(p, 10); }
-        case 11: { return knee_scene(p, 11); }
-        case 12: { return knee_scene(p, 12); }
-        case 13: { return knee_scene(p, 13); }
-        case 14: { return knee_scene(p, 14); }
-        default: { return knee_scene(p, 15); }
-    }
+    // One call: every extra call site is another inlined copy of the whole knee.
+    return knee_scene(p, clamp(scene, 0, 15));
 }
 
 fn tint(scene: i32) -> vec3f {
