@@ -134,9 +134,9 @@ impl<'a> Author<'a> {
                 let base = Frame::new(*at + *up * lift, shanks, V3::X).rigid();
                 Rigid::about(*at, Quat::axis_deg(shanks.cross(V3::X).unit(), turn), V3::ZERO).then_inner(base)
             };
-            self.at(m, "hand", t, pose(-11., 7.));
-            self.at(m, "hand", t + each * 0.42, pose(2., 1.));
-            self.at(m, "hand", t + each * 0.72, pose(11., 4.));
+            self.at(m, "hand", t, pose(-5., 6.));
+            self.at(m, "hand", t + each * 0.42, pose(1., 1.));
+            self.at(m, "hand", t + each * 0.72, pose(5., 4.));
         }
     }
     /// Blade strokes: a quick side-to-side shake on top of a slow path.
@@ -436,21 +436,21 @@ impl<'a> Author<'a> {
             for (i, (at, n, fwd, depth, plane, parts)) in runs.into_iter().enumerate() {
                 let (at, n, fwd) = (f.world(at), f.dir(n), f.dir(fwd));
                 let pose = |d: f32| { let mut q = slot(at, n, fwd); q.p = q.p + fwd * d; q };
-                let s = 0.3 + i as f32 * 2.6 + [0., 0., 0.5, 1.][i];
+                let s = 0.3 + i as f32 * 2.6 + [0., 0., 0.5, 1.6][i];
                 self.at(&mut m, "saw", s, pose(-32.));
                 self.saw(&mut m, s + 0.4, s + 1.5, f.x, |u| pose(depth * u));
                 self.at(&mut m, "saw", s + 1.85, pose(-32.));
                 let from = at.dot(fwd);
                 cuts.push(Self::cut(&parts, plane, fwd, vec![[s + 0.4, from], [s + 1.5, from + depth]]));
             }
-            self.at(&mut m, "saw", 12.4, Rigid { p: f.y * -190. + f.x * 90., ..Rigid::ID });
-            for (time, d) in [(0., 0.), (11.5, 0.), (12.7, 1.), (17.9, 1.)] {
+            self.at(&mut m, "saw", 13., Rigid { p: f.y * -190. + f.x * 90., ..Rigid::ID });
+            for (time, d) in [(0., 0.), (12.1, 0.), (13.3, 1.), (18.5, 1.)] {
                 self.at(&mut m, "guide", time, shift((f.y * -120. + f.x * 150.) * d));
             }
             let camera = self.surgeon(0.3, 0.7, 560., f.world(v3(0., 0., 0.)));
             let bowl = Self::bowl(&camera, 104., 62.);
             let outside = (bowl.o - camera.target) * 1.6;
-            self.visit(&mut m, "bowl", bowl.rigid(), outside, [11.7, 12.9, 16.1, 17.5]);
+            self.visit(&mut m, "bowl", bowl.rigid(), outside, [12.3, 13.5, 16.7, 18.1]);
             let mid = (za + zp) * 0.5;
             for (i, (j, at, lift, spot)) in [
                 ("anterior-piece", v3(0., 14., za + 3.), f.z * 26. - f.y * 34., v3(-16., -20., 14.)),
@@ -459,16 +459,16 @@ impl<'a> Author<'a> {
                 ("posterior-piece", v3(0., 10., zp - 4.), f.y * -48. - f.z * 8., v3(16., -13., -14.)),
                 ("box-piece", v3(0., 7., mid), f.y * -46., v3(0., -8., 2.)),
             ].into_iter().enumerate() {
-                let t = 12.6 + i as f32 * 0.42;
-                self.into_bowl(&mut m, j, Rigid::ID, f.world(at), lift, f.y, &bowl, spot, [t, t + 1.5], [16.1, 17.5], outside);
+                let t = 13.2 + i as f32 * 0.42;
+                self.into_bowl(&mut m, j, Rigid::ID, f.world(at), lift, f.y, &bowl, spot, [t, t + 1.5], [16.7, 18.1], outside);
             }
             steps.push(Step {
                 key: "femoral-prep".into(),
                 show: with(&[&["femur-cut", "femur-box-piece", "femur-anterior-piece*", "femur-posterior-piece*", "femur-chamfer-*", "femur-box-piece*", "femur-cut-cut", "cartilage-anterior-piece", "cartilage-posterior-piece", "cartilage-chamfer-*"], &["tibia", "patella", "cartilage-tibia-*", "cartilage-patella"], &field, &MUSCLES, &["retractor-medial", "retractor-lateral", "guide-four", "pins-four", "saw-four*", "bowl"]]),
                 camera,
-                seconds: 17.9,
+                seconds: 18.5,
                 once: true,
-                still: 15.9,
+                still: 16.5,
                 motion: Self::tracks(m),
                 cuts,
                 labels: vec![Self::label("cutting-guide", &["guide-four", "pins-four"]), Self::label("cut-bone", &["femur-cut-cut"]), Self::label("cortical-bone", &["femur-cut"])],

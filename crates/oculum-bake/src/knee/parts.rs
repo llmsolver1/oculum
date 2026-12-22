@@ -287,12 +287,17 @@ impl Knee {
         }
         let part = |s: Solid, medial: bool| Solid::new(s.b, move |q| {
             let d = q.x - incision_x(q.y);
-            let g = if q.y > INCISION[0] && q.y < INCISION[1] && q.z > 0. { 0.04 } else { 0. };
+            // Outside the cut the halves overlap a little, so that no crack shows.
+            let g = if q.y > INCISION[0] && q.y < INCISION[1] && q.z > 0. { 0.04 } else { -0.2 };
             smax(s.at(q), if medial { g - d } else { d + g }, if g > 0. { 0.3 } else { 0.02 })
         });
         const SKIN: f32 = 2.2;
         let whole = self.whole_skin(body);
-        let fat = { let (b, s, d) = (t.skin.b, whole.clone(), t.deep.clone()); Solid::new(b, move |q| smax(s.at(q) + SKIN + 2.5 * smooth((q.y.abs() - 104.) / 20.), 0.15 - d.at(q), 0.2)) };
+        let fat = { let (b, s, d) = (t.skin.b, whole.clone(), t.deep.clone()); Solid::new(b, move |q| {
+            let outer = s.at(q) + SKIN + 2.5 * smooth((q.y.abs() - 104.) / 20.);
+            // At least 2.4 mm everywhere, also over the kneecap, or it would have holes.
+            smax(outer, (0.15 - d.at(q)).min(-outer - 2.4), 0.2)
+        }) };
         let hide = { let s = whole.clone(); Solid::new(s.b, move |q| { let d = s.at(q); smax(d, -d - SKIN, 0.1) }) };
         for (n, m, s, h) in [("fat", "fat", &fat, 1.), ("skin", "skin", &hide, 1.2)] {
             for (side, medial) in [("medial", true), ("lateral", false)] {

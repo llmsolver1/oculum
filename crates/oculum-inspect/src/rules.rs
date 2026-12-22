@@ -330,8 +330,8 @@ pub fn look(m: &Model, script: &Script, step: usize) -> Vec<Flaw> {
     if s.seconds > 0. {
         let dead: Vec<_> = moments.iter().map(|x| (x.t, busy(x) == 0 && !fading(x.t))).collect();
         for (a, b) in spans(&dead, 1.6) {
-            // The last second of a procedure shows the result.
-            if !s.once || b < s.seconds - 0.4 || b - a > 3.2 {
+            // A loop may rest for three seconds to be read, a procedure shows its result at the end.
+            if if s.once { b < s.seconds - 0.4 || b - a > 3.2 } else { b - a > 3. } {
                 add(0.5 + (b - a) * 0.2, "standstill", a, b, "nothing moves".into());
             }
         }
