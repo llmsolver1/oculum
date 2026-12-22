@@ -2,7 +2,7 @@
 
 This step-through is an independent educational overview of one common modern primary total knee arthroplasty pathway: a right knee, medial parapatellar approach, cemented posterior-stabilised generic implant, mechanical alignment and resurfaced patella. It is not surgical training, preoperative planning software, a manufacturer technique guide or patient-specific advice. Cruciate-retaining, cementless, kinematic/restricted kinematic/functional alignment, patellar retention, alternative approaches and navigation/robotic workflows are valid variations; this pack notes them where relevant.
 
-The joint is built from the SPL Knee Atlas (labelled MRI of a healthy left knee, mirrored), the shafts of the long bones from Z-Anatomy and the leg skin from BodyParts3D 4.0. Wear was added. Hip and ankle lie outside the scan and were placed for an average leg. Implants and instruments are generic OCULUM designs that do not reproduce a manufacturer's product. Bone sizes, ligament lengths, cut depths, contact and alignment are checked against published adult ranges by a program (`oculum-bake check`). A qualified orthopaedic surgeon should review the pack before clinical teaching use. Last reviewed: 20 December 2026; next review: December 2027.
+The joint is built from the SPL Knee Atlas (labelled MRI of a healthy left knee, mirrored), the shafts of the long bones from Z-Anatomy and the leg skin from BodyParts3D 4.0. Wear was added. Hip and ankle lie outside the scan and were placed for an average leg. Implants and instruments are generic OCULUM designs that do not reproduce a manufacturer's product. Bone sizes, ligament lengths, cut depths, contact and alignment are checked against published adult ranges by a program (`oculum-bake check`). A qualified orthopaedic surgeon should review the pack before clinical teaching use. Last reviewed: 22 December 2026; next review: December 2027.
 
 ## Primary guidelines and safety standards
 
@@ -27,8 +27,6 @@ The joint is built from the SPL Knee Atlas (labelled MRI of a healthy left knee,
 - Gap balancing/soft tissues: Liu et al. (doi:10.1055/a-2050-7621); Migliorini et al. (doi:10.1007/s00402-020-03478-4); Weiner et al. (doi:10.1186/s42836-024-00268-w); fixed flexion contracture review (doi:10.1051/sicotj/2024007).
 - Cement: Hampton et al., CeTIKS (doi:10.1302/2633-1462.49.BJO-2023-0032.R1); Di Maria et al. (doi:10.1002/jeo2.12027); Khan et al. (doi:10.1186/s12891-023-07040-2).
 - Cryotherapy: Aggarwal et al., Cochrane 2023 (doi:10.1002/14651858.CD007911.pub3; updated 2025).
-
-Standard orthopaedic technique textbooks (including Insall & Scott *Surgery of the Knee* and Thieme *Knee Surgery*) were consulted for general sequence and technique principles only; no text, figures, tables or implant designs were copied.
 
 ## Limitations
 

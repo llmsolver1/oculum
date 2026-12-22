@@ -52,18 +52,61 @@ impl Tiles {
     }
 }
 
+/// What every submission costs, however little is in it: the way to the GPU and back. Learned from
+/// pairs of submissions of different size. Without it such a device looks slow at any size, and
+/// its pictures are cut into more and more ever smaller pieces.
+#[derive(Clone, Copy, Debug, Default)]
+struct Way {
+    ms: f32,
+    guesses: [f32; 7],
+    guessed: u32,
+    /// Pass, work and ms of the last submission.
+    last: Option<(&'static str, f32, f32)>,
+}
+impl Way {
+    /// This much work of one pass took `ms`.
+    fn observe(&mut self, pass: &'static str, work: f32, ms: f32) {
+        let now = (pass, work, ms);
+        if let Some(last) = self.last.replace(now).filter(|l| l.0 == pass) {
+            let (small, large) = if last.1 < work { (last, now) } else { (now, last) };
+            if large.1 >= 1.5 * small.1 {
+                let guess = (small.2 * large.1 - large.2 * small.1) / (large.1 - small.1);
+                self.guesses.rotate_right(1);
+                self.guesses[0] = guess.clamp(0., small.2);
+                self.guessed = self.guessed.saturating_add(1);
+                // The middle one: a single submission can take long by chance.
+                let mut sorted = self.guesses;
+                sorted.sort_by(f32::total_cmp);
+                self.ms = sorted[sorted.len() / 2];
+            }
+        }
+        self.ms = self.ms.min(ms);
+    }
+    /// ms of work to send at once. More than `budget` leaves where it would mostly be waiting.
+    fn room(self, budget: f32) -> f32 {
+        (budget - self.ms).max(2. * self.ms)
+    }
+    /// The part of `ms` that was work.
+    fn work(self, ms: f32) -> f32 {
+        (ms - self.ms).max(0.1 * ms)
+    }
+}
+
 /// How many pixels of one shader fit into a time budget on this device. Learned from every
 /// tile, and kept between pictures.
 #[derive(Clone, Copy, Debug)]
-pub struct Pace(f32);
+pub struct Pace {
+    pixels: f32,
+    way: Way,
+}
 impl Default for Pace {
     fn default() -> Self {
-        Self(4096.)
+        Self { pixels: 4096., way: Way::default() }
     }
 }
 impl Pace {
     pub fn pixels(self) -> f32 {
-        self.0
+        self.pixels
     }
     /// A tile of `pixels` took `ms`. Grows by at most a factor of two per tile, because the
     /// next part of the picture can be much harder; shrinks faster.
@@ -71,11 +114,12 @@ impl Pace {
         if pixels == 0 || !ms.is_finite() {
             return;
         }
-        let fit = pixels as f32 * budget / ms.max(0.01);
+        self.way.observe("", pixels as f32, ms);
+        let fit = pixels as f32 * self.way.room(budget) / self.way.work(ms).max(0.01);
         // A clipped tile at the edge says little about larger ones.
-        let small = (pixels as f32) < self.0 * 0.5 && fit > self.0;
+        let small = (pixels as f32) < self.pixels * 0.5 && fit > self.pixels;
         if !small {
-            self.0 = fit.clamp(self.0 * 0.2, self.0 * 2.).clamp((CELL * CELL) as f32, 33_554_432.);
+            self.pixels = fit.clamp(self.pixels * 0.2, self.pixels * 2.).clamp((CELL * CELL) as f32, 33_554_432.);
         }
     }
 }
@@ -100,11 +144,16 @@ impl Load {
 pub struct Pieces {
     /// Each pass with its ms for a million units, and whether it shades pixels.
     rates: [Option<(&'static str, f32, bool)>; 24],
+    way: Way,
+    /// Submissions so far.
+    sent: u32,
 }
 impl Pieces {
     /// Pieces of a picture on a device that is not known yet.
     const FIRST: [u32; 2] = [5_000, 3_000];
     const MOST: usize = 48;
+    /// Every so many submissions one has another size than it should, to learn from.
+    const TRY: u32 = 8;
 
     fn rate(&self, pass: &str) -> Option<f32> {
         self.rates.iter().flatten().find(|r| r.0 == pass).map(|r| r.1)
@@ -119,7 +168,7 @@ impl Pieces {
     pub fn limits(&self, budget: f32) -> [u32; 2] {
         let units = |shades: bool| {
             let slowest = self.rates.iter().flatten().filter(|r| r.2 == shades).map(|r| r.1).fold(0., f32::max);
-            (slowest > 0.).then(|| budget * 0.5 / slowest * 1e6)
+            (slowest > 0.).then(|| self.way.room(budget) * 0.5 / slowest * 1e6)
         };
         let [triangles, pixels] = Self::FIRST;
         [
@@ -129,24 +178,39 @@ impl Pieces {
     }
     /// How many of the `next` pieces to send together. At least one.
     pub fn batch(&self, next: impl IntoIterator<Item = Load>, budget: f32) -> usize {
-        let (mut ms, mut count) = (0., 0);
+        let (mut ms, mut count, most) = (0., 0, self.way.room(budget) * 0.85);
+        let other = self.sent % Self::TRY == Self::TRY - 1;
+        let (mut pass, mut second) = ("", false);
         for load in next.into_iter().take(Self::MOST) {
             // A pass that has never run goes alone.
             let Some(rate) = self.rate(load.pass) else { return count.max(1) };
             ms += load.units() * rate * 1e-6;
-            if count > 0 && ms > budget * 0.85 {
+            if count > 0 && ms > most {
+                // Two pieces that seem slow already are sent only to find out whether it is the way.
+                let open = self.way.guessed < self.way.guesses.len() as u32 || load.units() <= 1_600.;
+                second = count == 1 && load.pass == pass && (ms < 1.3 * most || open);
                 break;
             }
-            count += 1;
+            (pass, count) = (load.pass, count + 1);
         }
-        count.max(1)
+        match count {
+            0 | 1 if other && second => 2,
+            0 | 1 => 1,
+            _ if other => count.div_ceil(2),
+            _ => count,
+        }
     }
     /// These pieces took `ms` together.
     pub fn observe(&mut self, done: &[Load], ms: f32) {
         if done.is_empty() || !(ms > 0. && ms.is_finite()) {
             return;
         }
+        self.sent = self.sent.wrapping_add(1);
         let cost = |l: &Load| l.units() * 1e-6;
+        if done.iter().all(|l| l.pass == done[0].pass) {
+            self.way.observe(done[0].pass, done.iter().map(cost).sum(), ms);
+        }
+        let ms = self.way.work(ms);
         let expected: f32 = done.iter().filter_map(|l| Some(cost(l) * self.rate(l.pass)?)).sum();
         // Slower than expected counts at once. Faster only step by step: a small piece or an easy
         // corner says little about the next one.
@@ -174,7 +238,7 @@ mod tests {
     #[test]
     fn submissions_fit_the_device() {
         // Milliseconds for a million triangles and for a million pixels of the slowest pass.
-        for (triangles, pixels) in [(0.5, 0.6), (4., 5.), (40., 60.), (400., 900.)] {
+        for (triangles, pixels, way) in [(0.5, 0.6, 0.2), (4., 5., 0.2), (40., 60., 0.2), (400., 900., 0.2), (4., 12., 8.), (400., 900., 15.)] {
             let mut pieces = Pieces::default();
             let cost = |l: &Load| {
                 let pixel = match l.pass { "light" => pixels, "present" => pixels * 0.1, _ => 0. };
@@ -190,15 +254,17 @@ mod tests {
                 let (mut longest, mut waits, whole) = (0f32, 0, left.iter().map(cost).sum::<f32>());
                 while !left.is_empty() {
                     let done: Vec<Load> = left.drain(..pieces.batch(left.iter().copied(), 4.)).collect();
-                    let ms = 0.2 + done.iter().map(cost).sum::<f32>();
+                    let ms = way + done.iter().map(cost).sum::<f32>();
                     pieces.observe(&done, ms);
                     (longest, waits) = (longest.max(ms), waits + 1);
                 }
                 // The very first picture has to find out how fast the device is.
-                let limit = if picture == 0 { 20. } else { 6.5 };
-                assert!(longest < limit, "{triangles}, {pixels}: {longest} ms in picture {picture}");
+                let limit = if picture == 0 { 20. } else { 6.5 } + 4. * way;
+                assert!(longest < limit, "{triangles}, {pixels}, {way}: {longest} ms in picture {picture}");
                 if picture > 6 {
-                    assert!(waits as f32 <= 6. + whole * 0.9, "{triangles}, {pixels}: {waits} submissions for {whole} ms");
+                    assert!(waits as f32 <= 6. + whole * 0.9, "{triangles}, {pixels}, {way}: {waits} submissions for {whole} ms");
+                    // At least as much of the time is work as is waiting, apart from the last pieces.
+                    assert!(waits as f32 * way <= whole * 1.2 + 8. * way, "{triangles}, {pixels}, {way}: {waits} submissions for {whole} ms");
                 }
             }
         }
@@ -234,8 +300,8 @@ mod tests {
     /// RENDER-3: whatever the device, tiles soon take about the budget and never much more.
     #[test]
     fn tiles_settle_near_the_budget() {
-        // Milliseconds per pixel, from a fast desktop to a software GPU; 0.3 ms per submission.
-        for cost in [1e-7, 1e-5, 1e-3, 0.03] {
+        // Milliseconds per pixel, from a fast desktop to a software GPU, and per submission.
+        for (cost, way) in [(1e-7, 0.3), (1e-5, 0.3), (1e-3, 0.3), (0.03, 0.3), (1e-5, 8.), (1e-3, 15.)] {
             let mut pace = Pace::default();
             let mut longest: f32 = 0.;
             for picture in 0..6 {
@@ -245,18 +311,21 @@ mod tests {
                     let [x, y, w, h] = tiles.next(pace.pixels());
                     // The subject in the middle is four times as hard as the backdrop.
                     let hard = (x + w / 2).abs_diff(640) < 300 && (y + h / 2).abs_diff(400) < 250;
-                    let ms = 0.3 + (w * h) as f32 * cost * if hard { 4. } else { 1. };
+                    let ms = way + (w * h) as f32 * cost * if hard { 4. } else { 1. };
                     pace.observe(w * h, ms, 4.);
                     n += 1;
                     if picture > 0 {
                         longest = longest.max(ms);
                     }
                 }
+                if cost >= 1e-3 && way > 10. && picture > 2 {
+                    assert!(n < 120, "{n} tiles of {way} ms and more for a picture of {} ms", 1_024_000. * cost);
+                }
                 if cost <= 1e-6 && picture > 2 {
                     assert!(n <= 2, "a fast device draws the picture at once, not in {n} tiles");
                 }
             }
-            assert!(longest <= 4. * 4. * 2. + 0.5, "{cost}: a step of {longest} ms");
+            assert!(longest <= 4. * 4. * 2. + 0.5 + 9. * way, "{cost}, {way}: a step of {longest} ms");
         }
     }
 }
