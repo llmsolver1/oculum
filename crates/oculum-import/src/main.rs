@@ -1,7 +1,6 @@
 //! Builds the shipped body meshes from the original open datasets.
 mod atlas;
 mod blend;
-mod blocks;
 mod bp3d;
 mod bvh;
 mod check;
@@ -25,6 +24,7 @@ mod render;
 mod scans;
 mod shipped;
 mod skin;
+mod sources;
 mod survey;
 mod tri;
 mod voxels;
@@ -43,14 +43,23 @@ const USAGE: &str = "usage:
   oculum-import survey <apps/web>
   oculum-import voxels <apps/web>
   oculum-import landmarks <apps/web> <anchors.rs>
-  oculum-import blocks <apps/web> <manifest.rs>
+  oculum-import sources <apps/web>
   oculum-import manifest <apps/web>
   oculum-import sections <downloads> <apps/web>
   oculum-import archive <downloads> <apps/web> <sources.rs>
   oculum-import volumes <downloads> <apps/web> <points.rs>
   oculum-import mr-eye <downloads> <apps/web>
   oculum-import regions <hra-regions folder> <bp3d.zip> <apps/web>
-  oculum-import view <Startup.blend|bp3d.zip|apps/web> <a|b|c> <x,y,z,half> <yaw,pitch> <out.png>";
+  oculum-import view <Startup.blend|bp3d.zip|apps/web|survey.mesh> <a|b|c> <x,y,z,half> <yaw,pitch> <out.png>";
+
+const PALETTE: [V3; 6] = [
+    [0.80, 0.42, 0.36],
+    [0.45, 0.60, 0.78],
+    [0.88, 0.72, 0.42],
+    [0.55, 0.72, 0.52],
+    [0.70, 0.52, 0.72],
+    [0.85, 0.80, 0.70],
+];
 
 /// Render the objects whose name contains one of the terms. Look-up is case sensitive.
 fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> {
@@ -83,6 +92,17 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
             };
             found.push((name, String::new(), p));
         }
+    } else if file.ends_with(".mesh") {
+        let mut drawn = vec![];
+        for (id, g) in survey::read(Path::new(file))? {
+            drawn.push(render::Solid {
+                pos: g.pos,
+                normal: g.normal,
+                tris: g.tris,
+                colour: PALETTE[id as usize % 6],
+            });
+        }
+        return draw(drawn, at, turn, out);
     } else if Path::new(file).is_dir() {
         for i in survey::parts(Path::new(file), true)? {
             let layer = format!("layer:{}", i.layer);
@@ -105,14 +125,6 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
             found.push((o.name.clone(), kind, o.mesh(atlas::Level::Render, tubes).0));
         }
     }
-    let palette: [V3; 6] = [
-        [0.80, 0.42, 0.36],
-        [0.45, 0.60, 0.78],
-        [0.88, 0.72, 0.42],
-        [0.55, 0.72, 0.52],
-        [0.70, 0.52, 0.72],
-        [0.85, 0.80, 0.70],
-    ];
     let mut solids: Vec<_> = found
         .iter()
         .enumerate()
@@ -126,7 +138,7 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
                 colour: if bone {
                     [0.90, 0.86, 0.76]
                 } else {
-                    palette[i % 6]
+                    PALETTE[i % 6]
                 },
             }
         })
@@ -241,7 +253,7 @@ fn main() -> Result<()> {
         }
         ["voxels", web] => voxels::run(Path::new(web)),
         ["landmarks", web, table] => landmarks::run(Path::new(web), Path::new(table)),
-        ["blocks", web, out] => blocks::run(Path::new(web), Path::new(out)),
+        ["sources", web] => sources::run(Path::new(web), &table()),
         ["manifest", web] => manifest::run(Path::new(web)),
         ["sections", from, web] => pictures::sections(Path::new(from), Path::new(web)),
         ["archive", from, web, code] => {

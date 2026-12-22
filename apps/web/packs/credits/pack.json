@@ -42,7 +42,7 @@
         "../../anatomy/detail/sources.json"
       ],
       "spdx": "CC-BY-SA-4.0",
-      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; BodyParts3D, The Database Center for Life Science, Kousaku Okubo; Brain for Blender, Anderson M. Winkler; Cranial Nerves and Foramina, University of Dundee · CAHID",
+      "attribution": "Z-Anatomy, Gauthier Kervyn and contributors; BodyParts3D, The Database Center for Life Science, Kousaku Okubo; Brain for Blender, Anderson M. Winkler; Cranial Nerves and Foramina, University of Dundee · CAHID; some parts by OCULUM authors",
       "source": "https://github.com/Z-Anatomy/Models-of-human-anatomy"
     },
     {
