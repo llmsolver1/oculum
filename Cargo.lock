@@ -1557,6 +1557,7 @@ dependencies = [
  "oculum-core",
  "oculum-mesh",
  "oculum-optics",
+ "oculum-physiology",
  "oculum-vision",
  "rune",
  "serde",
@@ -1616,6 +1617,10 @@ dependencies = [
 
 [[package]]
 name = "oculum-optics"
+version = "0.1.0"
+
+[[package]]
+name = "oculum-physiology"
 version = "0.1.0"
 
 [[package]]
