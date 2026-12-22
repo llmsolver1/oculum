@@ -1,6 +1,5 @@
 //! Polygon meshes and the Blender modifiers the atlas relies on.
 use crate::geom::*;
-use std::collections::HashMap;
 
 #[derive(Clone, Default)]
 pub struct Poly {
@@ -20,7 +19,7 @@ pub fn key(a: u32, b: u32) -> (u32, u32) {
 
 /// Faces that use each edge.
 pub fn edge_faces(faces: &[Vec<u32>]) -> HashMap<(u32, u32), Vec<u32>> {
-    let mut m: HashMap<_, Vec<u32>> = HashMap::new();
+    let mut m: HashMap<_, Vec<u32>> = HashMap::default();
     for (i, f) in faces.iter().enumerate() {
         for (k, &a) in f.iter().enumerate() {
             m.entry(key(a, f[(k + 1) % f.len()]))
@@ -248,7 +247,7 @@ impl Poly {
                 mat.push(self.mat[i]);
             }
         }
-        let mut crease = HashMap::new();
+        let mut crease = HashMap::default();
         for e in &order {
             let c = self.crease.get(e).copied().unwrap_or(0.0);
             if c > 0.0 {
@@ -452,7 +451,7 @@ impl Poly {
     /// Cut the mesh along `side(p) = 0` and keep the positive part. New edges stay open.
     pub fn cut(&mut self, side: impl Fn(V3) -> f64) {
         let d: Vec<f64> = self.pos.iter().map(|p| side(*p)).collect();
-        let mut made: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut made: HashMap<(u32, u32), u32> = HashMap::default();
         let old = std::mem::take(&mut self.faces);
         let (smooth, mat) = (
             std::mem::take(&mut self.smooth),

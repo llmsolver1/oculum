@@ -44,7 +44,7 @@ fn layer_of(id: &str) -> Result<usize> {
     Ok(id.split('-').nth(at).ok_or("bad part id")?.parse()?)
 }
 
-fn recipes(rows: &[Row]) -> std::collections::HashMap<String, String> {
+fn recipes(rows: &[Row]) -> HashMap<String, String> {
     rows.iter()
         .map(|r| (r.id.clone(), r.source.clone()))
         .collect()
@@ -388,7 +388,7 @@ fn renumber(path: &Path, vertices: usize, first: usize) -> Result<()> {
 }
 
 /// Part of the cache key. Raise it when the geometry code changes.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// Finished parts by recipe, so a rebuild only repeats what changed. The folder is optional.
 struct Cache(Option<std::path::PathBuf>);
@@ -471,7 +471,7 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
     let objects = atlas::objects(&file);
     let archive = Archive::open(from.bp3d)?;
     let library = Library::new(&objects, &archive, Atlas::open(from.hra)?, recipes(rows))?;
-    let hearts: std::collections::HashSet<&str> = objects
+    let hearts: HashSet<&str> = objects
         .iter()
         .filter(|o| {
             o.collections
@@ -598,7 +598,7 @@ const SMALL: usize = 120_000;
 
 fn write_layers(
     ready: &mut [Ready],
-    light: &std::collections::HashMap<String, Vec<[u8; 4]>>,
+    light: &HashMap<String, Vec<[u8; 4]>>,
     base: usize,
     source: usize,
     web: &Path,

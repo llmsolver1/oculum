@@ -1,6 +1,7 @@
 //! Reader for Blender files: block list, SDNA and typed access to records.
 //! Layouts come from the SDNA stored in the file, never from fixed offsets.
-use std::{collections::HashMap, io::Read, ops::Range, path::Path};
+use crate::geom::HashMap;
+use std::{io::Read, ops::Range, path::Path};
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
@@ -119,11 +120,11 @@ impl Dna {
         tag(b, &mut at, b"STRC")?;
         let n = le32(b, at)?;
         at += 4;
-        let (mut structs, mut by_type) = (vec![], HashMap::new());
+        let (mut structs, mut by_type) = (vec![], HashMap::default());
         for _ in 0..n {
             let (kind, count) = (le16(b, at)?, le16(b, at + 2)?);
             at += 4;
-            let (mut fields, mut offset) = (HashMap::new(), 0);
+            let (mut fields, mut offset) = (HashMap::default(), 0);
             for _ in 0..count {
                 let (kind, name) = (le16(b, at)?, le16(b, at + 2)?);
                 at += 4;
@@ -217,7 +218,7 @@ impl Blend {
             });
             at += 24 + len;
         }
-        let (mut ids, mut local) = (HashMap::new(), HashMap::new());
+        let (mut ids, mut local) = (HashMap::default(), HashMap::default());
         for (i, b) in blocks.iter().enumerate() {
             if &b.code != b"DATA" {
                 ids.insert(b.addr, i);

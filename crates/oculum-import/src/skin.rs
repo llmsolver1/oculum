@@ -2,10 +2,7 @@
 //! `data/skin.tsv`. Schematic teaching maps: real territories overlap and vary.
 use crate::{blend::Result, bvh::Bvh, geom::*, tri::Tri};
 use rayon::prelude::*;
-use std::{
-    cmp::Reverse,
-    collections::{BinaryHeap, HashMap},
-};
+use std::{cmp::Reverse, collections::BinaryHeap};
 
 const SEEDS: &str = include_str!("../data/skin.tsv");
 /// The maps lie just outside the skin.
@@ -208,7 +205,7 @@ impl Maps {
         // Triangles on the back are up to a centimetre wide, bands only two or three.
         outer.refine(1, std::f64::consts::PI);
         let halves = [half(&outer, 1.0), half(&outer, -1.0)];
-        let mut far = HashMap::new();
+        let mut far = HashMap::default();
         for (h, t) in halves.iter().enumerate() {
             let tree = Bvh::new(&t.pos, &t.tris);
             let bound = Bounds::of(&t.pos);

@@ -1,9 +1,6 @@
 //! BodyParts3D 4.0: the original OBJ archive, read without unpacking it.
 use crate::{blend::Result, geom::*, poly::Poly, zip::Zip};
-use std::{
-    collections::{BTreeMap, HashMap},
-    path::Path,
-};
+use std::{collections::BTreeMap, path::Path};
 
 /// Millimetres, Z up, Y towards the back, to metres in the app's frame. The offset puts the
 /// feet on the floor and is the one the shipped atlas uses.
@@ -40,7 +37,7 @@ impl Archive {
         let path = self.paths.get(id).ok_or_else(|| format!("no part {id}"))?;
         let text = self.zip.read(path)?;
         let mut p = Poly::default();
-        let (mut weld, mut remap) = (HashMap::new(), vec![]);
+        let (mut weld, mut remap) = (HashMap::default(), vec![]);
         for line in std::str::from_utf8(&text)?.lines() {
             let mut w = line.split_ascii_whitespace();
             match w.next() {
