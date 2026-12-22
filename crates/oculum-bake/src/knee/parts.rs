@@ -53,13 +53,21 @@ impl Knee {
     pub fn extensor(&self) -> Solid {
         taper(&self.tissue.solids["extensor"])
     }
+    /// A point of the opening at a height: of the joint capsule beside the patella, or of the skin.
+    pub fn opening(&self, deep: bool, y: f32) -> V3 {
+        let x = if deep { arthrotomy_x(y) } else { incision_x(y) };
+        let surface = if deep { self.extensor() } else { self.tissue.skin.clone() };
+        // Below the patella the line runs beside the tendon.
+        let front = |s: &Solid, dx: f32| s.hit(v3(x + dx, y, 74.), -V3::Z, 90.);
+        [0., -1., 1., -2., 2., -3.5, 3.5, -5.].iter().find_map(|dx| front(&surface, *dx)).or_else(|| front(&self.tissue.deep, 0.)).unwrap_or_else(|| panic!("nothing to open at {y}"))
+    }
     /// Places of the stitches: point on the surface, direction across the wound, outwards.
     pub fn stitches(&self, deep: bool) -> Vec<[V3; 3]> {
         let (surface, range) = if deep { (self.extensor(), [ARTHROTOMY[0] + 8., ARTHROTOMY[1] - 18.]) } else { (self.tissue.skin.clone(), [INCISION[0] + 6., INCISION[1] - 6.]) };
         let line = |y: f32| if deep { arthrotomy_x(y) } else { incision_x(y) };
         (0..STITCHES).map(|i| {
             let y = range[0] + i as f32 * (range[1] - range[0]) / (STITCHES - 1) as f32;
-            let at = [0., -1., 1., -2., 2., -3.5].iter().find_map(|dx| surface.hit(v3(line(y) + dx, y, 74.), -V3::Z, 90.)).unwrap_or_else(|| panic!("nothing to stitch at {y}"));
+            let at = self.opening(deep, y);
             let up = V3::Z.lerp(surface.grad(at, 1.5).unit_or(V3::Z), 0.6).unit();
             let course = v3(line(y + 2.) - line(y - 2.), 4., 0.).unit();
             [at, course.cross(up).unit(), up]
@@ -320,7 +328,7 @@ impl Knee {
 
         // ---- instruments
         let s = &self.tools.solids;
-        let steel: [(&str, &str, &'static str, V3); 23] = [
+        let steel: [(&'static str, &'static str, &'static str, V3); 23] = [
             ("guide-distal", "instrument-steel", "guide", f.x),
             ("pins-distal", "saw-blade", "guide", f.z),
             ("guide-four", "instrument-steel", "guide", f.x),
@@ -346,7 +354,6 @@ impl Knee {
             ("probe", "instrument-steel", "tool", V3::Y),
         ];
         for (k, m, j, g) in steel {
-            let m: &'static str = ["instrument-steel", "saw-blade", "instrument-black"].into_iter().find(|x| *x == m).unwrap();
             out.push(Recipe::new(k, m, s[k].clone(), move |_| rigid(j)).fine(match k { "knife-blade" | "needle" => 0.22, "needle-holder" => 0.36, _ => 0.5 }, 0.02).along(move |_| g));
         }
         for (k, dir) in [("distal", -f.z), ("four", f.y), ("tibia", -p.tibia.z), ("patella", -p.patella.x)] {

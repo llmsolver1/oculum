@@ -13,7 +13,7 @@ pub struct Report {
 }
 impl Report {
     /// Records a value that must lie in `lo..=hi`.
-    fn within(&mut self, what: &str, v: f32, lo: f32, hi: f32) {
+    pub fn within(&mut self, what: &str, v: f32, lo: f32, hi: f32) {
         let ok = v >= lo && v <= hi;
         self.failed += usize::from(!ok);
         self.lines.push(format!("{} {what}: {v:.2} (allowed {lo} to {hi})", if ok { "ok  " } else { "FAIL" }));
@@ -67,7 +67,7 @@ fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -
 
 /// The largest movement of any visible point between two frames at 60 Hz, and between the end and
 /// the start of a step that repeats. Returns mm, the part and the time.
-fn jumps(scene: &Scene, script: &Script, index: usize) -> [(f32, String, f32); 2] {
+pub fn jumps(scene: &Scene, script: &Script, index: usize) -> [(f32, String, f32); 2] {
     let step = &script.steps[index];
     let picks: Vec<Vec<Vertex>> = scene.parts.iter().map(|p| {
         let n = p.vertices.min(60);

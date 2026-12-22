@@ -322,11 +322,26 @@ fn write(names: [&str; 3], joints: Vec<oculum_scene::Joint>, recipes: Vec<emit::
     println!("largest: {:?}", &big[..big.len().min(14)]);
 }
 
+fn finish(r: knee::check::Report) {
+    for l in &r.lines {
+        println!("{l}");
+    }
+    println!("{} checks, {} failed", r.lines.len(), r.failed);
+    std::process::exit(i32::from(r.failed > 0));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["heart", body, out] => heart(body, out, None),
         ["heart", body, out, only] => heart(body, out, Some(only)),
+        ["check-heart", body, out] => {
+            let h = heart::parts::Heart::build(body);
+            let rig = heart::rig::Rig::build(&h, &oculum_physiology::CardiacCycle::RESTING);
+            let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/heart.osc")).unwrap()).unwrap();
+            let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/beat.json")).unwrap()).unwrap();
+            finish(heart::check::run(&h, &rig, &scene, &script));
+        }
         ["heart-slices", body, out] => heart_slices(body, out),
         ["slices", dir, out] => slices(dir, out),
         ["implants", scan, body, out] => implants(scan, body, out),
@@ -346,11 +361,7 @@ fn main() {
             let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
             let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/guide.json")).unwrap()).unwrap();
             let r = knee::check::run(&k, &scene, &script);
-            for l in &r.lines {
-                println!("{l}");
-            }
-            println!("{} checks, {} failed", r.lines.len(), r.failed);
-            std::process::exit(i32::from(r.failed > 0));
+            finish(r);
         }
         ["leg", body] => {
             // Where the body atlas skin lies relative to its own right femur.

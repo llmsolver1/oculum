@@ -365,7 +365,8 @@ impl Heart {
             let (m, t, a) = (self.mitral.at, self.tricuspid.at, self.apex);
             let (ao, pu) = (self.aortic, self.pulmonary);
             let b = w.b;
-            let f = cache::field("heart-muscle-2", || Field::from_fn(b, 0.7, |p| {
+            let root = get("ascending-aorta", 0.6, 0.7);
+            let f = cache::field("heart-muscle-3", || Field::from_fn(b, 0.7, |p| {
                 let (l, r) = (lv.at(p), rv.at(p));
                 // The outflow tracts are smooth.
                 let calm = |o: super::parts::Ring| smooth(((p - o.at).len() - 20.) / 16.);
@@ -373,7 +374,10 @@ impl Heart {
                 let inside = l.min(r);
                 // Folds only exist inside a chamber.
                 let lined = if inside < 0.5 { smin(w.at(p), fold.max(inside - 0.5), 0.8) } else { w.at(p) };
-                smin(lined, pap.at(p), 1.6)
+                // The outflow tract of the right ventricle has a wall of its own in front of the aorta.
+                let d = root.at(p);
+                let front = (d - 1.8).max(-d - 0.6).max(r - 5.);
+                smin(smin(lined, front, 0.8), pap.at(p), 1.6)
             }).blur(0.45));
             solid(f)
         };

@@ -121,6 +121,10 @@ impl Rig {
         }
     }
 
+    /// Middle of the inlet, direction to the apex and length of a ventricle.
+    pub fn axis(&self, side: usize) -> (V3, V3, f32) {
+        self.axis[side]
+    }
     pub fn joints(&self) -> Vec<Joint> {
         let mut out: Vec<Joint> = vec![];
         let up = |a: V3| turned(a, if a.z.abs() < 0.9 { V3::Z } else { V3::X });
@@ -189,7 +193,7 @@ impl Rig {
     /// A great vessel: its root moves with the valve plane, the rest stays.
     pub fn vessel(&self, valve: Valve, p: V3) -> Tie {
         let r = ring_of(&self.rings, valve);
-        let w = 1. - smooth(((p - r.at).dot(r.out) - 4.) / 46.);
+        let w = 1. - smooth(((p - r.at).len() - 16.) / 40.);
         let base = joint(if matches!(valve, Valve::Mitral | Valve::Aortic) { "base-left" } else { "base-right" });
         four(vec![(base, w), (joint("body"), 1. - w)])
     }
@@ -242,14 +246,14 @@ impl Rig {
         let fill = (((s.volume(ventricle) - least) / (most - least)) as f32).clamp(0., 1.);
         let room = moments(atrium).fold(0., f64::max);
         let full = |x: f32, rest: f32| rest + (1. - rest) * x.clamp(0., 1.).sqrt();
-        let lower = full((fill - 0.12) / 0.88, 0.2);
+        let lower = full((fill - 0.12) / 0.88, 0.1);
         if !way.outlet {
             let mean = s.stroke_ml() / cycle.period_s();
             return [
                 (0.8 + 0.1 * (s.venous_return(side) / mean) as f32).min(1.),
                 (s.volume(atrium) / room).sqrt() as f32,
                 0.05 + 0.95 * s.opening(inlet) as f32,
-                full(fill * 1.6, 0.18),
+                full(fill * 1.6, 0.1),
                 lower,
             ];
         }
@@ -261,7 +265,7 @@ impl Rig {
             else if now < t.relaxation { let u = (now - t.ejection) / (t.relaxation - t.ejection); (1. - (1. - u).powi(3)).max(((now + cycle.period_s() - t.relaxation) / -0.28).exp()) }
             else { ((now - t.relaxation) / -0.28).exp() }
         } as f32;
-        [lower, full(fill * 1.25, 0.16), 0.05 + 0.95 * s.opening(outlet) as f32, 0.42 + 0.58 * swollen(0.), 0.5 + 0.5 * swollen(0.05)]
+        [lower, full(fill * 1.25, 0.1), 0.05 + 0.95 * s.opening(outlet) as f32, 0.42 + 0.58 * swollen(0.), 0.5 + 0.5 * swollen(0.05)]
     }
 
     // ---- where each joint is at a moment of the beat

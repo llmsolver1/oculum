@@ -2,7 +2,7 @@
 use super::parts::Knee;
 use super::plan::{Frame, size::*};
 use super::parts::STITCHES;
-use super::rig::{ARTHROTOMY, INCISION, Tie, arthrotomy_x, incision_x, joint, joints};
+use super::rig::{ARTHROTOMY, INCISION, Tie, incision_x, joint, joints};
 use crate::solid::Plane;
 use oculum_scene::format::Joint;
 use oculum_scene::math::{Quat, Rigid, V3, v3};
@@ -249,10 +249,9 @@ impl<'a> Author<'a> {
             let (q, _, out) = self.on_bent_skin(INCISION[0], bent, leg);
             self.at(&mut m, "tool", 4.6, Rigid { p: q + out * 210. + V3::X * 120., ..Frame::new(q, out, V3::X).rigid() });
             // The skin has faded out; the knife returns and opens the joint beside the patella.
-            let ex = self.k.extensor();
             let poses = [("tibia", leg), ("patella", r.patella_tracking(bent, false))];
             let on = |y: f32| {
-                let q = [0., -1., 1., -2., 2., -3.5].iter().find_map(|dx| ex.hit(v3(arthrotomy_x(y) + dx, y, 74.), -V3::Z, 90.)).expect("extensor in front");
+                let q = self.k.opening(true, y);
                 Self::carry(q, r.extensor(q), &poses)
             };
             let line: Vec<V3> = (0..=n).map(|i| on(ARTHROTOMY[1] - 8. + (ARTHROTOMY[0] - ARTHROTOMY[1] + 12.) * i as f32 / n as f32)).collect();
