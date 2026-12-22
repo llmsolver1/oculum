@@ -28,7 +28,7 @@ struct Part {
   opacity: f32,
   highlight: f32,
   cut: u32,            // index into cuts, or 0xffffffff
-  spare: u32,
+  top: u32,            // its four main joints, one per byte
 };
 struct Material {
   albedo: vec3f,

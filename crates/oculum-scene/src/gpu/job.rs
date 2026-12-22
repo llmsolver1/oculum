@@ -266,7 +266,7 @@ pub fn begin(
         table.extend((max - min).arr().map(f32::to_bits));
         table.push((i as u32 + 1) | label << 16);
         table.push(frame.opacity.get(i).copied().unwrap_or(0.).to_bits());
-        table.extend([mark.to_bits(), cut.unwrap_or(u32::MAX), 0]);
+        table.extend([mark.to_bits(), cut.unwrap_or(u32::MAX), u32::from_le_bytes(part.reach.top)]);
     }
     let mut cuts: Vec<[f32; 4]> = vec![];
     for c in frame.cuts.iter().take(MAX_CUTS) {

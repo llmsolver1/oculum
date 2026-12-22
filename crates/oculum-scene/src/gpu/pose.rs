@@ -58,8 +58,9 @@ pub fn blend(pose: &[DualQuat], joints: [u8; 4], weights: [f32; 4]) -> Rigid {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reach {
     pub joints: Vec<(u8, V3, V3)>,
-    /// The joint with the most weight in the part.
-    pub main: u8,
+    /// The four joints with the most weight in the part, heaviest first. Repeats when there are
+    /// fewer.
+    pub top: [u8; 4],
 }
 pub fn reach(scene: &Scene, part: usize) -> Reach {
     let part = &scene.parts[part];
@@ -78,9 +79,11 @@ pub fn reach(scene: &Scene, part: usize) -> Reach {
             }
         }
     }
-    let main = (0..weight.len()).max_by_key(|&j| weight[j]).unwrap_or(0) as u8;
+    let mut order: Vec<usize> = (0..weight.len()).filter(|&j| weight[j] > 0).collect();
+    order.sort_by_key(|&j| std::cmp::Reverse(weight[j]));
+    let top = std::array::from_fn(|i| order.get(i).or(order.first()).copied().unwrap_or(0) as u8);
     let joints = (0..boxes.len()).filter(|&j| weight[j] > 0).map(|j| (j as u8, boxes[j].0, boxes[j].1)).collect();
-    Reach { joints, main }
+    Reach { joints, top }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -281,7 +284,7 @@ mod tests {
         let v = |y: f32, w: f32| Vertex { pos: v3(1., y, 0.), weights: [1. - w, w, 0., 0.], joints: [0, 1, 0, 0], ..Default::default() };
         s.push("p", 0, "modelled", &[v(0., 0.), v(5., 1.), v(9., 1.)], &[0, 1, 2]);
         let r = reach(&s, 0);
-        assert_eq!((r.main, r.joints.len()), (1, 2));
+        assert_eq!((r.top, r.joints.len()), ([1, 0, 1, 1], 2));
         let up = Rigid { q: Quat::ID, p: v3(0., 100., 0.) };
         let b = r.bounds(&[Rigid::ID, up]);
         assert!((b.min.y - 0.).abs() < 0.01 && (b.max.y - 109.).abs() < 0.01, "{b:?}");
