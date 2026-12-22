@@ -108,7 +108,8 @@ fn frame_of(n: vec3f) -> mat3x3f {
 }
 // Light a matt surface receives, divided by pi.
 @fragment fn receive(in: Screen) -> @location(0) vec4f {
-  let m = frame_of(direction(in.uv));
+  let d = direction(in.uv);
+  let m = frame_of(d);
   let count = 192u;
   var sum = vec3f(0.);
   for (var i = 0u; i < count; i++) {
@@ -117,7 +118,9 @@ fn frame_of(n: vec3f) -> mat3x3f {
     let r = sqrt(u);
     sum += textureSampleLevel(source, smooth_clamp, m * vec3f(cos(phi) * r, sin(phi) * r, sqrt(1. - u)), 3.).rgb;
   }
-  return vec4f(sum / f32(count), 1.);
+  // A large warm reflector beside the camera. Only here, so it shows in no highlight.
+  let fill = vec3f(.150, .128, .108) * square(saturate(.5 + .5 * d.z));
+  return vec4f(sum / f32(count) + fill, 1.);
 }
 @fragment fn halve(in: Screen) -> @location(0) vec4f {
   // One bilinear fetch in the middle of four texels of the level above.
