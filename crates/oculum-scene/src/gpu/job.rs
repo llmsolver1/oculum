@@ -269,7 +269,8 @@ pub fn begin(
         table.extend([mark.to_bits(), cut.unwrap_or(u32::MAX), u32::from_le_bytes(part.reach.top)]);
         // Whole periods look the same; the rest keeps its precision.
         let flow = frame.flow.get(i).copied().unwrap_or(0.).rem_euclid(FLOW_PERIOD);
-        table.extend([flow.to_bits(), 0, 0, 0]);
+        table.push(flow.to_bits());
+        table.extend(part.reach.axis.arr().map(f32::to_bits));
     }
     let mut cuts: Vec<[f32; 4]> = vec![];
     for c in frame.cuts.iter().take(MAX_CUTS) {
