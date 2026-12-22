@@ -520,3 +520,34 @@ pub fn fluid() -> (Scene, Script) {
     s.labels = vec![Label { key: "fluid".into(), parts: vec!["fluid".into()] }];
     (stage.scene, script(vec![s]))
 }
+
+/// One gently curved sheet of a material that fills the picture, to measure what it costs.
+pub fn sheet(material: oculum_scene::Material) -> (Scene, Script) {
+    let mut stage = Stage::new("sheet");
+    let id = stage.material(material);
+    const N: u32 = 24;
+    let at = |i: u32| (i as f32 / N as f32 - 0.5) * 120.;
+    let vertices: Vec<oculum_scene::Vertex> = (0..(N + 1) * (N + 1))
+        .map(|k| {
+            let (x, y) = (at(k % (N + 1)), at(k / (N + 1)));
+            oculum_scene::Vertex {
+                pos: v3(x, y, -(x * x + y * y) / 400.),
+                normal: v3(x / 200., y / 200., 1.).unit(),
+                tangent: v3(1., 0., -x / 200.).unit(),
+                weights: [1., 0., 0., 0.],
+                open: 1.,
+                thick: 0.6,
+                curve: 0.5,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let quad = |k: u32| {
+        let a = k / N * (N + 1) + k % N;
+        [a, a + 1, a + N + 2, a, a + N + 2, a + N + 1]
+    };
+    let indices: Vec<u32> = (0..N * N).flat_map(quad).collect();
+    stage.scene.push("sheet", id, "modelled", &vertices, &indices);
+    let s = step("sheet", &["sheet"], camera(v3(0., 0., 200.), V3::ZERO, 24.));
+    (stage.scene, script(vec![s]))
+}

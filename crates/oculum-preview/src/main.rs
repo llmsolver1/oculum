@@ -32,6 +32,7 @@ oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step,
 oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend heart-parts fluid
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
+oculum-preview cost [--phone | --light]                             cost of every material per pixel
 oculum-preview shaders DIR                                           every shader module as text
 options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --presets --slices --ids --times --warp DEG";
 
@@ -163,6 +164,36 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             "shot" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
                 single(&scene, &script, args.at(3)?, args.at(4)?, args.at(5)?, args.at(6)?)
+            }
+            "cost" => {
+                let (w, h) = size(args.named.get("size").map_or("320x240", String::as_str))?;
+                let studio = draw::Studio::new();
+                let canvas = studio.canvas(w, h);
+                let load = |key: &str| -> Result<_, String> {
+                    let material = oculum_scene::presets::material(key).ok_or(format!("no preset `{key}`"))?;
+                    let (scene, script) = scenes::sheet(material);
+                    let view = view(&args, &script, 0, 0.)?;
+                    let gpu = studio.upload(&scene, &view);
+                    let frame = script.frame(&scene, 0, 0., None);
+                    Ok((gpu, frame, view))
+                };
+                let plain = load("instrument-black")?;
+                println!("main pass at {w}x{h}, relative to plain plastic");
+                for m in oculum_scene::presets::all() {
+                    let one = load(&m.key)?;
+                    // In turns, so other programs slow both alike; the fastest run is the least
+                    // disturbed one.
+                    let mut best = [f32::MAX; 2];
+                    for _ in 0..7 {
+                        for ((gpu, frame, view), best) in [&plain, &one].into_iter().zip(&mut best) {
+                            studio.draw(gpu, frame, view, &canvas, 1);
+                            let main = studio.times.borrow().iter().filter(|t| t.0.pass == "main").map(|t| t.1).sum();
+                            *best = best.min(main);
+                        }
+                    }
+                    println!("{:5.2}  {}", best[1] / best[0], m.key);
+                }
+                Ok(())
             }
             "shaders" => {
                 let dir = args.at(1)?;
