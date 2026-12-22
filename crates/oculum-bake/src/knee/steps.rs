@@ -195,7 +195,7 @@ impl<'a> Author<'a> {
             self.at(&mut m, "tool", 0., Rigid { p: q + out * 60., ..Frame::new(q, (out * 0.9 + V3::Y * 0.4).unit(), out).rigid() });
             let (q, _, out) = self.on_bent_skin(INCISION[0], bent, leg);
             self.at(&mut m, "tool", 4.6, Rigid { p: q + out * 210. + V3::X * 120., ..Frame::new(q, out, V3::X).rigid() });
-            for (time, flap, sleeve, turn) in [(0., 0., 0., 0.), (3.2, 5., 0., 0.), (5.2, FLAP, 4., 0.), (6., FLAP, 14., 0.), (8.4, FLAP, SLEEVE, evert), (10., FLAP, SLEEVE, evert)] {
+            for (time, flap, sleeve, turn) in [(0., 0., 0., 0.), (2.2, 0., 0., 0.), (3.7, 5., 0., 0.), (5.4, FLAP, 4., 0.), (6., FLAP, 14., 0.), (8.4, FLAP, SLEEVE, evert), (10., FLAP, SLEEVE, evert)] {
                 let pat = if turn == 0. { r.patella_tracking(bent, false) } else { r.patella_everted(bent, turn) };
                 self.at(&mut m, "tibia", time, leg);
                 self.at(&mut m, "patella", time, pat);
@@ -608,7 +608,7 @@ impl<'a> Author<'a> {
             let place = Frame::new(f.world(v3(s * 43., 2., -2.)), f.y * 0.4 + f.z * 0.9, f.x * 0. - f.y);
             let pose = place.rigid();
             let _ = bend;
-            let away = Rigid { p: pose.p + f.x * (s * 120.) - f.y * 60., ..pose };
+            let away = Rigid { p: pose.p + f.x * (s * 250.) - f.y * 60., ..pose };
             if to > from {
                 self.at(m, j, from, away);
             }
