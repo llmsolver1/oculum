@@ -97,11 +97,6 @@
               "material": "ligament",
               "name": "@knee-guide.overview.ligament.name",
               "note": "@knee-guide.overview.ligament.note"
-            },
-            {
-              "material": "nerve",
-              "name": "@knee-guide.overview.nerve.name",
-              "note": "@knee-guide.overview.nerve.note"
             }
           ]
         },
