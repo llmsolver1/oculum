@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spray {
-    /// The joint of the tool.
+    /// The joint it comes from. For a saw that is usually the bone, at the mouth of the cut: the tip
+    /// of the blade is inside the bone and hides the pieces.
     pub joint: String,
     /// Where it comes from and where to, in the rest pose. It moves with the joint.
     pub at: V3,
@@ -57,8 +58,8 @@ const FALL: f32 = 1300.;
 impl SprayKind {
     fn flight(self) -> Flight {
         match self {
-            SprayKind::BoneDust => Flight { speed: 230., spread: 0.75, drag: 3.2, life: 0.95, size: [0.16, 0.75] },
-            SprayKind::Drops => Flight { speed: 200., spread: 0.45, drag: 0.7, life: 0.75, size: [0.20, 0.60] },
+            SprayKind::BoneDust => Flight { speed: 230., spread: 0.75, drag: 3.2, life: 0.95, size: [0.22, 0.95] },
+            SprayKind::Drops => Flight { speed: 200., spread: 0.45, drag: 0.7, life: 0.75, size: [0.25, 0.75] },
         }
     }
 }
@@ -99,7 +100,7 @@ pub fn motes(script: &Script, scene: &Scene, step: usize, t: f32) -> Vec<Mote> {
                 let slowed = (-flight.drag * age).exp();
                 let at = tool.apply(spray.at) + throw * ((1. - slowed) / flight.drag) - V3::Y * (0.5 * FALL * age * age);
                 // Many small, few large; they vanish by shrinking.
-                let size = flight.size[0] + (flight.size[1] - flight.size[0]) * pick(4).powi(3);
+                let size = flight.size[0] + (flight.size[1] - flight.size[0]) * pick(4).powi(2);
                 let leave = ((flight.life - age) / (flight.life * 0.25)).min(1.);
                 out.push(Mote {
                     kind: spray.kind,

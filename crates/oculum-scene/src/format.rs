@@ -80,6 +80,9 @@ pub enum Surface {
     HeartMuscle = 19,
     /// Heart valve leaflet; `wear` is the firm band at its ring.
     Leaflet = 20,
+    /// Clear body fluid: see-through and softly glowing, with lights that travel by `Frame::flow`.
+    /// `accent` is the glow.
+    Fluid = 21,
 }
 
 /// A moving frame. `pivot` is in the rest pose.

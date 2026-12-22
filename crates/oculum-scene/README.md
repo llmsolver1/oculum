@@ -35,8 +35,8 @@ materials. The browser worker and the native preview tool use the same code and 
 - **Poses.** `Frame::joints` holds one `Affine` per joint. Use `apply` for points, `normal` for normals,
   `direction` for tangents and `undo` to go back to the rest pose. Tissue between joints blends without
   losing volume at a bend.
-- **Flow.** `Step::flow` gives `(time, mm)` keys for parts with `Surface::Blood`: how far the pattern has
-  travelled along the tangents. It rests while the value rests. In a loop it must travel a whole number of
+- **Flow.** `Step::flow` gives `(time, mm)` keys for parts with `Surface::Blood` or `Surface::Fluid`: how far the
+  pattern has travelled along the tangents. It rests while the value rests. In a loop it must travel a whole number of
   `FLOW_PERIOD` (20 mm), or it jumps at the restart; `Script::problems` reports that.
 - **Camera.** `Step::shots` moves the camera through `(t, eye, target, fov)`: smooth, at rest at both ends, never
   past a key. Two equal shots hold it still. Orbit, pan and zoom apply on top of `Frame::camera`; do not use
@@ -46,6 +46,7 @@ materials. The browser worker and the native preview tool use the same code and 
   layer. A fading part takes its shadow and occlusion with it.
 - **Sprays.** `Step::sprays` throws `bone-dust` or `drops` from a point on a joint, `rate` pieces a second between
   `from` and `to`. Each piece follows from the time alone. They are lit but throw no shadow; at most 512 at once.
+  For a saw, throw from the bone at the mouth of the cut: pieces from the tip of the blade stay inside the bone.
 
 ## Drawing
 ```rust

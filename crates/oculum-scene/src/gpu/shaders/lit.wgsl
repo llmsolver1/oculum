@@ -82,6 +82,8 @@ struct Look {
   cavity: f32,         // light reaching into the relief, 1 open
   aniso: f32,          // highlight stretched across the fibres
   glow: f32,           // unlit brightness
+  emit: vec3f,         // light added to a lit surface
+  veil: f32,           // opacity of a clear body; 0 for all others
   sheen: vec3f,
 };
 
@@ -154,7 +156,7 @@ fn line(v: vec4f, width: f32, px: f32) -> f32 {
 // The floor of the valleys in `fibres`: long gaps that taper at both ends.
 fn gaps(v: vec4f, from_: f32, to: f32) -> f32 { return smoothstep(from_, to, -v.x); }
 fn from_material(m: Material) -> Look {
-  return Look(m.albedo, m.roughness, m.metal, m.wet, vec3f(0.), .45, m.scatter, 1., 0., 0., vec3f(0.));
+  return Look(m.albedo, m.roughness, m.metal, m.wet, vec3f(0.), .45, m.scatter, 1., 0., 0., vec3f(0.), 0., vec3f(0.));
 }
 // Blood on a surface.
 fn stain(look: ptr<function, Look>, amount: f32) {
@@ -338,6 +340,7 @@ struct Lit {
   distance: f32,       // light diffuses this far, in mm
   neutral: bool,       // all colours alike, as in cartilage and plastic
   share: f32,          // diffuse share of the colour
+  veil: f32,
 };
 fn light(in: Varying, front: bool) -> Lit {
   let part = parts[in.part];
@@ -393,7 +396,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let cdy = dpdy(nc);
   let film_rough = sqrt(sqrt(square(square(mix(.30, .085, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
   // Only here: browsers reject derivatives after a branch that depends on the pixel.
-  if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., false, 0.); }
+  if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., false, 0., 0.); }
 
   let ndv = clamp(dot(n, v), .02, 1.);
   let l = frame.key.xyz;
@@ -468,9 +471,10 @@ fn light(in: Varying, front: bool) -> Lit {
   let rim = pow(1. - saturate(dot(n0, v)), 2.5);
   diffuse *= 1. + .16 * mark;
   shine += frame.mark.rgb * rim * mark * .7;
+  shine += look.emit;
   let total = clamp(diffuse + shine, vec3f(0.), vec3f(14.));
   let part_soft = saturate(luma(diffuse) / max(luma(total), 1e-5));
-  return Lit(total, received, soft, look.scatter.b > look.scatter.r * .6, part_soft);
+  return Lit(total, received, soft, look.scatter.b > look.scatter.r * .6, part_soft, look.veil);
 }
 
 struct Target {
@@ -499,6 +503,10 @@ fn film(in: Varying, front: bool) -> vec4f {
   let there = smoothstep(0., .1, opacity);
   let alpha = 1. - pow(1. - opacity, mix(1., 1. / max(slant, .14), there));
   let shine = lit.color * (1. - lit.share) * there;
+  if (lit.veil > 0.) {
+    let cover = lit.veil * opacity;
+    return vec4f(lit.color * lit.share * cover + shine * opacity, cover);
+  }
   let edge = pow(1. - slant, 3.) * (1. - opacity) * .22 * there;
   return vec4f(lit.color * lit.share * alpha + shine * mix(.45, 1., opacity) + vec3f(.80, .86, 1.) * edge, alpha);
 }
