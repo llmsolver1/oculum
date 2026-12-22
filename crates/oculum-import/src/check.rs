@@ -8,7 +8,7 @@ use crate::{
     tri::Tri,
 };
 use rayon::prelude::*;
-use std::{collections::HashMap, path::Path};
+use std::path::Path;
 
 pub struct Body {
     items: Vec<Item>,

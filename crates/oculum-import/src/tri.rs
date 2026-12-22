@@ -1,9 +1,6 @@
 //! Triangle meshes: smooth refinement, error-limited simplification and normals.
 use crate::{bvh::Bvh, geom::*};
-use std::{
-    cmp::Ordering,
-    collections::{BinaryHeap, HashMap, HashSet},
-};
+use std::{cmp::Ordering, collections::BinaryHeap};
 
 #[derive(Clone, Default)]
 pub struct Tri {
@@ -152,7 +149,7 @@ impl Tri {
 
     /// Merge equal positions, then drop degenerate and repeated triangles and unused vertices.
     pub fn clean(&mut self) {
-        let mut weld: HashMap<[i64; 3], u32> = HashMap::new();
+        let mut weld: HashMap<[i64; 3], u32> = HashMap::default();
         let to: Vec<u32> = self
             .pos
             .iter()
@@ -163,7 +160,7 @@ impl Tri {
                     .or_insert(i as u32)
             })
             .collect();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let (mut tris, mut tag) = (vec![], vec![]);
         for (t, g) in self.tris.iter().zip(&self.tag) {
             let t = t.map(|v| to[v as usize]);
@@ -194,7 +191,7 @@ impl Tri {
 
     /// Average a value per vertex with its neighbours, `times` times.
     pub fn soften(&self, value: &mut [f64], times: usize) {
-        let rings = Rings::new(self, &HashSet::new());
+        let rings = Rings::new(self, &HashSet::default());
         for _ in 0..times {
             let old = value.to_vec();
             for (v, ring) in value.iter_mut().zip(&rings.all) {
@@ -225,7 +222,7 @@ impl Tri {
 
     /// Closed outlines of the open borders.
     pub fn rims(&self) -> Vec<Vec<u32>> {
-        let mut next: HashMap<u32, u32> = HashMap::new();
+        let mut next: HashMap<u32, u32> = HashMap::default();
         let edges = self.edges();
         for t in &self.tris {
             for k in 0..3 {
@@ -267,7 +264,7 @@ impl Tri {
                 root[b as usize] = a;
             }
         }
-        let mut out: HashMap<u32, usize> = HashMap::new();
+        let mut out: HashMap<u32, usize> = HashMap::default();
         let mut list: Vec<Vec<u32>> = vec![];
         for (i, t) in self.tris.iter().enumerate() {
             let r = find(&mut root, t[0]);
@@ -382,7 +379,7 @@ impl Tri {
         let rings = Rings::new(self, sharp);
         let mut pos = rings.even(&self.pos);
         let edges = self.edges();
-        let mut next = HashSet::with_capacity(sharp.len() * 2);
+        let mut next = HashSet::default();
         let first = pos.len() as u32;
         for (e, f) in edges.iter() {
             let (a, b) = (self.pos[e.0 as usize], self.pos[e.1 as usize]);

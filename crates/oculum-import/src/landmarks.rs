@@ -1,7 +1,7 @@
 //! Keeps the bony landmarks on the shipped surfaces. The table in the app is the source: each
 //! point is put back on its bone and gets a new visibility mask. Coordinates belong to this atlas.
 use crate::{blend::Result, bvh::Bvh, geom::*, survey};
-use std::{collections::HashMap, f64::consts::PI, fmt::Write, fs, path::Path};
+use std::{f64::consts::PI, fmt::Write, fs, path::Path};
 
 /// A landmark may move this far when the meshes are rebuilt, in mm.
 const DRIFT: f64 = 1.5;

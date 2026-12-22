@@ -12,7 +12,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     f64::consts::{PI, TAU},
     fs,
     path::Path,
@@ -517,7 +517,7 @@ fn tidy(m: &Mesh) -> (Vec<V3>, Vec<V3>, Vec<[usize; 3]>) {
         cross(sub(b, a), sub(c, a))
     };
     // Some sheets of the atlas repeat a triangle turned round, which would cancel its normal.
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let tris: Vec<[usize; 3]> = m
         .tris
         .iter()

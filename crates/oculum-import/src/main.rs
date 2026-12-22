@@ -106,10 +106,13 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
     } else if Path::new(file).is_dir() {
         for i in survey::parts(Path::new(file), true)? {
             let layer = format!("layer:{}", i.layer);
-            if i.part.id.starts_with("ZA-X") || !i.part.id.starts_with("ZA-") {
-                continue;
-            }
-            if terms.contains(&layer.as_str()) || wanted(&i.part.name) || wanted(&i.part.id) {
+            // The base copies and the extra views repeat structures: the first only by id,
+            // the others by layer or id.
+            let own = i.part.id.starts_with("ZA-");
+            if own && terms.contains(&layer.as_str())
+                || own && !i.part.id.starts_with("ZA-X") && wanted(&i.part.name)
+                || wanted(&i.part.id)
+            {
                 packed.push((i.part, i.geometry));
             }
         }
@@ -167,10 +170,10 @@ fn solids(packed: Vec<(shipped::Part, shipped::Geometry)>) -> Vec<render::Solid>
         [0.30, 0.62, 0.70],
         [0.88, 0.78, 0.36],
     ];
-    for (part, g) in packed {
+    for (i, (part, g)) in packed.into_iter().enumerate() {
         let tendon: f32 = g.tendon.iter().sum::<f32>() / g.tendon.len().max(1) as f32;
         let pale = lerp(
-            LAYERS[part.layer.min(15)],
+            *LAYERS.get(part.layer).unwrap_or(&PALETTE[i % 6]),
             [0.90, 0.86, 0.80],
             f64::from(tendon),
         );
@@ -236,6 +239,7 @@ fn main() -> Result<()> {
         ["build", blend, bp3d, hra, web, report] => {
             let web = Path::new(web);
             pack::run(&sources(blend, bp3d, hra), &table(), web, Path::new(report))?;
+            survey::run(web)?;
             manifest::run(web)
         }
         ["try", blend, bp3d, hra, ids, ref picture @ ..] => {

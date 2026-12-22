@@ -11,6 +11,7 @@ flate2 = "1"
 png = "0.18"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+# Without float_roundtrip a number read from the cache can differ in its last digit.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"
 zstd = { version = "0.14", default-features = false }

@@ -1,5 +1,15 @@
 //! Vectors and 4x4 matrices in f64.
+use std::{collections, hash};
+
 pub type V3 = [f64; 3];
+
+/// Maps with a fixed hasher. The standard one orders them differently in every run, and sums and
+/// ties then change the result: a build must give the same files again.
+type Fixed = hash::BuildHasherDefault<hash::DefaultHasher>;
+#[allow(clippy::disallowed_types)]
+pub type HashMap<K, V> = collections::HashMap<K, V, Fixed>;
+#[allow(clippy::disallowed_types)]
+pub type HashSet<K> = collections::HashSet<K, Fixed>;
 
 pub fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
