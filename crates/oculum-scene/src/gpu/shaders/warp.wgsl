@@ -76,12 +76,15 @@ fn clear_at(uv: vec2f) -> bool {
       }
       let q = old_at(eye + ray / b);
       let step_mm = abs(1. / a - 1. / b);
-      if (q.z - seen_at(q.xy) < q.z * .006 + step_mm) { return picture(q.xy); }
-      // No: the ray passed behind the edge of something nearer. What it would show there was
-      // hidden. Remember the last place beside that edge.
-      behind = true;
       beside = old_at(eye + ray / a).xy;
       away = normalize((beside - old_at(eye + ray / far).xy) * size + vec2f(1e-5, 0.)) / size;
+      // A surface that turns away towards its edge goes on behind it, a flat one ends there.
+      let edge = seen_at(q.xy);
+      let turn = clamp(edge - seen_at(q.xy - away * 2.), 0., q.z * .03);
+      if (q.z - edge < q.z * .006 + turn + step_mm) { return picture(q.xy); }
+      // No: the ray passed behind the edge of something nearer. What it would show there was
+      // hidden. `beside` is the last place before that edge.
+      behind = true;
     } else if (!covered) {
       behind = false;
     }
