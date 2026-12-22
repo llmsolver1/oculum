@@ -3,8 +3,8 @@
   "order": 0,
   "composites": [
     {"slot":61,"file":"respiratory-context.mesh","bytes":1617036,"sha256":"734abeae32ebee1a18b6db2879642d803068f842c89d8b05bb3383e53198e43f","inflated":"b476a5b5f7043070c280bb9ef56bf42a8cd2f693f8ac28496561cb954a54e3f8"},
-    {"slot":62,"file":"survey-home.mesh","bytes":1445658,"sha256":"de13168471fed82d3b52e93d4a3fdc28deb7bb1972b3f8ecde49de4244cf4966","inflated":"346cd952feaf8e975b4aa182200df20664cb66adfb610a436a6cdf5b2fc37b7b"},
-    {"slot":63,"file":"survey-systems.mesh","bytes":1517530,"sha256":"2e8e2bc6d30dc29afedc741b6d91abe625ea69b69598611810e711dc6e3e0771","inflated":"828db05cf210215b744322b89874745d4f0e2fd68ef3c669f689c07a53b31640"}
+    {"slot":62,"file":"survey-home.mesh","bytes":1445544,"sha256":"6d277491267501d25f7d9441ed132f8a4f7f2d5f4bfc02d7ded1e0014120acb8","inflated":"f3560ea3a346e60523c74142e04d3bdd19a79f627ba2ddfa7809a53020b229c6"},
+    {"slot":63,"file":"survey-systems.mesh","bytes":1516502,"sha256":"b03f6b8184fb454392a1ddfeb63dc363767d74e8e2af1cdc74a4bc2b0e43ed4c","inflated":"bed8dbfb0d70204201b0b9ad5b9e8bceb1bb9417f39d70080c8579d97eee40a6"}
   ],
   "sources": [
     {
@@ -67,7 +67,7 @@
             {"file":"detail/connective-hand.mesh","region":"hand","priority":2,"bytes":547550,"sha256":"df76436609650a253e7a59d44c12d4f64d0d016befddd2ddafac4705068607a2","inflated":"fbfce6a0671e9f776a623504eb28fc7e1bdd215ba70cf044023d2bea80ff432c"},
             {"file":"detail/connective-head.mesh","region":"head","priority":0,"bytes":469753,"sha256":"0cb1457079b0dbb5db5568aeb716272a91746db8743009a07e90fd3a0c01d5a9","inflated":"66f58ec6ddd1a6b70bc60ebca801ddca54e6745fb3ad2dd6d438386e5f74aae6"},
             {"file":"detail/connective-leg.mesh","region":"leg","priority":1,"bytes":452620,"sha256":"14193c51c3e00dc7d66b25b7ae6175021e860dede7e21131bd6554cdd43b5bbd","inflated":"9c5b5ba5959eb6bb22d46728663a6d47c876867e58d60fbaa42347c4a20db706"},
-            {"file":"detail/connective-trunk.mesh","region":"trunk","priority":0,"bytes":1935216,"sha256":"7c2d08046322e5d66ee8e015c917ddb53bdc814707b509d8a16937965528e13e","inflated":"3e564175eaa1fe6240dbddbcc3c698ea7f7554086e9ca2b4b69dc9cefd1b3a86"}
+            {"file":"detail/connective-trunk.mesh","region":"trunk","priority":0,"bytes":1935279,"sha256":"070238563a5ac76392cea512ef32c681e08f430d8593b7b9968a26cbd4184023","inflated":"4acf012d07eadd8995ff347796f63bbd3da54c71958aebef0fcc3a96c86fa74b"}
           ],
           "primary": true
         },
@@ -104,7 +104,7 @@
           "slot": 22,
           "layer": 6,
           "files": [
-            {"file":"detail/nervous-head.mesh","region":"head","priority":0,"bytes":3916859,"sha256":"a3a9d991f801b38c17d5603c2725d1097c422785b85153eccec64a670c61da10","inflated":"4967b5542395750bf8322d6e5deb5024d2d8e95a7015a17af4de42e61148727d"},
+            {"file":"detail/nervous-head.mesh","region":"head","priority":0,"bytes":3916848,"sha256":"f991e8e8ca51333f79613c0f5f9c18a82c493a170a7f557f23a1d77418902b0f","inflated":"d827d382c13ea3cca8018b5cc4cccdddcf7851cea40cba4aefcc3d4f3baa0e87"},
             {"file":"detail/nervous-trunk.mesh","region":"trunk","priority":0,"bytes":337659,"sha256":"116c849cd46378e5197e22ed8e61ee0ec30dbcb33165608fedcf0b187962e424","inflated":"6198ed993181a9395c4ef5f85c6b59634ea18f41fcc46e0140e977be5afba0b6"}
           ],
           "primary": true
@@ -113,8 +113,8 @@
           "slot": 23,
           "layer": 7,
           "files": [
-            {"file":"detail/respiratory-head.mesh","region":"head","priority":0,"bytes":241485,"sha256":"20cca81dd5be4c762f3207d663f38951e83148a790bd52d6700c9c56086545ca","inflated":"decea93ac3bf1c0f2467101f85a58713a1be16ee12ea349c331b48b2aa412942"},
-            {"file":"detail/respiratory-trunk.mesh","region":"trunk","priority":0,"bytes":2102907,"sha256":"ea852773920d6f42cbdb2ea837a5094939778b71bf70ead508634baef846f105","inflated":"6c6235b8c43373c4a74c83b7e60ac36fde537b3b2c3d2d032e61a4d1eeb2f308"}
+            {"file":"detail/respiratory-head.mesh","region":"head","priority":0,"bytes":241468,"sha256":"18ef9a5b51cbaefb49fc9bb8d908294cbbfc999fc5122ac4c89bdba384f67baf","inflated":"514891a282438b6561598efe4bbbdc476f271ba61aca7acf5315ed7a15ba6cf6"},
+            {"file":"detail/respiratory-trunk.mesh","region":"trunk","priority":0,"bytes":2102850,"sha256":"2c37aab19a498cf2b2f9e2031203cc5ef26d99608a7f3efe282c52cee16a8ed5","inflated":"5d1e80184464897c64ec76eac512b2f8697fcf0f9e0d7d86ada44712aa986f91"}
           ],
           "primary": true
         },
@@ -122,12 +122,12 @@
           "slot": 24,
           "layer": 8,
           "files": [
-            {"file":"detail/digestive-head.mesh","region":"head","priority":0,"bytes":349686,"sha256":"5d54dc3f66100403d29f8e93eb681529705ba2f56f9dc95a721f52e6305e9ac7","inflated":"c9b3b6aa81fb02378f7bbb80e0de45b1ccf180f9f68288bcf684c52c1d67c1f8"},
+            {"file":"detail/digestive-head.mesh","region":"head","priority":0,"bytes":349717,"sha256":"fc372f2990f738f36f351b38f10ea3b91f6f0f3b0a94ba8fcfa060e21c19657d","inflated":"6ff7d35b8d4aadbde31efbdf44bfa8ef78ddc039b8024b5508f2b3a739b6f9df"},
             {"file":"detail/digestive-trunk.mesh","region":"trunk","priority":0,"bytes":1505066,"sha256":"52aeae02816dc130dcc07cc917c6ac641e575d50eb48e47dc9db61857b770da7","inflated":"8c1d20fd74150493745a1975844e4eb7d4dccbc783ef522b812f0d4ea66713c2"}
           ],
           "primary": true
         },
-        {"slot":26,"layer":10,"file":"detail/endocrine.mesh","primary":true,"bytes":110592,"sha256":"49288726045a9047274edb4dcc4ae3f6a321413bfb2ec81570f55993a4b7b925","inflated":"9d869bdbffe5b2d2e87de3a58c38be3a8a5e9597e646a5944b2efd52c8157cfc"},
+        {"slot":26,"layer":10,"file":"detail/endocrine.mesh","primary":true,"bytes":110571,"sha256":"aee853300b44e5adc4278448a68929458f0e4f36983e8c6fd2ae53d7405d005e","inflated":"5555537167eb02625ba158d9dc79c88b67fd89af38717c665035739152d911f3"},
         {
           "slot": 27,
           "layer": 11,
@@ -137,18 +137,18 @@
           ],
           "primary": true
         },
-        {"slot":28,"layer":12,"file":"detail/sensory.mesh","primary":true,"bytes":798092,"sha256":"8a8e69b85460cb5bd3498082e917faf232daac997fcd368268c1ba3ac37fbcd2","inflated":"26a823c3e7a4888aa5b6927e6284baf5f4683028e3a4b40fa7d0c5058588d0ba"},
+        {"slot":28,"layer":12,"file":"detail/sensory.mesh","primary":true,"bytes":798393,"sha256":"146f66d62e19b850966e22409aa271a17a2e31f551677a71956e04a23c6ffb60","inflated":"f6dd0eef07f6b616ba1b5936cd50beef686cdfaf49a4babd28f025de903be040"},
         {"slot":29,"layer":13,"file":"detail/reproductive.mesh","primary":true,"bytes":288652,"sha256":"2284b86ec6e62db7c1eb89949e67eefbc0be854a30180faa4f7e55524965fa4e","inflated":"864477ba3685b044a805f32a8e06112ddc7f70b2f0dcbb4c3350f0477733cbae"},
         {
           "slot": 30,
           "layer": 14,
           "files": [
-            {"file":"detail/attachments-arm.mesh","region":"arm","priority":3,"bytes":196811,"sha256":"06c2cf11272b753b3eab933d18502c6ce3deff77d2de9faa58a1cad6100209be","inflated":"82e14a2652c1ebf4a2497cfc202f83f5bc04fab53b387277ce9165c07c7c2933"},
+            {"file":"detail/attachments-arm.mesh","region":"arm","priority":3,"bytes":196799,"sha256":"3915ef506f7747174b00b6838aa1d2336147e74432e2dc6110ee65b2ed5ed1cb","inflated":"b7e83164082db9f8e32ab4a1e6425ed1846af2e4312a06e5a70010b2c8c56cd1"},
             {"file":"detail/attachments-foot.mesh","region":"foot","priority":3,"bytes":476154,"sha256":"40070c03b6b7994931b56a87d75641d2155e1b8230f8d8c7677079b6cc581177","inflated":"9e78ac99eb573f055124f1d4679d0fbb80d032b56ab63e29b467fbbc9a5e21d8"},
             {"file":"detail/attachments-hand.mesh","region":"hand","priority":3,"bytes":131083,"sha256":"fc825496cfb7821e1ec339969c1895b9642b382338b720a294e7842244dd12c0","inflated":"630003eb139f4fbad8a801e390866c50218a65472e6e9c9d3f994ea8ed5042ff"},
-            {"file":"detail/attachments-head.mesh","region":"head","priority":3,"bytes":227140,"sha256":"efd55b401cb616a8dc652fa5c6f43ef2d50338d94972ddc9283c62c2d49f1dc5","inflated":"37ebdb05e71086b136abde11814265fd2163b25ca60e3f4d03877da209d1c47c"},
+            {"file":"detail/attachments-head.mesh","region":"head","priority":3,"bytes":227091,"sha256":"c67f48a62ad56c3cafb2a82ee9ac40063fc1a74f966fd17c7eb0c4b25c6ad93d","inflated":"f1bd2e442ac8098d86e9fd2cc7358ee39d6a4e7b24cbb3ab362a87f0c50e4f7f"},
             {"file":"detail/attachments-leg.mesh","region":"leg","priority":3,"bytes":341251,"sha256":"51056742c45b63b0659436518807b29b2d1ccc529a22c1d80c4046901e845413","inflated":"af755e6ca8637472d6ca808cf32b0736577f0626e7a34919464c993c784a1478"},
-            {"file":"detail/attachments-trunk.mesh","region":"trunk","priority":3,"bytes":663763,"sha256":"9209dd6b60845b2a5c11a0c374b983c25e582087e3a708393123224adb7f73d8","inflated":"5c8265cb634b24a377160b967d4b52b1fc2f3b8b02c4c8bbe468e016214379c9"}
+            {"file":"detail/attachments-trunk.mesh","region":"trunk","priority":3,"bytes":663864,"sha256":"c467166e9d2f605d829edbd6692f7c47497f3273c264f9b7c34a3f756a07d732","inflated":"0763b38128335f115b4313ec1e0bf738661ef365ddb300ba72875a574d05d080"}
           ]
         },
         {
@@ -158,9 +158,9 @@
             {"file":"detail/peripheral-arm.mesh","region":"arm","priority":1,"bytes":274807,"sha256":"2ba0cc916a732128ad9db9b169aabdfb82e81b2b433615ab42a493d79329d9bb","inflated":"715e10856cc8f155b98cc8cd7f03fe33ca42fa51cb9fc1e2322d3f87a5c16970"},
             {"file":"detail/peripheral-foot.mesh","region":"foot","priority":2,"bytes":333822,"sha256":"fa718dd79a3072a8d00f0dbc7461567ee177de22fe7c01dfe905fb2b2e1aa0e4","inflated":"20e92849cef09f37bb7adce0ebb85b88e9c00ccc5962d396fa17ba966d50f6dc"},
             {"file":"detail/peripheral-hand.mesh","region":"hand","priority":2,"bytes":307792,"sha256":"92ccb2bd802e652e9fcde6c48ce48a6bd494f9c4059d8886b2f81f6fb3b62959","inflated":"f8d6727fddad9a1d823237e19e50773908667c7f0823e7c835cd684b25f313bf"},
-            {"file":"detail/peripheral-head.mesh","region":"head","priority":0,"bytes":1135900,"sha256":"228872efb7be5584cad54ff4c04318275a353f2f03a59677f6b5dd840d525050","inflated":"0f634d9962587cea3c7c818d8c50fdf34cbe855b6cb843373731ace509ff2af7"},
+            {"file":"detail/peripheral-head.mesh","region":"head","priority":0,"bytes":1135889,"sha256":"9cc77b4231839e331cd9fadb3c568f2eec984f2fb0c636ab98f1f84f5142a2c0","inflated":"291f1c516b4838a48b7383d93158b57dcbf166eb95c17dc3950995b4b494b44f"},
             {"file":"detail/peripheral-leg.mesh","region":"leg","priority":1,"bytes":273100,"sha256":"a5e0fd1e45eec2d392f6dd2370187f9e3b408a58466daaf73b3296a1de1afed9","inflated":"d56f46e1330153d6ed80d5f24adff80429d7a5e3b029f02c1d4e006519ffc7da"},
-            {"file":"detail/peripheral-trunk.mesh","region":"trunk","priority":0,"bytes":1298855,"sha256":"baddc7d2b6e7f06e05150208bb7ec22e297c9b09e207ade3c426f5079fc54abd","inflated":"48d6aed1bc01f55352b5f72f2a304cc701cf185db5700ca6c0b971d322cd53a2"}
+            {"file":"detail/peripheral-trunk.mesh","region":"trunk","priority":0,"bytes":1298811,"sha256":"c4cb012b86af4e98dd3810692407f7a6e58993ce5ed9c61f7aac1faeabacc503","inflated":"c5bbd13abb698ab4d2b473dcd607acab941d688461075d85b5ff19f0c3b92d53"}
           ],
           "primary": true
         }
@@ -178,10 +178,10 @@
       "credit": "extras/README.md",
       "detail": true,
       "models": [
-        {"slot":32,"layer":16,"file":"extras/dermatomes.mesh","primary":true,"bytes":647040,"sha256":"f86dbbd4f1b7ed6a62d9acbe9727b802367cfadcf76bbb4519801266ab47fee0","inflated":"4c665b20a2de34ecab58ef2c206bb4f78f1a0eb89cbebfb9ee75c154bf9279b5"},
-        {"slot":33,"layer":17,"file":"extras/territories.mesh","primary":true,"bytes":671816,"sha256":"d80bec2461feef79a61b644fee01968b958bb50a223d8bc3ae519481e4dd7fac","inflated":"9119c9e2dc3c32aa84198e3b4b5264a2be3b80d1c003452a8241729360aa545d"},
-        {"slot":34,"layer":18,"file":"extras/female.mesh","primary":true,"bytes":1395024,"sha256":"7ed3414a8da9fdfd5ecaf5bdb4e3c0f97922e84b9343946f198032c0a62cdb82","inflated":"63655e9c958b44c2a5fd2ddb15c823163acfc2876dfb9f3dcbc69e00f01b6fa3"},
-        {"slot":35,"layer":19,"visible_as":12,"file":"extras/ear.mesh","primary":true,"bytes":88145,"sha256":"9b88e2ade00ec51f2fe7512e01f17bbcf197790d763e1960cbca9cef22dc5ea0","inflated":"eec0b34a0394e842b8a141ea4bf68f7504795263da01a188478f61cc2c723164"},
+        {"slot":32,"layer":16,"file":"extras/dermatomes.mesh","primary":true,"bytes":646958,"sha256":"e340921d721977c12cca7243c9247bfa43ac719c34426098d42d933fe81eb15e","inflated":"6159c7c3f200bf742658fe455a16f7a54ee2d3c3d16ad042f2b1b73b43d7dd4f"},
+        {"slot":33,"layer":17,"file":"extras/territories.mesh","primary":true,"bytes":672060,"sha256":"e9ca6d070374b28288e25bfd33a2dde4eb83fd4ecbe62067b4c6494fcc348313","inflated":"7364bbf7ba8dbb896db0b6fc5845a80faad123cfe67bda0351b28850f8e95ee1"},
+        {"slot":34,"layer":18,"file":"extras/female.mesh","primary":true,"bytes":1398044,"sha256":"f3c2482b59eb48204fd42562acf5451be079fe3f180340d39974a9196a0773b8","inflated":"a2efee0c2e3652eb6d49e002fcac62505378f5eb6dba72cf01bb5f886b06be00"},
+        {"slot":35,"layer":19,"visible_as":12,"file":"extras/ear.mesh","primary":true,"bytes":88030,"sha256":"f3923cc7aae9597180de6625d383c389783b0b9ea9fd9ac36ea8f0d394bc97d0","inflated":"9cd21a37ec06978a0d221329e2e92a44046dc9682e7cdff5299e96523e72ab81"},
         {"slot":36,"layer":20,"visible_as":9,"file":"extras/pelvis.mesh","primary":true,"bytes":70173,"sha256":"e9c9a9810c5ac788c8da489a4cd60a43dc3f53ffd04ca3e48a5a5c46dd8838a2","inflated":"392a8205c30b2d6391b0eea1e54a900eae72111bbf3df28b0fa67db4a36493bb"}
       ]
     }

@@ -222,7 +222,8 @@ mod tests {
         let cardiac = Plan::plan(&s.body);
         assert_eq!(zoom::chains()[cardiac.chains[0]].key, "heart");
         for layer in ["cardiac", "arterial", "venous"] {
-            assert!(cardiac.files.iter().any(|(_, f)| f.ends_with(&format!("/{layer}.surface"))));
+            let own = |f: &str| f.contains(&format!("/{layer}")) && f.ends_with(".surface");
+            assert!(cardiac.files.iter().any(|(_, f)| own(f)), "{layer}");
         }
         atlas_open_system(&mut s, atlas_system_index("respiratory").unwrap());
         let lungs = Plan::plan(&s.body);
