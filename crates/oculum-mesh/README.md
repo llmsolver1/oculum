@@ -106,4 +106,4 @@ the centre of the combined bounds. Keep titles and study text in `text/en.json`.
 Run `python3 scripts/survey.py` after changing the primary geometry, and
 `python3 scripts/survey.py --context` when the `lung:context` membership or
 geometry changes. Copy the verified `.mesh` outputs from `.tmp/survey/` to
-`apps/web/anatomy/` and run `python3 scripts/gen_blocks_manifest.py`.
+`apps/web/anatomy/`. The build lists and hashes every file by itself.

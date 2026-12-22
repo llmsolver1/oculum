@@ -1,18 +1,19 @@
-//! Priorities are derived from the same entries and destinations as the rails.
-//! Downloaded models stay compressed in Cache Storage until the studio needs them.
+//! Which files the reader is likely to need next, from the same entries and destinations as the
+//! rails. They stay packed in the browser's store until a view opens them.
+use crate::downloads::Need;
 use super::{Body, atlas, catalog, material, mesh_mask, organ_context, with_heart_vessels, zoom};
 use oculum_mesh::{MODELS, RESPIRATORY_CONTEXT};
 
-#[derive(Default)]
 pub(super) struct Plan {
     pub chains: Vec<usize>,
-    pub files: Vec<&'static str>,
+    pub files: Vec<(Need, &'static str)>,
+    need: Need,
 }
 
 impl Plan {
     fn file(&mut self, path: &'static str) {
-        if !self.files.contains(&path) {
-            self.files.push(path);
+        if !path.is_empty() && !self.files.iter().any(|(_, p)| *p == path) {
+            self.files.push((self.need, path));
         }
     }
 
@@ -20,13 +21,13 @@ impl Plan {
         if mask & (1 << RESPIRATORY_CONTEXT) != 0 {
             self.file("anatomy/respiratory-context.mesh");
         }
-        for model in MODELS.iter().filter(|m| mask & (1 << m.slot) != 0) {
-            for f in model.files() {
-                if let Some(surface) = &f.surface {
-                    self.file(surface.path);
-                }
-                self.file(f.mesh.path);
+        let mut files: Vec<_> = MODELS.iter().filter(|m| mask & (1 << m.slot) != 0).flat_map(|m| m.files()).collect();
+        files.sort_by_key(|f| f.priority);
+        for f in files {
+            if let Some(surface) = &f.surface {
+                self.file(surface.path);
             }
+            self.file(f.mesh.path);
         }
     }
 
@@ -34,6 +35,7 @@ impl Plan {
         if self.chains.contains(&index) { return; }
         let c = &zoom::chains()[index];
         self.chains.push(index);
+        self.file(c.wgsl);
         self.meshes(mesh_mask(&c.cut_parts, false));
         for path in c.levels.iter().filter_map(|l| l.photograph.as_deref()) {
             self.file(path);
@@ -56,18 +58,35 @@ impl Plan {
     }
 
     fn plan(b: &Body) -> Self {
-        let mut plan = Plan::default();
+        let mut plan = Plan { chains: vec![], files: vec![], need: Need::Next };
         if b.zoom.active { plan.chain(b.zoom.chain); }
         if let Some(f) = &b.focused {
             if let Some(&id) = f.ids.first() { plan.card(f.station.title(), id, f.ids.len()); }
         } else if let Some(id) = b.selected {
             plan.card(b.atlas_title.as_deref().unwrap_or(""), id, b.only.as_ref().map_or(1, Vec::len));
         }
-        let Some(system) = b.atlas_system.or(b.atlas_parent) else { return plan; };
+        // The simplified models of every system: with them, any system opens with a picture.
+        plan.file("anatomy/survey-systems.mesh");
+        let open = b.atlas_system.or(b.atlas_parent);
+        if let Some(system) = open { plan.system(b.variant, system); }
+        plan
+    }
+
+    /// The models of another system.
+    fn other(variant: u8, system: usize) -> Self {
+        let mut plan = Plan { chains: vec![], files: vec![], need: Need::Rest };
+        for (_, ids) in atlas::system_entries(variant, system) {
+            plan.meshes(mesh_mask(ids, false));
+        }
+        plan
+    }
+
+    fn system(&mut self, variant: u8, system: usize) {
+        let plan = self;
         let mut neighbours = 0;
         // The entire subsystem outranks the general offline archive. Put
         // secondary, translucent neighbours after all of the actual subjects.
-        for (title, ids) in atlas::system_entries(b.variant, system) {
+        for (title, ids) in atlas::system_entries(variant, system) {
             let Some(&id) = ids.first() else { continue; };
             if let Some((c, _)) = atlas::related::study(ids).filter(|e| e.title() == title).and_then(|e| e.destination()) {
                 plan.chain(c);
@@ -86,8 +105,8 @@ impl Plan {
                 neighbours |= mesh_mask(&organ_context(&group), false);
             }
         }
+        plan.need = Need::System;
         plan.meshes(neighbours);
-        plan
     }
 }
 
@@ -96,7 +115,7 @@ mod runtime {
     use super::*;
     use std::cell::RefCell;
 
-    #[derive(PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     struct Selection {
         variant: u8,
         system: Option<usize>,
@@ -105,8 +124,7 @@ mod runtime {
         chain: Option<usize>,
     }
     thread_local! {
-        static CURRENT: RefCell<Option<(Selection, Plan)>> = const { RefCell::new(None) };
-        static HINTED: RefCell<std::collections::BTreeSet<&'static str>> = const { RefCell::new(std::collections::BTreeSet::new()) };
+        static CURRENT: RefCell<Option<Selection>> = const { RefCell::new(None) };
     }
 
     pub(in crate::body) fn update(b: &Body) {
@@ -117,33 +135,25 @@ mod runtime {
             station: b.focused.as_ref().map(|f| f.station.key.as_str()),
             chain: b.zoom.active.then_some(b.zoom.chain),
         };
-        CURRENT.with_borrow_mut(|current| {
-            if current.as_ref().is_some_and(|(key, _)| *key == selection) { return; }
-            let plan = Plan::plan(b);
-            zoom::preload(&plan.chains);
-            if b.zoom.active && !crate::web::save_data() {
-                zoom::photo::warm(b.zoom.chain());
+        if CURRENT.replace(Some(selection)) == Some(selection) { return; }
+        if b.zoom.active && !crate::web::metered() {
+            zoom::photo::warm(b.zoom.chain());
+        }
+        crate::downloads::plan(Plan::plan(b).files);
+        // The other systems follow one by one, so that no single step takes long.
+        let others = (0..super::super::ATLAS_SYSTEMS.len()).filter(move |i| Some(*i) != selection.system);
+        wasm_bindgen_futures::spawn_local(async move {
+            for system in others {
+                crate::web::sleep(300).await;
+                if CURRENT.with_borrow(|c| *c != Some(selection)) { return; }
+                crate::downloads::add(Plan::other(selection.variant, system).files);
             }
-            if !crate::web::service_worker_active() && !crate::web::save_data() {
-                for &path in &plan.files {
-                    if HINTED.with_borrow_mut(|seen| seen.insert(path)) {
-                        let _ = crate::web::prefetch(path);
-                    }
-                }
-            }
-            *current = Some((selection, plan));
         });
-    }
-
-    pub(in crate::body) fn next(paths: &[&str]) -> usize {
-        CURRENT.with_borrow(|current| current.as_ref().and_then(|(_, plan)| {
-            plan.files.iter().find_map(|file| paths.iter().position(|p| p == file))
-        }).unwrap_or(0))
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) use runtime::{next, update};
+pub(super) use runtime::update;
 
 #[cfg(test)]
 mod tests {
@@ -153,13 +163,20 @@ mod tests {
     #[test]
     fn preload_follows_the_selected_system_and_includes_forward_destinations() {
         let mut s = AppState::new();
-        assert!(Plan::plan(&s.body).files.is_empty());
+        let has = |plan: &Plan, need: Need, file: &str| plan.files.iter().any(|(n, p)| *n == need && *p == file);
+        let home = Plan::plan(&s.body);
+        assert_eq!(home.files.iter().filter(|(n, _)| *n == Need::Next).count(), 1, "from home only the simplified systems are one click away");
+        assert!(home.files.iter().all(|(n, _)| *n != Need::System));
+        assert!((0..ATLAS_SYSTEMS.len()).all(|i| {
+            let other = Plan::other(0, i);
+            !other.files.is_empty() && other.files.iter().all(|(n, _)| *n == Need::Rest)
+        }));
         for variant in [0, 1] {
             atlas_set_variant(&mut s, variant);
             for i in 0..ATLAS_SYSTEMS.len() {
                 atlas_open_system(&mut s, i);
                 let plan = Plan::plan(&s.body);
-                let unique = plan.files.iter().collect::<std::collections::BTreeSet<_>>();
+                let unique = plan.files.iter().map(|(_, p)| p).collect::<std::collections::BTreeSet<_>>();
                 assert_eq!(unique.len(), plan.files.len());
                 for (title, ids) in atlas::system_entries(variant, i) {
                     if let Some((c, _)) = atlas::related::study(ids).and_then(|e| e.destination()) {
@@ -173,7 +190,7 @@ mod tests {
                     }
                     for m in MODELS {
                         if mesh_mask(ids, false) & (1 << m.slot) != 0 {
-                            assert!(plan.files.contains(&m.file), "{title} → {}", m.file);
+                            assert!(has(&plan, Need::Next, m.file), "{title} → {}", m.file);
                         }
                     }
                 }
@@ -183,11 +200,11 @@ mod tests {
         let cardiac = Plan::plan(&s.body);
         assert_eq!(zoom::chains()[cardiac.chains[0]].key, "heart");
         for layer in ["cardiac", "arterial", "venous"] {
-            assert!(cardiac.files.iter().any(|f| f.ends_with(&format!("/{layer}.surface"))));
+            assert!(cardiac.files.iter().any(|(_, f)| f.ends_with(&format!("/{layer}.surface"))));
         }
         atlas_open_system(&mut s, atlas_system_index("respiratory").unwrap());
         let lungs = Plan::plan(&s.body);
-        assert!(lungs.files.contains(&"anatomy/respiratory-context.mesh"));
+        assert!(has(&lungs, Need::Next, "anatomy/respiratory-context.mesh"));
         assert!(lungs.chains.contains(&zoom::chain_index("alveolus").unwrap()));
         assert_eq!(zoom::chains()[lungs.chains[0]].key, "lung");
     }

@@ -20,6 +20,8 @@ mod exams;
 #[cfg(target_arch = "wasm32")]
 mod film;
 #[cfg(target_arch = "wasm32")]
+mod first;
+#[cfg(target_arch = "wasm32")]
 mod gpu;
 mod imaging;
 mod landmarks;
@@ -31,7 +33,7 @@ mod micro;
 mod zoom;
 mod muscles;
 mod notes;
-mod offline;
+pub(crate) mod offline;
 mod phone;
 mod plates;
 mod practice;
@@ -177,6 +179,8 @@ pub struct Body {
     colored: bool,
     pub active: bool,
     pixels: Pixels,
+    /// `pixels` holds a frame of the CPU preview (see `first`).
+    preview_ready: bool,
     ids: Vec<u8>,
     size: [u32; 2],
     /// Logical stage size (points) covered by the displayed frame.
@@ -282,6 +286,7 @@ impl Body {
             colored: false,
             active: true,
             pixels: Pixels::new(),
+            preview_ready: false,
             ids: vec![],
             presented_view: 0,
             presented_geometry: 0,
@@ -926,7 +931,7 @@ impl Body {
             return layer.shader(SHIFT.with(|spec|rune::ElementShader::new(spec.clone())
                 .texture(&self.pixels).uniform_vec2(centre).uniform_vec2(target).uniform_f32(ratio)));
         }
-        if self.current_frame() || (self.zoom.active && !self.ids.is_empty()) {
+        if self.current_frame() || (self.zoom.active && !self.ids.is_empty()) || (self.preview_ready && self.ids.is_empty()) {
             layer.pixels(&self.pixels)
         } else {layer}
     }
@@ -1253,7 +1258,9 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         && !b.landmarks;
     let mask = mesh_mask(&visible,lungs);
     let home = b.overview && b.atlas_system.is_none() && b.only.is_none();
-    let complete = gpu::request(mask, home, handheld);
+    // Seen from near, the home view needs its full models like any other.
+    let complete = gpu::request(mask, home && b.half > 0.6, handheld);
+    first::draw(b, w, h, cx.env().scale, b.dragging || b.flight.is_some(), &visible);
     // Admission and priority still run on navigation. Avoid rebuilding a
     // full material table for a submission that would just be dropped.
     if !gpu::idle() {
@@ -1489,6 +1496,12 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
 #[cfg(target_arch="wasm32")]
 pub(crate) fn cancel_refinement() {zoom::tiles::cancel();}
 
+/// The open view still waits for models, or for its first frame.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn downloading() -> bool {
+    gpu::downloading()
+}
+
 pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     #[cfg(target_arch="wasm32")]
     if !b.zoom.active || b.micro.active { zoom::tiles::clear(); }
@@ -1594,6 +1607,10 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     // was dropped, and nothing else would ask again: keep coming back until it is free, so
     // the stage always catches up with the latest pose.
     #[cfg(target_arch = "wasm32")]
+    {
+        changed |= first::poll(b, tx);
+    }
+    #[cfg(target_arch = "wasm32")]
     if gpu::changed() {
         changed = true;
         tx.wake_after(std::time::Duration::from_millis(30));
@@ -1620,18 +1637,9 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
             Ok(mut frame) => {
                 let first = b.ids.is_empty();
                 let mut turned = false;
-                if first && !cfg!(feature="review") && b.overview && b.atlas_system.is_none()
-                    && b.only.is_none() && !b.dragging
-                    && let Some(pose) = crate::web::first_orbit(frame.orbit)
-                {
-                    b.angles = pose;
-                    b.flight = None;
+                if first && b.preview_ready {
+                    // The reader has seen the body already, and may have turned it.
                     turned = true;
-                    if frame.orbit != pose {
-                        b.key = 0;
-                        tx.wake_after(std::time::Duration::from_millis(16));
-                        return true;
-                    }
                 }
                 if first {
                     crate::perf::mark("first-body", crate::perf::now());
@@ -2835,14 +2843,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     }
     if !s.ui.clean {
         #[cfg(target_arch="wasm32")]
-        if !s.body.ids.is_empty() && !s.body.subworkspace() && !s.body.zoom.active
+        if (!s.body.ids.is_empty() || s.body.preview_ready) && !s.body.subworkspace() && !s.body.zoom.active
             && !s.ui.atlas_tray && s.ui.sheet.is_none() && let Some(fraction)=gpu::progress() {
             let width=(w*0.19).clamp(72.,196.);
             root=root.child(crate::shell::cards::progress_line(fraction,width,2.,GOLD)
                 .absolute((w-width)*0.5,h-5.).inert());
-        }
-        if let Some(chip) = crate::shell::chrome::preparing_chip(s, w, h) {
-            root = root.child(chip);
         }
         if s.ui.show_live {
             root = root.child(crate::shell::chrome::live_chip(s, w, h));
@@ -2862,7 +2867,6 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     if b.overview && !b.ids.is_empty() {
         if crate::web::page_revealed() {
             preload::update(b);
-            offline::background();
         } else {
             cx.wake_at_unix(cx.unix_ms() + 50);
         }
@@ -4242,38 +4246,6 @@ pub(crate) fn shell_selection(s: &AppState) -> Option<String> {
         return Some(caption("orbit.connections").to_string());
     }
     SYSTEMS.get(b.system).map(|(name, _, _)| (*name).to_string())
-}
-
-/// Coarse active sub-workspace of the body atlas, used to choose sharded blocks.
-pub(crate) fn shell_region(s: &AppState) -> &'static str {
-    let b = &s.body;
-    if !s.body.active {
-        return "eye";
-    }
-    if b.offline {
-        "offline"
-    } else if b.micro.active {
-        "micro"
-    } else if b.plates.active {
-        "plates"
-    } else if b.imaging_ui.active
-        || b.volumes.active
-        || b.scans.active
-        || b.radiograph.active
-        || b.sections.active
-    {
-        "imaging"
-    } else if b.voxels.active {
-        "voxels"
-    } else if b.library.active {
-        "library"
-    } else if b.archive.active || b.practice.active {
-        "archive"
-    } else if b.other || b.question.is_some() || b.resources {
-        "other"
-    } else {
-        "home"
-    }
 }
 
 /// Open one of the body atlas tools from a shell sheet.

@@ -4,13 +4,12 @@
 
 use rune::{Color, El, TextEdit, TextStyle, col, el, row, text, text_input};
 
-use crate::blocks::{Group, Scheduler};
 use crate::state::{AppState, Mode, Quality, tour_steps};
 use crate::theme::*;
 
 use super::cards::{
-    close_button, dot, kbd, menu_row, menu_rule, progress_line, round_icon, scrolling,
-    section_chips, sheet_heading, term_row,
+    close_button, dot, kbd, menu_row, menu_rule, round_icon, scrolling,
+    section_chips, sheet_heading,
 };
 use super::content::{self, Block, Section};
 use super::icons::*;
@@ -113,7 +112,7 @@ pub fn overlay(s: &AppState, sheet: SheetKind, w: f32, h: f32) -> El {
         SheetKind::Reader => reader_sheet(s, w, h),
         SheetKind::Explore => explore_sheet(s, w, h),
         SheetKind::Saved => saved_sheet(s, w, h),
-        SheetKind::Blocks => blocks_sheet(s, w, h),
+        SheetKind::Blocks => blocks_sheet(w, h),
         SheetKind::About => about_sheet(s, w, h),
         SheetKind::BodyLayers => body_layers_sheet(s, w, h),
     }
@@ -417,7 +416,7 @@ fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
         .child(menu_row(&BOOK, "Reference reader", None, None, |s| {
             s.ui.sheet = Some(SheetKind::Reader);
         }))
-        .child(menu_row(&DOWNLOAD, "Blocks and cache", Some("Downloaded content blocks · offline".into()), None, |s| {
+        .child(menu_row(&DOWNLOAD, "Offline copy", Some("Save the whole atlas in this browser".into()), None, |s| {
             s.ui.sheet = Some(SheetKind::Blocks);
         }));
     if compact {
@@ -526,7 +525,7 @@ fn help_sheet(s: &AppState, w: f32, h: f32) -> El {
         .child(help_row("Same view", "The + and − buttons zoom the current view without opening anything new."));
     if !compact && s.body.active && (s.body.atlas_is_inside()) {
         body = body
-            .child(help_row("Return", "Back takes you one step up. Whole body shows all systems."));
+            .child(help_row("Return", "Back goes to the view above. Whole body returns to the start."));
     }
     body = body
         .child(
@@ -759,7 +758,6 @@ fn graphics_sheet(s: &AppState, w: f32, h: f32) -> El {
                 s.push_toast(crate::state::ToastKind::Info, format!("Graphics: {}", q.label()), None, None);
             })
     };
-    let st = s.blocks.stats();
     let mut body = col().w_full().gap(8.0)
         .child(sheet_heading("DISPLAY", "Graphics", Some(close_button())))
         .child(para("Pixel budget, MSAA and lens taps follow OCULUM's quality profile. Low is the default on phones.", 11.0, MUTED))
@@ -774,51 +772,15 @@ fn graphics_sheet(s: &AppState, w: f32, h: f32) -> El {
             let on = !s.ray_tracing;
             s.set_ray_tracing(on);
         }))
-        .child(menu_rule())
-        .child(
-            col().w_full().gap(6.0)
-                .child(
-                    row().w_full().center_y().justify_between()
-                        .child(text("Content blocks").font(style(11.4, 560.0)).color(TEXT))
-                        .child(txt(format!("{} / {} ready", st.done(), st.total), 10.4, 520.0, ACCENT_INK)),
-                )
-                .child(progress_line(st.fraction(), (w - 96.0).min(300.0), 4.0, ACCENT))
-                .child(para(
-                    format!(
-                        "{} of {} local · {:.0} MB fetched · {} cached from browser storage · {} loading, {} queued, {} failed.",
-                        format_bytes(st.bytes_local),
-                        format_bytes(st.bytes_total),
-                        st.bytes_local as f64 / 1_048_576.0,
-                        st.cached,
-                        st.loading,
-                        st.queued,
-                        st.failed
-                    ),
-                    10.2,
-                    MUTED,
-                )),
-        )
         .child(
             row().w_full().gap(6.0)
-                .child(button("Blocks and cache", false, |s| s.ui.sheet = Some(SheetKind::Blocks)))
+                .child(button("Offline copy", false, |s| s.ui.sheet = Some(SheetKind::Blocks)))
                 .child(button("Close", false, |s| s.ui.sheet = None)),
         );
     if compact {
         bottom_sheet(SheetKind::Graphics, w, h, 0.80, body)
     } else {
         floating(SheetKind::Graphics, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, body)
-    }
-}
-
-fn format_bytes(bytes: u64) -> String {
-    if bytes >= 1_000_000_000 {
-        format!("{:.2} GB", bytes as f64 / 1e9)
-    } else if bytes >= 1_000_000 {
-        format!("{:.0} MB", bytes as f64 / 1e6)
-    } else if bytes >= 1000 {
-        format!("{:.0} KB", bytes as f64 / 1e3)
-    } else {
-        format!("{bytes} B")
     }
 }
 
@@ -1146,92 +1108,17 @@ fn saved_sheet(s: &AppState, w: f32, h: f32) -> El {
     }
 }
 
-/* ---------------------------------- blocks -------------------------------- */
+/* ------------------------------- offline copy ----------------------------- */
 
-fn blocks_sheet(s: &AppState, w: f32, h: f32) -> El {
+fn blocks_sheet(w: f32, h: f32) -> El {
     let compact = phone(w);
-    let st = s.blocks.stats();
-    let bar_w = (if compact { w - 96.0 } else { 400.0 }).max(160.0);
-    let mut groups = col().w_full().gap(3.0);
-    for group in Group::ALL {
-        let mut total = 0usize;
-        let mut done = 0usize;
-        let mut bytes = 0u64;
-        for (idx, spec) in crate::blocks::MANIFEST.iter().enumerate() {
-            if spec.group == group {
-                total += 1;
-                bytes += u64::from(spec.bytes);
-                if s.blocks.state(idx).done() {
-                    done += 1;
-                }
-            }
-        }
-        if total == 0 {
-            continue;
-        }
-        let complete = done == total;
-        groups = groups.child(
-            row().w_full().center_y().gap(8.0).px(8.0).py(5.0).radius(10.0)
-                .fill(if complete { ACCENT_DIM } else { CARD.alpha(0.45) })
-                .child(dot(if complete { GREEN } else { ACCENT }, 6.0))
-                .child(
-                    col().grow(1.0).min_w(0.0)
-                        .child(text(group.label()).font(style(11.6, 550.0)).color(TEXT))
-                        .child(text(group.description()).font(style(9.8, 420.0)).color(MUTED).single_line()),
-                )
-                .child(txt(format!("{done}/{total} · {}", format_bytes(bytes)), 9.8, 520.0, PANEL_TEXT)),
-        );
-    }
-    let failed = st.failed > 0;
-    let mut actions = row().w_full().gap(6.0).flex_wrap()
-        .child(button("Prefetch this workspace", true, |s| {
-            s.request_workspace_blocks();
-            s.push_toast(crate::state::ToastKind::Info, "Prefetching view blocks", None, None);
-        }))
-        .child(button("Load clinical sets", false, |s| {
-            for i in 2..crate::blocks::VIEW_TAGS.len() {
-                crate::blocks::request_view(&mut s.blocks, crate::blocks::VIEW_TAGS[i]);
-            }
-            s.push_toast(crate::state::ToastKind::Info, "Caching imaging & extras blocks", None, None);
-        }))
-        .child(button("Close", false, |s| s.ui.sheet = None));
-    if failed {
-        actions = actions.child(button("Retry failed", false, |s| {
-            s.blocks.retry_failed();
-        }));
-    }
-    let body = col().w_full().gap(8.0)
-        .child(sheet_heading("CONTENT BLOCKS", "Blocks and cache", Some(close_button())))
-        .child(para("The atlas is sharded into immutable, content-addressed blocks. Each view requests only its own groups at priority; a splash line reports real byte progress and every fetched block is cached by the browser for instant, offline revisits. Downloads never block the frame loop.", 11.0, PANEL_TEXT))
-        .child(
-            col().w_full().gap(5.0).padding(10.0).radius(12.0).fill(INSET.alpha(0.7)).border(1.0, BORDER)
-                .child(
-                    row().w_full().justify_between().center_y()
-                        .child(text("Workspace blocks").font(style(11.4, 560.0)).color(TEXT))
-                        .child(txt(format!("{} / {} ready  ·  {:.0}%", st.done(), st.total, st.fraction() * 100.0), 10.2, 550.0, ACCENT_INK)),
-                )
-                .child(progress_line(st.fraction(), bar_w, 5.0, ACCENT))
-                .child(para(
-                    format!(
-                        "{} fetched ({}) · {} served from cache · {} loading · {} queued · {} failed. Scheduler budget: {} concurrent fetches; retries up to {}.",
-                        format_bytes(st.bytes_local),
-                        format_bytes(st.bytes_cached),
-                        st.cached,
-                        st.loading,
-                        st.queued,
-                        st.failed,
-                        4,
-                        Scheduler::max_attempts(),
-                    ),
-                    10.2,
-                    MUTED,
-                )),
-        )
-        .child(actions);
-    let content = col().w_full().gap(8.0).child(body).child(scrolling("blocks-scroll".to_string(), col().w_full().gap(2.0).child(groups)));
+    let width = if compact { w - 48.0 } else { 392.0 };
+    let body = col().w_full().gap(10.0)
+        .child(sheet_heading("STORAGE", "Offline copy", Some(close_button())))
+        .child(crate::body::offline::card(width));
     if compact {
-        bottom_sheet(SheetKind::Blocks, w, h, 0.86, content)
+        bottom_sheet(SheetKind::Blocks, w, h, 0.6, body)
     } else {
-        floating(SheetKind::Blocks, w, h, ((w - 540.0) * 0.5).max(12.0), 58.0, 540.0, Some((h - 78.0).max(260.0)), content)
+        floating(SheetKind::Blocks, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, body)
     }
 }

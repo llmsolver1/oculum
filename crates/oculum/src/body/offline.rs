@@ -1,149 +1,107 @@
-//! The browser worker stores the files; Rune owns progress and cancellation.
+//! The offline copy: a button with its size, progress, cancel and the result. Used by the
+//! Offline workspace and the sheet of the same name. It starts only when the reader presses it.
 use super::*;
-use std::cell::Cell;
+use crate::downloads::{self, CopyState};
 
-#[derive(Clone, Copy, PartialEq, Default)]
-enum Status {
-    #[default]
-    Idle,
-    Saving(usize, usize),
-    Done,
-    Error,
-}
-
-thread_local! {
-    static STATUS: Cell<Status> = const { Cell::new(Status::Idle) };
-    static RUN: Cell<u32> = const { Cell::new(0) };
-    static STARTED:Cell<bool> = const {Cell::new(false)};
-}
-/// Start once the first body is visible, including on touch screens. Keep
-/// one low-priority transfer in flight, independent of GPU upload slots.
-#[cfg(target_arch = "wasm32")]
-pub(super) fn background() {
-    // `offline-step` is answered by the service worker; without one (blocked, private
-    // windows, before it takes control) every request would fail as a 404.
-    if STATUS.get() != Status::Idle
-        || crate::web::save_data()
-        || !crate::web::service_worker_active()
-    {
-        return;
-    }
-    if STARTED.replace(true) {
-        return;
-    }
-    let run = RUN.get();
-    wasm_bindgen_futures::spawn_local(async move {
-        let result = save(run, true).await;
-        if RUN.get() == run {
-            STATUS.set(if result.is_ok() {
-                Status::Done
-            } else {
-                Status::Error
-            });
-        }
-    });
-}
-#[cfg(target_arch = "wasm32")]
-async fn save(run: u32, background: bool) -> Result<(), wasm_bindgen::JsValue> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-    async fn get(url: &str) -> Result<web_sys::Response, wasm_bindgen::JsValue> {
-        let response = JsFuture::from(web_sys::window().unwrap().fetch_with_str(url))
-            .await?
-            .dyn_into::<web_sys::Response>()?;
-        if !response.ok() {
-            return Err("offline download failed".into());
-        }
-        Ok(response)
-    }
-    if !crate::web::service_worker_active() {
-        return Err("offline saving needs the service worker".into());
-    }
-    let response = get("offline.txt").await?;
-    let manifest = JsFuture::from(response.text()?)
-        .await?
-        .as_string()
-        .unwrap_or_default();
-    let count = manifest.lines().count();
-    if count == 0 {
-        return Err("empty manifest".into());
-    }
-    let mut paths = manifest.lines().collect::<Vec<_>>();
-    paths.sort_by_key(|path| match *path {
-        "anatomy/survey-systems.mesh" => 0,
-        path if path.ends_with(".surface") => 1,
-        path if path.starts_with("anatomy/detail/") => 2,
-        path if path.ends_with(".mesh") => 3,
-        path if path.starts_with("anatomy/") => 4,
-        _ => 5,
-    });
-    let mut missing = 0;
-    for i in 0..count {
-        if RUN.get() != run {
-            return Ok(());
-        }
-        if background && crate::web::save_data() { return Err("connection changed".into()); }
-        if !crate::web::service_worker_active() {return Err("offline worker unavailable".into());}
-        // Re-evaluate the current subsystem after each completed file. The
-        // worker joins a foreground fetch for the same path or serves a hit.
-        let path = paths.remove(super::preload::next(&paths));
-        STATUS.set(Status::Saving(i - missing, count));
-        if get(&format!(
-            "offline-step?asset={}",
-            js_sys::encode_uri_component(path)
-        ))
-        .await
-        .is_err()
-        {
-            missing += 1;
-            // A bad or truncated file must not prevent later systems from
-            // downloading. Stop on repeated failures (e.g. offline or quota).
-            if missing >= 4 {
-                break;
-            }
-        }
-    }
-    if missing == 0 {
-        Ok(())
-    } else {
-        Err("incomplete cache".into())
-    }
-}
 pub(super) fn open(s: &mut AppState) {
     s.body.offline = true;
     s.body.phone = phone::Sheet::None;
 }
-pub(super) fn panel(w: f32, h: f32, cx: &mut Cx<AppState>) -> El {
-    let state = STATUS.get();
-    let saving = matches!(state, Status::Saving(..));
-    if saving {
-        cx.wake_at_unix(cx.unix_ms() + 200);
+
+pub(crate) fn megabytes(bytes: u64) -> String {
+    match bytes as f64 / 1e6 {
+        mb if mb >= 10. => format!("{mb:.0} MB"),
+        mb => format!("{mb:.1} MB"),
     }
-    let message=match state {
-        Status::Idle=>"Save the app, imaging studies, historical plates and 3D models. Allow about 300 MB of browser storage.".to_string(),
-        Status::Saving(i,n)=>format!("Saving atlas files · {i} / {n}"),
-        Status::Done=>"All files saved. Reopen this site in the same browser to study offline.".into(),
-        Status::Error=>"Download incomplete. Use the HTTPS site, check storage and connection, then retry. Saved files will be reused.".into()
-    };
-    let width = (w - 32.).min(410.);
+}
+
+/// What the copy is doing, in one or two sentences.
+fn message(c: &downloads::Copy) -> String {
+    let size = megabytes(c.progress.of_bytes);
+    let known = c.progress.of_bytes > 0;
+    match c.state {
+        _ if !c.possible => "This browser cannot keep an offline copy here. Private windows and pages without HTTPS do not allow it.".into(),
+        CopyState::None if c.outdated => "The atlas has changed since you saved it. Update the copy to use it offline. Only changed files are downloaded.".into(),
+        CopyState::None if known => format!("Save the whole atlas in this browser: the app, all models, scans and historical plates. {size}. Files you have already opened are not downloaded again."),
+        CopyState::None => "Save the whole atlas in this browser: the app, all models, scans and historical plates.".into(),
+        CopyState::Running => format!("{} of {size} · {} of {} files", megabytes(c.progress.bytes), c.progress.files, c.progress.of_files),
+        CopyState::Done => {
+            let lasting = match c.lasting {
+                Some(false) => " The browser may remove it when it runs low on storage.",
+                _ => "",
+            };
+            format!("The whole atlas is saved. It opens in this browser without a connection.{lasting}")
+        }
+        CopyState::Incomplete => format!("Some files could not be downloaded: {} of {} are saved. Check the connection and continue.", c.progress.files, c.progress.of_files),
+        CopyState::Full => format!("The browser has no room for more. {} of {size} are saved. Free some storage and continue.", megabytes(c.progress.bytes)),
+    }
+}
+
+fn action(c: &downloads::Copy) -> &'static str {
+    match c.state {
+        CopyState::Running => "Cancel",
+        CopyState::Done => "Check the files",
+        CopyState::Incomplete | CopyState::Full => "Continue",
+        CopyState::None if c.outdated => "Update the copy",
+        CopyState::None => "Save for offline use",
+    }
+}
+
+/// Message, progress and button.
+pub(crate) fn card(w: f32) -> El {
+    let c = downloads::copy();
+    let running = c.state == CopyState::Running;
+    let mut card = col().w(w).gap(12.).child(lead(message(&c)));
+    if running || matches!(c.state, CopyState::Incomplete | CopyState::Full) {
+        card = card.child(crate::shell::cards::progress_line(c.progress.fraction(), w, 4., GOLD));
+    }
+    if c.possible {
+        card = card.child(row().child(chip(action(&c), !running, move |_| {
+            if running { downloads::cancel_copy() } else { downloads::start_copy() }
+        })));
+    }
+    card.child(para(
+        "Links to other sites still need a connection. Clearing this site's data removes the copy.",
+        11.,
+        MUTED,
+    ))
+}
+
+/// True while the numbers on the card change.
+pub(crate) fn changing() -> bool {
+    let c = downloads::copy();
+    c.state == CopyState::Running || (c.possible && c.progress.of_bytes == 0)
+}
+
+pub(super) fn panel(w: f32, h: f32, cx: &mut Cx<AppState>) -> El {
+    if changing() {
+        cx.wake_at_unix(cx.unix_ms() + 250);
+    }
+    let width = (w - 32.).min(430.);
     el().w_full().h_full().fill(BG).center().child(
-        col().w(width).max_h(h-16.).padding(18.).gap(14.).fill(PANEL).radius(15.)
-            .child(heading("OFFLINE ATLAS",|s|s.body.offline=false))
-            .child(lead(message))
-            .child(para("Optional external links still require a connection. Clearing site data or updating the atlas can remove saved files.",11.,MUTED))
-            .child(chip(if saving{"Cancel"}else if state==Status::Done{"Check files"}else{"Save offline"},true,move|_:&mut AppState|{
-                let run=RUN.get().wrapping_add(1);RUN.set(run);
-                if saving {STATUS.set(Status::Idle);return}
-                #[cfg(target_arch="wasm32")]
-                {
-                    STATUS.set(Status::Saving(0,0));
-                    wasm_bindgen_futures::spawn_local(async move{
-                        let ok=save(run, false).await.is_ok();
-                        if RUN.get()==run {STATUS.set(if ok{Status::Done}else{Status::Error});}
-                    });
-                }
-                #[cfg(not(target_arch="wasm32"))]
-                STATUS.set(Status::Error);
-            }))
-            .child(chip("Back to Explore",false,|s|s.body.offline=false)))
+        col().w(width).max_h(h - 16.).padding(18.).gap(14.).fill(PANEL).radius(15.)
+            .child(heading("OFFLINE COPY", |s| s.body.offline = false))
+            .child(card(width - 36.))
+            .child(chip("Back to Explore", false, |s| s.body.offline = false)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::downloads::{Copy, Progress};
+
+    #[test]
+    fn every_state_says_what_happened_and_what_to_do() {
+        let progress = Progress { files: 12, of_files: 270, bytes: 41_000_000, of_bytes: 291_000_000, fetched: 0 };
+        let at = |state, outdated, possible| Copy { state, progress, outdated, lasting: Some(false), possible };
+        let text = |c: &Copy| (message(c), action(c));
+        assert!(text(&at(CopyState::None, false, true)).0.contains("291 MB"));
+        assert_eq!(text(&at(CopyState::None, true, true)).1, "Update the copy");
+        assert_eq!(text(&at(CopyState::Running, false, true)), ("41 MB of 291 MB · 12 of 270 files".into(), "Cancel"));
+        assert!(text(&at(CopyState::Done, false, true)).0.contains("may remove it"));
+        assert_eq!(text(&at(CopyState::Incomplete, false, true)).1, "Continue");
+        assert!(text(&at(CopyState::Full, false, true)).0.contains("no room"));
+        assert!(text(&at(CopyState::None, false, false)).0.contains("cannot keep"));
+    }
 }

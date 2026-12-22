@@ -236,11 +236,11 @@ pub(crate) fn publish_shader_state(ready: bool, failed: bool) {
     }
 }
 
-mod blocks;
 mod body;
 mod case;
 mod cells;
 mod ddx;
+mod downloads;
 mod eye;
 mod flashes;
 mod gesture;
@@ -717,8 +717,8 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
         .child(bullet("Retinal vasospasm, embolic / thrombophilic disease, VZV vasculopathy, Susac syndrome, outer retinopathy (AZOOR / MEWDS), post-infectious immune injury and mitochondrial disease are hypotheses with gaps, not conclusions — the monocular episodes' mechanism is undetermined until tested.", GOLD))
         .child(bullet("Seek emergency care for sudden vision loss, half-field loss, facial droop/weakness/speech trouble, vision loss with fever/severe headache/neck stiffness, known VZV meningitis with new eye symptoms, or new flashes/floaters/curtain.", RED))
         .child(section("TECHNOLOGY"))
-        .child(para("Rust workspace: oculum-core (anatomy + case data), oculum-optics (reduced eye + Snell tracer), oculum-vision (field engine, scenarios, metrics), oculum (Rune UI + WGSL shaders + CPU rasterizers), apps/web (thin wasm32 entry). Built with Rune's web-build.sh pipeline pinned to the same Rune revision opencode-rune uses. The domain crates are pure safe Rust and covered by tests; a native Ajika query crate caches scenario/field/optics derivations for fast iteration.", 10.6, PANEL_TEXT))
-        .child(para("Design language: flat CAD/simulation workspace (white docked strips, thin rules, engineering blue accent) over a dark technical viewport. Reference images used during review: docs/01-research/refs.", 10.0, MUTED));
+        .child(para("Rust workspace: oculum-core (anatomy + case data), oculum-optics (reduced eye + Snell tracer), oculum-vision (field engine, scenarios, metrics), oculum (Rune UI + WGSL shaders + CPU rasterizers), apps/web (thin wasm32 entry). The domain crates are pure safe Rust and covered by tests; a native Ajika query crate caches scenario/field/optics derivations for fast iteration.", 10.6, PANEL_TEXT))
+        .child(para("Design language: flat CAD/simulation workspace (white docked strips, thin rules, engineering blue accent) over a dark technical viewport.", 10.0, MUTED));
     let card = col()
         .w(card_w)
         .h(card_h)
@@ -857,19 +857,23 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     {
         let typing = tx.text_focused();
         perf::typing(typing);
-        let st = s.blocks.stats();
+        let copied = downloads::copy().progress;
         perf::ui(
             s.ui.sheet.map_or(0, |k| k as u8 + 1),
             s.ui.clean,
             typing,
-            st.done() as u32,
-            st.total as u32,
+            copied.files as u32,
+            copied.of_files as u32,
             s.body.active,
             s.mode as u8,
         );
     }
     let frame_tick = frame_view_tick(s, t, tx);
-    let mut shell_changed = s.poll_blocks(tx) || deferred_close || frame_tick;
+    let copying = s.ui.sheet == Some(shell::SheetKind::Blocks) && body::offline::changing();
+    if copying {
+        tx.wake_after(Duration::from_millis(250));
+    }
+    let shell_changed = deferred_close || frame_tick || copying;
     #[cfg(target_arch="wasm32")]
     let eye_changed = eye::tiles::poll(s,tx);
     if s.body.active {

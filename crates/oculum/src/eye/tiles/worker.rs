@@ -3,7 +3,7 @@
 use super::*;
 use js_sys::{Array, Float32Array, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue, prelude::*};
-use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Worker, WorkerOptions, WorkerType};
+use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Worker};
 
 struct Client {
     port: Worker,
@@ -90,10 +90,7 @@ fn fallback() {
     });
 }
 fn connect() -> Result<Client, JsValue> {
-    let options = WorkerOptions::new();
-    options.set_type(WorkerType::Module);
-    options.set_name("OCULUM eye renderer");
-    let port = Worker::new_with_options("./render.js", &options)?;
+    let port = crate::web::worker("render.js", "OCULUM eye renderer")?;
     let message = Closure::new(|event: MessageEvent| {
         if DISABLED.get() {
             return;

@@ -148,22 +148,6 @@ pub(super) struct Voxels {
     viewer: Rc<OnceCell<Option<Viewer>>>,
 }
 
-#[cfg(target_arch = "wasm32")]
-async fn fetch(path: &str) -> Option<Vec<u8>> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-    let response = JsFuture::from(web_sys::window()?.fetch_with_str(path))
-        .await
-        .ok()?
-        .dyn_into::<web_sys::Response>()
-        .ok()?;
-    if !response.ok() {
-        return None;
-    }
-    let bytes = JsFuture::from(response.array_buffer().ok()?).await.ok()?;
-    Some(js_sys::Uint8Array::new(&bytes).to_vec())
-}
-
 impl Voxels {
     fn load(&mut self, model: usize) {
         self.active = true;
@@ -175,7 +159,7 @@ impl Voxels {
             // Switching models or leaving drops the old slot before a late response can publish.
             let slot = Rc::downgrade(&self.viewer);
             wasm_bindgen_futures::spawn_local(async move {
-                let bytes = fetch(&path).await;
+                let bytes = crate::downloads::open(&path, crate::downloads::Kind::Raw).await.ok().map(|f| f.bytes);
                 if let Some(slot) = slot.upgrade() {
                     let _ = slot.set(bytes.and_then(|data| Viewer::decode(model, data)));
                 }
