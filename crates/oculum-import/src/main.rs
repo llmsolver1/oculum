@@ -11,6 +11,7 @@ mod fibres;
 mod field;
 mod geom;
 mod heart;
+mod hra;
 mod manifest;
 mod pack;
 mod poly;
@@ -27,8 +28,8 @@ use std::path::Path;
 const USAGE: &str = "usage:
   oculum-import exchange <Startup.blend> <bp3d.zip> <isa_element_parts.txt> <out folder>
   oculum-import compare <Startup.blend> <anatomy folder> <out.tsv>
-  oculum-import build <Startup.blend> <bp3d.zip> <apps/web> <report.tsv>
-  oculum-import try <Startup.blend> <bp3d.zip> <id,id,...>
+  oculum-import build <Startup.blend> <bp3d.zip> <hra-female.glb> <apps/web> <report.tsv>
+  oculum-import try <Startup.blend> <bp3d.zip> <hra-female.glb> <id,id,...>
   oculum-import check <apps/web>
   oculum-import survey <apps/web>
   oculum-import manifest <apps/web>
@@ -152,6 +153,18 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
     render::png(Path::new(out), cam.size, &render::draw(&solids, &cam))
 }
 
+fn sources<'a>(blend: &'a str, bp3d: &'a str, hra: &'a str) -> pack::Sources<'a> {
+    pack::Sources {
+        blend: Path::new(blend),
+        bp3d: Path::new(bp3d),
+        hra: Path::new(hra),
+    }
+}
+
+fn table() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv")
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -166,22 +179,14 @@ fn main() -> Result<()> {
             let file = Blend::open(Path::new(file))?;
             compare::run(&atlas::objects(&file), Path::new(base), Path::new(out))
         }
-        ["build", file, zip, web, report] => {
-            let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv");
+        ["build", blend, bp3d, hra, web, report] => {
             let web = Path::new(web);
-            pack::run(
-                Path::new(file),
-                Path::new(zip),
-                &table,
-                web,
-                Path::new(report),
-            )?;
+            pack::run(&sources(blend, bp3d, hra), &table(), web, Path::new(report))?;
             manifest::run(web)
         }
-        ["try", file, zip, ids] => {
-            let table = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/parts.tsv");
-            let ids: Vec<&str> = ids.split(',').collect();
-            pack::try_parts(Path::new(file), Path::new(zip), &table, &ids)
+        ["try", blend, bp3d, hra, ids] => {
+            let from = sources(blend, bp3d, hra);
+            pack::try_parts(&from, &table(), &ids.split(',').collect::<Vec<_>>())
         }
         ["check", web] => check::run(Path::new(web)),
         ["survey", web] => {

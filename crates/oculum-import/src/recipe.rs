@@ -1,16 +1,17 @@
 //! Builds one part from its line in `data/parts.tsv`.
 //!
 //! A recipe is a source and optional steps, separated by `; `:
-//! - `object <name>`: a Z-Anatomy object. `bp3d <id> + <id>`: BodyParts3D parts.
+//! - `object <name> + ...`: Z-Anatomy objects. `bp3d <id> + ...`: BodyParts3D parts.
+//! - `hra <node> + ...`: parts of the HuBMAP female, registered on our pelvis.
 //! - `segment <lobe>; <material>[; <own bronchus>; <other bronchus>]`: a lung segment.
 //! - `contact <bone>; <muscle>`: the bone surface a muscle touches.
 //! - steps: `tag muscle|tendon`, `above|below <y>`, `over|under <a> <b> <c> <d>` (plane
-//!   ax+by+cz against d), `left`, `right`, `span <from> <to>` (share of a curve's length),
+//!   ax+by+cz against d), `left`, `right`, `mirror`, `span <from> <to>` (share of a curve's length),
 //!   `coat <r>` (closed skin around the source), `seat <object>` (join the nearer open rim to
 //!   that object), `lift <object> + ...` (raise a vessel that dips into those walls).
 //!   Units are metres in the app's frame.
 use crate::{
-    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, poly, tri::Tri,
+    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, hra, poly, tri::Tri,
 };
 use std::collections::HashMap;
 
@@ -21,6 +22,7 @@ pub const CREASE: f64 = 1.0;
 pub struct Library<'a> {
     objects: HashMap<&'a str, &'a Object<'a>>,
     bp3d: &'a Archive,
+    hra: hra::Atlas,
 }
 
 pub struct Made {
@@ -35,11 +37,27 @@ fn number(s: Option<&str>) -> Result<f64> {
 }
 
 impl<'a> Library<'a> {
-    pub fn new(objects: &'a [Object<'a>], bp3d: &'a Archive) -> Self {
-        Self {
+    pub fn new(objects: &'a [Object<'a>], bp3d: &'a Archive, hra: hra::Atlas) -> Result<Self> {
+        let mut library = Self {
             objects: objects.iter().map(|o| (o.name.as_str(), o)).collect(),
             bp3d,
+            hra,
+        };
+        // Bone on bone: the female organs then sit in our pelvis.
+        let mut ours = library.mesh("Hip bone.l")?;
+        ours.append(&library.mesh("Hip bone.r")?);
+        ours.append(&library.mesh("Sacrum")?);
+        let mut theirs = library.hra.mesh("VH_F_sacrum")?;
+        for bone in ["ilium", "ischium", "pubis"] {
+            theirs.append(&library.hra.mesh(&format!("VH_F_{bone}_compact_bone"))?);
         }
+        let (place, rms) = hra::register(&theirs, &ours);
+        println!(
+            "female pelvis registered: {:.1} mm rms on the nearer four fifths",
+            rms * 1000.0
+        );
+        library.hra.place = place;
+        Ok(library)
     }
 
     fn object(&self, name: &str) -> Result<&Object<'a>> {
@@ -77,14 +95,28 @@ impl<'a> Library<'a> {
         let mut lines = vec![];
         let mut mesh = match kind {
             "object" => {
-                lines = self.object(name)?.lines();
-                if lines.is_empty() {
-                    self.mesh(name)?
-                } else {
-                    Tri::default()
+                let mut solid = Tri::default();
+                for n in name.split(" + ") {
+                    let l = self.object(n)?.lines();
+                    if l.is_empty() {
+                        solid.append(&self.mesh(n)?);
+                    }
+                    lines.extend(l);
                 }
+                if !lines.is_empty() && !solid.tris.is_empty() {
+                    return Err("curves and meshes do not mix".into());
+                }
+                solid
             }
             "bp3d" => self.bones(name)?,
+            "hra" => {
+                let mut t = Tri::default();
+                for n in name.split(" + ") {
+                    t.append(&self.hra.mesh(n)?);
+                }
+                t.clean();
+                t
+            }
             "segment" => {
                 let rest: Vec<&str> = steps.by_ref().collect();
                 self.segment(name, &rest)?
@@ -98,7 +130,7 @@ impl<'a> Library<'a> {
         for step in steps {
             let mut w = step.split(' ');
             let op = w.next().unwrap_or_default();
-            if !lines.is_empty() && !matches!(op, "span" | "lift") {
+            if !lines.is_empty() && !matches!(op, "span" | "lift" | "mirror") {
                 return Err(format!("{op} does not work on a curve").into());
             }
             match op {
@@ -126,6 +158,13 @@ impl<'a> Library<'a> {
                 "span" => {
                     let (a, b) = (number(w.next())?, number(w.next())?);
                     lines = lines.iter().map(|l| l.span(a, b)).collect();
+                }
+                "mirror" => {
+                    for p in lines.iter_mut().flat_map(|l| &mut l.points) {
+                        p.at[0] = -p.at[0];
+                    }
+                    mesh.pos.iter_mut().for_each(|p| p[0] = -p[0]);
+                    mesh.tris.iter_mut().for_each(|t| t.swap(1, 2));
                 }
                 "seat" => seat(&mut mesh, &self.mesh(&step[5..])?)?,
                 "lift" => {

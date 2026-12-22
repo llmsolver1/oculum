@@ -3668,3 +3668,234 @@ ZA-15-251	Left vagus nerve (X)	object Vagus nerve (X).l
 ZA-15-252	Right vagus nerve (X)	object Vagus nerve (X).r	
 ZA-15-253	Left vestibular nerve	object Vestibular nerve.l	
 ZA-15-254	Right vestibular nerve	object Vestibular nerve.r	
+ZA-X-16-0	Left dermatome C2	skin Left dermatome C2	
+ZA-X-16-1	Right dermatome C2	skin Right dermatome C2	
+ZA-X-16-2	Left dermatome C3	skin Left dermatome C3	
+ZA-X-16-3	Right dermatome C3	skin Right dermatome C3	
+ZA-X-16-4	Left dermatome C4	skin Left dermatome C4	
+ZA-X-16-5	Right dermatome C4	skin Right dermatome C4	
+ZA-X-16-6	Left dermatome C5	skin Left dermatome C5	
+ZA-X-16-7	Right dermatome C5	skin Right dermatome C5	
+ZA-X-16-8	Left dermatome C6	skin Left dermatome C6	
+ZA-X-16-9	Right dermatome C6	skin Right dermatome C6	
+ZA-X-16-10	Left dermatome C7	skin Left dermatome C7	
+ZA-X-16-11	Right dermatome C7	skin Right dermatome C7	
+ZA-X-16-12	Left dermatome C8	skin Left dermatome C8	
+ZA-X-16-13	Right dermatome C8	skin Right dermatome C8	
+ZA-X-16-14	Left dermatome L1	skin Left dermatome L1	
+ZA-X-16-15	Right dermatome L1	skin Right dermatome L1	
+ZA-X-16-16	Left dermatome L2	skin Left dermatome L2	
+ZA-X-16-17	Right dermatome L2	skin Right dermatome L2	
+ZA-X-16-18	Left dermatome L3	skin Left dermatome L3	
+ZA-X-16-19	Right dermatome L3	skin Right dermatome L3	
+ZA-X-16-20	Left dermatome L4	skin Left dermatome L4	
+ZA-X-16-21	Right dermatome L4	skin Right dermatome L4	
+ZA-X-16-22	Left dermatome L5	skin Left dermatome L5	
+ZA-X-16-23	Right dermatome L5	skin Right dermatome L5	
+ZA-X-16-24	Left dermatome S1	skin Left dermatome S1	
+ZA-X-16-25	Right dermatome S1	skin Right dermatome S1	
+ZA-X-16-26	Left dermatome S2	skin Left dermatome S2	
+ZA-X-16-27	Right dermatome S2	skin Right dermatome S2	
+ZA-X-16-28	Left dermatome S3	skin Left dermatome S3	
+ZA-X-16-29	Right dermatome S3	skin Right dermatome S3	
+ZA-X-16-30	Left dermatome S4-S5	skin Left dermatome S4-S5	
+ZA-X-16-31	Right dermatome S4-S5	skin Right dermatome S4-S5	
+ZA-X-16-32	Left dermatome T1	skin Left dermatome T1	
+ZA-X-16-33	Right dermatome T1	skin Right dermatome T1	
+ZA-X-16-34	Left dermatome T2	skin Left dermatome T2	
+ZA-X-16-35	Right dermatome T2	skin Right dermatome T2	
+ZA-X-16-36	Left dermatome T3	skin Left dermatome T3	
+ZA-X-16-37	Right dermatome T3	skin Right dermatome T3	
+ZA-X-16-38	Left dermatome T4	skin Left dermatome T4	
+ZA-X-16-39	Right dermatome T4	skin Right dermatome T4	
+ZA-X-16-40	Left dermatome T5	skin Left dermatome T5	
+ZA-X-16-41	Right dermatome T5	skin Right dermatome T5	
+ZA-X-16-42	Left dermatome T6	skin Left dermatome T6	
+ZA-X-16-43	Right dermatome T6	skin Right dermatome T6	
+ZA-X-16-44	Left dermatome T7	skin Left dermatome T7	
+ZA-X-16-45	Right dermatome T7	skin Right dermatome T7	
+ZA-X-16-46	Left dermatome T8	skin Left dermatome T8	
+ZA-X-16-47	Right dermatome T8	skin Right dermatome T8	
+ZA-X-16-48	Left dermatome T9	skin Left dermatome T9	
+ZA-X-16-49	Right dermatome T9	skin Right dermatome T9	
+ZA-X-16-50	Left dermatome T10	skin Left dermatome T10	
+ZA-X-16-51	Right dermatome T10	skin Right dermatome T10	
+ZA-X-16-52	Left dermatome T11	skin Left dermatome T11	
+ZA-X-16-53	Right dermatome T11	skin Right dermatome T11	
+ZA-X-16-54	Left dermatome T12	skin Left dermatome T12	
+ZA-X-16-55	Right dermatome T12	skin Right dermatome T12	
+ZA-X-16-56	Left dermatome V1	skin Left dermatome V1	
+ZA-X-16-57	Right dermatome V1	skin Right dermatome V1	
+ZA-X-16-58	Left dermatome V2	skin Left dermatome V2	
+ZA-X-16-59	Right dermatome V2	skin Right dermatome V2	
+ZA-X-16-60	Left dermatome V3	skin Left dermatome V3	
+ZA-X-16-61	Right dermatome V3	skin Right dermatome V3	
+ZA-X-17-0	Left cutaneous territory of anterior cutaneous branches of intercostal nerves	skin Left cutaneous territory of anterior cutaneous branches of intercostal nerves	
+ZA-X-17-1	Right cutaneous territory of anterior cutaneous branches of intercostal nerves	skin Right cutaneous territory of anterior cutaneous branches of intercostal nerves	
+ZA-X-17-2	Left cutaneous territory of axillary nerve	skin Left cutaneous territory of axillary nerve	
+ZA-X-17-3	Right cutaneous territory of axillary nerve	skin Right cutaneous territory of axillary nerve	
+ZA-X-17-4	Left cutaneous territory of calcaneal branches of tibial nerve	skin Left cutaneous territory of calcaneal branches of tibial nerve	
+ZA-X-17-5	Right cutaneous territory of calcaneal branches of tibial nerve	skin Right cutaneous territory of calcaneal branches of tibial nerve	
+ZA-X-17-6	Left cutaneous territory of common fibular nerve	skin Left cutaneous territory of common fibular nerve	
+ZA-X-17-7	Right cutaneous territory of common fibular nerve	skin Right cutaneous territory of common fibular nerve	
+ZA-X-17-8	Left cutaneous territory of deep fibular nerve	skin Left cutaneous territory of deep fibular nerve	
+ZA-X-17-9	Right cutaneous territory of deep fibular nerve	skin Right cutaneous territory of deep fibular nerve	
+ZA-X-17-10	Left cutaneous territory of femoral nerve	skin Left cutaneous territory of femoral nerve	
+ZA-X-17-11	Right cutaneous territory of femoral nerve	skin Right cutaneous territory of femoral nerve	
+ZA-X-17-12	Left cutaneous territory of genitofemoral nerve	skin Left cutaneous territory of genitofemoral nerve	
+ZA-X-17-13	Right cutaneous territory of genitofemoral nerve	skin Right cutaneous territory of genitofemoral nerve	
+ZA-X-17-14	Left cutaneous territory of great auricular nerve	skin Left cutaneous territory of great auricular nerve	
+ZA-X-17-15	Right cutaneous territory of great auricular nerve	skin Right cutaneous territory of great auricular nerve	
+ZA-X-17-16	Left cutaneous territory of greater occipital nerve	skin Left cutaneous territory of greater occipital nerve	
+ZA-X-17-17	Right cutaneous territory of greater occipital nerve	skin Right cutaneous territory of greater occipital nerve	
+ZA-X-17-18	Left cutaneous territory of ilio-inguinal nerve	skin Left cutaneous territory of ilio-inguinal nerve	
+ZA-X-17-19	Right cutaneous territory of ilio-inguinal nerve	skin Right cutaneous territory of ilio-inguinal nerve	
+ZA-X-17-20	Left cutaneous territory of iliohypogastric nerve	skin Left cutaneous territory of iliohypogastric nerve	
+ZA-X-17-21	Right cutaneous territory of iliohypogastric nerve	skin Right cutaneous territory of iliohypogastric nerve	
+ZA-X-17-22	Left cutaneous territory of lateral cutaneous branches of intercostal nerves	skin Left cutaneous territory of lateral cutaneous branches of intercostal nerves	
+ZA-X-17-23	Right cutaneous territory of lateral cutaneous branches of intercostal nerves	skin Right cutaneous territory of lateral cutaneous branches of intercostal nerves	
+ZA-X-17-24	Left cutaneous territory of lateral cutaneous nerve of thigh	skin Left cutaneous territory of lateral cutaneous nerve of thigh	
+ZA-X-17-25	Right cutaneous territory of lateral cutaneous nerve of thigh	skin Right cutaneous territory of lateral cutaneous nerve of thigh	
+ZA-X-17-26	Left cutaneous territory of lateral plantar nerve	skin Left cutaneous territory of lateral plantar nerve	
+ZA-X-17-27	Right cutaneous territory of lateral plantar nerve	skin Right cutaneous territory of lateral plantar nerve	
+ZA-X-17-28	Left cutaneous territory of lesser occipital nerve	skin Left cutaneous territory of lesser occipital nerve	
+ZA-X-17-29	Right cutaneous territory of lesser occipital nerve	skin Right cutaneous territory of lesser occipital nerve	
+ZA-X-17-30	Left cutaneous territory of mandibular nerve	skin Left cutaneous territory of mandibular nerve	
+ZA-X-17-31	Right cutaneous territory of mandibular nerve	skin Right cutaneous territory of mandibular nerve	
+ZA-X-17-32	Left cutaneous territory of maxillary nerve	skin Left cutaneous territory of maxillary nerve	
+ZA-X-17-33	Right cutaneous territory of maxillary nerve	skin Right cutaneous territory of maxillary nerve	
+ZA-X-17-34	Left cutaneous territory of medial cutaneous nerve of arm	skin Left cutaneous territory of medial cutaneous nerve of arm	
+ZA-X-17-35	Right cutaneous territory of medial cutaneous nerve of arm	skin Right cutaneous territory of medial cutaneous nerve of arm	
+ZA-X-17-36	Left cutaneous territory of medial cutaneous nerve of forearm	skin Left cutaneous territory of medial cutaneous nerve of forearm	
+ZA-X-17-37	Right cutaneous territory of medial cutaneous nerve of forearm	skin Right cutaneous territory of medial cutaneous nerve of forearm	
+ZA-X-17-38	Left cutaneous territory of medial plantar nerve	skin Left cutaneous territory of medial plantar nerve	
+ZA-X-17-39	Right cutaneous territory of medial plantar nerve	skin Right cutaneous territory of medial plantar nerve	
+ZA-X-17-40	Left cutaneous territory of median nerve	skin Left cutaneous territory of median nerve	
+ZA-X-17-41	Right cutaneous territory of median nerve	skin Right cutaneous territory of median nerve	
+ZA-X-17-42	Left cutaneous territory of middle clunial nerves	skin Left cutaneous territory of middle clunial nerves	
+ZA-X-17-43	Right cutaneous territory of middle clunial nerves	skin Right cutaneous territory of middle clunial nerves	
+ZA-X-17-44	Left cutaneous territory of musculocutaneous nerve	skin Left cutaneous territory of musculocutaneous nerve	
+ZA-X-17-45	Right cutaneous territory of musculocutaneous nerve	skin Right cutaneous territory of musculocutaneous nerve	
+ZA-X-17-46	Left cutaneous territory of obturator nerve	skin Left cutaneous territory of obturator nerve	
+ZA-X-17-47	Right cutaneous territory of obturator nerve	skin Right cutaneous territory of obturator nerve	
+ZA-X-17-48	Left cutaneous territory of ophthalmic nerve	skin Left cutaneous territory of ophthalmic nerve	
+ZA-X-17-49	Right cutaneous territory of ophthalmic nerve	skin Right cutaneous territory of ophthalmic nerve	
+ZA-X-17-50	Left cutaneous territory of posterior cutaneous nerve of thigh	skin Left cutaneous territory of posterior cutaneous nerve of thigh	
+ZA-X-17-51	Right cutaneous territory of posterior cutaneous nerve of thigh	skin Right cutaneous territory of posterior cutaneous nerve of thigh	
+ZA-X-17-52	Left cutaneous territory of posterior rami of spinal nerves	skin Left cutaneous territory of posterior rami of spinal nerves	
+ZA-X-17-53	Right cutaneous territory of posterior rami of spinal nerves	skin Right cutaneous territory of posterior rami of spinal nerves	
+ZA-X-17-54	Left cutaneous territory of pudendal nerve	skin Left cutaneous territory of pudendal nerve	
+ZA-X-17-55	Right cutaneous territory of pudendal nerve	skin Right cutaneous territory of pudendal nerve	
+ZA-X-17-56	Left cutaneous territory of radial nerve	skin Left cutaneous territory of radial nerve	
+ZA-X-17-57	Right cutaneous territory of radial nerve	skin Right cutaneous territory of radial nerve	
+ZA-X-17-58	Left cutaneous territory of saphenous nerve	skin Left cutaneous territory of saphenous nerve	
+ZA-X-17-59	Right cutaneous territory of saphenous nerve	skin Right cutaneous territory of saphenous nerve	
+ZA-X-17-60	Left cutaneous territory of superficial fibular nerve	skin Left cutaneous territory of superficial fibular nerve	
+ZA-X-17-61	Right cutaneous territory of superficial fibular nerve	skin Right cutaneous territory of superficial fibular nerve	
+ZA-X-17-62	Left cutaneous territory of superior clunial nerves	skin Left cutaneous territory of superior clunial nerves	
+ZA-X-17-63	Right cutaneous territory of superior clunial nerves	skin Right cutaneous territory of superior clunial nerves	
+ZA-X-17-64	Left cutaneous territory of supraclavicular nerves	skin Left cutaneous territory of supraclavicular nerves	
+ZA-X-17-65	Right cutaneous territory of supraclavicular nerves	skin Right cutaneous territory of supraclavicular nerves	
+ZA-X-17-66	Left cutaneous territory of sural nerve	skin Left cutaneous territory of sural nerve	
+ZA-X-17-67	Right cutaneous territory of sural nerve	skin Right cutaneous territory of sural nerve	
+ZA-X-17-68	Left cutaneous territory of transverse cervical nerve	skin Left cutaneous territory of transverse cervical nerve	
+ZA-X-17-69	Right cutaneous territory of transverse cervical nerve	skin Right cutaneous territory of transverse cervical nerve	
+ZA-X-17-70	Left cutaneous territory of ulnar nerve	skin Left cutaneous territory of ulnar nerve	
+ZA-X-17-71	Right cutaneous territory of ulnar nerve	skin Right cutaneous territory of ulnar nerve	
+ZA-X-18-0	Left ampulla of uterine tube	hra VH_F_ampulla_of_uterine_tube_L	
+ZA-X-18-1	Right ampulla of uterine tube	hra VH_F_ampulla_of_uterine_tube_R	
+ZA-X-18-2	Anal canal	retired	not in an open source: made by the previous supplier
+ZA-X-18-3	Body of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-4	Body of uterus	hra VH_F_body_of_uterus + VH_F_anterior_wall_of_uterus + VH_F_posterior_wall_of_uterus	
+ZA-X-18-5	Broad ligament of uterus	hra VH_F_broad_ligament	
+ZA-X-18-6	Left bulb of vestibule	retired	not in an open source: made by the previous supplier
+ZA-X-18-7	Right bulb of vestibule	retired	not in an open source: made by the previous supplier
+ZA-X-18-8	Left bulbospongiosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-9	Right bulbospongiosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-10	Cervix of uterus	hra VH_F_cervix	
+ZA-X-18-11	Coccyx	hra VH_F_coccyx	
+ZA-X-18-12	Left common iliac vein	hra VH_F_left_common_iliac_vein	
+ZA-X-18-13	Right common iliac vein	hra VH_F_right_common_iliac_vein	
+ZA-X-18-14	Left crus of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-15	Right crus of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-16	External anal sphincter	object External anal sphincter.l + External anal sphincter.r	both halves
+ZA-X-18-17	External urethral orifice	retired	not in an open source: made by the previous supplier
+ZA-X-18-18	Female urethra	retired	not in an open source: made by the previous supplier
+ZA-X-18-19	Left fimbriae of uterine tube	hra VH_F_fibria_of_uterine_tube_L	
+ZA-X-18-20	Right fimbriae of uterine tube	hra VH_F_fibria_of_uterine_tube_R	
+ZA-X-18-21	Fundus of uterus	hra VH_F_fundus_of_uterus	
+ZA-X-18-22	Glans of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-23	Left hip bone	hra VH_F_ilium_compact_bone_L + VH_F_ischium_compact_bone_L + VH_F_pubis_compact_bone_L	ilium, ischium and pubis
+ZA-X-18-24	Right hip bone	hra VH_F_ilium_compact_bone_R + VH_F_ischium_compact_bone_R + VH_F_pubis_compact_bone_R	ilium, ischium and pubis
+ZA-X-18-25	Inferior mesenteric artery	hra VH_F_inferior_mesenteric_artery	
+ZA-X-18-26	Inferior mesenteric vein	hra VH_F_inferior_mesenteric_vein	
+ZA-X-18-27	Left inferior rectal vein	hra VH_F_inferior_rectal_vein_L	
+ZA-X-18-28	Right inferior rectal vein	hra VH_F_inferior_rectal_vein_R	
+ZA-X-18-29	Left infundibulum of uterine tube	hra VH_F_uterine_tube_infundibulum_L	
+ZA-X-18-30	Right infundibulum of uterine tube	hra VH_F_uterine_tube_infundibulum_R	
+ZA-X-18-31	Left internal iliac vein	hra VH_F_internal_iliac_vein_L	
+ZA-X-18-32	Right internal iliac vein	hra VH_F_internal_iliac_vein_R	
+ZA-X-18-33	Left internal pudendal vein	hra VH_F_internal_pudendal_vein_L	
+ZA-X-18-34	Right internal pudendal vein	hra VH_F_internal_pudendal_vein_R	
+ZA-X-18-35	Left ischiocavernosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-36	Right ischiocavernosus	retired	not in an open source: made by the previous supplier
+ZA-X-18-37	Left isthmus of uterine tube	hra VH_F_isthmus_of_fallopian_tube_L	
+ZA-X-18-38	Right isthmus of uterine tube	hra VH_F_isthmus_of_fallopian_tube_R	
+ZA-X-18-39	Isthmus of uterus	hra VH_F_lower_uterine_segment	
+ZA-X-18-40	Left labium majus	retired	not in an open source: made by the previous supplier
+ZA-X-18-41	Right labium majus	retired	not in an open source: made by the previous supplier
+ZA-X-18-42	Left labium minus	retired	not in an open source: made by the previous supplier
+ZA-X-18-43	Right labium minus	retired	not in an open source: made by the previous supplier
+ZA-X-18-44	Levator ani	object Pubococcygeus muscle.l + Pubococcygeus muscle.r + Iliococcygeus muscle.l + Iliococcygeus muscle.r + Pubo-analis muscle.l + Pubo-analis muscle.r	pubococcygeus, iliococcygeus and pubo-analis of both sides
+ZA-X-18-45	Left ligament of ovary	hra VH_F_ovarian_ligament_L	
+ZA-X-18-46	Right ligament of ovary	hra VH_F_ovarian_ligament_R	
+ZA-X-18-47	Median sacral vein	hra VH_F_median_sacral_vein	
+ZA-X-18-48	Left middle rectal vein	hra VH_F_middle_rectal_vein_L	
+ZA-X-18-49	Right middle rectal vein	hra VH_F_middle_rectal_vein_R	
+ZA-X-18-50	Mons pubis	retired	not in an open source: made by the previous supplier
+ZA-X-18-51	Left ovary	hra VH_F_left_ovary	
+ZA-X-18-52	Right ovary	hra VH_F_right_ovary	
+ZA-X-18-53	Pelvic peritoneum	retired	not in an open source: made by the previous supplier
+ZA-X-18-54	Perineal body	retired	not in an open source: made by the previous supplier
+ZA-X-18-55	Prepuce of clitoris	retired	not in an open source: made by the previous supplier
+ZA-X-18-56	Recto-uterine pouch	retired	not in an open source: made by the previous supplier
+ZA-X-18-57	Rectum	hra VH_F_rectum	
+ZA-X-18-58	Left round ligament of uterus	hra VH_F_left_round_ligament_of_uterus	
+ZA-X-18-59	Right round ligament of uterus	hra VH_F_right_round_ligament_of_uterus	
+ZA-X-18-60	Sacrum	hra VH_F_sacrum	
+ZA-X-18-61	Sigmoid arteries	hra VH_F_sigmoid_artery	
+ZA-X-18-62	Sigmoid colon	hra VH_F_sigmoid_colon	
+ZA-X-18-63	Sigmoid veins	hra VH_F_sigmoid_vein	
+ZA-X-18-64	Left superficial transverse perineal muscle	retired	not in an open source: made by the previous supplier
+ZA-X-18-65	Right superficial transverse perineal muscle	retired	not in an open source: made by the previous supplier
+ZA-X-18-66	Superior anorectal artery	hra VH_F_superior_rectal_artery	
+ZA-X-18-67	Superior rectal vein	hra VH_F_superior_rectal_vein	
+ZA-X-18-68	Left suspensory ligament of ovary	hra VH_F_suspensory_ligament_of_ovary_L	
+ZA-X-18-69	Right suspensory ligament of ovary	hra VH_F_suspensory_ligament_of_ovary_R	
+ZA-X-18-70	Left ureter	hra VH_F_left_ureter	
+ZA-X-18-71	Right ureter	hra VH_F_right_ureter	
+ZA-X-18-72	Urinary bladder	hra VH_F_urinary_bladder	
+ZA-X-18-73	Left uterine artery	hra VH_F_left_uterine_artery	
+ZA-X-18-74	Right uterine artery	hra VH_F_right_uterine_artery	
+ZA-X-18-75	Left uterine vein	hra VH_F_left_uterine_vein	
+ZA-X-18-76	Right uterine vein	hra VH_F_right_uterine_vein	
+ZA-X-18-77	Left uterosacral ligament	hra VH_F_left_uterosacral_ligament	
+ZA-X-18-78	Right uterosacral ligament	hra VH_F_right_uterosacral_ligament	
+ZA-X-18-79	Vagina	hra VH_F_vagina	
+ZA-X-18-80	Vaginal orifice	retired	not in an open source: made by the previous supplier
+ZA-X-18-81	Vesico-uterine pouch	hra VH_F_uterovesical_pouch	
+ZA-X-18-82	Vestibule of vagina	retired	not in an open source: made by the previous supplier
+ZA-X-19-4	Left anterior cochlear nucleus	object Anterior cochlear nucleus.l	
+ZA-X-19-5	Right anterior cochlear nucleus	object Anterior cochlear nucleus.r	
+ZA-X-19-8	Left auditory tube	object Auditory tube.l	
+ZA-X-19-9	Right auditory tube	object Auditory tube.r	
+ZA-X-19-12	Left cochlear nerve	object Cochlear nerve.l	
+ZA-X-19-13	Right cochlear nerve	object Cochlear nerve.l; mirror	the right mesh in the original may come from the non-commercial inner ear model
+ZA-X-19-26	Left posterior cochlear nucleus	object Posterior cochlear nucleus.l	
+ZA-X-19-27	Right posterior cochlear nucleus	object Posterior cochlear nucleus.r	
+ZA-X-19-36	Left tympanic membrane	object Tympanic membrane.l	
+ZA-X-19-37	Right tympanic membrane	object Tympanic membrane.r	
+ZA-X-19-38	Left vestibulocochlear nerve (VIII)	object Vestibulocochlear nerve (VIII).l	
+ZA-X-19-39	Right vestibulocochlear nerve (VIII)	object Vestibulocochlear nerve (VIII).r	
+ZA-X-20-2	Left renal pelvis	bp3d FJ3144; above 1.073	the collecting system at the top of the ureter; the original's kidney carries a non-commercial licence
+ZA-X-20-3	Right renal pelvis	bp3d FJ3146; above 1.057	the collecting system at the top of the ureter; the original's kidney carries a non-commercial licence
