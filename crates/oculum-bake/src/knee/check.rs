@@ -65,6 +65,44 @@ fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -
     }).collect()
 }
 
+/// The largest movement of any visible point between two frames at 60 Hz, and between the end and
+/// the start of a step that repeats. Returns mm, the part and the time.
+fn jumps(scene: &Scene, script: &Script, index: usize) -> [(f32, String, f32); 2] {
+    let step = &script.steps[index];
+    let picks: Vec<Vec<Vertex>> = scene.parts.iter().map(|p| {
+        let n = p.vertices.min(60);
+        (0..n).map(|i| scene.vertex(p, (u64::from(i) * u64::from(p.vertices) / u64::from(n)) as u32)).collect()
+    }).collect();
+    let at = |t: f32| -> Vec<Option<Vec<V3>>> {
+        let f = script.frame(scene, index, t, None);
+        picks.iter().enumerate().map(|(i, v)| {
+            (f.opacity[i] > 0.).then(|| v.iter().map(|v| (0..4).fold(V3::ZERO, |s, j| s + f.joints[v.joints[j] as usize].apply(v.pos) * v.weights[j])).collect())
+        }).collect()
+    };
+    let apart = |a: &[Option<Vec<V3>>], b: &[Option<Vec<V3>>]| -> (f32, usize) {
+        a.iter().zip(b).enumerate().filter_map(|(i, (a, b))| {
+            let (a, b) = (a.as_ref()?, b.as_ref()?);
+            Some((a.iter().zip(b).map(|(p, q)| (*p - *q).len()).fold(0., f32::max), i))
+        }).fold((0., 0), |m, v| if v.0 > m.0 { v } else { m })
+    };
+    let named = |(d, i): (f32, usize), t: f32| (d, scene.parts[i].key.clone(), t);
+    let frames = (step.seconds * 60.) as usize;
+    let first = at(0.);
+    let (mut last, mut worst) = (first.clone(), named((0., 0), 0.));
+    for i in 1..frames {
+        let t = i as f32 / 60.;
+        let now = at(t);
+        let d = apart(&last, &now);
+        if d.0 > worst.0 {
+            worst = named(d, t);
+        }
+        last = now;
+    }
+    // One more frame closes the loop.
+    let seam = if step.once || frames == 0 { named((0., 0), 0.) } else { named(apart(&last, &first), step.seconds) };
+    [worst, seam]
+}
+
 pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
     let mut r = Report { lines: vec![], failed: 0 };
     let (p, im, rig, bones) = (&k.plan, &k.implants, &k.rig, &k.bones);
@@ -141,6 +179,11 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script) -> Report {
     }
 
     // ---- movement
+    for (i, step) in script.steps.iter().enumerate() {
+        let [(d, part, t), (seam, late, _)] = jumps(scene, script, i);
+        r.within(&format!("{}: fastest part ({part} at {t:.2} s), mm per frame", step.key), d, 0., 9.);
+        r.within(&format!("{}: jump where the movement repeats ({late}), mm", step.key), seam, 0., 9.);
+    }
     let insert = im.insert.dual(1.3).v;
     let carts: Vec<V3> = ["tibia-medial", "tibia-lateral"].iter().flat_map(|c| k.tissue.cartilage[c].solid.dual(1.6).v).collect();
     let femur = bones.femur.clone().or(k.tissue.cartilage["femur"].solid.clone());

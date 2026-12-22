@@ -285,7 +285,7 @@ impl Plan {
         // Turned to the inner third of the tibial tubercle.
         let tubercle = extreme(&tib.iter().copied().filter(|p| p.y < -44. && p.y > -58.).collect::<Vec<_>>(), V3::Z) + v3(5., 0., 0.);
         let to_tubercle = tubercle - c;
-        let front_t = (to_tubercle - tib_up * to_tubercle.dot(tib_up)).unit().lerp(front, 0.55);
+        let front_t = (to_tubercle - tib_up * to_tubercle.dot(tib_up)).unit().lerp(front, 0.6);
         let tibia = Frame::new(c, tib_up, front_t);
         // Middle of the cut surface from side to side, moved up to 3 mm towards the axis.
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);

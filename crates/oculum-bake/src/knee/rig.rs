@@ -90,7 +90,7 @@ pub struct Rig {
 impl Rig {
     pub fn build(b: &Bones, t: &Tissue, p: &Plan, i: &Implants) -> Rig {
         let (f, ti, fi) = (b.femur.clone(), b.tibia.clone(), b.fibula.clone());
-        let leg = cache::field("leg-share-3", || {
+        let leg = cache::field("leg-share-4", || {
             let area = Bounds::new(v3(-78., -128., -76.), v3(82., 128., 76.));
             Field::from_fn(area, 2.5, |p| {
                 let df = f.at(p).max(0.6).powi(2);

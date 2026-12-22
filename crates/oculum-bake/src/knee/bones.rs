@@ -73,11 +73,11 @@ impl Bones {
             let r = Rigid { q: [v[0], v[1], v[2], v[3]].into(), p: v3(v[4], v[5], v[6]) };
             (Similar { r, scale: v[7] }, v[8])
         };
-        let (thigh, e1) = kept("align-thigh-1", &|| import::align(&pf, &long[0].1, start(&pf, v3(-80., 455., -22.)), &turns));
+        let (thigh, e1) = kept("align-thigh-2", &|| import::align(&pf, &long[0].1, start(&pf, v3(-80., 455., -22.)), &turns));
         let mut pt = points(&tibia, -52., 0.);
         pt.extend(points(&fibula, -52., 0.));
         let shin = Field::from_fn(long[1].1.bounds().union(long[2].1.bounds()), 1.5, |p| long[1].1.at(p).min(long[2].1.at(p)));
-        let (leg, e2) = kept("align-leg-1", &|| import::align(&pt, &shin, start(&pt, v3(-82., 402., -28.)), &turns));
+        let (leg, e2) = kept("align-leg-2", &|| import::align(&pt, &shin, start(&pt, v3(-82., 402., -28.)), &turns));
         // Hip and ankle lie outside the scan, and the joint line of the body atlas is about 4° more
         // oblique than usual (its femur measures 83° on the outer side, most people 87°). Turning
         // both shafts by the same angle gives an average limb: 87° at the femur, 87° at the tibia.
@@ -113,7 +113,7 @@ impl Bones {
                 v3(c0.x + (p.x - c0.x) * k + shift.x, p.y, c0.z + (p.z - c0.z) * k + shift.z)
             };
             let range = clip_y(Solid::from(scan.clone()).b.union(moved(&long[i].0, s))).grow(2.);
-            let f = cache::field(&format!("bone-{name}-5"), || Field::from_fn(range, h, |p| {
+            let f = cache::field(&format!("bone-{name}-6"), || Field::from_fn(range, h, |p| {
                 let w = fade(p.y, if up { FADE_UP } else { FADE_DOWN });
                 let near = if w < 1. { scan.at(p) } else { 0. };
                 let far = if w > 0. { long[i].1.at(s.undo(fit(p))) * s.scale } else { 0. };
