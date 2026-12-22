@@ -294,7 +294,7 @@ impl Scene {
         scene.indices = codec::decode_indices(&scene.parts, indices).ok_or("damaged indices")?;
         scene.vertices = codec::decode_vertices(&scene.parts, &bytes[start + size..]).ok_or("wrong file size")?;
         let joints = scene.joints.len() as u8;
-        if scene.vertices.chunks_exact(VERTEX_BYTES).any(|v| v[16..20].iter().any(|&j| j >= joints)) {
+        if scene.vertices.as_chunks::<VERTEX_BYTES>().0.iter().any(|v| v[16..20].iter().any(|&j| j >= joints)) {
             return Err("vertex uses an unknown joint".into());
         }
         Ok(scene)
