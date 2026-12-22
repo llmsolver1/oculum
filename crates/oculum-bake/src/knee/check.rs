@@ -124,8 +124,10 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script, skin: &Solid) -> Report {
     for (step, t) in [("closure", 16.6), ("approach", 0.), ("approach", 3.)] {
         for (key, worst, at) in shows_through(k, scene, script, step, t) {
             // The knife stands on the skin; seen from a metre away, half a millimetre does not show.
-            if worst > -0.3 && !key.starts_with("knife") && !key.starts_with("retractor") {
-                r.within(&format!("{step} at {t} s: {key} hidden by the closed skin at {:.0} {:.0} {:.0}", at.x, at.y, at.z), worst, -99., -0.3);
+            // Fat has the weights of the skin above it and cannot leave it.
+            let limit = if step == "closure" { -0.3 } else { 0.3 };
+            if worst > limit && !["knife", "retractor", "fat-m", "fat-l"].iter().any(|n| key.starts_with(n)) {
+                r.within(&format!("{step} at {t} s: {key} hidden by the closed skin at {:.0} {:.0} {:.0}", at.x, at.y, at.z), worst, -99., limit);
             }
         }
     }

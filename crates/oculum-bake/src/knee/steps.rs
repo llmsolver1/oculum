@@ -336,7 +336,9 @@ impl<'a> Author<'a> {
                     Self::fade(&["retinaculum-lateral"], &[[0., 0.], [5.2, 0.], [6., 1.], [9.6, 1.], [10.8, 0.]]),
                     // Layers of a bent knee glide on each other more than joints can show. What lies deeper
                     // comes in when the skin has been cut, before the edges open.
-                    Self::fade(&["extensor", "extensor-cuff", "patella", "cartilage-patella", "lcl", "biceps-*", "iliotibial-tract", "fat-pad-*", "vastus-*", "rectus-femoris"], &[[0., 0.], [3.5, 0.], [3.6, 1.]]),
+                    Self::fade(&["extensor", "extensor-cuff", "patella", "cartilage-patella", "lcl", "biceps-*", "iliotibial-tract", "fat-pad-*", "vastus-*"], &[[0., 0.], [3.5, 0.], [3.6, 1.]]),
+                    // In a bent knee it has slid down with its tendon, further than the skin of the thigh follows.
+                    Self::fade(&["rectus-femoris"], &[[0., 0.], [5.9, 0.], [7.2, 1.]]),
                 ],
                 labels: vec![
                     Self::label("skin", &["skin-*"]),
@@ -936,7 +938,7 @@ impl<'a> Author<'a> {
                 still: 16.4,
                 motion: Self::tracks(m),
                 fades,
-                labels: vec![Self::label("scar", &["wound-line", "stitch-*", "deep-stitch-*"]), Self::label("skin", &["skin-*"]), Self::label("tendon", &["capsule-*", "extensor", "extensor-cuff"])],
+                labels: vec![Self::label("scar", &["wound-line", "stitch-*", "deep-stitch-*"]), Self::label("skin", &["skin-*"])],
                 ..Default::default()
             });
         }

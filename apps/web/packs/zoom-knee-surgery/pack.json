@@ -414,11 +414,6 @@
               "material": "skin",
               "name": "@knee-guide.closure.skin.name",
               "note": "@knee-guide.closure.skin.note"
-            },
-            {
-              "material": "tendon",
-              "name": "@knee-guide.closure.tendon.name",
-              "note": "@knee-guide.closure.tendon.note"
             }
           ]
         },
