@@ -21,6 +21,7 @@ oculum-preview shaders DIR                                      every shader mod
 | `--exposure STOPS` | Brightness |
 | `--samples N` | Average N pictures, as the app does at rest |
 | `--phone`, `--light`, `--film` | Other quality levels |
+| `--msaa 1` | No extra samples at edges |
 | `--slices` | Draw in bounded steps; the picture must not change |
 | `--warp DEG` | Show the picture warped to a camera turned by this much |
 | `--ids` | Print where each label can point |

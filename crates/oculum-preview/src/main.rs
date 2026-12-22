@@ -33,7 +33,7 @@ oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: m
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview shaders DIR                                           every shader module as text
-options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --slices --ids --times --warp DEG";
+options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --slices --ids --times --warp DEG";
 
     struct Args {
         plain: Vec<String>,
@@ -90,16 +90,20 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             }
             None => 0,
         };
+        let mut quality = match (args.named.contains_key("phone"), args.named.contains_key("light")) {
+            _ if args.named.contains_key("film") || args.plain[0] == "film" => Quality::FILM,
+            (_, true) => Quality::LIGHT,
+            (true, _) => Quality::PHONE,
+            _ => Quality::DESKTOP,
+        };
+        if args.named.contains_key("msaa") {
+            quality.samples = if args.number("msaa", 4.)? > 1. { 4 } else { 1 };
+        }
         Ok(View {
             camera,
             highlight,
             exposure: args.number("exposure", 0.)?,
-            quality: match (args.named.contains_key("phone"), args.named.contains_key("light")) {
-                _ if args.named.contains_key("film") || args.plain[0] == "film" => Quality::FILM,
-                (_, true) => Quality::LIGHT,
-                (true, _) => Quality::PHONE,
-                _ => Quality::DESKTOP,
-            },
+            quality,
             slice: args.named.contains_key("slices").then_some(Slice { triangles: 60_000, pixels: 160_000 }),
             ids: args.named.contains_key("ids"),
             ..Default::default()
