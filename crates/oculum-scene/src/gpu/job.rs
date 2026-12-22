@@ -276,7 +276,8 @@ pub fn begin(
         let flow = frame.flow.get(i).copied().unwrap_or(0.).rem_euclid(FLOW_PERIOD);
         table.push(flow.to_bits());
         table.extend(part.reach.axis.arr().map(f32::to_bits));
-        table.extend([frame.glass.get(i).copied().unwrap_or(0.).to_bits(), 0, 0, 0]);
+        table.extend([frame.glass.get(i).copied().unwrap_or(0.).to_bits()]);
+        table.extend([frame.pace.get(i).copied().unwrap_or(0.).to_bits(), 0, 0]);
     }
     let mut cuts: Vec<[f32; 4]> = vec![];
     for c in frame.cuts.iter().take(MAX_CUTS) {

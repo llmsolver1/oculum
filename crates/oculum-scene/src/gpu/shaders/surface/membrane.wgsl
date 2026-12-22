@@ -9,8 +9,8 @@ fn detail(r: Rest, m: Material) -> Look {
   let strand = fibres(r, r.t, .9, 40., 1.3);
   let fibre = fibres(r, r.t, .34, 40., 4.1);
   let s1 = seen(f, r.px);
-  let s2 = seen(.8, r.px);
-  let s3 = seen(.32, r.px);
+  let s2 = seen(.8, r.fx);
+  let s3 = seen(.32, r.fx);
   look.albedo = m.albedo * (1. + .12 * broad.x + .07 * fold.x + .10 * strand.x * s2 + .08 * fibre.x * s3);
   look.albedo = mix(look.albedo, look.albedo * vec3f(.95, .72, .66), saturate(broad.x + .25) * .55);
   // Fibre bundles of the sheet are paler than what lies under it.
