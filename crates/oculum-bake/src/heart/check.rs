@@ -1,7 +1,7 @@
 //! Checks a cardiologist would make: the model must move as much blood as the calculated beat, its
 //! valves must close and open, and nothing may tear.
 use super::parts::Heart;
-use super::rig::{FLAPS, Rig, carried};
+use super::rig::{FLAPS, Look, Rig, base_of, carried};
 use crate::emit::Tie;
 use crate::knee::check::{Report, jumps};
 use crate::solid::Solid;
@@ -10,55 +10,38 @@ use oculum_scene::format::Scene;
 use oculum_scene::math::{Affine, V3};
 use oculum_scene::script::Script;
 
-/// Share of the opening of a valve that its leaflets leave free, seen along the stream.
-fn free(rig: &Rig, scene: &Scene, poses: &[Affine], valve: Valve, ring: super::parts::Ring) -> f32 {
-    const N: usize = 96;
-    let base = poses[super::rig::joint(if matches!(valve, Valve::Mitral | Valve::Aortic) { "base-left" } else { "base-right" }) as usize];
+/// Share of the opening of a valve that its leaflets leave free, seen along the stream, and share of
+/// the leaflets that lies more than 2 mm above the ring.
+fn free(scene: &Scene, poses: &[Affine], valve: Valve, ring: super::parts::Ring) -> (f32, f32) {
+    let base = poses[super::rig::joint(base_of(valve)) as usize];
     let (at, out) = (base.apply(ring.at), base.direction(ring.out).unit());
-    let side = out.cross(V3::Z).unit();
-    let up = out.cross(side);
-    let mut covered = vec![false; N * N];
-    let cell = |v: f32| (v / ring.r * 0.5 + 0.5) * N as f32;
+    let mut tris: Vec<[V3; 3]> = vec![];
     for (key, _) in FLAPS.iter().filter(|f| f.1 == valve) {
         let Some(part) = scene.part(key).map(|i| &scene.parts[i]) else { continue };
-        let v: Vec<[f32; 2]> = (0..part.vertices).map(|i| {
+        let v: Vec<(V3, bool)> = (0..part.vertices).map(|i| {
             let x = scene.vertex(part, i);
-            let q = carried(poses, (x.joints, x.weights), x.pos) - at;
             // Cords below the leaflets do not close a valve.
-            if (x.pos - ring.at).dot(ring.out) > 14. { [f32::NAN; 2] } else { [cell(q.dot(side)), cell(q.dot(up))] }
+            (carried(poses, (x.joints, x.weights), x.pos), (x.pos - ring.at).dot(ring.out) < 14.)
         }).collect();
-        for t in scene.indices[part.first_index as usize..(part.first_index + part.indices) as usize].chunks_exact(3) {
-            let p = [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]];
-            if p.iter().any(|q| q[0].is_nan()) {
-                continue;
-            }
-            let (lo, hi) = ([0, 1].map(|a| p.iter().map(|q| q[a]).fold(f32::MAX, f32::min)), [0, 1].map(|a| p.iter().map(|q| q[a]).fold(f32::MIN, f32::max)));
-            for y in lo[1].max(0.) as usize..=(hi[1].max(0.) as usize).min(N - 1) {
-                for x in lo[0].max(0.) as usize..=(hi[0].max(0.) as usize).min(N - 1) {
-                    let q = [x as f32 + 0.5, y as f32 + 0.5];
-                    let edge = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
-                    let e = [edge(p[0], p[1]), edge(p[1], p[2]), edge(p[2], p[0])];
-                    if e.iter().all(|&v| v >= -0.4) || e.iter().all(|&v| v <= 0.4) {
-                        covered[y * N + x] = true;
-                    }
-                }
-            }
-        }
+        tris.extend(scene.indices[part.first_index as usize..(part.first_index + part.indices) as usize].chunks_exact(3)
+            .map(|t| [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]]).filter(|t| t.iter().all(|q| q.1)).map(|t| t.map(|q| q.0)));
     }
-    let _ = rig;
+    let look = Look::new(tris.into_iter(), at, out, ring.r);
+    let side = ring.out.cross(V3::Z).unit();
+    let up = ring.out.cross(side);
     let (mut open, mut all) = (0, 0);
-    for y in 0..N {
-        for x in 0..N {
-            let (a, b) = ((x as f32 + 0.5) / N as f32 * 2. - 1., (y as f32 + 0.5) / N as f32 * 2. - 1.);
-            // What lies in front of the cut has been taken away.
+    for (y, row) in Look::ring().into_iter().enumerate() {
+        for x in (0..Look::N).filter(|x| row >> x & 1 == 1) {
+            let [a, b] = Look::place(x, y);
+            // What lies in front of the cut has been taken away. Cusps bulge by some millimetres.
             let rest = ring.at + (side * a + up * b) * ring.r;
-            if a.hypot(b) < 0.9 && rest.z < super::parts::window(rest) - 1. {
+            if rest.z < super::parts::window(rest) - 5. {
                 all += 1;
-                open += usize::from(!covered[y * N + x]);
+                open += usize::from(look.covered[y] >> x & 1 == 0);
             }
         }
     }
-    open as f32 / all as f32
+    (open as f32 / all as f32, look.high)
 }
 
 pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
@@ -84,6 +67,18 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
         r.within(&format!("{name} ventricle: largest volume, ml"), a, 85., 180.);
         let _ = side;
     }
+    // ---- atria, and the heart as a whole: what the ventricles lose, the atria take in
+    let largest = |chamber: Chamber| (0..60).map(|i| cycle.period_s() * f64::from(i) / 60.).max_by(|a, b| cycle.at(*a).volume(chamber).total_cmp(&cycle.at(*b).volume(chamber))).unwrap();
+    for (name, s, side, chamber) in [("left", &h.la, 0, Chamber::LeftAtrium), ("right", &h.ra, 1, Chamber::RightAtrium)] {
+        let at = largest(chamber);
+        let grown = volume(s, &|p| rig.atrium(side, p), &pose(at)) / volume(s, &|p| rig.atrium(side, p), &full);
+        let want = (cycle.at(at).volume(chamber) / cycle.at(0.).volume(chamber)) as f32;
+        r.within(&format!("{name} atrium: largest against smallest volume"), grown, want * 0.88, want * 1.12);
+    }
+    let all = |poses: &[Affine]| volume(&h.lv, &|p| rig.ventricle(p), poses) + volume(&h.rv, &|p| rig.ventricle(p), poses) + volume(&h.la, &|p| rig.atrium(0, p), poses) + volume(&h.ra, &|p| rig.atrium(1, p), poses);
+    let muscle = h.wall.volume(1.) / 1000.;
+    r.within("whole heart: smaller at the end of ejection, share", 1. - (all(&empty) + muscle) / (all(&full) + muscle), 0.02, 0.13);
+
     // ---- wall
     let (c, axis, long) = rig.axis(0);
     let middle = c + axis * (long * 0.5);
@@ -103,6 +98,32 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
     };
     r.within("left wall: thickness when full, mm", thick(&full), 6., 13.);
     r.within("left wall: thickening in systole, share", thick(&empty) / thick(&full), 1.2, 1.75);
+    // The septum and the free wall of the right ventricle, looked for from its cavity.
+    let (c1, a1, l1) = rig.axis(1);
+    let mut walls = [(vec![], "septum", 1.15, 1.7), (vec![], "right free wall", 1.3, 2.1)];
+    for level in [0.35, 0.5, 0.65] {
+        let p = c1 + a1 * (l1 * level);
+        let left = c + axis * (p - c).dot(axis);
+        let across = { let d = p - left; (d - axis * d.dot(axis)).unit() };
+        for tilt in [-24f32, -12., 0., 12., 24.] {
+            let d = oculum_scene::math::Quat::axis_deg(axis, tilt).rotate(across);
+            let line = |from: V3, f: &dyn Fn(V3) -> bool| (0..300).map(|k| from + d * (k as f32 * 0.3)).find(|&p| f(p));
+            // From the left cavity: its lining, the right side of the septum, then the free wall.
+            let Some(s0) = line(left, &|p| h.lv.at(p) > 0.) else { continue };
+            let Some(s1) = line(s0, &|p| h.rv.at(p) < 0.) else { continue };
+            let Some(w0) = line(s1 + d * 2., &|p| h.rv.at(p) > 0.) else { continue };
+            let Some(w1) = line(w0 + d * 0.6, &|p| h.wall.at(p) > 0.) else { continue };
+            for (n, (a, b)) in [(s0, s1), (w0, w1)].into_iter().enumerate() {
+                let gap = |poses: &[Affine]| (carried(poses, rig.ventricle(b), b) - carried(poses, rig.ventricle(a), a)).len();
+                if (1.5..18.).contains(&(b - a).len()) {
+                    walls[n].0.push(gap(&empty) / gap(&full));
+                }
+            }
+        }
+    }
+    for (v, name, low, high) in walls {
+        r.within(&format!("{name}: thickening in systole, share, from {} places", v.len()), v.iter().sum::<f32>() / v.len().max(1) as f32, low, high);
+    }
     let base = super::rig::joint("base-left") as usize;
     r.within("valve plane: descent, mm", (empty[base].apply(h.mitral.at) - full[base].apply(h.mitral.at)).len(), 9., 19.);
 
@@ -112,10 +133,40 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
     let ejecting = pose(cycle.still(Phase::Ejection));
     for (valve, ring) in rings {
         let (open, shut) = if valve.is_inlet() { (&filling, &ejecting) } else { (&ejecting, &filling) };
-        r.within(&format!("{valve:?} valve closed: share left free"), free(rig, scene, shut, valve, ring), 0., 0.15);
-        r.within(&format!("{valve:?} valve open: share left free"), free(rig, scene, open, valve, ring), 0.45, 1.);
+        let (gap, high) = free(scene, shut, valve, ring);
+        r.within(&format!("{valve:?} valve closed: share left free"), gap, 0., 0.07);
+        if valve.is_inlet() {
+            r.within(&format!("{valve:?} valve closed: share more than 2 mm inside the atrium"), high, 0., 0.12);
+        }
+        r.within(&format!("{valve:?} valve open: share left free"), free(scene, open, valve, ring).0, 0.45, 1.);
         r.within(&format!("{valve:?} ring: diameter, mm"), 2. * ring.r, 17., 42.);
     }
+
+    // ---- blood never runs through a closed valve
+    let ends = |poses: &[Affine], a: &str, b: &str, ring: super::parts::Ring, valve: Valve| {
+        let base = poses[super::rig::joint(base_of(valve)) as usize];
+        let (at, out) = (base.apply(ring.at), base.direction(ring.out).unit());
+        let far = |key: &str, sign: f32| {
+            let part = &scene.parts[scene.part(key).unwrap_or_else(|| panic!("{key}"))];
+            (0..part.vertices).map(|i| scene.vertex(part, i)).filter(|x| { let q = x.pos - ring.at; let h = q.dot(ring.out); h.abs() < ring.r * 1.5 && (q - ring.out * h).len() < ring.r * 0.75 }).map(|x| (carried(poses, (x.joints, x.weights), x.pos) - at).dot(out) * sign).fold(f32::MIN, f32::max)
+        };
+        -(far(a, 1.) + far(b, -1.))
+    };
+    for (valve, ring, a, b) in [
+        (Valve::Mitral, h.mitral, "blood-left-atrium", "blood-left-ventricle"), (Valve::Aortic, h.aortic, "blood-left-ventricle", "blood-left-aorta"),
+        (Valve::Tricuspid, h.tricuspid, "blood-right-atrium", "blood-right-ventricle"), (Valve::Pulmonary, h.pulmonary, "blood-right-ventricle", "blood-right-artery"),
+    ] {
+        let shut = (0..60).map(|i| cycle.period_s() * f64::from(i) / 60.).filter(|&t| cycle.at(t).opening(valve) < 0.01);
+        r.within(&format!("{valve:?} valve closed: smallest gap in the blood, mm"), shut.map(|t| ends(&pose(t), a, b, ring, valve)).fold(f32::MAX, f32::min), 6., 40.);
+        r.within(&format!("{valve:?} valve open: overlap of the blood, mm"), -ends(if valve.is_inlet() { &filling } else { &ejecting }, a, b, ring, valve), 1., 12.);
+    }
+    let hinge = rig.flaps.iter().find(|f| f.0 == "tricuspid-septal").unwrap().2.hinge;
+    let apart = |t: f64| { let p = pose(t); (carried(&p, rig.flap("tricuspid-septal", hinge), hinge) - carried(&p, rig.ventricle(hinge), hinge)).len() };
+    r.within("septal tricuspid leaflet: farthest from the septum, mm", (0..30).map(|i| apart(cycle.period_s() * f64::from(i) / 30.)).fold(0., f32::max), 0., 2.);
+    for (name, p) in [("apex", h.apex[0]), ("mitral ring", h.mitral.at), ("aortic ring", h.aortic.at)] {
+        r.within(&format!("long-axis cut: distance from the {name}, mm"), super::parts::before_long_axis(p).abs(), 0., 4.);
+    }
+    r.within("twist undone when the mitral valve opens, share", 1. - cycle.at(t.filling).twist() as f32, 0.3, 0.45);
 
     // ---- nothing tears or jumps
     let lung = ["cell-", "oxygen-", "dioxide-", "alveolar", "capillary"];

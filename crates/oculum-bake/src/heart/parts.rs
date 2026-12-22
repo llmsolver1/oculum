@@ -63,32 +63,32 @@ pub fn window(p: V3) -> f32 {
     z + 60. * smooth((p.y - 62.) / 10.)
 }
 
-/// A way of the blood through one side of the heart.
+/// A piece of the way blood takes, between a valve and the next place where blood gathers.
 pub struct Way {
-    pub key: &'static str,
-    /// 0 left, 1 right.
-    pub side: usize,
-    pub outlet: bool,
     pub line: Arc<Vec<(V3, f32)>>,
-    /// Point, direction and distance along the line of the five places that set the thickness.
+    /// Point, direction and distance along the line of the three places that set the thickness.
     pub places: Vec<(V3, V3, f32)>,
 }
 impl Way {
-    fn new(key: &'static str, side: usize, outlet: bool, points: Vec<(V3, f32)>) -> Way {
+    /// A smooth line through five points, divided at the third, where the valve or the apex is.
+    fn halves(points: [(V3, f32); 5]) -> [Way; 2] {
         let line = smoothed(&points);
-        let mut far = vec![0f32];
-        for w in line.windows(2) {
-            far.push(far[far.len() - 1] + (w[1].0 - w[0].0).len());
-        }
-        let places = (0..points.len()).map(|i| {
-            let k = (i * 12).min(line.len() - 1);
-            let (a, b) = (line[k.saturating_sub(1)].0, line[(k + 1).min(line.len() - 1)].0);
-            (line[k].0, (b - a).unit(), far[k])
-        }).collect();
-        Way { key, side, outlet, line: Arc::new(line), places }
+        [0, 24].map(|first| {
+            let part = line[first..=first + 24].to_vec();
+            let mut far = vec![0f32];
+            for w in part.windows(2) {
+                far.push(far[far.len() - 1] + (w[1].0 - w[0].0).len());
+            }
+            let places = [0, 12, 24].map(|i| {
+                let k = first + i;
+                let (a, b) = (line[k.saturating_sub(1)].0, line[(k + 1).min(line.len() - 1)].0);
+                (line[k].0, (b - a).unit(), far[i])
+            });
+            Way { line: Arc::new(part), places: places.to_vec() }
+        })
     }
-    /// How far along the line a point lies.
-    pub fn reach(&self, p: V3) -> f32 {
+    /// Distance to the full body around the line, and how far along the line a point lies.
+    pub fn near(&self, p: V3) -> (f32, f32) {
         let (mut best, mut at, mut gone) = (f32::MAX, 0., 0.);
         for w in self.line.windows(2) {
             let ab = w[1].0 - w[0].0;
@@ -99,7 +99,7 @@ impl Way {
             }
             gone += ab.len();
         }
-        at
+        (best, at)
     }
 }
 
@@ -178,7 +178,7 @@ pub fn before_long_axis(p: V3) -> f32 {
     (p - v3(-3., 3., -32.)).dot(LONG_AXIS)
 }
 /// Towards the viewer of the long-axis cut.
-pub const LONG_AXIS: V3 = v3(-0.73, -0.563, 0.388);
+pub const LONG_AXIS: V3 = v3(-0.808, -0.513, 0.290);
 
 /// Folds of muscle that line the ventricles: height 0 to 1 at a point.
 fn trabeculae(p: V3, from: V3, to: V3, turns: f32) -> f32 {
@@ -309,7 +309,8 @@ impl Heart {
         let right = tube(&[(from, 9.), (end + v3(-8., -4., -9.), 9.), (end + v3(-30., -9., -15.), 8.5), (end + v3(-80., -14., -14.), 7.5)]);
         trunk.join(left, 3.).join(right, 3.).baked(0.6)
     }
-    /// The ways blood takes, each with the places where its thickness is set.
+    /// The ways blood takes: for the right and then the left side the way into the atrium, from the
+    /// inlet valve to the apex, from there to the outlet valve, and the root of the vessel.
     pub fn ways(&self) -> Vec<Way> {
         let middle = |s: &Solid| (s.b.min + s.b.max) * 0.5;
         let get = |n: &str| solid(self.source.field(n, 0.6, 0.7));
@@ -321,33 +322,51 @@ impl Heart {
         let (la, ra) = (middle(&self.la), middle(&self.ra));
         // An inlet: vein, atrium, valve, upper and lower ventricle. An outlet: lower ventricle, outflow
         // tract, valve, root and vessel. The thickness is that of the full chamber.
-        let inlet = |vein: V3, atrium: V3, r: Ring, deep: V3, wide: f32| vec![(vein, 8.), (atrium, wide), (r.at, r.r * 0.72), (r.at.lerp(deep, 0.52), 15.), (deep, 18.)];
-        let outlet = |deep: V3, r: Ring, up: V3, top: V3| vec![(deep, 17.), (r.at - r.out * 22., 12.), (r.at, r.r * 0.84), (up, r.r * 0.9), (top, r.r * 0.86)];
+        let inlet = |vein: V3, atrium: V3, r: Ring, deep: V3, wide: f32| Way::halves([(vein, 8.), (atrium, wide), (r.at, r.r * 0.72), (r.at.lerp(deep, 0.52), 15.), (deep, 18.)]);
+        let outlet = |deep: V3, r: Ring, up: V3, top: V3| Way::halves([(deep, 18.), (r.at - r.out * 22., 12.), (r.at, r.r * 0.84), (up, r.r * 0.94), (top, r.r * 0.94)]);
         let arch = centre(&ao, ao.b.max.y - 4.);
-        vec![
-            Way::new("blood-right-in", 1, false, inlet(centre(&svc, svc.b.min.y + 26.), ra, t, deep[1], 17.)),
-            Way::new("blood-right-out", 1, true, outlet(deep[1], p, centre(&pt, p.at.y + 17.), centre(&pt, pt.b.max.y - 8.))),
-            Way::new("blood-left-in", 0, false, inlet(la + v3(18., 4., -4.), la, m, deep[0], 14.)),
-            Way::new("blood-left-out", 0, true, outlet(deep[0], a, centre(&ao, a.at.y + 20.), arch)),
-        ]
+        [
+            inlet(centre(&svc, svc.b.min.y + 26.), ra, t, deep[1], 20.),
+            outlet(deep[1], p, centre(&pt, p.at.y + 17.), centre(&pt, pt.b.max.y - 8.)),
+            inlet(la + v3(18., 4., -4.), la, m, deep[0], 18.),
+            outlet(deep[0], a, centre(&ao, a.at.y + 20.), arch),
+        ].into_iter().flatten().collect()
     }
     fn blood(&self, rig: &Arc<Rig>) -> Vec<Recipe> {
         let get = |n: &str| solid(self.source.field(n, 0.6, 0.7));
+        // In the atlas a few millimetres separate the cavities at each valve.
+        let door = |r: Ring| Solid::rod(r.at - r.out * 9., r.at + r.out * 9., r.r * 0.72 + 2., 1.);
         let rooms = [
-            Solid::all([self.la.clone(), self.lv.clone(), get("ascending-aorta")]),
-            Solid::all([self.ra.clone(), self.rv.clone(), get("pulmonary-trunk"), get("superior-vena-cava"), get("inferior-vena-cava")]),
+            Solid::all([self.la.clone(), self.lv.clone(), get("ascending-aorta"), door(self.mitral), door(self.aortic)]),
+            Solid::all([self.ra.clone(), self.rv.clone(), get("pulmonary-trunk"), get("superior-vena-cava"), get("inferior-vena-cava"), door(self.tricuspid), door(self.pulmonary)]),
         ];
-        let mut out: Vec<Recipe> = rig.ways.iter().enumerate().map(|(i, w)| {
-            let b = w.line.iter().fold(Bounds::new(w.line[0].0, w.line[0].0), |b, p| b.union(Bounds::new(p.0, p.0))).grow(21.);
-            let (line, room) = (w.line.clone(), rooms[w.side].clone());
-            // 2 mm away from the wall, with a lively surface.
-            let body = Solid::new(b, move |q| {
-                let wave = 0.7 * ((q.x * 0.33).sin() * (q.y * 0.29 + 1.).sin() * (q.z * 0.37 + 2.).sin());
-                smax(along(&line, q).0 + wave, room.at(q) + 2., 3.)
-            }).baked(0.7);
-            let (line, r) = (w.line.clone(), rig.clone());
-            Recipe::new(w.key, if w.side == 0 { "blood-arterial" } else { "blood-venous" }, body, move |q| r.blood(i, q)).fine(0.8, 0.05).bends(3.5).along(move |q| along(&line, q).1)
-        }).collect();
+        let mut out: Vec<Recipe> = vec![];
+        for (n, material, keys, room, valves) in [
+            (0, "blood-venous", ["blood-right-atrium", "blood-right-ventricle", "blood-right-artery"], &rooms[1], [self.tricuspid, self.pulmonary]),
+            (4, "blood-arterial", ["blood-left-atrium", "blood-left-ventricle", "blood-left-aorta"], &rooms[0], [self.mitral, self.aortic]),
+        ] {
+            // Each piece ends at a valve. Open, neighbours reach 3 mm into each other and look like one;
+            // closed, they draw apart and the leaflets lie between them.
+            let end = |i: usize| -> Solid {
+                let (ring, before) = [(valves[0], true), (valves[0], false), (valves[1], true), (valves[1], false)][i];
+                let (line, sign) = (rig.ways[n + i].line.clone(), if before { 1. } else { -1. });
+                let b = line.iter().fold(Bounds::new(line[0].0, line[0].0), |b, p| b.union(Bounds::new(p.0, p.0))).grow(21.);
+                Solid::new(b, move |q| smax(along(&line, q).0, (q - ring.at).dot(ring.out) * sign - 3., 3.))
+            };
+            for (key, body, ways) in [(keys[0], end(0), vec![0]), (keys[1], end(1).join(end(2), 7.), vec![1, 2]), (keys[2], end(3), vec![3])] {
+                let room = room.clone();
+                // 2 mm away from the wall, with a lively surface.
+                let body = Solid::new(body.b, move |q| {
+                    let wave = 0.7 * ((q.x * 0.33).sin() * (q.y * 0.29 + 1.).sin() * (q.z * 0.37 + 2.).sin());
+                    smax(body.at(q) + wave, room.at(q) + 2., 3.)
+                }).baked(0.7);
+                let lines: Vec<_> = ways.iter().map(|i| rig.ways[n + i].line.clone()).collect();
+                let r = rig.clone();
+                let ways: Vec<usize> = ways.into_iter().map(|i| n + i).collect();
+                out.push(Recipe::new(key, material, body, move |q| r.blood(&ways, q)).fine(0.8, 0.05).bends(3.5)
+                    .along(move |q| lines.iter().map(|l| along(l, q)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1));
+            }
+        }
         // The lower cava only leads into the atrium.
         let ivc = get("inferior-vena-cava");
         let c = |y: f32| crate::knee::limb::section(&|p| ivc.at(p), ivc.b, y).expect("a cava").0;
@@ -445,7 +464,8 @@ impl Heart {
         // ---- valves
         for (key, _, f) in rig.flaps.iter().filter(|f| !f.1.is_inlet() && (!long || f.1 == Valve::Aortic)) {
             let (r, k) = (rig.clone(), *key);
-            let f = opened(cusp(f.ring, f.side));
+            // Closed cusps bulge towards the viewer. Cut with the wall, they would seem to have a hole.
+            let f = { let s = cusp(f.ring, f.side); Solid::new(s.b, move |p| s.at(p).max(before(p) - if long { 0. } else { 7. })) };
             // A cusp in front of the cut goes with the front wall.
             if f.dual(0.6).f.is_empty() {
                 continue;
@@ -478,8 +498,11 @@ impl Heart {
             }).blur(0.6));
             solid(f)
         };
+        // Beside the muscle, not inside it: on the cut both would lie in one plane and tear each other up.
+        let fat = { let w = self.wall.clone(); Solid::new(fat.b, move |p| smax(fat.at(p), -w.at(p) - 0.25, 0.1)) };
         let whole = fat.clone();
-        out.push(Recipe::new(&name("epicardial-fat"), "epicardial-fat", opened(fat), muscle_tie()).fine(0.9, 0.07).bends(6.).from(BP3D).split("cut", "epicardial-fat", move |p| whole.at(p) < -0.3));
+        let fat = Solid::new(fat.b, move |p| fat.at(p).max(before(p) + 0.08));
+        out.push(Recipe::new(&name("epicardial-fat"), "epicardial-fat", fat, muscle_tie()).fine(0.9, 0.07).bends(6.).from(BP3D).split("cut", "epicardial-fat", move |p| whole.at(p) < -0.3));
         out.push(Recipe::new(&name("coronary-arteries"), "artery", opened(arteries), muscle_tie()).fine(0.45, 0.04).bends(5.).from(BP3D));
         out.push(Recipe::new(&name("coronary-veins"), "vein", opened(veins), muscle_tie()).fine(0.5, 0.05).bends(5.).from(BP3D));
         out

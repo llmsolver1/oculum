@@ -3,9 +3,10 @@ use super::parts::Knee;
 use super::plan::{Frame, size::*};
 use super::parts::STITCHES;
 use super::rig::{ARTHROTOMY, INCISION, Tie, incision_x, joint, joints};
-use crate::solid::Plane;
+use crate::solid::{Plane, Solid};
 use oculum_scene::format::Joint;
 use oculum_scene::math::{Quat, Rigid, V3, v3};
+use oculum_scene::spray::{Spray, SprayKind};
 use oculum_scene::script::{Camera, Cut, Fade, Ghost, Key, Label, Script, Shot, Step, Track};
 use std::collections::BTreeMap;
 
@@ -149,6 +150,12 @@ impl<'a> Author<'a> {
             r.p = r.p + across * shake;
             self.at_linear(m, "saw", from + (to - from) * u, r);
         }
+    }
+    /// Bone dust from the mouth of a saw cut: where a blade going `toward` through `middle` meets the bone.
+    fn dust(joint: &str, bone: &Solid, plane: Plane, middle: V3, toward: V3, fly: V3, [from, to]: [f32; 2]) -> Spray {
+        let on = middle - plane.n * plane.at(middle);
+        let at = bone.hit(on - toward * 90., toward, 180.).unwrap_or(on);
+        Spray { joint: joint.into(), at: at - toward * 1.5, dir: fly.unit(), kind: SprayKind::BoneDust, from, to, rate: 95. }
     }
     fn cut(parts: &[&str], p: Plane, toward: V3, progress: Vec<[f32; 2]>) -> Cut {
         Cut { parts: list(parts), normal: p.n, offset: p.d, toward, width: SAW, progress }
@@ -410,6 +417,7 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 4.4,
                 motion: Self::tracks(m),
+                sprays: vec![Self::dust("femur", &self.k.bones.femur, p.distal_femur, f.o, -f.z, f.z - f.y * 0.7, [1.3, 5.])],
                 cuts: vec![Self::cut(&["femur-*", "cartilage-distal-slab", "cartilage-anterior-piece", "cartilage-posterior-piece", "cartilage-chamfer-*"], p.distal_femur, -f.z, vec![[1., -start - 6.], [5., -start - 6. + depth]])],
                 labels: vec![Self::label("cutting-guide", &["guide-distal", "pins-distal"]), Self::label("saw-blade", &["saw-distal*"]), Self::label("cut-bone", &["femur-*"])],
                 ..Default::default()
@@ -432,7 +440,7 @@ impl<'a> Author<'a> {
                 (v3(0., -12., zp + 10.5 + 12.), v3(0., -r2, -r2), v3(0., r2, -r2), 42., p.posterior_chamfer, ["femur-chamfer-back", "cartilage-chamfer-back"]),
                 (v3(0., -12., za - 9.5 - 12.), v3(0., r2, -r2), v3(0., r2, r2), 42., p.anterior_chamfer, ["femur-chamfer-front", "cartilage-chamfer-front"]),
             ];
-            let mut cuts = vec![];
+            let (mut cuts, mut sprays) = (vec![], vec![]);
             for (i, (at, n, fwd, depth, plane, parts)) in runs.into_iter().enumerate() {
                 let (at, n, fwd) = (f.world(at), f.dir(n), f.dir(fwd));
                 let pose = |d: f32| { let mut q = slot(at, n, fwd); q.p = q.p + fwd * d; q };
@@ -442,6 +450,7 @@ impl<'a> Author<'a> {
                 self.at(&mut m, "saw", s + 1.85, pose(-32.));
                 let from = at.dot(fwd);
                 cuts.push(Self::cut(&parts, plane, fwd, vec![[s + 0.4, from], [s + 1.5, from + depth]]));
+                sprays.push(Self::dust("femur", &self.k.bones.femur, plane, at, fwd, f.z * if i == 1 { -0.5 } else { 0.9 } - fwd * 0.6, [s + 0.6, s + 1.5]));
             }
             self.at(&mut m, "saw", 13., Rigid { p: f.y * -190. + f.x * 90., ..Rigid::ID });
             for (time, d) in [(0., 0.), (12.1, 0.), (13.3, 1.), (18.5, 1.)] {
@@ -471,6 +480,7 @@ impl<'a> Author<'a> {
                 still: 16.5,
                 motion: Self::tracks(m),
                 cuts,
+                sprays,
                 labels: vec![Self::label("cutting-guide", &["guide-four", "pins-four"]), Self::label("cut-bone", &["femur-cut-cut"]), Self::label("cortical-bone", &["femur-cut"])],
                 ..Default::default()
             });
@@ -508,6 +518,7 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 4.,
                 motion: Self::tracks(m),
+                sprays: vec![Self::dust("tibia", &self.k.bones.tibia, p.tibial, t.o, -t.z, t.z + t.y * 0.5, [1.5, 4.6])],
                 cuts: vec![Self::cut(&["tibia-*", "cartilage-tibia-*"], p.tibial, -t.z, vec![[1., -start - 10.], [4.6, -start - 10. + depth]])],
                 labels: vec![Self::label("cutting-guide", &["guide-tibia", "pins-tibia"]), Self::label("saw-blade", &["saw-tibia*"]), Self::label("artery", &["popliteal-artery", "popliteal-vein", "tibial-nerve"])],
                 ..Default::default()
@@ -580,6 +591,7 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 10.4,
                 motion: Self::tracks(m),
+                sprays: vec![Self::dust("patella", &self.k.bones.patella, p.patellar, k.o, -k.x, k.x - k.z * 0.6, [1., 3.6])],
                 cuts: vec![Self::cut(&["patella-cut*", "patella-slab*", "cartilage-patella"], p.patellar, -k.x, vec![[0.8, start - 6.], [3.6, start + 56.]])],
                 labels: vec![Self::label("cut-bone", &["patella-cut*"]), Self::label("patellar-button", &["trial-button"]), Self::label("tendon", &["extensor", "extensor-cuff"])],
                 ..Default::default()

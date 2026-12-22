@@ -349,7 +349,7 @@ fn main() {
         ["heart-probe", body] => {
             let h = heart::parts::Heart::build(body);
             let rig = heart::rig::Rig::build(&h, &oculum_physiology::CardiacCycle::RESTING);
-            for (c, d) in [(v3(38., -26., -4.), V3::X), (v3(38., -26., -4.), V3::Y), (v3(-9., 26., 4.), V3::X), (v3(-9., 26., 4.), V3::Y)] {
+            for (c, d) in [(v3(-23., -25., -9.), V3::X), (v3(-23., -25., -9.), V3::Y), (v3(-23., -25., -9.), V3::Z)] {
                 for i in -5..=5 {
                     let p = c + d * (i as f32 * 0.6);
                     println!("{:5.1} {:5.1} {:5.1}  lv {:5.1} rv {:5.1} wall {:5.1}  {:?}", p.x, p.y, p.z, h.lv.at(p), h.rv.at(p), h.wall.at(p), rig.ventricle(p));

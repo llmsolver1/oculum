@@ -302,7 +302,11 @@ impl Knee {
         for (n, m, s, h) in [("fat", "fat", &fat, 1.), ("skin", "skin", &hide, 1.2)] {
             for (side, medial) in [("medial", true), ("lateral", false)] {
                 let r = rig.clone();
-                out.push(Recipe::new(&format!("{n}-{side}"), m, part(s.clone(), medial), move |q| r.cover(q, medial)).like(s)
+                // Every depth goes with the skin above it. Otherwise the deep fat, which lies nearer to the
+                // cut, would swing further than the skin and come out through it.
+                let above = whole.clone();
+                let foot = move |q: V3| q - above.grad(q, 1.).unit_or(V3::Z) * above.at(q);
+                out.push(Recipe::new(&format!("{n}-{side}"), m, part(s.clone(), medial), move |q| r.cover(foot(q), medial)).like(s)
                     // Fat hides its own small bumps; skin does not.
                     .fine(h, if n == "fat" { 0.11 } else { 0.06 }).bends(7.).from(SPL));
             }
