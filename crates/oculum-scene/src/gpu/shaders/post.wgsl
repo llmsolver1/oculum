@@ -105,17 +105,18 @@ fn view_at(p: vec2f, z: f32) -> vec3f {
 // ---- light diffusion in tissue (half size, two directions)
 
 const TISSUE = vec3f(1., .42, .24);
+// Texels hold light times distance, and distance. Sums of both divide back to light whatever
+// mix of materials and empty background a texel covers.
 fn diffuse_along(in: Screen, dir: vec2f) -> vec4f {
   let texel = 2. / frame.size.xy;
   let here = textureSampleLevel(image_a, smooth_clamp, in.at.xy * texel, 0.);
-  if (abs(here.w) < 1e-3) { return here; }
-  let q = vec2i(in.at.xy);
-  let z = distance_at(q);
+  if (here.w < 1e-3) { return here; }
+  let z = distance_at(vec2i(in.at.xy));
   // Half-size pixels per mm at this depth.
-  let scale = frame.ao.y / z;
-  let red = min(abs(here.w) * scale, 26.);
+  let red = min(here.w * frame.ao.y / z, 26.);
   if (red < .35) { return here; }
-  let spread = select(vec3f(.94, .94, 1.), TISSUE, here.w > 0.);
+  let neutral = textureSampleLevel(image_b, smooth_clamp, in.at.xy * texel, 0.).w < 0.;
+  let spread = select(TISSUE, vec3f(.94, .94, 1.), neutral);
   var sum = vec3f(0.);
   var weight = vec3f(0.);
   let jitter = (dither(in.at.xy) - .5) * .6;
@@ -124,16 +125,15 @@ fn diffuse_along(in: Screen, dir: vec2f) -> vec4f {
     let t = u * abs(u) * 2.4;     // in units of the red distance
     let p = in.at.xy + dir * t * red;
     let s = textureSampleLevel(image_a, smooth_clamp, p * texel, 0.);
-    let gap = (distance_at(vec2i(p)) - z) * 1.2 / max(abs(here.w), .3);
+    let gap = (distance_at(vec2i(p)) - z) * 1.2 / max(here.w, .3);
     // Wide taps count for the stretch they stand for.
     let area = abs(u) + .5 / f32(SOFT_TAPS);
     let k = t / spread;
-    let w = (exp(-k * k * .5) * .55 / spread + exp(-k * k * 3.) * 1.1 / spread) * area
-      * saturate(abs(s.w) / abs(here.w)) / (1. + gap * gap);
-    sum += s.rgb * w * saturate(abs(here.w) / max(abs(s.w), 1e-3));
-    weight += w;
+    let w = (exp(-k * k * .5) * .55 / spread + exp(-k * k * 3.) * 1.1 / spread) * area / (1. + gap * gap);
+    sum += s.rgb * w;
+    weight += s.w * w;
   }
-  return vec4f(sum / max(weight, vec3f(1e-5)), here.w);
+  return vec4f(sum / max(weight, vec3f(1e-6)) * here.w, here.w);
 }
 @fragment fn soften_x(in: Screen) -> @location(0) vec4f { return diffuse_along(in, vec2f(1., 0.)); }
 @fragment fn soften_y(in: Screen) -> @location(0) vec4f { return diffuse_along(in, vec2f(0., 1.)); }
@@ -179,26 +179,24 @@ fn tent(image: texture_2d<f32>, uv: vec2f) -> vec3f {
 
 fn diffused(uv: vec2f) -> vec3f {
   let color = textureSampleLevel(image_a, smooth_clamp, uv, 0.);
-  if (!SCATTER || color.w <= 0.) { return color.rgb; }
+  if (!SCATTER || color.w == 0.) { return color.rgb; }
   let received = textureSampleLevel(image_b, smooth_clamp, uv, 0.);
-  if (abs(received.w) < 1e-3) { return color.rgb; }
-  // The four half-size pixels around this one, favouring those at the same diffusion distance.
+  if (received.w < 1e-3) { return color.rgb; }
+  // The four half-size pixels around this one, favouring those of the same material.
   let p = uv * frame.size.xy * .5 - .5;
   let f = fract(p);
   let last = vec2i(textureDimensions(image_c)) - 1;
-  var sum = vec3f(0.);
-  var weight = 0.;
+  var sum = vec4f(0.);
   for (var i = 0; i < 4; i++) {
     let o = vec2i(i & 1, i >> 1);
     let s = textureLoad(image_c, clamp(vec2i(floor(p)) + o, vec2i(0), last), 0);
     let k = mix(1. - f, f, vec2f(o));
-    let w = k.x * k.y * saturate(1. - abs(s.w - received.w) / abs(received.w)) + 1e-5;
-    sum += s.rgb * w;
-    weight += w;
+    sum += s * (k.x * k.y * (saturate(1. - abs(s.w - received.w) / max(s.w, received.w)) + .02));
   }
-  if (weight < .02) { return color.rgb; }
-  let ratio = clamp((sum / weight + .002) / (received.rgb + .002), vec3f(0.), vec3f(6.));
-  return color.rgb * (1. + color.w * (ratio - 1.));
+  if (sum.w < 1e-4) { return color.rgb; }
+  let ratio = clamp((sum.rgb / sum.w + .002) / (received.rgb / received.w + .002), vec3f(0.), vec3f(6.));
+  let share = saturate(abs(color.w) / max(luma(color.rgb), 1e-5));
+  return color.rgb * (1. + share * (ratio - 1.));
 }
 // Averages pictures of a scene that stands still. The weight is the blend factor.
 @fragment fn gather(in: Screen) -> @location(0) vec4f {
@@ -209,10 +207,10 @@ fn diffused(uv: vec2f) -> vec3f {
 fn tone(c: vec3f) -> vec3f {
   let peak = max(c.r, max(c.g, c.b));
   if (peak <= 1e-6) { return vec3f(0.); }
-  // Slight toe, straight middle, long shoulder.
+  // Slight toe, straight middle, and a long shoulder that still separates 2 from 10 times white.
   let x = peak * peak / (peak + .025);
-  let y = select(x, 1. - .42 * exp(-(x - .58) / .42), x > .58);
-  let bleach = saturate(1. - 1. / (1. + max(peak - .72, 0.) * .22));
+  let y = select(x, 1. - .48 * pow(1. + max(x - .52, 0.) / (.48 * 1.15), -1.15), x > .52);
+  let bleach = saturate(1. - 1. / (1. + max(peak - .72, 0.) * .20));
   return mix(c / peak, vec3f(1.), bleach) * y;
 }
 fn encode(c: vec3f) -> vec3f {

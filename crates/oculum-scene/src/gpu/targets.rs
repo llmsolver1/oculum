@@ -158,7 +158,7 @@ impl Targets {
             lit,
             occlusion: post([&half_normal, b, b, b]),
             occlusion_blur: post([&contact[0], b, b, b]),
-            soften: [post([&soft, b, b, b]), post([&soft_half[0], b, b, b])],
+            soften: [post([&soft, &color, b, b]), post([&soft_half[0], &color, b, b])],
             shrink,
             grow,
             finish: post([&color, &soft, &soft_half[1], &bloom_up[0]]),

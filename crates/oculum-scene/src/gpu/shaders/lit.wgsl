@@ -113,6 +113,9 @@ fn fibres(r: Rest, t: vec3f, feature: f32, long: f32, seed: f32) -> vec4f {
 }
 // How much of a pattern of this size is still visible.
 fn seen(feature: f32, px: f32) -> f32 { return 1. - smoothstep(.22, .75, px / feature); }
+// The noise is zero at every point of its grid, so a line there would show the grid. Mixing in
+// a second noise first moves the line off it: see `mixed`.
+fn mixed(a: vec4f, b: vec4f, k: f32) -> vec4f { return a + b * k + vec4f(.07, 0., 0., 0.); }
 // A thin line where `v` crosses zero, `width` in features, never thinner than a pixel.
 fn line(v: vec4f, width: f32, px: f32) -> f32 {
   let d = abs(v.x) / max(length(v.yzw), .45);
@@ -251,7 +254,13 @@ fn towards(n: vec3f, v: vec3f) -> vec3f {
   return select(n, normalize(n + v * (.06 - d)), d < .06);
 }
 
-struct Lit { color: vec3f, soft: vec3f, spread: f32, share: f32 };
+struct Lit {
+  color: vec3f,
+  received: vec3f,
+  distance: f32,       // light diffuses this far, in mm
+  neutral: bool,       // all colours alike, as in cartilage and plastic
+  share: f32,          // diffuse share of the colour
+};
 fn light(in: Varying, front: bool) -> Lit {
   let part = parts[in.part];
   let m = materials[part.material];
@@ -270,9 +279,16 @@ fn light(in: Varying, front: bool) -> Lit {
   let lb = length(dy);
   let px = max(sqrt(la * lb), max(la, lb) * .4);
   let local = vec3f(dot(v, t0), dot(v, b0), dot(v, n0));
+  // At the edge of a sliver triangle the pixel centre lies outside it, where baked values run
+  // far past their range.
+  let baked = saturate(vec4f(in.rest.w, in.world.w, in.normal.w, in.tangent.w));
   let rest = Rest(in.rest.xyz, part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
-    flow(in.rest.xyz / 120., px / 120.).x * 1.2, saturate(in.rest.w), in.world.w * 20., in.normal.w, in.tangent.w);
+    flow(in.rest.xyz / 120., px / 120.).x * 1.2, baked.x, baked.y * 20., baked.z, baked.w);
   var look = detail(rest, m);
+  // A faint part is smooth glass: fine relief on it would only be noise over what is inside.
+  let body = smoothstep(.45, 1., part.opacity);
+  look.slope *= mix(.12, 1., body);
+  look.cavity = mix(1., look.cavity, body);
   if (!front) {
     // Seen through an open cut: the raw inside of the part.
     look = from_material(m);
@@ -293,16 +309,18 @@ fn light(in: Varying, front: bool) -> Lit {
   let cdy = dpdy(nc);
   let film_rough = sqrt(sqrt(square(square(mix(.30, .10, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
   // Only here: browsers reject derivatives after a branch that depends on the pixel.
-  if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., 0.); }
+  if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., false, 0.); }
 
   let ndv = clamp(dot(n, v), .02, 1.);
   let l = frame.key.xyz;
   let noise = dither(in.at.xy);
-  let sun = shade(in.world.xyz, n0, dot(n0, l), noise);
-  let near = contacts(in.at.xy, depth);
+  var sun = shade(in.world.xyz, n0, dot(n0, l), noise);
+  // Shadows of what is inside would only soil the glass.
+  sun.open = mix(1., sun.open, body);
+  let near = mix(1., contacts(in.at.xy, depth), step(.5, part.opacity));
   let ao = min(rest.open, near) * mix(1., max(rest.open, near), .5) * look.cavity;
 
-  let base = look.albedo * (1. - look.metal);
+  let base = mix(look.albedo * .5 + .35, look.albedo, body) * (1. - look.metal);
   let f0 = mix(vec3f(.04), look.albedo, look.metal);
   let wrapped = max(dot(n, l), 0.);
   var direct = vec3f(wrapped * sun.open * look.cavity);
@@ -341,7 +359,8 @@ fn light(in: Varying, front: bool) -> Lit {
   let mirror = mix(around, reflection(reflect(-v, bent), rough), open_spec);
   var shine = mirror * (f0 * share.x + share.y) * energy;
   if (look.aniso > 0.) {
-    shine += lamp_brushed(n, v, l, t0, b0, rough, look.aniso, f0) * energy * frame.key_color.rgb * sun.open;
+    // The lamp is wide enough that no flat piece of metal turns into one white sheet.
+    shine += lamp_brushed(n, v, l, t0, b0, rough, look.aniso, f0) * mix(1., .45, look.metal) * energy * frame.key_color.rgb * sun.open;
   } else {
     shine += lamp(n, v, l, rough, f0) * energy * frame.key_color.rgb * sun.open;
   }
@@ -368,29 +387,35 @@ fn light(in: Varying, front: bool) -> Lit {
   shine += frame.mark.rgb * rim * mark * .7;
   let total = clamp(diffuse + shine, vec3f(0.), vec3f(14.));
   let part_soft = saturate(luma(diffuse) / max(luma(total), 1e-5));
-  // Neutral plastics and cartilage diffuse all colours alike; the sign tells the blur which.
-  let neutral = look.scatter.b > look.scatter.r * .6;
-  return Lit(total, received, select(soft, -soft, neutral), part_soft);
+  return Lit(total, received, soft, look.scatter.b > look.scatter.r * .6, part_soft);
 }
 
 struct Target {
-  @location(0) color: vec4f,     // w: share that is diffuse, for the diffusion pass
-  @location(1) soft: vec4f,      // light received, w: diffusion distance in mm
+  // Edge samples are averaged after this, so every value must be an amount, not a ratio.
+  // w: brightness of the diffuse part, negative where all colours diffuse alike.
+  @location(0) color: vec4f,
+  // Light received times diffusion distance, w: that distance in mm.
+  @location(1) soft: vec4f,
 };
 @fragment fn solid_soft(in: Varying, @builtin(front_facing) front: bool) -> Target {
   let lit = light(in, front);
-  return Target(vec4f(lit.color, lit.share), vec4f(select(vec3f(0.), lit.soft, lit.spread != 0.), lit.spread));
+  let diffuse = lit.share * luma(lit.color);
+  return Target(vec4f(lit.color, select(diffuse, -diffuse, lit.neutral)), vec4f(lit.received, 1.) * lit.distance);
 }
 @fragment fn solid(in: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   return vec4f(light(in, front).color, 0.);
 }
-// See-through parts are denser where the surface is seen edge-on, like a real shell.
+// See-through parts are denser where the surface is seen edge-on, like a real shell, and keep
+// their highlights. Colour is multiplied by the opacity.
 fn film(in: Varying, front: bool) -> vec4f {
   let lit = light(in, front);
   let v = normalize(frame.eye.xyz - in.world.xyz);
-  let slant = max(abs(dot(normalize(in.normal.xyz), v)), .16);
-  let opacity = parts[in.part].opacity;
-  return vec4f(lit.color, 1. - pow(1. - min(opacity, .9999), 1. / slant));
+  let slant = saturate(abs(dot(normalize(in.normal.xyz), v)));
+  let opacity = min(parts[in.part].opacity, .9999);
+  let alpha = 1. - pow(1. - opacity, 1. / max(slant, .14));
+  let shine = lit.color * (1. - lit.share);
+  let edge = pow(1. - slant, 3.) * (1. - opacity) * .22;
+  return vec4f(lit.color * lit.share * alpha + shine * mix(.45, 1., opacity) + vec3f(.80, .86, 1.) * edge, alpha);
 }
 @fragment fn ghost_soft(in: Varying, @builtin(front_facing) front: bool) -> Target {
   return Target(film(in, front), vec4f(0.));
