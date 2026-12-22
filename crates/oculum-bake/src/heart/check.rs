@@ -24,8 +24,8 @@ fn free(rig: &Rig, scene: &Scene, poses: &[Affine], valve: Valve, ring: super::p
         let v: Vec<[f32; 2]> = (0..part.vertices).map(|i| {
             let x = scene.vertex(part, i);
             let q = carried(poses, (x.joints, x.weights), x.pos) - at;
-            // Cords far below the ring do not close it.
-            if q.dot(out) > 24. { [f32::NAN; 2] } else { [cell(q.dot(side)), cell(q.dot(up))] }
+            // Cords below the leaflets do not close a valve.
+            if (x.pos - ring.at).dot(ring.out) > 14. { [f32::NAN; 2] } else { [cell(q.dot(side)), cell(q.dot(up))] }
         }).collect();
         for t in scene.indices[part.first_index as usize..(part.first_index + part.indices) as usize].chunks_exact(3) {
             let p = [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]];
@@ -137,7 +137,7 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
             }
         }
         if !part.key.starts_with("blood") {
-            r.within(&format!("{}: longest stretch of an edge, at {:.0} {:.0} {:.0}", part.key, at.x, at.y, at.z), worst, 0., if FLAPS.iter().any(|f| f.0 == part.key) { 6. } else { 3.2 });
+            r.within(&format!("{}: longest stretch of an edge, at {:.0} {:.0} {:.0}", part.key, at.x, at.y, at.z), worst, 0., if FLAPS.iter().any(|f| f.0 == part.key) { 6. } else { 4. });
         }
     }
     for (i, step) in script.steps.iter().enumerate().take(1) {

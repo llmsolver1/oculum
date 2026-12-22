@@ -172,6 +172,14 @@ fn along(way: &[(V3, f32)], p: V3) -> (f32, V3) {
     best
 }
 
+/// How far a point lies in front of the long-axis cut: the plane through mitral valve, apex and
+/// aortic valve, seen from the right.
+pub fn before_long_axis(p: V3) -> f32 {
+    (p - v3(-3., 3., -32.)).dot(LONG_AXIS)
+}
+/// Towards the viewer of the long-axis cut.
+pub const LONG_AXIS: V3 = v3(-0.73, -0.563, 0.388);
+
 /// Folds of muscle that line the ventricles: height 0 to 1 at a point.
 fn trabeculae(p: V3, from: V3, to: V3, turns: f32) -> f32 {
     let axis = (to - from).unit();
@@ -344,7 +352,7 @@ impl Heart {
         let ivc = get("inferior-vena-cava");
         let c = |y: f32| crate::knee::limb::section(&|p| ivc.at(p), ivc.b, y).expect("a cava").0;
         let ra = (self.ra.b.min + self.ra.b.max) * 0.5;
-        let line = Arc::new(smoothed(&[(c(-70.), 9.), (c(ivc.b.max.y - 3.), 9.), (ra, 14.)]));
+        let line = Arc::new(smoothed(&[(c(-58.), 9.), (c(ivc.b.max.y - 3.), 9.), (ra, 14.)]));
         let b = line.iter().fold(Bounds::new(line[0].0, line[0].0), |b, p| b.union(Bounds::new(p.0, p.0))).grow(18.);
         let (l, room, r) = (line.clone(), rooms[1].clone(), rig.clone());
         out.push(Recipe::new("blood-right-cava", "blood-venous", Solid::new(b, move |q| smax(along(&l, q).0, room.at(q) + 2., 3.)).baked(0.7), move |q| r.atrium(1, q)).fine(0.8, 0.05).bends(4.).along(move |q| along(&line, q).1));
@@ -352,9 +360,20 @@ impl Heart {
     }
 
     pub fn recipes(&self, rig: &Arc<Rig>) -> Vec<Recipe> {
+        let mut out = self.tissue(rig, false);
+        out.extend(self.tissue(rig, true));
+        out.extend(self.blood(rig));
+        out.extend(super::lung::recipes(super::rig::joint_count()));
+        out
+    }
+    /// Everything but the blood, opened from the front, or (`long`) cut along the long axis of the left
+    /// heart. The parts of the second set are called `long-...`.
+    fn tissue(&self, rig: &Arc<Rig>, long: bool) -> Vec<Recipe> {
+        let before = move |p: V3| if long { before_long_axis(p) } else { p.z - window(p) };
+        let name = |k: &str| if long { format!("long-{k}") } else { k.to_string() };
         let muscle_tie = || { let r = rig.clone(); move |p: V3| r.ventricle(p) };
         let get = |n: &str, h: f32, soft: f32| solid(self.source.field(n, h, soft));
-        let opened = |s: Solid| { let f = s.clone(); Solid::new(s.b, move |p| f.at(p).max(p.z - window(p))) };
+        let opened = |s: Solid| { let f = s.clone(); Solid::new(s.b, move |p| f.at(p).max(before(p))) };
         let mut out: Vec<Recipe> = vec![];
 
         // ---- ventricles: wall, papillary muscles and folds as one piece of muscle
@@ -386,17 +405,20 @@ impl Heart {
         let whole = muscle.clone();
         let (l, r) = (self.lv.clone(), self.rv.clone());
         // Papillary muscles are never cut: the cords that hold the leaflets end in them.
-        let kept = { let (m, pap) = (opened(muscle), papillary); Solid::new(m.b, move |p| m.at(p).min(pap.at(p))) };
-        out.push(Recipe::new("ventricles", "epicardium", kept, muscle_tie()).fine(0.8, 0.05).bends(5.).from(BP3D)
-            .split("cut", "myocardium", move |p| whole.at(p) < -0.25 && (p.z - window(p)).abs() < 0.8)
+        let kept = { let (m, pap) = (opened(muscle), papillary); Solid::new(m.b, move |p| m.at(p).min(pap.at(p).max(if long { before(p) } else { f32::MIN }))) };
+        out.push(Recipe::new(&name("ventricles"), "epicardium", kept, muscle_tie()).fine(0.8, 0.05).bends(5.).from(BP3D)
+            .split("cut", "myocardium", move |p| whole.at(p) < -0.25 && before(p).abs() < 0.8)
             .split("inside", "endocardium", move |p| l.at(p).min(r.at(p)) < 1.4));
 
         // ---- atria
-        for (side, key, name, cavity) in [(0, "left-atrium", "wall-of-left-atrium", &self.la), (1, "right-atrium", "wall-of-right-atrium", &self.ra)] {
+        for (side, key, wall, cavity) in [(0, "left-atrium", "wall-of-left-atrium", &self.la), (1, "right-atrium", "wall-of-right-atrium", &self.ra)] {
+            if long && side == 1 {
+                continue;
+            }
             let r = rig.clone();
-            let w = get(name, 0.6, 0.5);
+            let w = get(wall, 0.6, 0.5);
             let (whole, c) = (w.clone(), cavity.clone());
-            out.push(Recipe::new(key, "epicardium", opened(w), move |p| r.atrium(side, p)).fine(0.7, 0.05).bends(5.).from(BP3D)
+            out.push(Recipe::new(&name(key), "epicardium", opened(w), move |p| r.atrium(side, p)).fine(0.7, 0.05).bends(5.).from(BP3D)
                 .split("cut", "myocardium", move |p| whole.at(p) < -0.22)
                 .split("inside", "endocardium", move |p| c.at(p) < 1.3));
         }
@@ -404,6 +426,9 @@ impl Heart {
         // ---- great vessels: the atlas gives solid tubes, so walls and first branches are made here
         for (key, material, wall, tree, valve) in [("aorta", "aorta-wall", 2., self.aorta(), Some(Valve::Aortic)), ("pulmonary-artery", "aorta-wall", 1.7, self.pulmonary_tree(), Some(Valve::Pulmonary)),
             ("superior-vena-cava", "great-vein", 1.4, get("superior-vena-cava", 0.6, 0.7), None), ("inferior-vena-cava", "great-vein", 1.4, get("inferior-vena-cava", 0.6, 0.7), None)] {
+            if long && key != "aorta" {
+                continue;
+            }
             let t = tree.clone();
             // The planes cut through lumen and wall alike, so every end is open.
             let ends = move |q: V3| (-74. - q.y).max(q.y - 122.).max(q.x.abs() - 62.);
@@ -414,25 +439,25 @@ impl Heart {
             };
             let hollow = Solid::new(tree.b, move |q| { let d = t.at(q); smax(d, -(d + wall), 0.3).max(ends(q)).max(-door.at(q)) });
             let r = rig.clone();
-            out.push(Recipe::new(key, material, opened(hollow), move |q| valve.map_or(([0; 4], [1., 0., 0., 0.]), |v| r.vessel(v, q))).fine(0.7, 0.04).bends(5.).from(BP3D));
+            out.push(Recipe::new(&name(key), material, opened(hollow), move |q| valve.map_or(([0; 4], [1., 0., 0., 0.]), |v| r.vessel(v, q))).fine(0.7, 0.04).bends(5.).from(BP3D));
         }
 
         // ---- valves
-        for (key, valve, f) in rig.flaps.iter().filter(|f| !f.1.is_inlet()) {
+        for (key, _, f) in rig.flaps.iter().filter(|f| !f.1.is_inlet() && (!long || f.1 == Valve::Aortic)) {
             let (r, k) = (rig.clone(), *key);
             let f = opened(cusp(f.ring, f.side));
             // A cusp in front of the cut goes with the front wall.
             if f.dual(0.6).f.is_empty() {
                 continue;
             }
-            let _ = valve;
-            out.push(Recipe::new(k, "valve-leaflet", f, move |p| r.flap(k, p)).fine(0.26, 0.02).bends(1.8));
+            out.push(Recipe::new(&name(k), "valve-leaflet", f, move |p| r.flap(k, p)).fine(0.26, 0.02).bends(1.8));
         }
-        for (key, name) in LEAFLETS.into_iter().take(5) {
-            // Some cords are thinner than a cell; 0.12 mm more keeps them whole.
-            let f = solid(self.source.field_of(&format!("{name}-fine"), name, 0.24, 0.1));
+        for (key, atlas) in LEAFLETS.into_iter().take(if long { 2 } else { 5 }) {
+            // The atlas draws the cords as thick as pencil leads; below the leaflet they are made thinner.
+            let ring = if key.starts_with("mitral") { self.mitral } else { self.tricuspid };
+            let f = solid(self.source.field_of(&format!("{atlas}-fine"), atlas, 0.24, 0.1));
             let (b, r) = (f.b.grow(0.3), rig.clone());
-            out.push(Recipe::new(key, "valve-leaflet", Solid::new(b, move |p| f.at(p) - 0.12), move |p| r.flap(key, p)).fine(0.26, 0.03).bends(2.5).from(BP3D));
+            out.push(Recipe::new(&name(key), "valve-leaflet", Solid::new(b, move |p| (f.at(p) - 0.12 + 0.36 * smooth(((p - ring.at).dot(ring.out) - 11.) / 9.)).max(if long { before(p) - 1.5 } else { f32::MIN })), move |p| r.flap(key, p)).fine(0.26, 0.03).bends(2.5).from(BP3D));
         }
 
         // ---- coronary vessels, cut where the wall is cut
@@ -454,10 +479,9 @@ impl Heart {
             solid(f)
         };
         let whole = fat.clone();
-        out.push(Recipe::new("epicardial-fat", "epicardial-fat", opened(fat), muscle_tie()).fine(0.9, 0.07).bends(6.).from(BP3D).split("cut", "epicardial-fat", move |p| whole.at(p) < -0.3));
-        out.push(Recipe::new("coronary-arteries", "artery", opened(arteries), muscle_tie()).fine(0.45, 0.04).bends(5.).from(BP3D));
-        out.push(Recipe::new("coronary-veins", "vein", opened(veins), muscle_tie()).fine(0.5, 0.05).bends(5.).from(BP3D));
-        out.extend(self.blood(rig));
+        out.push(Recipe::new(&name("epicardial-fat"), "epicardial-fat", opened(fat), muscle_tie()).fine(0.9, 0.07).bends(6.).from(BP3D).split("cut", "epicardial-fat", move |p| whole.at(p) < -0.3));
+        out.push(Recipe::new(&name("coronary-arteries"), "artery", opened(arteries), muscle_tie()).fine(0.45, 0.04).bends(5.).from(BP3D));
+        out.push(Recipe::new(&name("coronary-veins"), "vein", opened(veins), muscle_tie()).fine(0.5, 0.05).bends(5.).from(BP3D));
         out
     }
 }

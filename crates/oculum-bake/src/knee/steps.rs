@@ -134,9 +134,9 @@ impl<'a> Author<'a> {
                 let base = Frame::new(*at + *up * lift, shanks, *across).rigid();
                 Rigid::about(*at, Quat::axis_deg(across.cross(*up), turn), V3::ZERO).then_inner(base)
             };
-            self.at(m, "hand", t, pose(-34., 9.));
-            self.at(m, "hand", t + each * 0.42, pose(6., 1.));
-            self.at(m, "hand", t + each * 0.72, pose(30., 5.));
+            self.at(m, "hand", t, pose(-11., 7.));
+            self.at(m, "hand", t + each * 0.42, pose(2., 1.));
+            self.at(m, "hand", t + each * 0.72, pose(11., 4.));
         }
     }
     /// Blade strokes: a quick side-to-side shake on top of a slow path.
@@ -259,7 +259,8 @@ impl<'a> Author<'a> {
             };
             let line: Vec<V3> = (0..=n).map(|i| on(ARTHROTOMY[1] - 8. + (ARTHROTOMY[0] - ARTHROTOMY[1] + 12.) * i as f32 / n as f32)).collect();
             for i in 0..=n {
-                let dir = (line[(i + 1).min(n)] - line[i.saturating_sub(1)]).unit();
+                // The hand turns slowly: the course over 5 cm, not the last millimetres.
+                let dir = (line[(i + 6).min(n)] - line[i.saturating_sub(6)]).unit();
                 let out = dir.cross(V3::X).unit();
                 let pose = Frame::new(line[i], (dir * -0.75 + out * 0.66).unit(), out).rigid();
                 let time = 8.2 + 2. * i as f32 / n as f32;

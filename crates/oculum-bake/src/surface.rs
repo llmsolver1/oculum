@@ -1,7 +1,6 @@
 //! Triangle surfaces: extraction from fields, clean-up, simplification and checks.
 use crate::field::Field;
 use oculum_scene::math::{V3, v3};
-use rayon::prelude::*;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -59,12 +58,6 @@ impl Mesh {
         self.v = v;
     }
 
-    /// Extracts the zero surface, then pulls every vertex onto `exact`. For smooth shapes.
-    pub fn extract(field: &Field, exact: impl Fn(V3) -> f32 + Sync) -> Mesh {
-        let mut m = Mesh::extract_raw(field);
-        m.relax(&exact, field.h, 3);
-        m
-    }
     /// Surface nets: one vertex per crossed grid cell.
     pub fn extract_raw(field: &Field) -> Mesh {
         let [nx, ny, nz] = field.n;
@@ -125,46 +118,6 @@ impl Mesh {
             }
         }
         Mesh { v, f }
-    }
-    /// Evens out triangles by tangential smoothing, keeping every vertex on `exact`.
-    pub fn relax(&mut self, exact: &(impl Fn(V3) -> f32 + Sync), h: f32, rounds: usize) {
-        let e = h * 0.4;
-        let grad = |p: V3| {
-            v3(
-                exact(p + V3::X * e) - exact(p - V3::X * e),
-                exact(p + V3::Y * e) - exact(p - V3::Y * e),
-                exact(p + V3::Z * e) - exact(p - V3::Z * e),
-            ) * (0.5 / e)
-        };
-        let project = |mut p: V3| {
-            for _ in 0..3 {
-                let g = grad(p);
-                let l = g.dot(g);
-                if l < 1e-4 {
-                    break;
-                }
-                let step = exact(p) / l;
-                let s = g * step.clamp(-h, h);
-                p = p - s;
-            }
-            p
-        };
-        let mut around = vec![vec![]; self.v.len()];
-        for f in &self.f {
-            for i in 0..3 {
-                around[f[i] as usize].push(f[(i + 1) % 3]);
-            }
-        }
-        for round in 0..=rounds {
-            let old = &self.v;
-            self.v = old.par_iter().enumerate().map(|(i, &p)| {
-                if round == 0 || around[i].is_empty() {
-                    return project(p);
-                }
-                let mean = around[i].iter().fold(V3::ZERO, |s, &q| s + old[q as usize]) * (1. / around[i].len() as f32);
-                project(p.lerp(mean, 0.5))
-            }).collect();
-        }
     }
 
     /// Collapses edges while the surface stays within `error` mm (quadric error). Closed meshes

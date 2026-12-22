@@ -256,6 +256,10 @@ fn materials() -> Vec<oculum_scene::Material> {
         }
     }
     all.push(like("great-vein", "aorta-wall", [0.47, 0.32, 0.38]));
+    all.push(like("alveolus", "valve-leaflet", [0.70, 0.33, 0.30]));
+    all.push(like("capillary", "valve-leaflet", [0.62, 0.25, 0.25]));
+    all.push(like("oxygen", "polyethylene", [0.62, 0.85, 0.95]));
+    all.push(like("carbon-dioxide", "polyethylene", [0.24, 0.26, 0.30]));
     all.push(like("suture", "instrument-black", [0.02, 0.03, 0.09]));
     all.push(like("suture-pale", "polyethylene", [0.42, 0.36, 0.62]));
     all.push(like("scar", "skin", [0.60, 0.22, 0.17]));
