@@ -33,8 +33,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # The vendored naga counts as part of the workspace. Its own tests do not build here.
       - name: Tests of every crate
-        run: cargo test --locked --workspace --exclude oculum-import
+        run: cargo test --locked --workspace --exclude oculum-import --exclude naga
       # Goes through every shipped mesh, so it needs an optimised build.
       - name: Sources and overviews of the anatomy data
         run: cargo test --locked --release -p oculum-import
