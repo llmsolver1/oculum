@@ -476,9 +476,14 @@ for (const [name, fail, newWorkers] of [
   ['worker-error', { how: 'error', times: 1, kind: 'March' }, 1],
   ['worker-silent', { how: 'silent', times: 1, kind: 'March' }, 1],
 ] as const) await scenario(name, { fail: { ...fail } }, async s => {
+  await s.revealed(); await sleep(600);
+  await s.record(true);
   await openScene(s).catch(e => { if (fail.how !== 'silent') throw e; });
   const injected = ((await s.log()).find(e => e.what === 'inject'))!;
   const next = await s.until('a picture after the failure', async () => (await s.drawn(injected.at, 'March'))[0], 25_000) as Entry;
+  await sleep(300); await s.record(false);
+  const dark = s.frames.filter(f => Math.max(...mean(f, STAGE)) < 24);
+  check(dark.length === 0, `${dark.length} of ${s.frames.length} frames show an empty stage`);
   const workers = await s.page.evaluate(() => (globalThis as any).__workers);
   check(workers === 1 + newWorkers, `${workers} workers`);
   const ms = next.at - injected.at;
