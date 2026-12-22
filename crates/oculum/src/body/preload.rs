@@ -39,7 +39,8 @@ impl Plan {
         if let Some(files) = &c.mesh {
             self.file(&files.script);
             // Several megabytes: on a metered connection only when the guide is opened.
-            let need = std::mem::replace(&mut self.need, self.need.max(Need::System));
+            let need = self.need;
+            self.need = need.max(Need::System);
             self.file(&files.scene);
             self.need = need;
         }
