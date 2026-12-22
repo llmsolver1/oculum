@@ -195,6 +195,25 @@ pub fn metered() -> bool {
         )
 }
 
+/// The browser has no WebGPU (found out by index.html before the app starts). The interface is
+/// then drawn on the CPU and the stage shows pictures made at build time.
+pub fn no_gpu() -> bool {
+    get(&js_sys::global(), "__oculumGpu").and_then(|v| v.as_string()).as_deref() == Some("none")
+}
+/// Milliseconds on a clock that the page and its workers share.
+pub fn wall() -> f64 {
+    let performance = get(&js_sys::global(), "performance");
+    let part = |name: &str| performance.as_ref().and_then(|p| get(p, name)).and_then(|v| v.as_f64());
+    let now = performance.as_ref().and_then(|p| call(p, "now", &[])).and_then(|v| v.as_f64());
+    now.unwrap_or(0.) + part("timeOrigin").unwrap_or(0.)
+}
+/// Calls `f` with the next display frame, also in a worker. Without such frames, soon.
+pub fn next_frame(f: &Function) {
+    let global = js_sys::global();
+    if call(&global, "requestAnimationFrame", &[f.as_ref()]).is_none() {
+        call(&global, "setTimeout", &[f.as_ref(), &16.into()]);
+    }
+}
 /// Resolves after `ms` milliseconds.
 pub async fn sleep(ms: i32) {
     let promise = Promise::new(&mut |resolve, _| {

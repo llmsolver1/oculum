@@ -32,7 +32,7 @@ fn press(rt: &mut Rt, text: &str) {
 }
 /// A picture is on the stage, so camera flights run.
 fn live(b: &mut Body) {
-    b.ids = vec![0; 4];
+    b.ids = vec![0];
     b.size = [1, 1];
 }
 /// Where the section plane lies along its axis, in metres.
@@ -86,7 +86,7 @@ fn input_during_a_flight_keeps_the_section_where_it_was_placed() {
 fn a_double_click_rests_where_a_single_click_does() {
     let mut rt = desktop();
     let ventricle = part(5, "left ventricle");
-    rt.state.body.ids = (ventricle as u32 + 1).to_le_bytes().to_vec();
+    rt.state.body.ids = vec![ventricle as u16 + 1];
     rt.state.body.size = [1, 1];
     rt.state.body.presented_view = rt.state.body.view_key();
     settle(&mut rt);

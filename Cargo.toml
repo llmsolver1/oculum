@@ -8,6 +8,7 @@ members = [
     "crates/oculum-first",
     "crates/oculum-core",
     "crates/oculum-optics",
+    "crates/oculum-physiology",
     "crates/oculum-vision",
     "crates/oculum-ajika",
     "crates/oculum-serve",
@@ -31,6 +32,7 @@ oculum-content = { path = "crates/oculum-content" }
 oculum-mesh = { path = "crates/oculum-mesh" }
 oculum-core = { path = "crates/oculum-core" }
 oculum-optics = { path = "crates/oculum-optics" }
+oculum-physiology = { path = "crates/oculum-physiology" }
 oculum-vision = { path = "crates/oculum-vision" }
 oculum-scene = { path = "crates/oculum-scene" }
 

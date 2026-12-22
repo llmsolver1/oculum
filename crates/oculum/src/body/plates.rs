@@ -364,7 +364,7 @@ fn distance(a: Point, b: Point) -> f32 {
 fn markers(b: &Body, ids: &[usize], w: f32, h: f32, right: f32, bottom: f32) -> Vec<Option<Point>> {
     let mut marks = vec![None; ids.len()];
     let [nx, ny] = b.size.map(|v| v as usize);
-    if nx == 0 || ny == 0 || b.ids.len() != nx * ny * 4 {
+    if nx == 0 || ny == 0 || b.ids.len() != nx * ny {
         return marks;
     }
     let mut slots = vec![None; catalog().parts.len() + 1];
@@ -387,8 +387,7 @@ fn markers(b: &Body, ids: &[usize], w: f32, h: f32, right: f32, bottom: f32) -> 
             if px < 16. || px > right - 16. {
                 continue;
             }
-            let pos = 4 * (y * nx + x);
-            let id = u32::from_le_bytes(b.ids[pos..pos + 4].try_into().unwrap()) as usize;
+            let id = usize::from(b.ids[y * nx + x]);
             if let Some(&Some(n)) = slots.get(id) {
                 points[n].push([px, py]);
                 sums[n][0] += px;

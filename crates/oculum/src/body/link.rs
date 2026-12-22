@@ -1,0 +1,509 @@
+//! The page's end of the render worker. It starts the worker, puts the canvas that the worker
+//! draws on behind the interface, and says what the stage shows. The page never waits for a
+//! picture and never touches one: the browser joins the two canvases.
+use super::{
+    gpu,
+    jobs::{Client, Id, Recovery, Remedy, Slot},
+    wire::*,
+};
+use js_sys::{Uint8Array, Uint16Array, Uint32Array};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
+use wasm_bindgen::{JsCast, JsValue, prelude::*};
+use web_sys::{HtmlCanvasElement, HtmlElement, MessageEvent, Worker, WorkerOptions, WorkerType};
+
+/// A worker that has not loaded after this long is given up.
+const START_MS: f64 = 45_000.;
+/// A busy worker reports every second. This much silence means it is dead.
+const SILENT_MS: f64 = 15_000.;
+
+/// What a view was: enough to use the news about it.
+#[derive(Clone)]
+pub(super) enum Note {
+    Body(super::Framing),
+    Scene(super::zoom::scene::Shot),
+}
+/// What a job was for.
+#[derive(Clone)]
+enum Aim {
+    Thumb(u32),
+    Warm,
+}
+type Job = (Aim, Rc<Work>);
+
+/// News for the app.
+pub(super) enum Event {
+    /// A picture of this view is on the stage.
+    Shown { note: Note, news: News, ids: Option<Vec<u16>> },
+    /// The open view cannot be drawn.
+    Failed(String),
+    /// Pixels of a rail preview (RGBA), or `None` when it could not be drawn.
+    Thumb(u32, Option<(Vec<u8>, [u32; 2])>),
+}
+
+struct Port {
+    worker: Worker,
+    stage: Option<HtmlElement>,
+    _message: Closure<dyn FnMut(MessageEvent)>,
+    _error: Closure<dyn FnMut(web_sys::Event)>,
+}
+impl Drop for Port {
+    fn drop(&mut self) {
+        self.worker.set_onmessage(None);
+        self.worker.set_onerror(None);
+        self.worker.terminate();
+        if let Some(stage) = &self.stage {
+            stage.remove();
+        }
+    }
+}
+
+thread_local! {
+    static CLIENT: RefCell<Client<Note, Job>> = const { RefCell::new(Client::new()) };
+    static PORT: RefCell<Option<Port>> = const { RefCell::new(None) };
+    static READY: Cell<bool> = const { Cell::new(false) };
+    static STARTED: Cell<f64> = const { Cell::new(0.) };
+    static RECOVERY: Cell<Recovery> = const { Cell::new(Recovery::new()) };
+    /// Both the worker and its replacement failed: the text to show beside Retry.
+    static BROKEN: RefCell<Option<String>> = const { RefCell::new(None) };
+    static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
+    /// What the stage shows, as the worker was told. `None` while it is hidden.
+    static SHOW: RefCell<Option<Show>> = const { RefCell::new(None) };
+    /// The open subject has no picture yet: what the worker does about it, and since when.
+    static WAITS: Cell<Option<(Phase, f64)>> = const { Cell::new(None) };
+    /// The subject on the stage.
+    static SUBJECT: Cell<Option<u64>> = const { Cell::new(None) };
+    /// Shaders and guides by key, as the worker is told about them, and which it has.
+    static KITS: RefCell<HashMap<u32, Rc<ToWorker>>> = RefCell::default();
+    static KNOWN: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    static WAKER: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    static CHANGED: Cell<bool> = const { Cell::new(false) };
+    static TICKED: Cell<f64> = const { Cell::new(0.) };
+    /// The view that is being built shows the stage, and whether the last one did.
+    static STAGE: Cell<bool> = const { Cell::new(false) };
+    static USED: Cell<bool> = const { Cell::new(true) };
+    /// The failed worker is about to be replaced.
+    static REPLACING: Cell<bool> = const { Cell::new(false) };
+}
+fn now() -> f64 {
+    crate::web::wall()
+}
+
+/// How to run the app's `poll` as soon as something arrives.
+pub(crate) fn set_waker(wake: impl Fn() + 'static) {
+    WAKER.set(Some(Box::new(wake)));
+}
+pub(super) fn wake() {
+    CHANGED.set(true);
+    WAKER.with_borrow(|w| {
+        if let Some(wake) = w {
+            wake();
+        }
+    });
+}
+/// Something arrived since the last call.
+pub(super) fn changed() -> bool {
+    CHANGED.replace(false)
+}
+pub(super) fn events() -> Vec<Event> {
+    EVENTS.take()
+}
+
+/* ------------------------------------ the stage --------------------------------- */
+
+/// The stage shows this from now on. Does nothing when the worker knows that already.
+pub(super) fn show(note: Note, mut show: Show) {
+    STAGE.set(true);
+    if BROKEN.with_borrow(Option::is_some) {
+        return;
+    }
+    let same = SHOW.with_borrow(|old| {
+        old.as_ref().is_some_and(|old| {
+            show.id = old.id;
+            // Both clocks run on their own. Only a jump is news.
+            let clock = old.clock;
+            let steady = clock.playing == show.clock.playing
+                && clock.end == show.clock.end
+                && (clock.time(now()) - show.clock.time(now())).abs() < if show.clock.playing { 0.08 } else { 1e-6 };
+            let mine = std::mem::replace(&mut show.clock, clock);
+            let same = steady && *old == show;
+            show.clock = mine;
+            same
+        })
+    });
+    if same {
+        return;
+    }
+    if SHOW.with_borrow(|old| old.as_ref().is_none_or(|old| old.subject != show.subject)) && SUBJECT.get() != Some(show.subject) {
+        WAITS.set(Some((Phase::Preparing, now())));
+    }
+    if SHOW.with_borrow(Option::is_none) {
+        visible(true);
+    }
+    connect();
+    show.id = CLIENT.with_borrow_mut(|c| c.show(note, now()));
+    send_show(&show);
+    SHOW.set(Some(show));
+}
+fn send_show(show: &Show) {
+    if !READY.get() {
+        return;
+    }
+    match &show.scene {
+        Scene::March { shader: key, .. } | Scene::Guide { guide: key, .. } => send_kit(*key),
+        Scene::Body(_) => {}
+    }
+    let parts: Vec<JsValue> = match &show.scene {
+        Scene::Body(job) => vec![Uint32Array::from(job.colors.as_slice()).buffer().into()],
+        _ => vec![],
+    };
+    send(&ToWorker::Show(Box::new(show.clone())), &parts);
+}
+/// Views that do not show the stage hide it: they paint over the whole page.
+pub(super) fn begin_view() {
+    STAGE.set(false);
+}
+/// The stage is behind the view that is being built, or was behind the last one.
+pub(super) fn visible_stage() -> bool {
+    USED.get()
+}
+/// The view that is being built leaves the stage as it is.
+pub(super) fn keep() {
+    STAGE.set(true);
+}
+pub(super) fn end_view() {
+    USED.set(STAGE.get());
+    if !USED.get() {
+        hide();
+    }
+}
+/// The stage is not on screen: the worker stops drawing for it.
+pub(super) fn hide() {
+    if SHOW.take().is_some() {
+        CLIENT.with_borrow_mut(Client::hide);
+        if let Some(before) = CLIENT.with_borrow_mut(Client::cancel) {
+            send(&ToWorker::Cancel { before }, &[]);
+        }
+        WAITS.set(None);
+        send(&ToWorker::Hide, &[]);
+        visible(false);
+    }
+}
+fn visible(on: bool) {
+    PORT.with_borrow(|p| {
+        if let Some(stage) = p.as_ref().and_then(|p| p.stage.as_ref()) {
+            let _ = stage.style().set_property("visibility", if on { "visible" } else { "hidden" });
+        }
+    });
+}
+/// While the open subject has no picture: what the worker does, and for how long, in ms.
+pub(super) fn waits() -> Option<(Phase, f64)> {
+    WAITS.get().map(|(phase, since)| (phase, now() - since))
+}
+
+/// The stage has shown something since it was opened.
+pub(super) fn any_picture() -> bool {
+    SUBJECT.get().is_some()
+}
+
+/* --------------------------------------- jobs ------------------------------------ */
+
+pub(super) fn idle(slot: Slot) -> bool {
+    CLIENT.with_borrow(|c| c.idle(slot))
+}
+pub(super) fn thumb(tag: u32, job: BodyJob) {
+    ask(Slot::Thumb, Aim::Thumb(tag), Work::Thumb(Box::new(job)));
+}
+/// Gets a shader or a guide ready before it is opened.
+pub(super) fn warm(key: u32) {
+    ask(Slot::Warm, Aim::Warm, Work::Warm { key, handheld: crate::web::handheld() });
+}
+fn ask(slot: Slot, aim: Aim, work: Work) {
+    let work = Rc::new(work);
+    if let Some(id) = CLIENT.with_borrow_mut(|c| c.request(slot, (aim, work.clone()), now())) {
+        send_job(id, slot, &work);
+    }
+}
+fn send_job(id: Id, slot: Slot, work: &Work) {
+    let parts: Vec<JsValue> = match work {
+        Work::Thumb(job) => vec![Uint32Array::from(job.colors.as_slice()).buffer().into()],
+        Work::Warm { key, .. } => {
+            send_kit(*key);
+            vec![]
+        }
+    };
+    send(&ToWorker::Job { id, slot, work: work.clone() }, &parts);
+}
+
+/// Registers a shader once; views carry only its key.
+pub(super) fn shader(source: &str, hash: u64) -> u32 {
+    let key = (hash ^ (hash >> 32)) as u32;
+    KITS.with_borrow_mut(|k| {
+        k.entry(key).or_insert_with(|| Rc::new(ToWorker::Shader { key, source: source.into() }));
+    });
+    key
+}
+/// Registers a mesh guide; views carry only its key.
+pub(super) fn guide(scene: &str, script: &str) -> u32 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    (scene, script).hash(&mut hash);
+    let key = hash.finish() as u32;
+    KITS.with_borrow_mut(|k| k.insert(key, Rc::new(ToWorker::Guide { key, scene: scene.into(), script: script.into() })));
+    key
+}
+fn send_kit(key: u32) {
+    if KNOWN.with_borrow(|k| k.contains(&key)) {
+        return;
+    }
+    if let Some(kit) = KITS.with_borrow(|k| k.get(&key).cloned()) {
+        KNOWN.with_borrow_mut(|k| k.push(key));
+        send(&*kit, &[]);
+    }
+}
+
+/* ------------------------------------ the worker --------------------------------- */
+
+pub(super) fn error() -> Option<String> {
+    BROKEN.with_borrow(Clone::clone)
+}
+/// 0 not started, 1 starting, 2 ready, 3 broken (see `shell::chrome::frame_view`).
+pub(super) fn state() -> u8 {
+    match (BROKEN.with_borrow(Option::is_some), PORT.with_borrow(Option::is_some), READY.get()) {
+        (true, ..) => 3,
+        (_, true, true) => 2,
+        (_, true, false) => 1,
+        _ => 0,
+    }
+}
+/// Sends a message. Lost when no worker is ready; see [`receive`].
+pub(super) fn send(message: &ToWorker, parts: &[JsValue]) {
+    if !READY.get() {
+        return;
+    }
+    let (body, moved) = packet(message, parts);
+    let sent = PORT.with_borrow(|p| p.as_ref().is_some_and(|p| p.worker.post_message_with_transfer(&body, &moved).is_ok()));
+    if !sent {
+        failed("a message could not be sent");
+    }
+}
+
+/// The canvases behind the interface, for live pictures and for film. They are in a closed
+/// shadow root, so that Rune does not take one for its own.
+fn stage_element() -> Option<(HtmlElement, [HtmlCanvasElement; 2])> {
+    let document = web_sys::window()?.document()?;
+    let host: HtmlElement = document.create_element("div").ok()?.dyn_into().ok()?;
+    host.set_attribute("aria-hidden", "true").ok()?;
+    host.set_id("stage");
+    let shown = SHOW.with_borrow(Option::is_some);
+    host.style().set_css_text(&format!(
+        "position:fixed;inset:0;z-index:-1;pointer-events:none;visibility:{}",
+        if shown { "visible" } else { "hidden" }
+    ));
+    let root = host.attach_shadow(&web_sys::ShadowRootInit::new(web_sys::ShadowRootMode::Closed)).ok()?;
+    let canvas = || {
+        let canvas: HtmlCanvasElement = document.create_element("canvas").ok()?.dyn_into().ok()?;
+        canvas.style().set_css_text("position:absolute;inset:0;width:100%;height:100%");
+        root.append_child(&canvas).ok()?;
+        Some(canvas)
+    };
+    let canvases = [canvas()?, canvas()?];
+    let body = document.body()?;
+    // Its background would cover a canvas behind the interface. The root element has the same.
+    let _ = body.style().set_property("background", "transparent");
+    body.prepend_with_node_1(&host).ok()?;
+    Some((host, canvases))
+}
+
+pub(super) fn connect() {
+    if PORT.with_borrow(Option::is_some) || BROKEN.with_borrow(Option::is_some) {
+        return;
+    }
+    STARTED.set(now());
+    let options = WorkerOptions::new();
+    options.set_type(WorkerType::Module);
+    options.set_name("OCULUM renderer");
+    let Ok(worker) = Worker::new_with_options("./render.js", &options) else {
+        return failed("the worker could not be created");
+    };
+    let message = Closure::new(|event: MessageEvent| receive(&event.data()));
+    let error = Closure::new(|event: web_sys::Event| {
+        event.prevent_default();
+        failed("the worker stopped with an error");
+    });
+    worker.set_onmessage(Some(message.as_ref().unchecked_ref()));
+    worker.set_onerror(Some(error.as_ref().unchecked_ref()));
+    let sent = worker.post_message(&wasm_bindgen::module()).is_ok();
+    PORT.set(Some(Port { worker, stage: None, _message: message, _error: error }));
+    if !sent {
+        failed("the module could not be sent");
+    }
+}
+/// Gives a new worker a canvas. A canvas can be handed over only once, so each worker gets its own.
+fn give_canvas() {
+    let Some((host, canvases)) = stage_element() else { return failed("the page has no room for the stage") };
+    let moved: Vec<JsValue> = canvases.iter().filter_map(|c| c.transfer_control_to_offscreen().ok()).map(Into::into).collect();
+    if moved.len() < canvases.len() {
+        return failed("this browser cannot draw in a worker");
+    }
+    PORT.with_borrow_mut(|p| {
+        if let Some(p) = p {
+            p.stage = Some(host);
+        }
+    });
+    send(&ToWorker::Canvas, &moved);
+}
+
+/// The renderer failed: start a new worker once, then keep the last picture and offer Retry.
+fn failed(reason: &str) {
+    // One failure can be reported twice: by an error event and by its silence.
+    if REPLACING.replace(true) {
+        return;
+    }
+    web_sys::console::warn_1(&format!("Renderer: {reason}.").into());
+    crate::perf::mark("body-worker-failed", 1.);
+    CLIENT.with_borrow_mut(Client::disconnected);
+    READY.set(false);
+    KNOWN.with_borrow_mut(Vec::clear);
+    gpu::worker_gone();
+    let mut recovery = RECOVERY.get();
+    let remedy = recovery.failed();
+    RECOVERY.set(recovery);
+    let give_up = remedy == Remedy::GiveUp;
+    if give_up {
+        BROKEN.set(Some(format!("The 3D view stopped: {reason}.")));
+        WAITS.set(None);
+    }
+    // This can run inside one of the port's own callbacks: replace it afterwards.
+    wasm_bindgen_futures::spawn_local(async move {
+        if give_up {
+            // Its canvas keeps the last picture.
+            PORT.with_borrow(|p| {
+                if let Some(p) = p {
+                    p.worker.terminate();
+                }
+            });
+        } else {
+            drop(PORT.take());
+        }
+        REPLACING.set(false);
+        connect();
+        wake();
+    });
+}
+/// The Retry button, or a new view after the renderer gave up.
+pub(super) fn retry() {
+    if BROKEN.take().is_some() {
+        RECOVERY.set(Recovery::new());
+        drop(PORT.take());
+        connect();
+    }
+    send(&ToWorker::RetryPacks, &[]);
+    wake();
+}
+
+/// Called on every poll: notices a worker that hangs without an error.
+pub(super) fn watch() {
+    let now = now();
+    // Timers sleep in a hidden tab. Silence counts only while this page was awake too.
+    if now - TICKED.replace(now) > 5_000. {
+        CLIENT.with_borrow_mut(|c| c.heard(now));
+        STARTED.set(STARTED.get().max(now - START_MS * 0.5));
+    }
+    if PORT.with_borrow(Option::is_none) || BROKEN.with_borrow(Option::is_some) {
+        return;
+    }
+    if !READY.get() {
+        if now - STARTED.get() > START_MS {
+            failed("the worker did not start");
+        }
+    } else if CLIENT.with_borrow(|c| c.silence(now)) > SILENT_MS {
+        failed("the worker does not answer");
+    }
+}
+
+fn worked() {
+    let mut recovery = RECOVERY.get();
+    recovery.worked();
+    RECOVERY.set(recovery);
+}
+
+fn receive(data: &JsValue) {
+    let at = now();
+    if data.as_string().as_deref() == Some("incompatible") {
+        // A deployment replaced the files under this tab; no new worker will fit it.
+        let mut recovery = RECOVERY.get();
+        recovery.failed();
+        RECOVERY.set(recovery);
+        return failed("OCULUM was updated. Reload the page to continue");
+    }
+    let Some((message, mut parts)) = unpack::<FromWorker>(data) else { return };
+    CLIENT.with_borrow_mut(|c| c.heard(at));
+    match message {
+        FromWorker::Ready => {
+            READY.set(true);
+            crate::perf::mark("body-worker-ready", 1.);
+            crate::perf::mark("body-worker-startup", at - STARTED.get());
+            give_canvas();
+            gpu::worker_ready();
+            let jobs = CLIENT.with_borrow_mut(|c| c.connected(at));
+            SHOW.with_borrow_mut(|show| {
+                let note = CLIENT.with_borrow(|c| c.wanted().map(|(_, note)| note.clone()));
+                if let (Some(show), Some(note)) = (show, note) {
+                    show.id = CLIENT.with_borrow_mut(|c| c.show(note, at));
+                    send_show(show);
+                }
+            });
+            for (id, slot, (_, work)) in jobs {
+                send_job(id, slot, &work);
+            }
+        }
+        FromWorker::Adapter { label, software } => gpu::adapter(label, software),
+        FromWorker::Packs(packs) => gpu::mirror(packs),
+        FromWorker::Alive => return,
+        FromWorker::Working { id, phase } => {
+            let open = CLIENT.with_borrow(|c| c.wanted().is_some_and(|(wanted, _)| wanted == id));
+            let Some((_, since)) = WAITS.get().filter(|_| open) else { return };
+            WAITS.set(Some((phase, since)));
+        }
+        FromWorker::Shown { id, news } => {
+            worked();
+            let Some(note) = CLIENT.with_borrow_mut(|c| c.news(id)) else { return };
+            // The page only changes when labels or picking do. The picture itself is there.
+            let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));
+            let subject = SHOW.with_borrow(|s| s.as_ref().filter(|s| s.id == id).map(|s| s.subject));
+            if let Some(subject) = subject {
+                SUBJECT.set(Some(subject));
+                WAITS.set(None);
+            } else if SUBJECT.get().is_none() {
+                SUBJECT.set(Some(0));
+            }
+            EVENTS.with_borrow_mut(|e| e.push(Event::Shown { note, news, ids }));
+        }
+        FromWorker::Failed { id, message, fatal } => {
+            if fatal {
+                return failed(&message);
+            }
+            if CLIENT.with_borrow(|c| c.wanted().is_some_and(|(wanted, _)| wanted == id)) {
+                WAITS.set(None);
+                EVENTS.with_borrow_mut(|e| e.push(Event::Failed(message)));
+            }
+        }
+        FromWorker::Done { id, outcome } => {
+            let Some((_, (aim, _))) = CLIENT.with_borrow_mut(|c| c.finish(id)) else { return };
+            if let Aim::Thumb(tag) = aim {
+                let pixels = match outcome {
+                    Outcome::Pixels(size) => parts.pop_front().map(|p| (Uint8Array::new(&p).to_vec(), size)),
+                    // It is asked for again.
+                    Outcome::Dropped | Outcome::Empty => return wake(),
+                    _ => None,
+                };
+                EVENTS.with_borrow_mut(|e| e.push(Event::Thumb(tag, pixels)));
+            }
+        }
+    }
+    wake();
+}

@@ -23,6 +23,14 @@ pub(super) fn waiting(key: &str) -> bool {
         || SCENES.with_borrow(|s| matches!(s.get(key), Some(State::Pending { requested: true })))
 }
 
+/// The shader, if it has been fetched.
+pub(super) fn ready(key: &str) -> Option<ShaderSpec> {
+    SCENES.with_borrow(|s| match s.get(key) {
+        Some(State::Ready(spec)) => Some(spec.clone()),
+        _ => None,
+    })
+}
+
 pub(super) fn retry(key: &str) {
     SCENES.with_borrow_mut(|s| {
         if matches!(s.get(key), Some(State::Failed)) {
@@ -31,7 +39,8 @@ pub(super) fn retry(key: &str) {
     });
 }
 
-async fn download(url: &str, expected: usize) -> Option<ShaderSpec> {
+/// A text file, once it passes `valid`. Three attempts.
+pub(super) async fn text(url: &str, valid: impl Fn(&str) -> bool) -> Option<String> {
     for (attempt, delay) in [0, 350, 1000].into_iter().enumerate() {
         if delay > 0 {
             crate::web::sleep(delay).await;
@@ -56,8 +65,8 @@ async fn download(url: &str, expected: usize) -> Option<ShaderSpec> {
         let Some(source) = body.as_string() else {
             continue;
         };
-        if source.len() == expected && source.contains("fn sdf(") && source.contains("fn paint(") {
-            return Some(ShaderSpec::new(format!("{COMMON}\n{source}")));
+        if valid(&source) {
+            return Some(source);
         }
     }
     None
@@ -89,6 +98,11 @@ fn pump() {
         let Some(c) = QUEUE.with_borrow_mut(VecDeque::pop_front) else {
             break;
         };
+        if c.mesh.is_some() {
+            // Only its script; the scene is large and waits until the guide is opened.
+            let _ = super::guide::request(c);
+            continue;
+        }
         if SCENES.with_borrow(|s| s.contains_key(c.shader)) {
             continue;
         }
@@ -106,7 +120,8 @@ fn start(c: &'static Chain, requested: bool) {
         WARMING.set(WARMING.get() + 1);
     }
     spawn_local(async move {
-        let spec = download(c.wgsl, expected).await;
+        let valid = |s: &str| s.len() == expected && s.contains("fn sdf(") && s.contains("fn paint(");
+        let spec = text(c.wgsl, valid).await.map(|source| ShaderSpec::new(format!("{COMMON}\n{source}")));
         SCENES.with_borrow_mut(|s| {
             let active = matches!(s.remove(c.shader), Some(State::Pending { requested: true }));
             if let Some(spec) = spec {

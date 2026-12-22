@@ -41,6 +41,7 @@ outline!(IMAGE, "M4 4h16v16H4zM4 15l5-5l4 4l2-2l5 5M9 9h.01");
 outline!(BOOK, "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM6 17h13M8 7h8M8 11h6");
 outline!(BOOKMARK, "M6 3h12v18l-6-4l-6 4z");
 outline!(TRASH, "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6");
+outline!(REPLAY, "M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4");
 outline!(RESTORE, "M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4M12 8v4l3 2");
 outline!(SHIELD, "M12 3l8 3v6c0 4.5-3.2 7.6-8 9c-4.8-1.4-8-4.5-8-9V6zM9 12l2 2l4-4");
 outline!(COMPASS, "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18M15.5 8.5l-2 5l-5 2l2-5z");

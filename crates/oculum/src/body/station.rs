@@ -91,7 +91,6 @@ pub(super) fn open(b: &mut Body, key: &str) {
     b.half = station.half;
     b.angles = station.angles;
     b.pan = [0.; 2];
-    b.key = 0;
     b.spotlight = None;
     b.focused = Some(Focus {
         station,
@@ -117,7 +116,6 @@ pub(super) fn back(b: &mut Body) -> bool {
     b.pan = [px, py];
     b.cut = focus.cut;
     b.plane=focus.plane;
-    b.key = 0;
     b.spotlight = None;
     if !super::zoom::calm() {
         b.fly_from(from);

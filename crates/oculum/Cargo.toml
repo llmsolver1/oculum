@@ -11,6 +11,8 @@ review = []
 [dependencies]
 rune.workspace = true
 oculum-mesh.workspace = true
+oculum-physiology.workspace = true
+oculum-scene.workspace = true
 oculum-content.workspace = true
 oculum-core.workspace = true
 oculum-optics.workspace = true
@@ -18,14 +20,14 @@ oculum-vision.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
-lz4_flex = { version = "0.14.2", default-features = false, features = ["std","safe-encode","safe-decode"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
-web-sys = { version = "0.3", features = ["AudioContext", "AudioDestinationNode", "AudioBuffer", "AudioBufferSourceNode", "Window", "Response", "Headers", "console", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent", "DedicatedWorkerGlobalScope", "Storage"] }
+web-sys = { version = "0.3", features = ["AudioContext", "AudioDestinationNode", "AudioBuffer", "AudioBufferSourceNode", "Window", "Response", "Headers", "console", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent", "DedicatedWorkerGlobalScope", "CssStyleDeclaration", "Document", "Element", "HtmlCanvasElement", "Blob", "HtmlElement", "ImageBitmap", "ImageData", "Node", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ReadableStream", "ReadableStreamDefaultReader", "ShadowRoot", "ShadowRootInit", "ShadowRootMode", "Storage", "WorkerGlobalScope"] }
 js-sys = "0.3"
+oculum-scene = { workspace = true, features = ["gpu"] }
 flate2 = "1"
 
 [build-dependencies]

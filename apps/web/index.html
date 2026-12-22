@@ -279,6 +279,15 @@
       // directly, including when service workers or persistent storage are unavailable.
       window.__oculumSurvey = fetch('./anatomy/survey-home.mesh', {priority:'high'}).catch(() => null);
       try { previewSurvey(window.__oculumSurvey); } catch { stopSurvey(); }
+      // What draws the interface: a GPU, or without one the CPU (see `start` in lib.rs). Asked
+      // for beside the download, and not waited for if the browser takes long to answer.
+      const gpu = Promise.race([sleep(2500).then(() => "hardware"), (async () => {
+        const adapter = await navigator.gpu?.requestAdapter();
+        if (!adapter) return "none";
+        const info = adapter.info ?? {};
+        const name = [info.vendor, info.architecture, info.device, info.description].join(" ");
+        return info.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|basic render/i.test(name) ? "software" : "hardware";
+      })().catch(() => "none")]);
       // Download the app in parallel with its JS import graph.
       const initialWasm = fetch('./app_bg.wasm').catch(() => null);
       // Retry the module fetch a couple of times: navigation from another heavy WebGPU page can
@@ -294,6 +303,7 @@
         }
       }
       setProgress(32, 'Opening the reference atlas…', 'WASM');
+      window.__oculumGpu = await gpu;
       let inited = false;
       let lastErr = null;
       for (let attempt = 0; attempt < 3 && !inited; attempt++) {

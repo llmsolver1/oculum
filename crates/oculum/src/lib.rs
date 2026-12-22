@@ -897,7 +897,7 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
         return body_changed || shell_changed;
     }
     #[cfg(target_arch="wasm32")]
-    body::cancel_refinement();
+    body::rest();
     let dt = (t - s.last_clock).clamp(0.0, 0.25);
     s.last_clock = t;
     s.clock = t;
@@ -1170,10 +1170,18 @@ pub fn start() {
         on_key: Some(on_key),
     };
     let app = App::new(spec);
+    // The 3D stage is a canvas of its own behind this one (see `body/link.rs`).
     #[cfg(target_arch = "wasm32")]
-    let app = app.cpu_first(rune::CpuFirst::Off).on_frame_drawn(|_rt| {
+    let app = app.window_options(rune::WindowOptions::default().transparent(true));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let handle = app.handle();
+        body::set_waker(move || handle.wake());
+    }
+    #[cfg(target_arch = "wasm32")]
+    let app = app.cpu_first(if web::no_gpu() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(|_rt| {
         perf::frame();
-        body::quality::presented(perf::now());
+        body::quality::drew();
     });
     app.run();
 }

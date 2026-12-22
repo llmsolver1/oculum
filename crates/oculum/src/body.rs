@@ -17,15 +17,24 @@ mod content;
 #[cfg(test)]
 mod controls;
 mod exams;
-#[cfg(target_arch = "wasm32")]
 mod film;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
+#[cfg(target_arch = "wasm32")]
+mod guides;
 mod imaging;
+mod jobs;
+mod cost;
 mod landmarks;
 mod material;
 mod learning;
 mod library;
+#[cfg(target_arch = "wasm32")]
+mod link;
+#[cfg(target_arch = "wasm32")]
+mod live;
+#[cfg(target_arch = "wasm32")]
+mod march;
 mod menu;
 mod micro;
 mod zoom;
@@ -33,7 +42,9 @@ mod muscles;
 mod notes;
 mod offline;
 mod organs;
+mod phases;
 mod phone;
+mod plan;
 mod plates;
 mod practice;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -42,16 +53,30 @@ pub(crate) mod quality;
 mod radiograph;
 #[cfg(all(feature = "review", target_arch = "wasm32"))]
 mod review;
+mod reproject;
 mod scans;
+#[cfg(target_arch = "wasm32")]
+mod screen;
+#[cfg(target_arch = "wasm32")]
+mod reel;
+mod source;
+#[cfg(target_arch = "wasm32")]
+mod stage;
 mod sections;
 mod slice;
 mod station;
 mod systems;
 mod thumbs;
+mod tiles;
 pub(crate) mod tree;
 mod volumes;
 mod voxels;
 mod wheel;
+mod wire;
+#[cfg(target_arch = "wasm32")]
+mod worker;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use link::set_waker;
 #[cfg(test)]
 #[path = "body/tests/navigation.rs"]
 mod navigation_tests;
@@ -108,7 +133,7 @@ pub fn catalog() -> &'static Catalog {
 /// Adapter label, shared-worker state (0 none/1 starting/2 ready/3 fallback) and software flag.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn backend_info() -> (String, u8, bool) {
-    (gpu::adapter_info(), gpu::worker_state(), gpu::software())
+    (gpu::adapter_info(), link::state(), gpu::software())
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn backend_info() -> (String, u8, bool) {
@@ -130,14 +155,11 @@ pub struct Body {
     presented_geometry: u64,
     /// Camera of the delivered colour frame, including screen-size corrections.
     presented_camera: Option<[f32; 8]>,
-    /// Alternate rail jobs with animated frames. A static view can drain its queue.
-    preview_was_last: bool,
     add: add::Added,
     pair: compare::Pair,
     imaging_ui: imaging::Workspace,
     exams: exams::Exams,
     sections: sections::Sections,
-    live_motion: bool,
     slice: slice::State,
     micro: micro::Study,
     zoom: zoom::Ladder,
@@ -181,14 +203,13 @@ pub struct Body {
     labels: landmarks::Labels,
     colored: bool,
     pub active: bool,
-    pixels: Pixels,
-    ids: Vec<u8>,
+    /// Structure ids of the delivered frame (part index + 1, 0 none) on a grid of `size`.
+    ids: Vec<u16>,
     size: [u32; 2],
     /// Logical stage size (points) covered by the displayed frame.
     stage: [f32; 2],
     /// Wheel/pinch zoom renders the fast, unsupersampled frame until this time (unix ms).
     moving_until: i64,
-    key: u64,
     error: Option<String>,
     mask: u32,
     selected: Option<usize>,
@@ -216,7 +237,6 @@ pub struct Body {
     pub variant: u8,
     pub overview: bool,
     pub atlas_system: Option<usize>,
-    pub resp_phase: f32,
     pub anim_t: f64,
     pub motion_paused: bool,
     exposed_eye: bool,
@@ -234,9 +254,16 @@ impl Body {
 
     fn retry_models(&mut self) {
         self.error = None;
-        self.key = 0;
         #[cfg(target_arch="wasm32")]
-        gpu::retry();
+        link::retry();
+    }
+    /// What stopped the 3D view, if anything did.
+    fn problem(&self) -> Option<String> {
+        #[cfg(target_arch="wasm32")]
+        if let Some(message) = link::error() {
+            return Some(message);
+        }
+        self.error.clone()
     }
     pub fn new() -> Self {
         Self {
@@ -248,7 +275,6 @@ impl Body {
             volumes: Default::default(),
             scans: Default::default(),
             slice: Default::default(),
-            live_motion: false,
             add: Default::default(),
             pair: Default::default(),
             imaging_ui: Default::default(),
@@ -286,16 +312,13 @@ impl Body {
             labels: Default::default(),
             colored: false,
             active: true,
-            pixels: Pixels::new(),
             ids: vec![],
             presented_view: 0,
             presented_geometry: 0,
             presented_camera: None,
-            preview_was_last: false,
             size: [0, 0],
             stage: [0., 0.],
             moving_until: 0,
-            key: 0,
             error: None,
             mask: OVERVIEW_MASK,
             selected: None,
@@ -323,7 +346,6 @@ impl Body {
             variant: 0,
             overview: true,
             atlas_system: None,
-            resp_phase: 0.32,
             anim_t: 0.0,
             motion_paused: false,
             exposed_eye: false,
@@ -372,7 +394,7 @@ impl Body {
         to
     }
     fn fly(&mut self, pull: f32) {
-        if !self.ids.is_empty() && !zoom::calm() {
+        if self.on_stage() && !zoom::calm() {
             self.flight = Some(Flight {
                 from: self.pose(),
                 elapsed: 0.,
@@ -383,7 +405,7 @@ impl Body {
     }
     /// Starts a camera flight from an earlier pose (state resets in between must not snap).
     fn fly_from(&mut self, from: [f32; 8]) {
-        if !self.ids.is_empty() && !zoom::calm() {
+        if self.on_stage() && !zoom::calm() {
             self.flight = Some(Flight { from, elapsed: 0., pull: 0., exit: None });
         }
     }
@@ -742,23 +764,9 @@ impl Body {
     }
     pub(crate) fn toggle_atlas_layer(&mut self, layer: usize) {
         self.atlas_hidden_layers ^= 1 << layer;
-        self.key = 0;
     }
     pub(crate) fn reset_atlas_layers(&mut self) {
         self.atlas_hidden_layers = 0;
-        self.key = 0;
-    }
-    pub(crate) fn breath(&self) -> f32 {
-        let phase = self.resp_phase.rem_euclid(1.0);
-        let smooth = if phase <= 0.4 {
-            let x = (phase / 0.4).clamp(0.0, 1.0);
-            x * x * (3.0 - 2.0 * x)
-        } else {
-            let x = ((phase - 0.4) / 0.6).clamp(0.0, 1.0);
-            1.0 - x * x * (3.0 - 2.0 * x)
-        };
-        let lung = 500.0 * smooth;
-        1.28125 * lung / (450.0 + lung)
     }
     fn toggle(&mut self, i: usize) {
         tree::toggle(self, i);
@@ -926,46 +934,61 @@ impl Body {
         hash.finish()
     }
 
+    /// The stage has shown something. (A film has no ids.)
+    fn on_stage(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        if link::any_picture() {
+            return true;
+        }
+        !self.ids.is_empty()
+    }
+    /// The open view is not on the stage yet.
+    fn awaits_picture(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return link::waits().is_some_and(|(_, ms)| ms > 250.);
+        #[cfg(not(target_arch = "wasm32"))]
+        !self.current_frame()
+    }
     fn current_frame(&self)->bool {
         !self.ids.is_empty() && self.presented_view == self.view_key()
     }
 
-    /// Reproject just the colour plane between mesh readbacks. This lets
-    /// navigation respond at display cadence even on a slow rendering device.
-    /// The original picking plane remains tied to its exact view and pose.
-    fn stage_image(&self, layer: El, w:f32, h:f32) -> El {
-        if self.overview && self.flight.is_some() && self.preview().is_none()
-            && let Some(old) = self.presented_camera && self.stage == [w,h]
-            && !self.ids.is_empty()
-        {
-            let [x,y,z,half,_,_,px,py] = self.pose();
-            let [sx,sy]=self.shift(w,h);
-            let half=self.view_half(half,w,h);
-            let delta=atlas::rotate_vec([x-old[0],y-old[1],z-old[2]],old[4],old[5]);
-            let old_half=old[3].max(1e-6);
-            let centre=[0.5+0.5*(delta[0]*h/(w*old_half)+old[6]),0.5-0.5*(delta[1]/old_half+old[7])];
-            let target=[0.5+0.5*(px+sx),0.5-0.5*(py+sy)];
-            let ratio=(half/old_half).clamp(0.16,2.4);
-            thread_local! {
-                static SHIFT: rune::ShaderSpec = rune::ShaderSpec::new(include_str!("body/flight.wgsl"));
-            }
-            return layer.shader(SHIFT.with(|spec|rune::ElementShader::new(spec.clone())
-                .texture(&self.pixels).uniform_vec2(centre).uniform_vec2(target).uniform_f32(ratio)));
+    /// Pictures made at build time that can stand in for this view: the whole body and each
+    /// system, from several sides (see `film`).
+    #[cfg(target_arch = "wasm32")]
+    fn film(&self, yaw: f32, pitch: f32) -> Option<film::Look> {
+        if !self.overview || self.only.is_some() || self.plane != 0 || self.atlas_hidden_layers != 0 || self.compare_mode {
+            return None;
         }
-        if self.current_frame() || (self.zoom.active && !self.ids.is_empty()) {
-            layer.pixels(&self.pixels)
-        } else {layer}
+        let view = match self.atlas_system {
+            Some(i) => ATLAS_SYSTEMS.get(i)?.key.clone(),
+            None => "home".into(),
+        };
+        Some(film::Look {
+            set: "packs/atlas/film/manifest.json".into(),
+            step: if self.variant == 0 { view.to_string() } else { format!("{view}-female") },
+            yaw: yaw.to_degrees(),
+            pitch: pitch.to_degrees(),
+            // The manifest says what a picture shows, and the worker finds its place.
+            at: [0.5; 2],
+            height: 1.,
+            next: Vec::new(),
+        })
     }
-
+    /// The camera the renderer gets for a stage of this size.
+    fn camera(&self, w: f32, h: f32) -> [f32; 8] {
+        let [x, y, z, half, yaw, pitch, px, py] = self.preview().map_or_else(|| self.pose(), |(_, pose)| pose);
+        let [sx, sy] = self.shift(w, h);
+        [x, y, z, self.view_half(half, w, h), yaw, pitch, px + sx, py + sy]
+    }
     fn hit(&self, x: f32, y: f32, w: f32, h: f32) -> Option<usize> {
         if !self.current_frame() || self.flight.is_some() {return None;}
         let [a, b] = self.size;
         if x < 0.0 || y < 0.0 || x >= w || y >= h {
             return None;
         }
-        let pos = 4 * ((y / h * b as f32) as usize * a as usize + (x / w * a as f32) as usize);
-        let id = u32::from_le_bytes(self.ids.get(pos..pos + 4)?.try_into().ok()?) as usize;
-        id.checked_sub(1).filter(|i| *i < catalog().parts.len())
+        let pos = (y / h * b as f32) as usize * a as usize + (x / w * a as f32) as usize;
+        usize::from(*self.ids.get(pos)?).checked_sub(1).filter(|i| *i < catalog().parts.len())
     }
 }
 const FLIGHT_SECONDS: f32 = 0.52;
@@ -1168,53 +1191,44 @@ fn mesh_mask(ids:&[usize], respiratory:bool)->u64 {
         m | (1<<slot)
     })
 }
+/// Seconds of one quiet breath. Five heartbeats fit into it, so the living body repeats exactly.
+const BREATH: f32 = oculum_physiology::LOOP_SECONDS as f32;
+/// The value of a breath at which the chest has its modelled shape.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+const BREATH_REST: f32 = 0.32;
+/// Seconds of one walking cycle.
+const STRIDE: f32 = 1.2;
+/// How far the chest is filled at `t` seconds (see `idle.y` in model.wgsl).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn breath_at(t: f64) -> f32 {
+    let air = oculum_physiology::Breath::RESTING.at(t).inspired_ml as f32;
+    1.28125 * air / (450.0 + air)
+}
+
+/// What a view of the atlas was: enough to use the news about it.
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone)]
+struct Framing {
+    view_key: u64,
+    /// Hash of the visible ID geometry/motion (no style or clock phase).
+    geometry: u64,
+    camera: [f32; 8],
+    stage: [f32; 2],
+}
+
+/// Tells the worker what the atlas stage shows.
 #[cfg(target_arch = "wasm32")]
 fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     use std::hash::{Hash, Hasher};
     let b = &s.body;
     if b.error.is_some() {
-        return;
+        // The last picture stays until Retry.
+        return link::keep();
     }
     let now = cx.unix_ms();
     let mode = b.mode(now);
     let moving = mode.moving;
-    if !b.ids.is_empty() && quality::yield_to_input() && !moving {
-        // The layout and the last colour frame can be presented immediately.
-        // Coalesce rapid button presses before another full mesh submission.
-        cx.wake_at_unix(now+16);
-        return;
-    }
-    // Pre-rendered movement films stay on the window fallback path; the background
-    // renderer handles live frames without blocking Rune's UI thread.
-    let eligible = !cfg!(feature = "review")
-        && !gpu::worker_rendering()
-        && b.muscle.motion.is_some()
-        && !b.live_motion
-        && !moving
-        && b.plane == 0
-        && b.selected.is_none();
-    if !eligible {
-        film::clear();
-    }
-    let movie = eligible && !film::live();
     let handheld = crate::web::handheld();
-    let activity = if moving || (b.ids.is_empty() && !cfg!(feature="review")) {
-        quality::Activity::Moving
-    } else if movie {
-        quality::Activity::Movie
-    } else {
-        quality::Activity::Settled
-    };
-    let screen = quality::Screen {
-        scale: cx.env().scale,
-        handheld,
-    };
-    let mut plan = quality::plan(w, h, screen, activity);
-    let pace = quality::cost(true, moving || mode.clock);
-    if !b.ids.is_empty() && !movie && !cfg!(feature="review") {
-        pace.cap_mesh(&mut plan,moving);
-    }
-    quality::cap_software(&mut plan, gpu::software());
     let preview = b.preview();
     let mut visible = preview.map_or_else(||b.visible(),|(group,_)|group.to_vec());
     if b.compare_mode {
@@ -1223,7 +1237,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         visible.dedup();
     }
     // An open organ sits in a faint body and its neighbours, drawn as context.
-    let organ = b.overview && !b.compare_mode && !movie && (b.plane == 0 || b.zoom.active);
+    let organ = b.overview && !b.compare_mode && (b.plane == 0 || b.zoom.active);
     if organ && !b.exposed_eye && preview.is_none() && b.spotlight.is_none()
         && let Some(view) = b.only.as_deref().and_then(material::eye)
     {
@@ -1279,52 +1293,35 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         && !b.landmarks;
     let mask = mesh_mask(&visible,lungs);
     let home = b.overview && b.atlas_system.is_none() && b.only.is_none();
-    let complete = gpu::request(mask, home, handheld);
-    // Admission and priority still run on navigation. Avoid rebuilding a
-    // full material table for a submission that would just be dropped.
-    if !gpu::idle() {
-        cx.wake_at_unix(now+16);
-        return;
-    }
-    if !complete && gpu::loading() {
-        cx.wake_at_unix(now + 70);
-    }
+    gpu::request(mask, home, handheld);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     let walking = organ && preview.is_none() && b.specimen_view().is_some_and(|v| v.walk);
     if walking {
-        let t = if zoom::calm() { 0. } else { b.anim_t as f32 };
-        motion = [1., (t / 1.2 + 0.75).fract(), 0., 0.];
+        // The worker moves the leg.
+        motion = [1., 0., 0., 0.];
     }
-    if movie {
-        motion[1..].fill(0.);
-    }
-    let [x, y, z, half, yaw, pitch, px, py] = preview.map_or_else(||b.pose(),|(_,pose)|pose);
-    let [sx, sy] = b.shift(w,h);
-    let breath = if movie {0.0} else {b.breath()};
+    let camera = b.camera(w, h);
+    let [x, y, z, half, yaw, pitch, px, py] = camera;
     let breathing = if (b.plane == 0 || b.zoom.active) && !b.micro.active && !cfg!(feature = "review") && !zoom::calm() {
         1.0
     } else {
         0.0
     };
     let (render_plane, render_at) = b.flight.as_ref()
-        .and_then(|f| f.exit.as_ref()?.section(f.elapsed / FLIGHT_SECONDS))
+        .and_then(|f| Some(f.exit.as_ref()?.section(f.elapsed / FLIGHT_SECONDS)))
         .unwrap_or((b.plane,b.pivot[axis]+b.cut/1000.+zoom::plane_offset(&b.zoom)));
     let view = [
         x,
         y,
         z,
-        b.view_half(half, w, h),
+        half,
         yaw,
         pitch,
         w / h,
         render_at,
         render_plane as f32,
-        if movie {
-            0.
-        } else {
-            b.hover.map_or(0, |i| i + 1) as f32
-        },
+        b.hover.map_or(0, |i| i + 1) as f32,
         if b.compare_mode
             || (b.overview && b.only.is_some())
             || b.only.as_ref().is_some_and(|v| v.len() == 1)
@@ -1334,65 +1331,29 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
             b.selected.map_or(0, |i| i + 1) as f32
         },
         b.style as f32,
-        px + sx,
-        py + sy,
-        if moving { 0.0 } else { 1.0 },
+        px,
+        py,
+        1.0,
         b.bone_opacity,
         motion[0],
         motion[1],
         motion[2],
         if b.compare_mode { 1. } else { motion[3] },
-        if movie {0.0}else{b.anim_t as f32},
-        breath,
+        0.0, // seconds and breath: the worker's clock
+        0.0,
         b.variant as f32,
         breathing,
     ];
     let contrast = atlas::contrast_area(s, w, h);
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    contrast.map(f32::to_bits).hash(&mut hash);
-    (
-        plan.width,
-        plan.height,
-        plan.supersample.to_bits(),
-        (mask, if movie && complete {0}else{gpu::resident_generation()}, b.view_key()),
-        view.map(f32::to_bits),
-        &b.hidden,
-        &visible,
-        context,
-        (b.compare_mode, b.compare, b.selected, b.overview, b.atlas_system, b.variant),
-        b.opacity.map(f32::to_bits),
-        b.spotlight.as_ref().map(|(g, _)| g).or_else(|| b.focused.as_ref().map(|f| &f.ids)),
-    )
-        .hash(&mut hash);
-    let key = hash.finish();
-    if movie && film::current(key) {
-        if film::progress().is_some() {
-            cx.wake_at_unix(cx.unix_ms() + 50);
-        }
-        return;
-    }
     if moving && !b.dragging && b.flight.is_none() {
         // A wheel or pinch burst just ended: come back for the sharp frame.
         cx.wake_at_unix(b.moving_until + 8);
     }
-    // Rail previews render between body frames: when the stage is current, or in place of
-    // one breathing step. Never while the user is moving the view.
-    let sharp = b.size == [plan.width, plan.height] && b.stage == [w, h];
-    // Rail previews only need their own pack, so they are not blocked on `complete`:
-    // render each one when the stage is settled and the shared worker is free.
-    if !moving && sharp && b.current_frame() && gpu::idle()
-        && !zoom::tiles::shared_pending()
-        && (b.key == key || (mode.clock && !b.preview_was_last)) {
-        if let Some(job) = thumbs::next(b, screen.scale) {
-            gpu::submit(job);
-            cx.wake_at_unix(now + 16);
-            return;
-        }
-    }
-    if b.key == key && (complete || !cfg!(feature="review")) {
-        #[cfg(feature = "review")]
-        review::ready(b);
-        return;
+    // Rail previews are drawn when nothing else is.
+    if !moving && b.current_frame() && link::idle(jobs::Slot::Thumb)
+        && let Some((tag, job)) = thumbs::next(b, cx.env().scale)
+    {
+        link::thumb(tag, job);
     }
     // GPU upload appends the material ids. Keep colour and opacity together for previews too.
     let stride = catalog().parts.len() + 1;
@@ -1410,13 +1371,14 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let geometry = {
         let mut g = std::collections::hash_map::DefaultHasher::new();
         mask.hash(&mut g);
-        (if movie && complete { 0 } else { gpu::resident_bits() }).hash(&mut g);
+        gpu::resident_bits().hash(&mut g);
         (&visible, b.compare_mode, b.compare, b.selected, b.variant).hash(&mut g);
         (b.atlas_hidden_layers, b.exposed_eye).hash(&mut g);
         (view[7].to_bits(), view[8].to_bits()).hash(&mut g);
         view[16..20].iter().map(|v| v.to_bits()).collect::<Vec<_>>().hash(&mut g);
         g.finish()
     };
+    let prime = b.muscle.motion.is_some().then(|| muscles::prime(b)).unwrap_or_default();
     for i in visible {
         let p = &catalog().parts[i];
         colors[stride + i + 1] = if lungs && material::group("lung:lobes").binary_search(&i).is_ok() {
@@ -1462,6 +1424,8 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
                 0xf6c868
             } else if b.compare_mode && b.selected == Some(i) {
                 0x71d6ff
+            } else if prime.binary_search(&i).is_ok() {
+                muscles::PRIME
             } else if p.layer == 14 && p.primary() && !surround.is_empty() {
                 // Marks the body shell for the context shading.
                 0x5b7c95
@@ -1481,224 +1445,192 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         Some(group) if organ => organ_mood(group),
         _ => [0.0; 4],
     };
-    let job = gpu::Job {
-        tag: gpu::Tag::Main,
-        view_key:b.view_key(),
-        geometry,
-        width: plan.width,
-        height: plan.height,
-        scale: plan.supersample,
-        stage: [w, h],
+    // A grid cell is about two points at rest, enough for a fingertip or a mouse; six while
+    // moving, where only the label leaders use it. The clock does not move structures by a cell.
+    let cell = if moving { 6. } else { 2. };
+    let grid = [w / cell, h / cell].map(|v| v.ceil().clamp(1., 1024.) as u32);
+    let job = wire::BodyJob {
+        width: 0,
+        height: 0,
+        scale: 1.,
+        ids: Some(grid),
+        walk: walking,
+        preview: false,
         vignette: if studio { 0.15 } else { 0.0 },
         contrast,
-        // Films are compressed per frame: dither noise would defeat LZ4.
-        dither: studio && !movie,
+        dither: studio,
         cutout: false,
         // A close-up of soft tissue reads as a photograph of the specimen: a little grain.
-        grain: if studio && !movie && mood[3] >= 0.99 { 0.55 } else { 0.0 },
-        key,
+        grain: if studio && mood[3] >= 0.99 { 0.55 } else { 0.0 },
         view,
         mood,
         mask,
         colors,
         dimmed,
     };
-    if movie && complete {
-        film::start(b, job);
-    } else if !zoom::tiles::shared_pending() {
-        // One GPU job at a time on the shared worker: a guide frame/probe in
-        // flight finishes before the next whole-body frame is submitted.
-        gpu::submit(job);
-    }
-    cx.wake_at_unix(cx.unix_ms() + 16);
+    // A heart by itself only beats; everywhere else the body breathes as well.
+    let heart = job.heart().map(|v| 60. / v.bpm);
+    let rate = if handheld { 0.5 } else { 1. };
+    let cycle = (!walking).then(|| heart.map_or(phases::Cycle { period: BREATH, rate: 6. * rate }, |period| phases::Cycle { period, rate: 30. * rate }));
+    let framing = Framing { view_key: b.view_key(), geometry, camera, stage: [w, h] };
+    let subject = {
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        framing.view_key.hash(&mut hash);
+        hash.finish()
+    };
+    link::show(
+        link::Note::Body(framing),
+        wire::Show {
+            id: 0,
+            scene: wire::Scene::Body(Box::new(job)),
+            size: quality::stage_size([w, h], cx.env().scale, handheld),
+            handheld,
+            clock: plan::Clock {
+                t: b.anim_t,
+                at: crate::web::wall(),
+                playing: mode.clock && breathing > 0. && !reading(s),
+                end: None,
+            },
+            cycle: if breathing > 0. { cycle } else { None },
+            still: None,
+            busy: quality::busy(),
+            labels: true,
+            calm: zoom::calm(),
+            subject,
+            joins: false,
+            space: Some(0),
+            film: b.film(yaw, pitch),
+        },
+    );
 }
+/// A sheet is open over the stage: movement behind text only distracts.
+fn reading(s: &AppState) -> bool {
+    s.ui.sheet.is_some()
+}
+/// The atlas is not on screen: the worker stops drawing for it.
 #[cfg(target_arch="wasm32")]
-pub(crate) fn cancel_refinement() {zoom::tiles::cancel();}
+pub(crate) fn rest() {
+    link::hide();
+}
+
+/// Uses the answers of the worker. Returns whether anything on screen changed.
+#[cfg(target_arch = "wasm32")]
+fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
+    link::watch();
+    let changed = link::changed();
+    for event in link::events() {
+        match event {
+            link::Event::Thumb(tag, Some((rgba, [w, h]))) => thumbs::store(tag, w, h, rgba),
+            link::Event::Thumb(tag, None) => thumbs::abandon(tag),
+            link::Event::Failed(message) => b.error = Some(message),
+            link::Event::Shown { note: link::Note::Body(framing), news, ids } => shown(b, &framing, &news, ids),
+            link::Event::Shown { note: link::Note::Scene(shot), news, ids } => zoom::scene::shown(shot, news, ids),
+        }
+    }
+    let _ = (t, tx);
+    changed
+}
+/// The worker has put a picture of the atlas on the stage.
+#[cfg(target_arch = "wasm32")]
+fn shown(b: &mut Body, framing: &Framing, news: &wire::News, ids: Option<Vec<u16>>) {
+    let first = b.ids.is_empty();
+    if first && !cfg!(feature="review") && b.overview && b.atlas_system.is_none()
+        && b.only.is_none() && !b.dragging
+        && let Some(pose) = crate::web::first_orbit([framing.camera[4], framing.camera[5]])
+    {
+        b.angles = pose;
+        b.flight = None;
+        if [framing.camera[4], framing.camera[5]] != pose {
+            return;
+        }
+    }
+    crate::perf::mark("body-frame-worker", f64::from(news.gpu_ms.unwrap_or(0.)));
+    crate::perf::mark("body-frame-kpx", f64::from(news.pixels) / 1e3);
+    let (Some(ids), Some(size)) = (ids, news.ids) else { return };
+    if first {
+        crate::perf::mark("first-body", crate::perf::now());
+    }
+    b.presented_view = framing.view_key;
+    b.presented_geometry = framing.geometry;
+    b.presented_camera = Some(framing.camera);
+    b.stage = framing.stage;
+    (b.ids, b.size) = (ids, size);
+    #[cfg(feature = "review")]
+    if framing.view_key == b.view_key() {
+        review::ready(b);
+    }
+}
 
 pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     #[cfg(target_arch="wasm32")]
-    if !b.zoom.active || b.micro.active { zoom::tiles::clear(); }
+    if !b.zoom.active || b.micro.active || zoom::uses_mesh(&b.zoom) { zoom::scene::clear(); }
     #[cfg(all(target_arch="wasm32",not(feature="review")))]
-    if b.overview && !reading && !b.ids.is_empty() && !b.dragging && !b.zoom.dragging && crate::web::page_revealed() {
+    if b.overview && !reading && b.on_stage() && !b.dragging && !b.zoom.dragging && crate::web::page_revealed() {
         thread_local! { static PREPARED: std::cell::Cell<bool> = const {std::cell::Cell::new(false)}; }
         if !PREPARED.replace(true) {
-            tx.prewarm_shader(rune::ShaderSpec::new(include_str!("body/flight.wgsl")));
             tx.prewarm_shader(rune::ShaderSpec::new(include_str!("eye/resample.wgsl")));
         }
     }
-    if b.micro.active {
-        return micro::advance(b, t, tx);
+    #[cfg(target_arch="wasm32")]
+    let received = receive(b, t, tx);
+    #[cfg(not(target_arch="wasm32"))]
+    let received = false;
+    // Look in on the worker while something is awaited; its messages wake the page earlier.
+    #[cfg(target_arch="wasm32")]
+    if link::waits().is_some() || link::state() == 1 {
+        tx.wake_after(std::time::Duration::from_millis(250));
     }
-    let mut idle_changed = false;
+    let mut idle_changed = received;
+    if b.micro.active {
+        return micro::advance(b, t, tx) | received;
+    }
     if b.zoom.active {
-        let changed = zoom::advance(b, t, tx,reading);
+        let changed = zoom::advance(b, t, tx,reading) | idle_changed;
         if !zoom::uses_mesh(&b.zoom) {
-            #[cfg(target_arch = "wasm32")]
-            {
-                // Drain a body frame that landed as the procedural ladder opened,
-                // and honour invalidation wakes (e.g. lazy raw-device creation for a
-                // software guide) even though the mesh stage is hidden underneath.
-                let _ = gpu::take();
-                if gpu::changed() {
-                    tx.wake_after(std::time::Duration::from_millis(16));
-                    return true;
-                }
-            }
-            return changed;
+            let flying = fly_on(b, t, tx);
+            b.last_frame = t;
+            return changed || flying;
         }
         // A section level: the body stage below keeps its own frames and flights.
         idle_changed = changed;
     }
-    // Poll has seconds, not wall time: the clock part of the mode does not depend on it.
-    // On a genuine software adapter keep the last sharp frame instead of keeping
-    // the worker busy with multi-second breathing frames between user actions.
-    if !reading && b.mode(0).clock && quality::animation_ok() && b.error.is_none() && !b.ids.is_empty() {
-        let dt = if b.last_frame > 0.0 {
-            (t - b.last_frame).clamp(0.0, 0.25)
-        } else {
-            0.016
-        };
-        let interval = if b.flight.is_none() && !b.dragging {
-            quality::interval_ms(true).max(33)
-        } else { 16 };
-        b.pending_tissue+=dt;
-        if b.pending_tissue >= interval as f64/1000. {
-            b.anim_t += b.pending_tissue;
-            b.resp_phase = (b.resp_phase + b.pending_tissue as f32 * 12.0 / 60.0).rem_euclid(1.0);
-            b.pending_tissue=0.;
-            // A frame already in flight will wake the UI when it lands; do not
-            // rebuild the Rune tree for clock ticks the stage cannot show yet.
-            #[cfg(target_arch = "wasm32")]
-            let stage_idle = gpu::idle();
-            #[cfg(not(target_arch = "wasm32"))]
-            let stage_idle = true;
-            if stage_idle { idle_changed = true; }
-        }
-        tx.wake_after(std::time::Duration::from_millis(interval));
-    } else {
-        b.pending_tissue=0.;
+    // The worker's clock runs by itself. This copy says where a view starts that is opened next;
+    // it looks in now and then, because a long gap would count as a hidden tab.
+    let dt = elapsed(b.last_frame, t);
+    if !reading && b.mode(0).clock && b.error.is_none() && b.on_stage() {
+        b.anim_t += dt;
+        tx.wake_after(std::time::Duration::from_millis(500));
     }
-    #[cfg(target_arch = "wasm32")]
-    let buffering = film::progress().is_some() && b.muscle.motion.is_some();
-    #[cfg(not(target_arch = "wasm32"))]
-    let buffering = false;
-    let mut changed = if buffering {
-        b.muscle.hold(t);
-        tx.wake_after(std::time::Duration::from_millis(50));
-        true
-    } else {
-        b.muscle.advance(t, tx)
-    } || idle_changed;
+    let mut changed = b.muscle.advance(t, tx) || idle_changed;
     #[cfg(all(feature = "review", target_arch = "wasm32"))]
     {
         changed |= review::poll(b, tx);
     }
-    if let Some(f) = &mut b.flight {
-        // The first poll can follow a long idle interval. Subsequent
-        // frames use real elapsed time, including on throttled browsers.
-        let delta = (t - b.last_frame).max(0.) as f32;
-        f.elapsed += if f.elapsed == 0. {
-            delta.min(0.04)
-        } else {
-            delta
-        };
-        #[cfg(target_arch="wasm32")]
-        crate::perf::mark("mesh-flight",f64::from((f.elapsed/FLIGHT_SECONDS).min(1.)));
-        if let Some(exit)=&mut f.exit {
-            exit.advance(f.elapsed / FLIGHT_SECONDS);
-        }
-        if f.elapsed >= FLIGHT_SECONDS {
-            b.flight = None;
-            changed = true;
-        }
-        // Advance the pose without forcing a full Rune UI redraw on every poll:
-        // the frame-completion path returns true once a rendered frame is ready.
-        tx.wake_after(std::time::Duration::from_millis(16));
-    }
+    changed |= fly_on(b, t, tx);
     b.last_frame = t;
-    // A frame asked for while the GPU was busy (a pack downloading, a rail preview drawing)
-    // was dropped, and nothing else would ask again: keep coming back until it is free, so
-    // the stage always catches up with the latest pose.
-    #[cfg(target_arch = "wasm32")]
-    if gpu::changed() {
-        changed = true;
-        tx.wake_after(std::time::Duration::from_millis(30));
-    } else if gpu::loading() || !gpu::idle() {
-        // Rendering/downloading is in flight: wake to collect the result without
-        // forcing a full Rune view rebuild every poll while the worker is busy.
-        tx.wake_after(std::time::Duration::from_millis(40));
-    }
-    #[cfg(target_arch = "wasm32")]
-    if let Some(result) = gpu::take() {
-        match result {
-            Ok(frame) if matches!(frame.tag, gpu::Tag::Thumb(_)) => {
-                b.preview_was_last = true;
-                if let gpu::Tag::Thumb(tag) = frame.tag {
-                    thumbs::store(tag, frame.width, frame.height, frame.rgba);
-                }
-                // Shown by the redraw below; come back for the next preview.
-                tx.wake_after(std::time::Duration::from_millis(16));
-            }
-            Err(_) if thumbs::pending() => thumbs::abandon(),
-            Ok(frame) if frame.view_key != b.view_key() => {
-                tx.wake_after(std::time::Duration::from_millis(16));
-            }
-            Ok(mut frame) => {
-                let first = b.ids.is_empty();
-                let mut turned = false;
-                if first && !cfg!(feature="review") && b.overview && b.atlas_system.is_none()
-                    && b.only.is_none() && !b.dragging
-                    && let Some(pose) = crate::web::first_orbit(frame.orbit)
-                {
-                    b.angles = pose;
-                    b.flight = None;
-                    turned = true;
-                    if frame.orbit != pose {
-                        b.key = 0;
-                        tx.wake_after(std::time::Duration::from_millis(16));
-                        return true;
-                    }
-                }
-                if first {
-                    crate::perf::mark("first-body", crate::perf::now());
-                }
-                if b.muscle.motion.is_some() {
-                    muscles::highlight(b, &mut frame.rgba, &frame.ids);
-                }
-                b.key = frame.key;
-                b.presented_view = frame.view_key;
-                b.presented_geometry = frame.geometry;
-                b.presented_camera = Some(frame.camera);
-                b.preview_was_last = false;
-                b.ids = frame.ids;
-                b.size = [frame.width, frame.height];
-                b.stage = frame.stage;
-                b.pixels.set(frame.width, frame.height, frame.rgba);
-                if first && !zoom::calm()
-                    && !turned
-                    && !cfg!(feature = "review")
-                    && b.system == 0
-                    && b.only.is_none()
-                    && !b.dragging
-                    && b.plane == 0
-                {
-                    b.fly(0.018);
-                    b.angles = [0.; 2];
-                    tx.wake_after(std::time::Duration::from_millis(16));
-                }
-            }
-            Err(message) => {
-                film::clear();
-                b.error = Some(message);
-            }
-        }
-        return true;
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        changed |= film::present(b, tx);
-    }
     changed
+}
+
+/// Real time since the last frame. A long gap means a hidden tab, where time stands still.
+fn elapsed(last: f64, now: f64) -> f64 {
+    let dt = now - last;
+    if last > 0. && (0. ..=1.5).contains(&dt) { dt } else { 0. }
+}
+
+/// Moves the camera on its flight. The stage follows it with every display frame.
+fn fly_on(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
+    let Some(f) = &mut b.flight else { return false };
+    // The first poll can follow a long idle interval. Subsequent
+    // frames use real elapsed time, including on throttled browsers.
+    let delta = (t - b.last_frame).max(0.) as f32;
+    f.elapsed += if f.elapsed == 0. { delta.min(0.04) } else { delta };
+    #[cfg(target_arch="wasm32")]
+    crate::perf::mark("mesh-flight",f64::from((f.elapsed/FLIGHT_SECONDS).min(1.)));
+    if f.elapsed >= FLIGHT_SECONDS {
+        b.flight = None;
+    }
+    tx.wake_after(std::time::Duration::from_millis(16));
+    true
 }
 
 fn chip(title: impl Into<String>, active: bool, action: impl Fn(&mut AppState) + 'static) -> El {
@@ -1729,8 +1661,8 @@ fn sheet(x: f32, y: f32, w: f32, h: f32, contents: El) -> El {
         .w(w)
         .h(h)
         .radius(22.0)
-        .fill(PANEL.alpha(0.88))
-        .backdrop_blur(26.0)
+        .fill(PANEL.alpha(0.94))
+        .backdrop_blur(quality::blur(26.0))
         .border(1.0, BORDER)
         .shadow(3.0, 20.0, Color::BLACK.alpha(0.38))
         .clip_rounded(22.0)
@@ -1778,8 +1710,6 @@ pub(crate) fn phone_nav(s: &AppState, w: f32, height: f32) -> El {
 }
 
 pub(crate) fn open_eye(s: &mut AppState) {
-    #[cfg(target_arch = "wasm32")]
-    film::clear();
     s.mri = None;
     s.body.orbit = false;
     s.body.active = false;
@@ -2855,8 +2785,17 @@ fn calm(still: bool, cx: &mut Cx<AppState>) -> bool {
     }
     true
 }
+/// A part of the interface through which the stage behind it is seen. Native builds have no
+/// stage and paint `color`.
+fn hole(area: El, color: Color) -> El {
+    if cfg!(target_arch = "wasm32") { area } else { area.fill(color) }
+}
 pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
+    #[cfg(target_arch = "wasm32")]
+    link::begin_view();
     let mut root = body_view(s, cx, w, h);
+    #[cfg(target_arch = "wasm32")]
+    link::end_view();
     // Append the shared atlas sheets/HUD to every body workspace surface
     // (main atlas, phone, imaging, library, voxels, micro, archive, offline…).
     if let Some(ov) = crate::shell::overlay(s, w, h) {
@@ -2864,7 +2803,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     }
     if !s.ui.clean {
         #[cfg(target_arch="wasm32")]
-        if !s.body.ids.is_empty() && !s.body.subworkspace() && !s.body.zoom.active
+        if s.body.on_stage() && !s.body.subworkspace() && !s.body.zoom.active
             && !s.ui.atlas_tray && s.ui.sheet.is_none() && let Some(fraction)=gpu::progress() {
             let width=(w*0.19).clamp(72.,196.);
             root=root.child(crate::shell::cards::progress_line(fraction,width,2.,GOLD)
@@ -2888,7 +2827,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
 fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     let b = &s.body;
     #[cfg(all(target_arch = "wasm32", not(feature = "review")))]
-    if b.overview && !b.ids.is_empty() {
+    if b.overview && b.on_stage() {
         if crate::web::page_revealed() {
             preload::update(b);
             offline::background();
@@ -2935,11 +2874,11 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        crate::publish_shader_state(!b.ids.is_empty(), b.error.is_some());
+        crate::publish_shader_state(b.on_stage() || (b.error.is_some() && crate::web::no_gpu()), b.error.is_some());
         #[cfg(not(feature = "review"))]
         {
             let resting = calm(
-                !b.ids.is_empty() && b.flight.is_none() && !b.dragging && !b.muscle.playing,
+                b.on_stage() && b.flight.is_none() && !b.dragging && !b.muscle.playing,
                 cx,
             );
             if resting {
@@ -2952,19 +2891,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         render(s, cx, w, h);
     }
     let small = w < 980.0;
-    let mut stage = el().key("body-stage").w_full().h_full().fill(BG);
-    stage = b.stage_image(stage,w,h);
-    if let Some(zoom::Exit::Scene(previous)) = b.flight.as_ref().and_then(|f|f.exit.as_ref()) {
-        let alpha=zoom::overlay(previous);
-        let area=atlas::contrast_area(s,w,h);
-        let offset=if w>=760. && !s.ui.clean { (area[2]+area[3])/w-1. } else {0.};
-        let (quality,budget)=quality::cost(false,true).scene(true,cx.env().scale);
-        if alpha>0.001 && let Ok(Some(shader))=zoom::shader(previous,w/h.max(1.),quality,offset,area) {
-            stage=stage.child(el().absolute(0.,0.).size(w,h).opacity(alpha).inert()
-                .child(crate::eye::raster_layer(shader,w,h,budget)));
-        }
-    }
-    stage = stage
+    let stage = hole(el().key("body-stage").w_full().h_full(), BG)
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
             let b = &mut s.body;
             if !p.pressing && !b.dragging && b.question.is_none() {
@@ -3115,37 +3042,6 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     if s.ui.clean {
         // Clean mode: full-bleed stage only; the shell overlay provides the restore pill.
         return root;
-    }
-    #[cfg(target_arch = "wasm32")]
-    if let Some((done, total)) = film::progress() {
-        let width = (w - 32.).min(256.);
-        root = root.child(
-            col()
-                .absolute((w - width) * 0.5, if w < 860. { 114. } else { h - 166. })
-                .w(width)
-                .gap(8.)
-                .padding(12.)
-                .radius(15.)
-                .fill(PANEL)
-                .border(1., BORDER_HI)
-                .child(txt(
-                    format!("Preparing movement  ·  {done} / {total}"),
-                    11.5,
-                    600.,
-                    TEXT,
-                ))
-                .child(
-                    el().w_full().h(5.).radius(3.).fill(BORDER_HI).child(
-                        el().w((width - 26.) * done as f32 / total as f32)
-                            .h(5.)
-                            .radius(3.)
-                            .fill(GOLD),
-                    ),
-                )
-                .child(button("Play live instead", false, |s| {
-                    s.body.live_motion = true
-                })),
-        );
     }
     if b.plates.active {
         return root.child(plates::overlay(s, w, h));
@@ -3527,7 +3423,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     if b.other {
         root = root.child(menu::other(w, h).key("other-menu"));
     }
-    if let Some(message) = &b.error {
+    if let Some(message) = b.problem() {
         root = root.child(
             row()
                 .absolute(0.0, h * 0.45)
@@ -3537,7 +3433,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 .child(txt(message, 12.0, 600.0, RED))
                 .child(chip("Retry", true, |s| s.body.retry_models())),
         );
-    } else if b.ids.is_empty() {
+    } else if !b.on_stage() {
         root = root.child(
             row()
                 .absolute(0.0, h * 0.45)
@@ -3570,7 +3466,6 @@ pub(crate) fn atlas_set_variant(s: &mut AppState, variant: u8) {
     }
     s.body.set_variant(v);
     // Reset the scene cache key so the female/male layer set renders immediately.
-    s.body.key = 0;
     let layer = if v == 1 { 13 } else { 18 };
     let elsewhere = |i: usize| catalog().parts.get(i).is_some_and(|p| p.layer == layer);
     let b = &mut s.body;
@@ -3746,7 +3641,6 @@ fn atlas_enter(s: &mut AppState, origin: &AtlasOrigin, group: Vec<usize>, select
     b.fly_from(origin.pose);
     b.selected = selected;
     b.atlas_title = Some(title);
-    b.key = 0;
 }
 
 /// Open an explicit group of primary parts with a reading-card title.
@@ -3838,7 +3732,6 @@ pub(crate) fn atlas_deeper(s: &mut AppState) {
     b.atlas_hidden_layers &= !(1 << catalog().parts[next].layer);
     b.atlas_title = Some(capitalized(&catalog().parts[next].name));
     b.hover = None;
-    b.key = 0;
 }
 
 pub(crate) fn atlas_home(s: &mut AppState) {
@@ -3887,7 +3780,6 @@ pub(crate) fn atlas_open_classic(s: &mut AppState) {
     b.pan = [0.0; 2];
     b.pivot = [0.0, 0.90, 0.0];
     b.half = 1.15;
-    b.key = 0;
 }
 
 /// Recenter the current reference view: overview resets framing, inside views refit the group.
@@ -3919,13 +3811,11 @@ pub(crate) fn atlas_recenter(s: &mut AppState) {
         b.half = b.half.clamp(ATLAS_ZOOM.0, 0.95);
         b.cut = 0.0;
     }
-    b.key = 0;
 }
 
 pub(crate) fn atlas_zoom(s: &mut AppState, zoom_in: bool) {
     let b = &mut s.body;
     b.zoom_step(if zoom_in { 1.24 } else { 1.0 / 1.24 });
-    b.key = 0;
 }
 
 /// The 14 reference body systems for search and atlas navigation.
@@ -4174,7 +4064,6 @@ pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
         b.pan = [px, py];
         b.fly_from(from);
     }
-    b.key = 0;
     if let Some(level)=&m.ladder {level.restore(s);}
     if let Some(key)=&m.station && s.body.only.is_some() {station::open(&mut s.body,key);}
     if let Some(diagram)=&m.diagram {micro::restore(s,diagram);}
@@ -4326,7 +4215,7 @@ mod atlas_nav_tests {
     #[test]
     fn stale_ids_cannot_be_picked_after_navigation() {
         let mut s=AppState::new();
-        s.body.ids=1u32.to_le_bytes().to_vec();
+        s.body.ids=vec![1];
         s.body.size=[1,1];
         s.body.presented_view=s.body.view_key();
         assert_eq!(s.body.hit(0.,0.,1.,1.),Some(0));
@@ -4493,7 +4382,7 @@ mod atlas_nav_tests {
         let mut s = AppState::new();
         atlas_open_system(&mut s,system("cardiovascular"));
         let overview = s.body.pose();
-        s.body.ids=vec![0;4];
+        s.body.ids=vec![0];
         s.body.size=[1,1];
         let (label,ids)=&atlas::system_entries(0,system("cardiovascular"))[0];
         atlas_open_group(&mut s,ids.clone(),label.clone(),ids.first().copied());
@@ -4511,7 +4400,7 @@ mod atlas_nav_tests {
             assert!((x-y).abs()<2e-6,"{inward:?} {outward:?}");
         }
         s.body.presented_view=s.body.view_key();
-        s.body.ids=1u32.to_le_bytes().to_vec();
+        s.body.ids=vec![1];
         assert_eq!(s.body.hit(0.,0.,1.,1.),None);
         s.body.flight=None;
         assert_eq!(s.body.hit(0.,0.,1.,1.),Some(0));

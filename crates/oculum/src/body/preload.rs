@@ -116,7 +116,15 @@ mod runtime {
             chain: b.zoom.active.then_some(b.zoom.chain),
         };
         CURRENT.with_borrow_mut(|current| {
-            if current.as_ref().is_some_and(|(key, _)| *key == selection) { return; }
+            if let Some((_, plan)) = current.as_ref().filter(|(key, _)| *key == selection) {
+                // The likeliest scene compiles while the reader looks at the organ.
+                if !b.zoom.active && b.selected.is_some() && b.flight.is_none()
+                    && let Some(&chain) = plan.chains.first()
+                {
+                    zoom::warm(chain);
+                }
+                return;
+            }
             let plan = Plan::plan(b);
             zoom::preload(&plan.chains);
             if b.zoom.active && !crate::web::save_data() {
