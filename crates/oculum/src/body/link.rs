@@ -491,7 +491,13 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Shown { id, news } => {
             worked();
-            clear_old();
+            if OLD.with_borrow(Option::is_some) {
+                // The new picture is on the screen a frame or two after this news.
+                wasm_bindgen_futures::spawn_local(async {
+                    crate::web::sleep(120).await;
+                    clear_old();
+                });
+            }
             let Some(note) = CLIENT.with_borrow_mut(|c| c.news(id)) else { return };
             // The page only changes when labels or picking do. The picture itself is there.
             let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));

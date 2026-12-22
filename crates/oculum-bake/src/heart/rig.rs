@@ -24,6 +24,10 @@ const BLOOD: [&str; 20] = [
     "left-in-0", "left-in-1", "left-in-2", "left-in-3", "left-in-4", "left-out-0", "left-out-1", "left-out-2", "left-out-3", "left-out-4",
 ];
 
+/// Joints of the heart; those of the lung follow.
+pub fn joint_count() -> u8 {
+    (PLAIN.len() + FLAPS.len() + BLOOD.len()) as u8
+}
 pub fn joint(key: &str) -> u8 {
     let all = PLAIN.iter().copied().chain(FLAPS.iter().map(|f| f.0)).chain(BLOOD);
     all.into_iter().position(|k| k == key).unwrap_or_else(|| panic!("joint {key}")) as u8
@@ -59,7 +63,6 @@ pub struct Flap {
 
 pub struct Rig {
     pub lv: Solid,
-    pub rv: Solid,
     outer: Solid,
     /// Veins that hold the right atrium in place.
     veins: Solid,
@@ -122,7 +125,7 @@ impl Rig {
         Rig {
             ways: h.ways(),
             veins,
-            lv: h.lv.clone(), rv: h.rv.clone(), outer, axis, towards_right, septum: inner_radius + 10.5,
+            lv: h.lv.clone(), outer, axis, towards_right, septum: inner_radius + 10.5,
             atria: [atrium(&h.la, h.mitral), atrium(&h.ra, h.tricuspid)], rings, flaps, inner_radius,
         }
     }
@@ -188,6 +191,15 @@ impl Rig {
         for (i, s) in self.levels(1, p).into_iter().enumerate() {
             w.push((joint("rv-0") + i as u8, s * right));
         }
+        // Muscle around the root of a great vessel moves with that vessel.
+        let near = |r: Ring| 1. - smooth(((p - r.at).len() - 15.) / 13.);
+        let (ao, pu) = (near(self.rings[2]), near(self.rings[3]));
+        let (ao, pu) = (ao / (ao + pu).max(1.), pu / (ao + pu).max(1.));
+        for x in &mut w {
+            x.1 *= 1. - ao - pu;
+        }
+        w.push((joint("base-left"), ao));
+        w.push((joint("base-right"), pu));
         four(w)
     }
     /// Wall of an atrium: held at the roof by its veins, drawn down by the valve plane.
