@@ -133,8 +133,9 @@ impl Heat {
 pub struct Size {
     /// Half-octaves below the full stage.
     step: u32,
-    /// Pictures in a row that left room for a better one.
+    /// Pictures in a row that left room for a better one, and that were too slow.
     good: u32,
+    slow: u32,
     /// How many of them it takes to grow by one step. Doubles when growing was a mistake.
     patience: u32,
     /// Pictures since the size last grew.
@@ -143,7 +144,7 @@ pub struct Size {
 }
 impl Default for Size {
     fn default() -> Self {
-        Self { step: 0, good: 0, patience: PATIENCE, grown: u32::MAX, set: false }
+        Self { step: 0, good: 0, slow: 0, patience: PATIENCE, grown: u32::MAX, set: false }
     }
 }
 const PATIENCE: u32 = 6;
@@ -169,11 +170,12 @@ impl Size {
         let fits = step_for(full, fit.reach(budget).unwrap_or(UNKNOWN));
         if !self.set || fit.learning() {
             (self.step, self.good, self.set) = (fits, 0, true);
-        } else if fits > self.step {
+        } else if fits > self.step + 1 || fits > self.step && self.slow > 1 {
+            // Far too slow counts at once, a little only the second time: it can be chance.
             if self.grown < TRIAL {
                 self.patience = (self.patience * 2).min(MOST_PATIENCE);
             }
-            (self.step, self.good, self.grown) = (fits, 0, u32::MAX);
+            (self.step, self.good, self.slow, self.grown) = (fits, 0, 0, u32::MAX);
         } else if self.good >= self.patience && self.step > 0 {
             (self.step, self.good, self.grown) = (self.step - 1, 0, 0);
         }
@@ -184,6 +186,8 @@ impl Size {
         let better = self.step > 0
             && fit.predict(scaled(full, self.step - 1)).is_some_and(|ms| ms <= budget * 0.8);
         self.good = if better { self.good + 1 } else { 0 };
+        let slow = fit.reach(budget).is_some_and(|pixels| step_for(full, pixels) > self.step);
+        self.slow = if slow { self.slow + 1 } else { 0 };
         self.grown = self.grown.saturating_add(1);
         if self.grown == TRIAL * 3 {
             self.patience = PATIENCE;

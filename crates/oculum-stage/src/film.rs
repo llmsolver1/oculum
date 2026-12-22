@@ -186,7 +186,11 @@ pub fn place(look: &Look, size: [u32; 2], [w, h]: [f32; 2]) -> Vec<Piece> {
     let width = height * pw / ph;
     let (x, y) = (look.at[0] * w - width * 0.5, look.at[1] * h - height * 0.5);
     // Columns and rows: the stretched edge before, the picture, the stretched edge after.
+    // They meet at whole pixels. Between pixels both would be drawn half, which shows as a line.
     let cut = |start: f32, length: f32, stage: f32, pixels: f32| {
+        let end = (start + length).round();
+        let start = start.round();
+        let length = end - start;
         [([0., 1.], [0., start]), ([0., pixels], [start, length]), ([pixels - 1., 1.], [start + length, stage - start - length])]
     };
     let mut out = Vec::new();
@@ -285,8 +289,9 @@ mod tests {
             let look = Look { at, height, ..look(0., 0.) };
             let pieces = place(&look, [960, 600], stage);
             let middle = pieces.iter().find(|p| p.0[2] > 1. && p.0[3] > 1.).unwrap().1;
-            assert!((middle[0] + middle[2] * 0.5 - at[0] * 900.).abs() < 0.01 && (middle[3] - height * 620.).abs() < 0.01);
-            assert!((middle[2] / middle[3] - 1.6).abs() < 1e-4, "not distorted");
+            assert!((middle[0] + middle[2] * 0.5 - at[0] * 900.).abs() <= 1. && (middle[3] - height * 620.).abs() <= 1.);
+            assert!((middle[2] - 1.6 * middle[3]).abs() <= 2., "not distorted");
+            assert!(pieces.iter().all(|(_, d)| d.iter().all(|v| v.fract() == 0.)), "no seams between pixels");
             // Every point of the stage is covered once.
             for (x, y) in (0..30).flat_map(|i| (0..20).map(move |j| (15. + 30. * i as f32, 15.5 + 31. * j as f32))) {
                 let n = pieces.iter().filter(|(_, d)| x >= d[0] && x < d[0] + d[2] && y >= d[1] && y < d[1] + d[3]).count();

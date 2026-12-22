@@ -40,6 +40,11 @@ pub struct Client<N, J> {
     slots: [Option<(Id, J)>; ALL.len()],
 }
 
+impl<N: Clone, J: Clone> Default for Client<N, J> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl<N: Clone, J: Clone> Client<N, J> {
     pub const fn new() -> Self {
         Self { next: 1, ready: false, heard: 0., asked: 0., notes: VecDeque::new(), shown: None, slots: [const { None }; ALL.len()] }
@@ -159,6 +164,11 @@ pub struct Queue<W> {
     entries: Vec<Entry<W>>,
     dropped: Vec<Id>,
 }
+impl<W> Default for Queue<W> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl<W> Queue<W> {
     pub const fn new() -> Self {
         Self { entries: Vec::new(), dropped: Vec::new() }
@@ -185,6 +195,7 @@ impl<W> Queue<W> {
     pub fn cancel(&mut self, before: Id) {
         self.drop_if(|e| e.id < before);
     }
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<&mut Entry<W>> {
         self.entries.iter_mut().filter(|e| !e.waiting).max_by_key(|e| e.id)
     }

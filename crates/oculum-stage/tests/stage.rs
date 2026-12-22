@@ -55,6 +55,13 @@ struct Device {
     /// The source it should end with.
     ends: Kind,
 }
+/// No GPU takes the same time twice: a fifth more or less, and now and then twice as long.
+fn noise(n: usize) -> f32 {
+    let mut h = DefaultHasher::new();
+    n.hash(&mut h);
+    let h = h.finish();
+    if h.is_multiple_of(150) { 2. } else { 0.8 + (h % 1_000) as f32 / 2_500. }
+}
 fn steady(_: f64) -> f32 {
     1.
 }
@@ -219,6 +226,8 @@ struct Run {
     spent: f32,
 }
 
+/// Points of the subject on the screen, in % of the height.
+type Points = [[f32; 2]; 9];
 /// One display frame.
 #[derive(Clone, Debug)]
 struct Seen {
@@ -265,7 +274,7 @@ struct Sim<'a> {
     /// What the live canvas shows.
     canvas: Option<Picture>,
     told: u64,
-    points: Option<([[f32; 2]; 9], [[f32; 2]; 9])>,
+    points: Option<(Points, Points)>,
     seen: Vec<Seen>,
     /// When each submission began, its ms, and whether a pass ran in it for the first time.
     slices: Vec<(f64, f32, bool)>,
@@ -427,7 +436,7 @@ impl<'a> Sim<'a> {
         let done: Vec<Load> = run.left.drain(..count).collect();
         let [triangles, pixels] = self.device.gpu;
         let work: f32 = done.iter().map(|l| triangles * l.triangles as f32 / TRIANGLES as f32 + pixels * l.pixels as f32 * 1e-6).sum();
-        let ms = 0.2 + work * (self.device.load)(self.now);
+        let ms = (0.2 + work * (self.device.load)(self.now)) * noise(self.slices.len());
         self.pieces.observe(&done, ms);
         let new = done.iter().any(|l| !std::mem::replace(&mut self.known[usize::from(l.pixels > 0)], true));
         self.slices.push((self.now, ms, new));
@@ -479,7 +488,7 @@ impl<'a> Sim<'a> {
         let t = show.clock.time(now);
         let wanted = self.eye(&show, t);
         let aspect = Self::aspect(&show);
-        let cube = |matrix: &Mat4| -> [[f32; 2]; 9] {
+        let cube = |matrix: &Mat4| -> Points {
             let (centre, r) = if matches!(show.scene, Scene::Guide(_)) { ([0., 0., 0.], 40.) } else { ([0., 0.9, 0.], 0.12) };
             std::array::from_fn(|i| {
                 let side = |bit: usize| if i == 8 { 0. } else if i >> bit & 1 == 1 { r } else { -r };
@@ -487,7 +496,7 @@ impl<'a> Sim<'a> {
                 [p[0] / p[3] * aspect * 50., p[1] / p[3] * 50.]
             })
         };
-        let far = |a: &[[f32; 2]; 9], b: &[[f32; 2]; 9]| a.iter().zip(b).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0., f32::max);
+        let far = |a: &Points, b: &Points| a.iter().zip(b).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0., f32::max);
         let want = cube(&wanted.matrix);
         let canvas = self.canvas.as_ref().filter(|p| p.guide == matches!(show.scene, Scene::Guide(_)));
         let have = canvas.map(|p| {
@@ -762,12 +771,12 @@ fn check(device: &Device, script: &Script) -> Row {
     let shock = |at: f64| shocks.iter().any(|s| (0. ..1_200.).contains(&(at - s)));
 
     let wait = sim.waits.iter().filter(|w| !shock(w.0)).copied().fold((0., 0.), |a, w| if w.1 > a.1 { w } else { a });
-    if wait.1 > FRAME + 8. {
+    if wait.1 > FRAME + 2.5 * f64::from(STEP_MS) {
         wrong.push(format!("input waited {:.0} ms for a frame at {:.1} s ({})", wait.1, wait.0 / 1000., mark(wait.0)));
     }
     // The first submission of a pass finds out how fast the device is.
     let longest = sim.slices.iter().filter(|s| !s.2 && !shock(s.0)).fold((0., 0.), |a, s| if s.1 > a.1 { (s.0, s.1) } else { a });
-    if longest.1 > 2. * STEP_MS {
+    if longest.1 > 2.5 * STEP_MS {
         wrong.push(format!("a submission of {:.1} ms at {:.1} s ({})", longest.1, longest.0 / 1000., mark(longest.0)));
     }
     let first = sim.seen.iter().find(|s| !s.empty).map_or(f64::INFINITY, |s| s.at);
@@ -837,7 +846,7 @@ fn check(device: &Device, script: &Script) -> Row {
     }
     let changes: Vec<_> = sim.seen.windows(2).filter(|w| w[0].chosen != w[1].chosen).map(|w| (w[1].at, w[1].chosen)).collect();
     // After a breakdown it may take half a minute until the next try.
-    let recovering = (device.load)((sim.now - 45_000.).max(0.)) > 10. || (device.load)(sim.now) > 10.;
+    let recovering = (device.load)((sim.now - 65_000.).max(0.)) > 10. || (device.load)(sim.now) > 10.;
     if sim.director.chosen() != Some(device.ends) && !recovering {
         wrong.push(format!("it ends with {:?}", sim.director.chosen()));
     }

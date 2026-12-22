@@ -6,6 +6,7 @@
 //        the real worker and a small film: without WebGPU, with a software GPU, and with a
 //        software GPU that claims to be a real one, which has to give up during a drag
 //        [--film DIR]  then the same for the knee guide, with a film made by `oculum-preview film`
+//        (the pack of that build has to name it: "film": "film/manifest.json" in mesh_scene)
 //
 // The page, its UI and the message protocol are real. The render worker is simulated: it draws
 // plain colours on the page's stage after a set time, so every ordering and every failure can be
