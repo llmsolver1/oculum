@@ -1,7 +1,7 @@
 //! The sixteen steps of the operation: what is shown, how it moves, from where it is seen.
 use super::parts::Knee;
 use super::plan::{Frame, size::*};
-use super::rig::{INCISION, incision_x, joints};
+use super::rig::{INCISION, incision_x, joint, joints};
 use crate::solid::Plane;
 use oculum_scene::format::Joint;
 use oculum_scene::math::{Quat, Rigid, V3, v3};
@@ -273,19 +273,19 @@ impl<'a> Author<'a> {
                 let q = femur.hit(*at + dir.unit() * 14., -*dir, 60.).unwrap_or_else(|| panic!("landmark {i} misses the femur"));
                 let pose = Frame::new(q, *dir, f.z).rigid();
                 let lift = Rigid { p: q + dir.unit() * 26., ..pose };
-                let s = i as f32 * 1.8;
+                let s = i as f32 * 2.2;
                 self.at(&mut m, "tool", s, pose);
                 self.at(&mut m, "tool", s + 1., pose);
                 self.at(&mut m, "tool", s + 1.4, lift);
             }
             let first = m.0["tool"][0];
-            m.0.get_mut("tool").unwrap().push(Key { t: n as f32 * 1.8, ..first });
+            m.0.get_mut("tool").unwrap().push(Key { t: n as f32 * 2.2 + 0.8, ..first });
             steps.push(Step {
                 key: "registration".into(),
                 show: with(&[&intact, &field, &MUSCLES, &["fat-pad-lateral", "retractor-*", "tracker-*", "probe*"]]),
                 hide: list(&["retractor-posterior"]),
                 camera: self.surgeon(0.35, 0.7, 600., v3(12., 10., 14.)),
-                seconds: n as f32 * 1.8,
+                seconds: n as f32 * 2.2 + 0.8,
                 still: 0.5,
                 motion: Self::tracks(m),
                 labels: vec![Self::label("tracker-array", &["tracker-*"]), Self::label("navigation-overlay", &["cartilage-femur"]), Self::label("instrument", &["probe*"])],
@@ -330,28 +330,26 @@ impl<'a> Author<'a> {
             let slot = |at: V3, n: V3, fwd: V3| Frame::new(at, n, fwd).rigid().then_inner(base.rigid().inverse());
             let r2 = std::f32::consts::FRAC_1_SQRT_2;
             let (za, zp) = (p.anterior, p.posterior);
+            // All with the same side of the blade up, so the saw turns by 45° at most from the middle.
             let runs: [(V3, V3, V3, f32, Plane, [&str; 2]); 4] = [
-                (v3(0., -14., za), V3::Z, V3::Y, 62., p.anterior_femur, ["femur-anterior-piece", "cartilage-anterior-piece"]),
+                (v3(0., -14., za), -V3::Z, V3::Y, 62., p.anterior_femur, ["femur-anterior-piece", "cartilage-anterior-piece"]),
                 (v3(0., -14., zp), -V3::Z, V3::Y, 42., p.posterior_femur, ["femur-posterior-piece", "cartilage-posterior-piece"]),
-                (v3(0., -12., za - 9.5 - 12.), v3(0., -r2, r2), v3(0., r2, r2), 42., p.anterior_chamfer, ["femur-chamfer-front", "cartilage-chamfer-front"]),
                 (v3(0., -12., zp + 10.5 + 12.), v3(0., -r2, -r2), v3(0., r2, -r2), 42., p.posterior_chamfer, ["femur-chamfer-back", "cartilage-chamfer-back"]),
+                (v3(0., -12., za - 9.5 - 12.), v3(0., r2, -r2), v3(0., r2, r2), 42., p.anterior_chamfer, ["femur-chamfer-front", "cartilage-chamfer-front"]),
             ];
             let mut cuts = vec![];
             for (i, (at, n, fwd, depth, plane, parts)) in runs.into_iter().enumerate() {
                 let (at, n, fwd) = (f.world(at), f.dir(n), f.dir(fwd));
                 let pose = |d: f32| { let mut q = slot(at, n, fwd); q.p = q.p + fwd * d; q };
-                let s = 0.4 + i as f32 * 2.1;
+                let s = 0.3 + i as f32 * 2.6 + if i == 3 { 0.5 } else { 0. };
                 self.at(&mut m, "saw", s, pose(-32.));
-                self.saw(&mut m, s + 0.4, s + 1.6, f.x, |u| pose(depth * u));
-                self.at(&mut m, "saw", s + 1.95, pose(-32.));
+                self.saw(&mut m, s + 0.4, s + 1.5, f.x, |u| pose(depth * u));
+                self.at(&mut m, "saw", s + 1.85, pose(-32.));
                 let from = at.dot(fwd);
-                let mut all = vec!["femur-cut", "femur-box-piece"];
-                all.extend(parts);
-                cuts.push(Self::cut(&parts, plane, fwd, vec![[s + 0.4, from], [s + 1.6, from + depth]]));
-                let _ = all;
+                cuts.push(Self::cut(&parts, plane, fwd, vec![[s + 0.4, from], [s + 1.5, from + depth]]));
             }
-            self.at(&mut m, "saw", 9.6, Rigid { p: f.y * -190. + f.x * 90., ..Rigid::ID });
-            for (time, d) in [(0., 0.), (8.8, 0.), (9.8, 1.), (12., 1.)] {
+            self.at(&mut m, "saw", 11.9, Rigid { p: f.y * -190. + f.x * 90., ..Rigid::ID });
+            for (time, d) in [(0., 0.), (11., 0.), (12.2, 1.), (14.4, 1.)] {
                 self.at(&mut m, "guide", time, shift((f.y * -120. + f.x * 150.) * d));
             }
             for (j, dir, turn) in [
@@ -361,7 +359,7 @@ impl<'a> Author<'a> {
                 ("chamfer-back", f.z * -16. + f.x * 84. - f.y * 40., -36.),
                 ("box-piece", f.y * -52. + f.x * 70., 20.),
             ] {
-                for (time, d) in [(0., 0.), (9.6, 0.), (11.4, 1.), (12., 1.)] {
+                for (time, d) in [(0., 0.), (11.8, 0.), (13.6, 1.), (14.4, 1.)] {
                     self.at(&mut m, j, time, Rigid::about(f.o, Quat::axis_deg(f.x, turn * d), dir * d));
                 }
             }
@@ -369,9 +367,9 @@ impl<'a> Author<'a> {
                 key: "femoral-prep".into(),
                 show: with(&[&["femur-cut", "femur-box-piece", "femur-anterior-piece*", "femur-posterior-piece*", "femur-chamfer-*", "femur-box-piece*", "femur-cut-cut", "cartilage-anterior-piece", "cartilage-posterior-piece", "cartilage-chamfer-*"], &["tibia", "patella", "cartilage-tibia-*", "cartilage-patella"], &field, &MUSCLES, &["fat-pad-lateral", "retractor-medial", "retractor-lateral", "guide-four", "pins-four", "saw-four*"]]),
                 camera: self.surgeon(0.42, 0.42, 430., f.world(v3(10., 0., 0.))),
-                seconds: 12.,
+                seconds: 14.4,
                 once: true,
-                still: 11.8,
+                still: 14.2,
                 motion: Self::tracks(m),
                 cuts,
                 labels: vec![Self::label("cutting-guide", &["guide-four", "pins-four"]), Self::label("cut-bone", &["femur-cut-cut"]), Self::label("cortical-bone", &["femur-cut"])],
@@ -623,19 +621,17 @@ impl<'a> Author<'a> {
         let rest = |y: f32| {
             skin.hit(v3(incision_x(y), y, 74.), -V3::Z, 90.).expect("skin in front")
         };
-        // Linear blending is close enough to place a tool.
+        // Exactly where the closed skin is, because it uses the same joints and weights.
+        let (tibia, front) = (joint("tibia"), r.front(flex, false));
         let bent = |q: V3| {
-            let w = r.leg_share(q);
-            let half = r.front(flex, false).apply(q);
-            let ends = q * (1. - w) + leg.apply(q) * w;
-            let k = 1. - ((q.y - 20.) / 70.).abs().min(1.);
-            ends.lerp(half, k * 0.8)
+            let (joints, weights) = r.cover(q, true);
+            joints.iter().zip(weights).fold(V3::ZERO, |s, (&j, w)| {
+                s + (if j == tibia { leg.apply(q) } else if j == joint("flap-medial") { front.apply(q) } else { q }) * w
+            })
         };
         let (a, b) = (bent(rest(y + 3.)), bent(rest(y - 3.)));
         let q = bent(rest(y));
         let dir = (b - a).unit();
-        let out = V3::X.cross(dir).unit();
-        let out = if out.dot(q - r.axis[0]) < 0. { -out } else { out };
-        (q, dir, out)
+        (q, dir, dir.cross(V3::X).unit())
     }
 }

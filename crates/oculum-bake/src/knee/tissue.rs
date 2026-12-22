@@ -247,7 +247,7 @@ impl Tissue {
             let ridge = Solid::all([bones.tibia.clone(), bones.fibula.clone(), bones.femur.clone(), bones.patella.clone()]);
             // Outside its box a solid only knows the way to the box, so measure again.
             let ridge = Field::from_fn(region(), 1., |p| ridge.at(p)).redistance();
-            let f = cache::field("skin-over-bone-3", || Field::from_fn(region(), 1., |p| smin(f.at(p), ridge.at(p) - 3.4, 9.)).blur(0.8));
+            let f = cache::field("skin-over-bone-4", || Field::from_fn(region(), 1., |p| smin(f.at(p), ridge.at(p) - 3.4, 9.)).blur(0.8));
             Solid::new(region(), move |p| f.at(p))
         };
 
@@ -396,7 +396,7 @@ impl Tissue {
         // continuous sheet.
         let (qt, pt, pat) = (bands["quadriceps-tendon"].clone(), bands["patellar-tendon"].clone(), bones.patella.clone());
         let range = qt.bounds().union(pt.bounds()).grow(3.).clip(region());
-        let sheet = cache::field("extensor-5", || Field::from_fn(range, 0.6, |p| {
+        let sheet = cache::field("extensor-6", || Field::from_fn(range, 0.6, |p| {
             let n = pat.grad(p, 1.).unit();
             let d = pat.at(p);
             // Front face of the patella only, thinning towards its edges.
@@ -423,7 +423,7 @@ impl Tissue {
                     Solid::new(b.bounds().grow(3.), move |p| b.at(p).0)
                 })).collect();
             let s = skin.clone();
-            let f = cache::field("deep-7", || {
+            let f = cache::field("deep-8", || {
                 let all = Field::from_fn(region(), 1., |p| {
                     parts.iter().filter(|s| {
                         let b = s.b.grow(14.);

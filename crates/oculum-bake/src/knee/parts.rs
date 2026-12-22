@@ -44,7 +44,7 @@ impl Knee {
         let (up, down) = (self.bones.thigh, self.bones.leg);
         let near = self.tissue.skin.clone();
         let area = Bounds::new(v3(-130., -455., -130.), v3(120., 300., 175.));
-        let f = cache::field("long-skin-8", || {
+        let f = cache::field("long-skin-9", || {
             let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
             let region = Bounds::new(v3(-260., -5., -170.), v3(8., 800., 190.));
             // The atlas skin is a hollow shell.

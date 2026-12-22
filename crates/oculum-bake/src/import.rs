@@ -166,12 +166,14 @@ impl Similar {
 /// transform and the median distance in mm.
 pub fn align(points: &[V3], target: &Field, start: Similar, starts: &[f32]) -> (Similar, f32) {
     let cost = |s: Similar, limit: f32| -> f32 {
-        points.par_iter().map(|&p| {
+        let each: Vec<f32> = points.par_iter().map(|&p| {
             let d = target.at(s.undo(p)) * s.scale;
             // Robust: far points count, but do not dominate.
             let q = (d / limit).powi(2);
             q / (1. + q)
-        }).sum::<f32>() / points.len() as f32
+        }).collect();
+        // Added up in a fixed order, so that every run finds the same fit.
+        each.iter().sum::<f32>() / points.len() as f32
     };
     let centre = points.iter().fold(V3::ZERO, |s, &p| s + p) * (1. / points.len() as f32);
     let nudge = |s: Similar, k: usize, d: f32| -> Similar {
