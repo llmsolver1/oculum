@@ -29,6 +29,9 @@ fn nearest(points: &[V3], other: &Solid, place: impl Fn(V3) -> V3) -> f32 {
 fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -> Vec<(String, f32, V3)> {
     let index = script.steps.iter().position(|s| s.key == step).unwrap();
     let frame = script.frame(scene, index, t, None);
+    // Only what the camera can see: at the back of a bent knee the skin folds onto itself.
+    let view = script.steps[index].camera_at(t);
+    let view = (view.eye - view.target).unit();
     let place = |v: &Vertex, dir: bool| -> V3 {
         (0..4).fold(V3::ZERO, |s, i| {
             let j = &frame.joints[v.joints[i] as usize];
@@ -48,6 +51,9 @@ fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -
             // Only the outside of the skin, not the edges of the incision.
             for v in v.iter().filter(|v| k.tissue.skin.at(v.pos) > -0.5 && k.tissue.skin.grad(v.pos, 1.).unit().dot(v.normal) > 0.8) {
                 let p = place(v, false);
+                if place(v, true).unit().dot(view) < 0.2 {
+                    continue;
+                }
                 grid.entry(cell(p)).or_default().push((p, place(v, true).unit()));
             }
         } else {

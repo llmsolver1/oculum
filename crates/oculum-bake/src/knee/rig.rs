@@ -212,7 +212,7 @@ impl Rig {
         // Forwards it gives less: there it lies under the skin.
         let pull = patella.apply(self.upper) - self.upper;
         let front = self.plan[0].z;
-        let quad = Rigid { p: pull - front * (pull.dot(front) * 0.7), ..Rigid::ID };
+        let quad = Rigid { p: pull - front * pull.dot(front).max(0.), ..Rigid::ID };
         let across = |[a, b]: [V3; 2]| {
             let (was, now) = (b - a, b - leg.apply(a));
             let axis = was.cross(now);

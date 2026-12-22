@@ -305,6 +305,12 @@ impl<'a> Author<'a> {
                 self.at(&mut m, "flap-lateral", time, r.flap(bent, false, flap, false));
                 self.at(&mut m, "sleeve-medial", time, r.sleeve(bent, sleeve, false));
             }
+            // The patella turns over in small steps, so that its tendon keeps its length on the way.
+            for i in 1..12 {
+                let u = i as f32 / 12.;
+                let turn = evert * oculum_scene::math::smooth(u);
+                self.at_linear(&mut m, "patella", 10.4 + 2.4 * u, r.patella_everted(bent, turn, &leg));
+            }
             self.retractors(&mut m, &leg, 11.6, 13.);
             steps.push(Step {
                 key: "approach".into(),
@@ -312,7 +318,7 @@ impl<'a> Author<'a> {
                 camera: self.surgeon(0.16, 0.9, 760., v3(0., 0., 10.)),
                 seconds: 14.,
                 once: true,
-                still: 5.4,
+                still: 4.,
                 motion: Self::tracks(m),
                 // From the whole leg to the joint.
                 shots: vec![
@@ -522,7 +528,8 @@ impl<'a> Author<'a> {
                 let (at, n, fwd) = (f.world(at), f.dir(n), f.dir(fwd));
                 // What the cuts before have taken is no longer there.
                 let gone = &[p.distal_femur, p.anterior_femur, p.posterior_femur][..gone];
-                let depth = 1.5 + Self::far(&self.k.bones.femur, gone, plane, at, f.x, fwd, 19.);
+                // Behind the back cut lie the vessels.
+                let depth = if i == 1 { 0.2 } else { 1.5 } + Self::far(&self.k.bones.femur, gone, plane, at, f.x, fwd, 19.);
                 let through = 2. + Self::far(&self.k.bones.femur, gone, plane, at, f.x, fwd, 42.);
                 let pose = |d: f32| { let mut q = slot(at, n, fwd); q.p = q.p + fwd * d; q };
                 let s = 0.3 + i as f32 * 2.6 + [0., 0., 0.5, 1.6][i];
@@ -667,6 +674,7 @@ impl<'a> Author<'a> {
                 once: true,
                 still: 3.6,
                 motion: Self::tracks(m),
+                fades: vec![Self::fade(&["tensioner-*"], &[[0., 1.], [5.6, 1.], [6.2, 0.], [8.6, 0.], [9.2, 1.]])],
                 shots: vec![Self::shot(0., front), Self::shot(4.6, front), Self::shot(8.6, below), Self::shot(13.6, below)],
                 labels: vec![Self::label("instrument", &["tensioner-*"]), Self::label("ligament", &["mcl"]), Self::label("cut-bone", &["femur-cut-cut", "tibia-cut-cut"])],
                 ..Default::default()
@@ -787,7 +795,7 @@ impl<'a> Author<'a> {
                 self.at_linear(&mut m, "punch", hit, punch(a));
                 self.at(&mut m, "punch", hit + 0.09, punch(b));
             }
-            self.at(&mut m, "mallet", 3.7, Rigid { p: blow(0., 60.).p + V3::X * 320., ..blow(0., 60.) });
+            self.at(&mut m, "mallet", 4.3, Rigid { p: blow(0., 60.).p + V3::X * 320., ..blow(0., 60.) });
             for (time, h) in [(3.2, 0.), (3.9, 50.), (5.2, 330.), (8., 900.)] {
                 self.at(&mut m, "punch", time, punch(h));
             }
@@ -963,8 +971,16 @@ impl<'a> Author<'a> {
     fn retractors(&self, m: &mut Moves, leg: &Rigid, from: f32, to: f32) {
         let t = self.k.plan.tibia;
         for (j, s, y, z) in [("retractor-medial", 1., 9., 13.), ("retractor-lateral", -1., 9., 9.)] {
-            let rim = self.k.bones.tibia.hit(t.world(v3(s * 80., y - 12., z)), t.x * -s, 90.).expect("the rim of the tibia");
-            let at = v3(t.local(rim).x, y, z);
+            // The blade is flat and the bone is not: it lies on the most prominent place.
+            let mut out = 0f32;
+            for down in [1., 5., 9., 13., 16.] {
+                for wide in [-8., -4., 0., 4., 8.] {
+                    if let Some(q) = self.k.bones.tibia.hit(t.world(v3(s * 80., y - down, z + wide)), t.x * -s, 90.) {
+                        out = out.max(t.local(q).x * s);
+                    }
+                }
+            }
+            let at = v3(s * (out + 0.4), y, z);
             let pose = leg.then_inner(Frame::new(t.world(at), -t.z, t.y).rigid());
             if to > from {
                 self.at(m, j, from, Rigid { p: pose.p + leg.q.rotate(t.x * (s * 250.) + t.y * 40.), ..pose });
