@@ -1619,12 +1619,22 @@ name = "oculum-optics"
 version = "0.1.0"
 
 [[package]]
+name = "oculum-preview"
+version = "0.1.0"
+dependencies = [
+ "oculum-scene",
+ "png",
+ "wgpu",
+]
+
+[[package]]
 name = "oculum-scene"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
  "serde",
  "serde_json",
+ "wasm-bindgen-futures",
  "wgpu",
 ]
 

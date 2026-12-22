@@ -1,0 +1,172 @@
+//! Renders scenes to PNG. See the README.
+#[cfg(not(target_arch = "wasm32"))]
+mod draw;
+#[cfg(not(target_arch = "wasm32"))]
+mod scenes;
+#[cfg(not(target_arch = "wasm32"))]
+mod shape;
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    if let Err(e) = native::run() {
+        eprintln!("{e}\n\n{}", native::USAGE);
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use crate::{draw, scenes};
+    use oculum_scene::gpu::{Quality, Slice, View};
+    use oculum_scene::{Scene, Script};
+    use std::collections::HashMap;
+
+    pub const USAGE: &str = "\
+oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png [options]
+oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step, WxH each
+oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
+oculum-preview materials OUT.png [options]
+options: --yaw DEG --pitch DEG --zoom LOG --label KEY --exposure STOPS --samples N --phone --slices --ids";
+
+    struct Args {
+        plain: Vec<String>,
+        named: HashMap<String, String>,
+    }
+    impl Args {
+        fn parse() -> Args {
+            let (mut plain, mut named) = (vec![], HashMap::new());
+            let mut args = std::env::args().skip(1).peekable();
+            while let Some(a) = args.next() {
+                match a.strip_prefix("--") {
+                    Some(flag @ ("phone" | "slices" | "ids")) => {
+                        named.insert(flag.to_string(), String::new());
+                    }
+                    Some(key) => {
+                        named.insert(key.to_string(), args.next().unwrap_or_default());
+                    }
+                    None => plain.push(a),
+                }
+            }
+            Args { plain, named }
+        }
+        fn at(&self, i: usize) -> Result<&str, String> {
+            self.plain.get(i).map(String::as_str).ok_or("missing argument".to_string())
+        }
+        fn number(&self, key: &str, default: f32) -> Result<f32, String> {
+            self.named.get(key).map_or(Ok(default), |v| v.parse().map_err(|_| format!("--{key} needs a number")))
+        }
+    }
+    fn size(text: &str) -> Result<(u32, u32), String> {
+        let (w, h) = text.split_once('x').ok_or("size must be WxH")?;
+        Ok((w.parse().map_err(|_| "bad width")?, h.parse().map_err(|_| "bad height")?))
+    }
+    fn load(scene: &str, script: &str) -> Result<(Scene, Script), String> {
+        let bytes = std::fs::read(scene).map_err(|e| format!("{scene}: {e}"))?;
+        let text = std::fs::read_to_string(script).map_err(|e| format!("{script}: {e}"))?;
+        let (scene, script) = (Scene::read(&bytes)?, Script::parse(&text)?);
+        for p in script.problems(&scene) {
+            eprintln!("warning: {p}");
+        }
+        Ok((scene, script))
+    }
+    fn view(args: &Args, script: &Script, step: usize, (width, height): (u32, u32)) -> Result<View, String> {
+        let s = &script.steps[step];
+        let camera = s.camera.orbit(
+            args.number("yaw", 0.)?.to_radians(),
+            args.number("pitch", 0.)?.to_radians(),
+            args.number("zoom", 0.)?,
+            [0.; 2],
+        );
+        let highlight = match args.named.get("label") {
+            Some(key) => {
+                s.labels.iter().position(|l| l.key == *key).ok_or(format!("step has no label `{key}`"))? as u32 + 1
+            }
+            None => 0,
+        };
+        Ok(View {
+            width,
+            height,
+            camera,
+            highlight,
+            exposure: args.number("exposure", 0.)?,
+            quality: if args.named.contains_key("phone") { Quality::PHONE } else { Quality::DESKTOP },
+            slice: args.named.contains_key("slices").then_some(Slice { triangles: 60_000, pixels: 160_000 }),
+            ids: args.named.contains_key("ids"),
+            ..Default::default()
+        })
+    }
+    fn step(script: &Script, name: &str) -> Result<usize, String> {
+        script
+            .step(name)
+            .or_else(|| name.parse().ok().filter(|&i: &usize| i < script.steps.len()))
+            .ok_or(format!("no step `{name}`"))
+    }
+
+    pub fn run() -> Result<(), String> {
+        let args = Args::parse();
+        let samples = args.number("samples", 1.)? as u32;
+        let single = |scene: &Scene, script: &Script, name: &str, time: &str, wh: &str, out: &str| {
+            let i = step(script, name)?;
+            let time: f32 = if time == "still" { script.steps[i].still } else { time.parse().map_err(|_| "bad time")? };
+            let view = view(&args, script, i, size(wh)?)?;
+            let studio = draw::Studio::new();
+            let gpu = studio.upload(scene, &view);
+            let start = std::time::Instant::now();
+            let (pixels, ids) = studio.draw(&gpu, &script.frame(scene, i, time, None), &view, samples);
+            eprintln!("drawn in {:.2} s, {} triangles", start.elapsed().as_secs_f32(), scene.indices.len() / 3);
+            draw::save(out, view.width, view.height, &pixels);
+            for spot in ids.map(|m| m.spots(&[])).unwrap_or_default() {
+                println!("{}: {spot:?}", script.steps[i].labels[spot.label as usize - 1].key);
+            }
+            Ok(())
+        };
+        match args.at(0)? {
+            "shot" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                single(&scene, &script, args.at(3)?, args.at(4)?, args.at(5)?, args.at(6)?)
+            }
+            "materials" => {
+                let (scene, script) = scenes::materials();
+                single(&scene, &script, "all", "0", "1960x1160", args.at(1)?)
+            }
+            "test" => {
+                let (scene, script) = match args.at(1)? {
+                    "materials" => scenes::materials(),
+                    "tissue" => scenes::tissue(),
+                    "bone" => scenes::bone(),
+                    "bend" => scenes::bend(),
+                    other => return Err(format!("no test scene `{other}`")),
+                };
+                single(&scene, &script, args.at(2)?, args.at(3)?, args.at(4)?, args.at(5)?)
+            }
+            "sheet" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                sheet(&args, &scene, &script, size(args.at(3)?)?, args.at(4)?, samples)
+            }
+            other => Err(format!("unknown command `{other}`")),
+        }
+    }
+    fn sheet(args: &Args, scene: &Scene, script: &Script, (w, h): (u32, u32), out: &str, samples: u32) -> Result<(), String> {
+        let count = script.steps.len() as u32;
+        let columns = (count as f32).sqrt().ceil() as u32;
+        let rows = count.div_ceil(columns);
+        let mut all = vec![0u8; (w * columns * h * rows * 4) as usize];
+        let studio = draw::Studio::new();
+        let gpu = studio.upload(scene, &view(args, script, 0, (w, h))?);
+        for i in 0..count {
+            let still = script.steps[i as usize].still;
+            let view = view(args, script, i as usize, (w, h))?;
+            let (pixels, _) = studio.draw(&gpu, &script.frame(scene, i as usize, still, None), &view, samples);
+            let (x, y) = (i % columns * w, i / columns * h);
+            for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
+                let at = (((y + row as u32) * w * columns + x) * 4) as usize;
+                all[at..at + line.len()].copy_from_slice(line);
+            }
+        }
+        draw::save(out, w * columns, h * rows, &all);
+        Ok(())
+    }
+}
