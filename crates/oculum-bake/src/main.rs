@@ -272,6 +272,33 @@ fn main() {
             }
             fs::write(format!("{out}/guide.json"), serde_json::to_string(&script).unwrap()).unwrap();
         }
+        ["check", scan, body, out] => {
+            let k = knee::parts::Knee::build(scan, body);
+            let scene = oculum_scene::Scene::read(&fs::read(format!("{out}/knee.osc")).unwrap()).unwrap();
+            let script: oculum_scene::Script = serde_json::from_slice(&fs::read(format!("{out}/guide.json")).unwrap()).unwrap();
+            let r = knee::check::run(&k, &scene, &script);
+            for l in &r.lines {
+                println!("{l}");
+            }
+            println!("{} checks, {} failed", r.lines.len(), r.failed);
+            std::process::exit(i32::from(r.failed > 0));
+        }
+        ["leg", body] => {
+            // Where the body atlas skin lies relative to its own right femur.
+            let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));
+            let f = import::obj(format!("{body}/right-leg/bone--femur.r.obj"));
+            for (n, m) in [("skin", &m), ("femur", &f)] {
+                let b = m.v.iter().fold(field::Bounds::new(m.v[0], m.v[0]), |b, &p| b.union(field::Bounds::new(p, p)));
+                println!("{n}: {} vertices, {:?} to {:?}, open edges {}", m.v.len(), b.min, b.max, m.open_edges());
+            }
+            let region = field::Bounds::new(v3(-260., -5., -170.), v3(8., 800., 190.));
+            let raw = import::field(&m, Some(region), 2.);
+            let far = import::filled(&m, Some(region), 2., v3(-255., 700., 180.));
+            for y in [100., 200., 300., 400., 450., 500., 600., 700., 780.] {
+                let row = |f: &field::Field| (0..14).map(|i| format!("{:5.0}", f.at(v3(-240. + i as f32 * 19., y, -20.)))).collect::<String>();
+                println!("y {y}: raw {}\n      filled {}", row(&raw), row(&far));
+            }
+        }
         ["plan", scan, body] => plan(scan, body),
         ["zoom", scan, out, ref cuts @ ..] => zoom(scan, out, cuts),
         ["look", scan, body, out] => look(scan, body, out),

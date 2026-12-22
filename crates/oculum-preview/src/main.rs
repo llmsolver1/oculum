@@ -91,9 +91,9 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             None => 0,
         };
         let mut quality = match (args.named.contains_key("phone"), args.named.contains_key("light")) {
-            _ if args.named.contains_key("film") || args.plain[0] == "film" => Quality::FILM,
             (_, true) => Quality::LIGHT,
             (true, _) => Quality::PHONE,
+            _ if args.named.contains_key("film") || args.plain[0] == "film" => Quality::FILM,
             _ => Quality::DESKTOP,
         };
         if args.named.contains_key("msaa") {

@@ -242,7 +242,12 @@ impl Tissue {
         };
         let skin = {
             let s = on_limb(scan_skin);
-            let f = cache::field("skin-3", || Field::from_fn(region(), 1., &s).blur(1.));
+            let f = cache::field("skin-5", || Field::from_fn(region(), 1., &s).blur(1.).largest());
+            // Skin rides over the bony ridges with at least 3 mm of cover.
+            let ridge = Solid::all([bones.tibia.clone(), bones.fibula.clone(), bones.femur.clone(), bones.patella.clone()]);
+            // Outside its box a solid only knows the way to the box, so measure again.
+            let ridge = Field::from_fn(region(), 1., |p| ridge.at(p)).redistance();
+            let f = cache::field("skin-over-bone-4", || Field::from_fn(region(), 1., |p| smin(f.at(p), ridge.at(p) - 3.4, 9.)).blur(0.8));
             Solid::new(region(), move |p| f.at(p))
         };
 
@@ -277,7 +282,7 @@ impl Tissue {
                 v3(b.min.x - 9., if down { BOTTOM } else { b.min.y }, b.min.z - 9.),
                 v3(b.max.x + 9., if up { TOP } else { b.max.y }, b.max.z + 9.),
             ).clip(region());
-            let f = cache::field(&format!("soft-{name}-3"), || {
+            let f = cache::field(&format!("soft-{name}-4"), || {
                 let scan = a.tissue(labels, 0.5, soften);
                 let s = on_limb(scan);
                 Field::from_fn(b, 0.6, &s).largest()
@@ -304,7 +309,7 @@ impl Tissue {
         };
         let (fem, tib, fib) = (&bones.femur, &bones.tibia, &bones.fibula);
         bands.insert("acl", feet(root(fit(&[31], None, 4.), tib, fem), 0.35));
-        bands.insert("pcl", feet(root(fit(&[32], None, 4.), tib, fem), 0.3));
+        bands.insert("pcl", feet(root(fit(&[32], None, 4.).no_longer(39.), tib, fem), 0.3));
         bands.insert("lcl", feet(root(fit(&[33], None, 5.), fib, fem).shape(|_, s| Station { wide: s.wide.clamp(2.2, 3.), thin: s.thin.clamp(1.6, 2.2), ..s }), 0.4));
         // The superficial MCL inserts about 60 mm below the joint line, beyond the label.
         let mcl = fit(&[34], None, 6.).shape(|_, s| Station { wide: s.wide.clamp(5., 7.5), thin: 1.3, ..s });
@@ -391,7 +396,7 @@ impl Tissue {
         // continuous sheet.
         let (qt, pt, pat) = (bands["quadriceps-tendon"].clone(), bands["patellar-tendon"].clone(), bones.patella.clone());
         let range = qt.bounds().union(pt.bounds()).grow(3.).clip(region());
-        let sheet = cache::field("extensor-2", || Field::from_fn(range, 0.6, |p| {
+        let sheet = cache::field("extensor-6", || Field::from_fn(range, 0.6, |p| {
             let n = pat.grad(p, 1.).unit();
             let d = pat.at(p);
             // Front face of the patella only, thinning towards its edges.
@@ -418,7 +423,7 @@ impl Tissue {
                     Solid::new(b.bounds().grow(3.), move |p| b.at(p).0)
                 })).collect();
             let s = skin.clone();
-            let f = cache::field("deep-4", || {
+            let f = cache::field("deep-8", || {
                 let all = Field::from_fn(region(), 1., |p| {
                     parts.iter().filter(|s| {
                         let b = s.b.grow(14.);
