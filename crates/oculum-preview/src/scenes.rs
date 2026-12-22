@@ -1,5 +1,6 @@
 //! Test scenes for judging the renderer by eye.
 use crate::shape::*;
+use oculum_scene::spray::{Spray, SprayKind};
 use oculum_scene::script::{Camera, Cut, Flow, Ghost, Key, Label, Script, Step, Track};
 use oculum_scene::{Joint, Scene, V3, math::v3, presets};
 
@@ -279,6 +280,16 @@ pub fn bone() -> (Scene, Script) {
         width: 1.4,
         progress: vec![[0., -34.], [4., 44.]],
     }];
+    let throw = |kind, rate| Spray {
+        joint: "saw".into(),
+        at: v3(0., 2., 29.),
+        dir: v3(0.35, 0.7, 0.9),
+        kind,
+        from: 0.2,
+        to: 3.7,
+        rate,
+    };
+    cutting.sprays = vec![throw(SprayKind::BoneDust, 110.), throw(SprayKind::Drops, 16.)];
     cutting.motion = vec![Track {
         joint: "saw".into(),
         keys: vec![
