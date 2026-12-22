@@ -21,10 +21,12 @@ impl Plan {
             self.file("anatomy/respiratory-context.mesh");
         }
         for model in MODELS.iter().filter(|m| mask & (1 << m.slot) != 0) {
-            if let Some(path) = model.surface {
-                self.file(path);
+            for f in model.files() {
+                if let Some(surface) = &f.surface {
+                    self.file(surface.path);
+                }
+                self.file(f.mesh.path);
             }
-            self.file(model.file);
         }
     }
 
