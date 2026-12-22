@@ -33,7 +33,7 @@ oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: m
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview shaders DIR                                           every shader module as text
-options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --slices --ids --times --warp DEG";
+options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --presets --slices --ids --times --warp DEG";
 
     struct Args {
         plain: Vec<String>,
@@ -45,7 +45,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             let mut args = std::env::args().skip(1).peekable();
             while let Some(a) = args.next() {
                 match a.strip_prefix("--") {
-                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times" | "film")) => {
+                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times" | "film" | "presets")) => {
                         named.insert(flag.to_string(), String::new());
                     }
                     Some(key) => {
@@ -67,10 +67,18 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         let (w, h) = text.split_once('x').ok_or("size must be WxH")?;
         Ok((w.parse().map_err(|_| "bad width")?, h.parse().map_err(|_| "bad height")?))
     }
-    fn load(scene: &str, script: &str) -> Result<(Scene, Script), String> {
+    /// With `presets`, materials that have the key of a preset take its current values.
+    fn load(scene: &str, script: &str, presets: bool) -> Result<(Scene, Script), String> {
         let bytes = std::fs::read(scene).map_err(|e| format!("{scene}: {e}"))?;
         let text = std::fs::read_to_string(script).map_err(|e| format!("{script}: {e}"))?;
-        let (scene, script) = (Scene::read(&bytes)?, Script::parse(&text)?);
+        let (mut scene, script) = (Scene::read(&bytes)?, Script::parse(&text)?);
+        if presets {
+            for m in &mut scene.materials {
+                if let Some(new) = oculum_scene::presets::material(&m.key) {
+                    *m = new;
+                }
+            }
+        }
         for p in script.problems(&scene) {
             eprintln!("warning: {p}");
         }
@@ -153,7 +161,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         };
         match args.at(0)? {
             "shot" => {
-                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
                 single(&scene, &script, args.at(3)?, args.at(4)?, args.at(5)?, args.at(6)?)
             }
             "shaders" => {
@@ -181,7 +189,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 single(&scene, &script, args.at(2)?, args.at(3)?, args.at(4)?, args.at(5)?)
             }
             "film" => {
-                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
                 let (width, height) = size(args.named.get("size").map_or("960x720", String::as_str))?;
                 let options = film::Options {
                     steps: args.named.get("steps").map_or(vec![], |s| s.split(',').map(str::to_string).collect()),
@@ -196,7 +204,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 film::run(&scene, &script, args.at(3)?.as_ref(), &|i| view(&args, &script, i), &options)
             }
             "sheet" => {
-                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
                 let cells: Vec<(usize, f32)> = script.steps.iter().enumerate().map(|(i, s)| (i, s.still)).collect();
                 sheet(&args, &scene, &script, &cells, size(args.at(3)?)?, args.at(4)?, samples)
             }
