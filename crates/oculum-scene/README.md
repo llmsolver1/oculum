@@ -37,6 +37,9 @@ materials. The browser worker and the native preview tool use the same code and 
 - **Flow.** `Step::flow` gives `(time, mm)` keys for parts with `Surface::Blood`: how far the pattern has
   travelled along the tangents. It rests while the value rests. In a loop it must travel a whole number of
   `FLOW_PERIOD` (20 mm), or it jumps at the restart; `Script::problems` reports that.
+- **Camera.** `Step::shots` moves the camera through `(t, eye, target, fov)`: smooth, at rest at both ends, never
+  past a key. Two equal shots hold it still. Orbit, pan and zoom apply on top of `Frame::camera`; do not use
+  `Step::camera` for drawing.
 - **Fades.** `Step::fades` dissolves shown parts and brings them back, eased between `(time, opacity)` keys.
   Give the parts of one layer the same keys: pieces of one material with one opacity are drawn as a single
   layer. A fading part takes its shadow and occlusion with it.

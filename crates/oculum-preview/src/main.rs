@@ -84,9 +84,9 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         }
         Ok((scene, script))
     }
-    fn view(args: &Args, script: &Script, step: usize) -> Result<View, String> {
+    fn view(args: &Args, script: &Script, step: usize, time: f32) -> Result<View, String> {
         let s = &script.steps[step];
-        let camera = s.camera.orbit(
+        let camera = s.camera_at(script.local_time(step, time)).orbit(
             args.number("yaw", 0.)?.to_radians(),
             args.number("pitch", 0.)?.to_radians(),
             args.number("zoom", 0.)?,
@@ -137,7 +137,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             }
             let time: f32 = if time == "still" { script.steps[i].still } else { time.parse().map_err(|_| "bad time")? };
             let (width, height) = size(wh)?;
-            let view = view(&args, script, i)?;
+            let view = view(&args, script, i, time)?;
             let studio = draw::Studio::new();
             let gpu = studio.upload(scene, &view);
             let canvas = studio.canvas(width, height);
@@ -201,7 +201,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                     lock: args.named.get("lock").map(Into::into),
                     threads: args.number("threads", 2.)?.max(1.) as usize,
                 };
-                film::run(&scene, &script, args.at(3)?.as_ref(), &|i| view(&args, &script, i), &options)
+                film::run(&scene, &script, args.at(3)?.as_ref(), &|i, t| view(&args, &script, i, t), &options)
             }
             "sheet" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?, args.named.contains_key("presets"))?;
@@ -226,10 +226,10 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         let rows = count.div_ceil(columns);
         let mut all = vec![0u8; (w * columns * h * rows * 4) as usize];
         let studio = draw::Studio::new();
-        let gpu = studio.upload(scene, &view(args, script, 0)?);
+        let gpu = studio.upload(scene, &view(args, script, 0, 0.)?);
         let canvas = studio.canvas(w, h);
         for (i, &(step, time)) in cells.iter().enumerate() {
-            let view = view(args, script, step)?;
+            let view = view(args, script, step, time)?;
             studio.draw(&gpu, &script.frame(scene, step, time, None), &view, &canvas, samples);
             let pixels = studio.read(canvas.color());
             let (x, y) = (i as u32 % columns * w, i as u32 / columns * h);
