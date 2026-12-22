@@ -25,6 +25,9 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ghost: Vec<Ghost>,
     pub camera: Camera,
+    /// The camera moves through these; without any it stays at `camera`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots: Vec<Shot>,
     /// Length of the loop in seconds. 0 is a still.
     #[serde(default)]
     pub seconds: f32,
@@ -127,6 +130,18 @@ pub struct Flow {
     pub parts: Vec<String>,
     /// `(time, mm)`, in order of time.
     pub keys: Vec<[f32; 2]>,
+}
+/// Where the camera is at one moment of a step.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shot {
+    pub t: f32,
+    pub eye: V3,
+    pub target: V3,
+    /// Vertical field of view in degrees.
+    pub fov: f32,
+    #[serde(default = "up")]
+    pub up: V3,
 }
 /// Shown parts that dissolve and come back within a step.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -235,6 +250,63 @@ fn blend(a: Local, b: Local, t: f32) -> Local {
     Local { q: a.q.slerp(b.q, t), shift: a.shift.lerp(b.shift, t), stretch: a.stretch.lerp(b.stretch, t) }
 }
 
+/// Smooth curve through all keys. It starts and ends at rest, slows down only where the movement
+/// turns or stops, and never overshoots a key (Fritsch and Carlson's monotone cubic).
+fn glide<const N: usize>(keys: &[(f32, [f32; N])], t: f32) -> [f32; N] {
+    let last = keys.len() - 1;
+    let Some(i) = keys.windows(2).position(|k| t < k[1].0) else {
+        return keys[last].1;
+    };
+    if t <= keys[0].0 {
+        return keys[0].1;
+    }
+    let gap = |i: usize| (keys[i + 1].0 - keys[i].0).max(1e-6);
+    let slope = |i: usize, c: usize| (keys[i + 1].1[c] - keys[i].1[c]) / gap(i);
+    let speed = |i: usize, c: usize| {
+        if i == 0 || i == last {
+            return 0.;
+        }
+        let (a, b) = (slope(i - 1, c), slope(i, c));
+        if a * b <= 0. {
+            return 0.;
+        }
+        let (wa, wb) = (2. * gap(i) + gap(i - 1), gap(i) + 2. * gap(i - 1));
+        (wa + wb) / (wa / a + wb / b)
+    };
+    let h = gap(i);
+    let u = (t - keys[i].0) / h;
+    let (u2, u3) = (u * u, u * u * u);
+    std::array::from_fn(|c| {
+        (2. * u3 - 3. * u2 + 1.) * keys[i].1[c]
+            + (u3 - 2. * u2 + u) * h * speed(i, c)
+            + (3. * u2 - 2. * u3) * keys[i + 1].1[c]
+            + (u3 - u2) * h * speed(i + 1, c)
+    })
+}
+impl Step {
+    /// The camera at `t` seconds into the step.
+    pub fn camera_at(&self, t: f32) -> Camera {
+        if self.shots.is_empty() {
+            return self.camera;
+        }
+        // Target, direction and distance, so the camera swings around the subject.
+        let keys: Vec<(f32, [f32; 11])> = self
+            .shots
+            .iter()
+            .map(|s| {
+                let back = s.eye - s.target;
+                let (d, up, l) = (back.unit_or(V3::Z), s.up.unit(), back.len().max(1e-3).ln());
+                let p = s.target;
+                (s.t, [p.x, p.y, p.z, d.x, d.y, d.z, l, s.fov, up.x, up.y, up.z])
+            })
+            .collect();
+        let v = glide(&keys, t);
+        let target = v3(v[0], v[1], v[2]);
+        let eye = target + v3(v[3], v[4], v[5]).unit_or(V3::Z) * v[6].exp();
+        Camera { eye, target, fov: v[7], up: v3(v[8], v[9], v[10]).unit() }
+    }
+}
+
 impl Camera {
     /// Moves around the target, keeping the distance, instead of cutting through the subject.
     fn blend(self, o: Camera, t: f32) -> Camera {
@@ -327,6 +399,13 @@ impl Script {
                     }
                 }
             }
+            if !s.shots.is_sorted_by(|a, b| a.t < b.t) {
+                out.push(format!("{}: shots are not in order", s.key));
+            }
+            let (a, b) = (s.camera_at(0.), s.camera_at(s.seconds));
+            if !s.once && ((a.eye - b.eye).len() > 0.5 || (a.target - b.target).len() > 0.5) {
+                out.push(format!("{}: the camera jumps when the loop restarts", s.key));
+            }
             for f in &s.fades {
                 if f.keys.is_empty() || !f.keys.is_sorted_by(|a, b| a[0] < b[0]) {
                     out.push(format!("{}: fade of `{}` is not in order", s.key, f.parts.join(" ")));
@@ -384,7 +463,7 @@ impl Script {
         let t = self.local_time(step, t);
         let mut locals = self.locals(scene, step, t);
         let mut opacity = self.opacities(scene, step, t);
-        let mut camera = s.camera;
+        let mut camera = s.camera_at(t);
         if let Some((old, old_t, progress)) = from.filter(|f| f.0 < self.steps.len() && f.2 < 1.) {
             let u = smooth(progress);
             let before = self.locals(scene, old, self.local_time(old, old_t));
@@ -394,7 +473,7 @@ impl Script {
             for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old, self.local_time(old, old_t))) {
                 *now = was + (*now - was) * u;
             }
-            camera = self.steps[old].camera.blend(camera, u);
+            camera = self.steps[old].camera_at(self.local_time(old, old_t)).blend(camera, u);
         }
         let mut joints: Vec<Affine> = Vec::with_capacity(locals.len());
         for (l, j) in locals.iter().zip(&scene.joints) {
@@ -509,6 +588,37 @@ mod tests {
         assert!(s.problems(&scene).iter().any(|p| p.contains("multiple of 20 mm")));
         s.steps[1].once = true;
         assert_eq!(s.problems(&scene), Vec::<String>::new(), "a run does not restart");
+    }
+    #[test]
+    fn the_camera_glides_through_its_shots() {
+        let (mut s, scene) = (script(), tetrahedron());
+        let shot = |t, eye, target, fov| Shot { t, eye, target, fov, up: V3::Y };
+        let shots = [
+            shot(0., v3(0., 0., 500.), V3::ZERO, 24.),
+            shot(1., v3(180., 40., 300.), v3(0., 10., 0.), 24.),
+            shot(2., v3(260., 60., 120.), v3(0., 20., 0.), 20.),
+            shot(3., v3(260., 60., 120.), v3(0., 20., 0.), 20.),
+            shot(4., v3(0., 0., 500.), V3::ZERO, 24.),
+        ];
+        s.steps[1].shots = shots.to_vec();
+        assert_eq!(s.problems(&scene), Vec::<String>::new());
+        let at = |t: f32| s.frame(&scene, 1, t, None).camera;
+        for k in &shots[..4] {
+            assert!((at(k.t).eye - k.eye).len() < 0.01 && (at(k.t).target - k.target).len() < 0.01);
+        }
+        assert!((at(2.5).eye - at(2.).eye).len() < 0.01, "two equal shots hold still");
+        // No sudden change of speed between sixtieths of a second. Easing over these distances needs
+        // just under 1 mm; straight lines between the shots would jump by 8.
+        let path: Vec<V3> = (0..=240).map(|i| at(i as f32 / 60.001).eye).collect();
+        let speed: Vec<f32> = path.windows(2).map(|p| (p[1] - p[0]).len()).collect();
+        let jerk = speed.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0., f32::max);
+        assert!(speed[0] < 0.5 && jerk < 1.2, "starts at {} mm, jumps by {jerk}", speed[0]);
+        for i in 0..=40 {
+            let c = at(i as f32 / 10.0001);
+            assert!((19.99..=24.01).contains(&c.fov) && (-0.01..=20.01).contains(&c.target.y), "no overshoot");
+        }
+        s.steps[1].shots.pop();
+        assert!(s.problems(&scene).iter().any(|p| p.contains("camera jumps")));
     }
     #[test]
     fn a_part_dissolves_and_comes_back() {

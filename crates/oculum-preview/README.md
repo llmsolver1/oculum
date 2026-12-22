@@ -68,6 +68,8 @@ step's `still` time: every 15° at the step's height, every 30° from 25° highe
 ```
 - Pictures are AVIF stills, so any of them can be decoded alone. `createImageBitmap(blob)` does that
   off the main thread in every current browser.
+- In a step whose camera moves, each picture in `motion` has its own `camera`; the step's `camera` is the one at
+  `orbit.time`.
 - `yaw` and `pitch` are what `Camera::orbit` takes, in degrees, from the step's `camera`.
 - Moments that look the same share one file, so a loop that goes out and back needs half the pictures.
 - A depth file, once inflated, is a row of blocks of `depth_size` bytes, top row first; `block` is the number of
