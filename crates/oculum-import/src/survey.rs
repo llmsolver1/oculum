@@ -83,9 +83,17 @@ struct Small {
     tris: Vec<[u32; 3]>,
 }
 
-/// A quarter millimetre: well below a pixel when the whole body is in view.
+/// Half a millimetre: below a pixel when the whole body is in view.
 fn grid(x: f64) -> f64 {
-    (x * 4096.0).round() / 4096.0
+    (x * 2048.0).round() / 2048.0
+}
+
+/// How much the points fall short of the bounds, on the worst side.
+fn shorter(whole: &Bounds, pos: &[V3]) -> f64 {
+    let b = Bounds::of(pos);
+    (0..3)
+        .map(|i| (whole.hi[i] - b.hi[i]).max(b.lo[i] - whole.lo[i]))
+        .fold(0.0, f64::max)
 }
 
 fn reduce(item: &Item, error: f64) -> Small {
@@ -96,6 +104,14 @@ fn reduce(item: &Item, error: f64) -> Small {
         tag: vec![0; g.tris.len()],
     };
     full.clean();
+    // The skin covers most of the picture: finer, and without its inner side, which would show
+    // through where the two come closer than the error.
+    let skin = item.part.id == "FJ2810";
+    if skin {
+        full = crate::check::outer(&full);
+        full.clean();
+    }
+    let error = if skin { error * 0.45 } else { error };
     let whole = Bounds::of(&full.pos);
     let size = dist(whole.lo, whole.hi);
     // Specks below a pixel only cost bytes, as long as the part has more than specks.
@@ -111,18 +127,27 @@ fn reduce(item: &Item, error: f64) -> Small {
     } else {
         full.subset(&keep)
     };
-    let limit = Limit {
-        error,
-        edge: 0.12,
-        thin: 0.45,
+    // A thin part can lose its ends: then try again, finer.
+    let (mut error, mut thin) = (error, 0.7);
+    let mut small = loop {
+        let limit = Limit {
+            error,
+            edge: 0.12,
+            thin,
+        };
+        let mut small = simplify(&base, limit);
+        small.pos.iter_mut().for_each(|p| *p = p.map(grid));
+        small.clean();
+        if small.tris.is_empty() || shorter(&whole, &small.pos) < 0.0025 || error < 0.000_1 {
+            break small;
+        }
+        (error, thin) = (error * 0.5, thin * 0.5);
     };
-    let mut small = simplify(&base, limit);
-    small.pos.iter_mut().for_each(|p| *p = p.map(grid));
-    small.clean();
     if small.tris.is_empty() {
         small = base.clone();
     }
-    let s = shade(&small, &full, 1.4);
+    // No creases: at a pixel per millimetre nobody sees them, and each one doubles vertices.
+    let s = shade(&small, &full, std::f64::consts::PI);
     let tree = Bvh::new(
         &g.pos,
         &(0..g.pos.len() as u32).map(|i| [i; 3]).collect::<Vec<_>>(),
@@ -171,6 +196,43 @@ fn encode(parts: &[Small]) -> Vec<u8> {
     out
 }
 
+/// The parts of an overview file with their pick ids, for a picture of it.
+pub fn read(path: &Path) -> Result<Vec<(u32, Geometry)>> {
+    let data = crate::manifest::gunzip(&fs::read(path)?)?;
+    let word = |at: usize| -> Result<usize> {
+        let b = data.get(at..at + 4).ok_or("short overview file")?;
+        Ok(u32::from_le_bytes(b.try_into()?) as usize)
+    };
+    if data.get(..4) != Some(b"OCS1") {
+        return Err("not an overview file".into());
+    }
+    let count = word(4)?;
+    let sizes: Vec<[usize; 3]> = (0..count)
+        .map(|k| Ok([word(8 + k * 12)?, word(12 + k * 12)?, word(16 + k * 12)?]))
+        .collect::<Result<_>>()?;
+    let mut v = 8 + count * 12;
+    let mut i = v + sizes.iter().map(|s| s[1] * STRIDE).sum::<usize>();
+    let (mut out, mut base) = (vec![], 0);
+    for [id, vertices, indices] in sizes {
+        let mut g = Geometry::default();
+        for x in data[v..v + vertices * STRIDE].as_chunks::<STRIDE>().0 {
+            let f = |k: usize| f64::from(f32::from_le_bytes([x[k], x[k + 1], x[k + 2], x[k + 3]]));
+            let n = |k: usize| f64::from(i16::from_le_bytes([x[k], x[k + 1]])) / 32767.0;
+            g.pos.push([f(0), f(4), f(8)]);
+            g.normal.push([n(12), n(14), n(16)]);
+        }
+        for k in (i..i + indices * 4).step_by(12) {
+            let t = [word(k)?, word(k + 4)?, word(k + 8)?];
+            g.tris.push(t.map(|x| (x - base) as u32));
+        }
+        v += vertices * STRIDE;
+        i += indices * 4;
+        base += vertices;
+        out.push((id as u32, g));
+    }
+    Ok(out)
+}
+
 /// Every survey vertex must lie on its own part, and every part must keep its extent.
 fn check(items: &[&Item], data: &[u8], error: f64) -> Result<()> {
     let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
@@ -191,7 +253,7 @@ fn check(items: &[&Item], data: &[u8], error: f64) -> Result<()> {
             let f = |i: usize| f64::from(f32::from_le_bytes([v[i], v[i + 1], v[i + 2], v[i + 3]]));
             let p = [f(0), f(4), f(8)];
             let d = tree.closest(p, 1.0).map_or(1.0, |h| h.distance);
-            if word(at + pos.len() * STRIDE + 20) != id || d > error * 4.0 + 0.0003 {
+            if word(at + pos.len() * STRIDE + 20) != id || d > error * 4.0 + 0.0005 {
                 return Err(format!(
                     "{}: a vertex lies {:.2} mm from its part",
                     item.part.id,
@@ -201,10 +263,8 @@ fn check(items: &[&Item], data: &[u8], error: f64) -> Result<()> {
             }
             pos.push(p);
         }
-        let b = Bounds::of(&pos);
-        let lost = (0..3)
-            .map(|i| (item.part.bounds[1][i] - b.hi[i]).max(b.lo[i] - item.part.bounds[0][i]))
-            .fold(0.0, f64::max);
+        let [lo, hi] = item.part.bounds;
+        let lost = shorter(&Bounds { lo, hi }, &pos);
         if lost > 0.004 {
             return Err(format!("{}: {:.1} mm shorter", item.part.id, lost * 1000.0).into());
         }
@@ -216,7 +276,7 @@ fn check(items: &[&Item], data: &[u8], error: f64) -> Result<()> {
 pub fn run(web: &Path) -> Result<()> {
     let items = parts(web, false)?;
     let anatomy = web.join("anatomy");
-    for (name, home, error) in [("home", true, 0.0007), ("systems", false, 0.0007)] {
+    for (name, home, error) in [("home", true, 0.0011), ("systems", false, 0.001)] {
         let own: Vec<&Item> = items
             .iter()
             .filter(|i| OVERVIEW.contains(&i.layer) == home)

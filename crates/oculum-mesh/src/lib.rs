@@ -394,7 +394,7 @@ mod tests {
                 fs::metadata(format!("../../apps/web/{file}"))
                     .unwrap()
                     .len()
-                    < 3_200_000
+                    < if tier == "home" { 1_500_000 } else { 1_700_000 }
             );
             let layout = survey(&data, parts.len()).unwrap();
             for (id, _) in layout.draws {

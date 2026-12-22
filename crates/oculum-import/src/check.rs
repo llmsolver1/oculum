@@ -90,7 +90,7 @@ fn tri(g: &Geometry) -> Tri {
 }
 
 /// The skin is a shell. Keep its outer side: the triangles from which some way leads outside.
-fn outer(shell: &Tri) -> Tri {
+pub fn outer(shell: &Tri) -> Tri {
     let tree = Bvh::new(&shell.pos, &shell.tris);
     let ways: Vec<V3> = (0..27)
         .filter(|i| *i != 13)
