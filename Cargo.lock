@@ -1908,6 +1908,7 @@ name = "oculum-bake"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "oculum-physiology",
  "oculum-scene",
  "png",
  "rayon",
