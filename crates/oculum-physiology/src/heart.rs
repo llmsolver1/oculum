@@ -390,6 +390,26 @@ impl CardiacState {
         ((full - self.volume(Chamber::LeftVentricle)) / self.cycle.stroke_ml).clamp(0.0, 1.0)
     }
 
+    /// Twist of the left ventricle, 0 at rest and 1 at the end of ejection. It winds up with the
+    /// contraction and is let go like a spring: about 37 % is undone before the mitral valve opens
+    /// (doi:10.1152/ajpheart.00131.2010), the rest during rapid filling.
+    pub fn twist(&self) -> f64 {
+        let t = self.cycle.timing();
+        let now = self.beat * self.cycle.period_s();
+        if now < t.relaxation {
+            return self.contraction();
+        }
+        let part = |now: f64| ((now - t.relaxation) / (t.slow_filling - t.relaxation)).clamp(0.0, 1.0);
+        // smooth(0.41) = 0.37
+        let bend = 0.41f64.ln() / part(t.filling).ln();
+        1.0 - smooth(part(now).powf(bend))
+    }
+
+    /// Blood that has come back into the atrium of a side since time zero, ml.
+    pub fn returned(&self, side: HeartSide) -> f64 {
+        self.side(side).returned
+    }
+
     pub fn wall(&self, side: HeartSide) -> WallShape {
         let s = self.cycle.side(side);
         let (ventricle, atrium) = match side {

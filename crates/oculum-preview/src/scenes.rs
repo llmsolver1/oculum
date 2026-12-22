@@ -1,6 +1,7 @@
 //! Test scenes for judging the renderer by eye.
 use crate::shape::*;
-use oculum_scene::script::{Camera, Cut, Flow, Ghost, Key, Label, Script, Step, Track};
+use oculum_scene::spray::{Spray, SprayKind};
+use oculum_scene::script::{Camera, Cut, Fade, Flow, Ghost, Key, Label, Script, Step, Track};
 use oculum_scene::{Joint, Scene, V3, math::v3, presets};
 
 fn camera(eye: V3, target: V3, fov: f32) -> Camera {
@@ -85,9 +86,10 @@ pub fn tissue() -> (Scene, Script) {
     for k in 0..3 {
         let k = k as f32;
         let radius = |t: f32| 3.4 + 9.2 * (t * std::f32::consts::PI).sin().max(0.).powf(1.3);
+        // Height gives a smooth direction; the nearest sample of the line would jump.
         let along = move |p: V3| {
-            let (_, t) = spine(p, k);
-            belly((t + 0.02).min(1.), k) - belly((t - 0.02).max(0.), k)
+            let t = ((85. - p.y) / 150.).clamp(0.02, 0.98);
+            belly(t + 0.02, k) - belly(t - 0.02, k)
         };
         let body = move |p: V3| {
             let (d, t) = near(p, k);
@@ -104,7 +106,12 @@ pub fn tissue() -> (Scene, Script) {
             smax(inner, upper.min(lower), 1.)
         };
         let build = |field| Build { field, min: lo, max: hi, cell: 0.9, tangent: &along, wear: &no_wear, skin: &still };
-        stage.add(&format!("muscle-{k}"), muscle, &build(&red));
+        // The white sheet reaches further down the middle one.
+        let sheet = move |p: V3, _: V3| {
+            let start = if k == 1. { 8. } else { 32. };
+            ((p.y - start) / (56. - start)).max((-22. - p.y) / 16.).clamp(0., 1.)
+        };
+        stage.add(&format!("muscle-{k}"), muscle, &Build { wear: &sheet, ..build(&red) });
         stage.add(&format!("tendon-{k}"), tendon, &build(&white));
     }
     let up = |_: V3| V3::Y;
@@ -273,6 +280,16 @@ pub fn bone() -> (Scene, Script) {
         width: 1.4,
         progress: vec![[0., -34.], [4., 44.]],
     }];
+    let throw = |kind, rate| Spray {
+        joint: "root".into(),
+        at: v3(0., 1.5, 23.),
+        dir: v3(0.35, 0.7, 0.9),
+        kind,
+        from: 0.2,
+        to: 3.7,
+        rate,
+    };
+    cutting.sprays = vec![throw(SprayKind::BoneDust, 110.), throw(SprayKind::Drops, 16.)];
     cutting.motion = vec![Track {
         joint: "saw".into(),
         keys: vec![
@@ -470,4 +487,86 @@ pub fn heart_parts() -> (Scene, Script) {
     stream.key = "stream".into();
     stream.camera = camera(v3(70., 20., 170.), v3(64., 2., 0.), 24.);
     (stage.scene, script(vec![s, close, stream]))
+}
+
+/// A sac that empties through a duct, in front of muscle and bone: clear fluid in motion.
+pub fn fluid() -> (Scene, Script) {
+    let mut stage = Stage::new("fluid");
+    let line = |t: f32| v3(6. * (t * 4.).sin() * t, 14. - 52. * t, 2. * (t * 3.).cos());
+    let nearest = move |p: V3| {
+        (0..=60).map(|i| i as f32 / 60.).map(|t| ((p - line(t)).len(), t)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+    };
+    let body = move |p: V3| {
+        let duct = (0..24).map(|i| capsule(p, line(i as f32 / 24.), line((i + 1) as f32 / 24.), 2.3, 2.3)).fold(f32::MAX, f32::min);
+        smin(duct, ellipsoid(p, v3(0., 14., 2.), v3(7., 12., 6.)), 4.)
+    };
+    let way = move |p: V3| {
+        let t = nearest(p).1;
+        line((t + 0.03).min(1.)) - line((t - 0.03).max(0.))
+    };
+    let clear = stage.preset("clear-fluid");
+    let (lo, hi) = (v3(-14., -46., -10.), v3(16., 32., 14.));
+    stage.add("fluid", clear, &Build { field: &body, min: lo, max: hi, cell: 0.5, tangent: &way, wear: &no_wear, skin: &still });
+    let up = |_: V3| v3(0.3, 1., 0.);
+    let slab = |p: V3| block(p, v3(-10., -6., -16.), v3(24., 44., 5.), 3.) - 0.6 * lumps(p, 9.);
+    let muscle = stage.preset("muscle");
+    stage.add("muscle", muscle, &Build { field: &slab, min: v3(-38., -54., -25.), max: v3(18., 42., -8.), cell: 0.8, tangent: &up, wear: &no_wear, skin: &still });
+    let bar = |p: V3| capsule(p, v3(16., -44., -14.), v3(24., 36., -14.), 7., 8.) - 0.3 * lumps(p, 7.);
+    let bone = stage.preset("cortical-bone");
+    stage.add("bone", bone, &Build { field: &bar, min: v3(6., -54., -24.), max: v3(35., 47., -4.), cell: 0.8, tangent: &up, wear: &no_wear, skin: &still });
+    let mut s = step("run", &["*"], camera(v3(-40., 20., 230.), v3(0., -6., 0.), 24.));
+    s.seconds = 4.;
+    s.flow = vec![Flow { parts: vec!["fluid".into()], keys: vec![[0., 0.], [4., 40.]] }];
+    s.labels = vec![Label { key: "fluid".into(), parts: vec!["fluid".into()] }];
+    (stage.scene, script(vec![s]))
+}
+
+/// One gently curved sheet of a material that fills the picture, to measure what it costs.
+pub fn sheet(material: oculum_scene::Material) -> (Scene, Script) {
+    let mut stage = Stage::new("sheet");
+    let id = stage.material(material);
+    const N: u32 = 24;
+    let at = |i: u32| (i as f32 / N as f32 - 0.5) * 120.;
+    let vertices: Vec<oculum_scene::Vertex> = (0..(N + 1) * (N + 1))
+        .map(|k| {
+            let (x, y) = (at(k % (N + 1)), at(k / (N + 1)));
+            oculum_scene::Vertex {
+                pos: v3(x, y, -(x * x + y * y) / 400.),
+                normal: v3(x / 200., y / 200., 1.).unit(),
+                tangent: v3(1., 0., -x / 200.).unit(),
+                weights: [1., 0., 0., 0.],
+                open: 1.,
+                thick: 0.6,
+                curve: 0.5,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let quad = |k: u32| {
+        let a = k / N * (N + 1) + k % N;
+        [a, a + 1, a + N + 2, a, a + N + 2, a + N + 1]
+    };
+    let indices: Vec<u32> = (0..N * N).flat_map(quad).collect();
+    stage.scene.push("sheet", id, "modelled", &vertices, &indices);
+    let s = step("sheet", &["sheet"], camera(v3(0., 0., 200.), V3::ZERO, 24.));
+    (stage.scene, script(vec![s]))
+}
+
+/// A dark ball of blood close around a bright one: each alone, then the dark one dissolving.
+pub fn dissolve() -> (Scene, Script) {
+    let mut stage = Stage::new("dissolve");
+    for (key, preset, radius) in [("dark", "blood-venous", 8.6), ("bright", "blood-arterial", 8.45)] {
+        let id = stage.preset(preset);
+        let ball = move |p: V3| sphere(p, V3::ZERO, radius);
+        let half = v3(10., 10., 10.);
+        let around = |p: V3| p.cross(v3(0.15, 0.1, 1.)).unit_or(V3::X);
+        let build = Build { field: &ball, min: -half, max: half, cell: 0.6, tangent: &around, wear: &no_wear, skin: &still };
+        stage.add(key, id, &build);
+    }
+    let view = camera(v3(0., 6., 80.), V3::ZERO, 18.);
+    let mut both = step("both", &["dark", "bright"], view);
+    both.seconds = 1.;
+    both.once = true;
+    both.fades = vec![Fade { parts: vec!["dark".into()], keys: vec![[0., 1.], [1., 0.]] }];
+    (stage.scene, script(vec![step("dark", &["dark"], view), step("bright", &["bright"], view), both]))
 }

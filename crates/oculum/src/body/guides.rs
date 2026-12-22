@@ -2,16 +2,17 @@
 //! with `oculum_scene::gpu`.
 use super::{
     gpu,
-    reproject::{Eye, Lens},
+    reproject::Eye,
     screen::Picture,
-    tiles::Pieces,
+    tiles::{Load, Pieces},
     wire::*,
     worker::{Did, Fault, STEP_MS, Slice, settle, wake, wake_in, wall},
 };
 use oculum_scene::{
     Camera, Frame, Scene, Script,
-    gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, Spot, View, ids::basis},
+    gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, Spot, View},
 };
+use oculum_stage::guide::{NEAR, eye};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -22,8 +23,6 @@ use wgpu::*;
 
 /// Geometry sent to the GPU in one step.
 const FEED: usize = 1 << 20;
-/// Distance in mm that `Mat4` depths count from.
-const NEAR: f32 = 2.;
 /// Canvases that wait for the next picture of their size.
 const SPARE: usize = 3;
 /// Largest scene accepted, inflated.
@@ -56,7 +55,7 @@ thread_local! {
     static RENDERER: RefCell<Option<Rc<Renderer>>> = const { RefCell::new(None) };
     static SPARES: RefCell<Vec<Canvas>> = const { RefCell::new(Vec::new()) };
     static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
-    static PIECES: Cell<Pieces> = Cell::default();
+    static PIECES: RefCell<Pieces> = RefCell::default();
     /// A picture has been drawn with every pipeline. Drivers finish compiling at the first draw.
     static USED: Cell<bool> = const { Cell::new(false) };
 }
@@ -166,22 +165,10 @@ fn compiling() -> Did {
     Did::Wait(Phase::Preparing)
 }
 
-fn from(pose: &Pose) -> Option<(usize, f32, f32)> {
-    pose.from.map(|(step, t, progress)| (step as usize, t, progress))
-}
-fn eye(camera: &Camera, aspect: f32) -> Eye {
-    let [right, up, back] = basis(camera).map(|v| v.arr());
-    let half = (camera.fov.to_radians() * 0.5).tan();
-    let distance = (camera.eye - camera.target).len();
-    Lens { eye: camera.eye.arr(), right, up, forward: back.map(|v| -v), scale: [1. / (half * aspect), 1. / half], shift: [0.; 2], near: NEAR, distance }.eye()
-}
 /// Where the guide is seen from at `t` seconds into the step.
 pub(super) fn camera(key: u32, pose: &Pose, t: f64, aspect: f32) -> Option<Eye> {
-    thread_local! { static NOTHING: Scene = Scene::new(""); }
     let script = GUIDES.with_borrow(|g| g.get(&key).and_then(|g| g.script.clone().ok()))?;
-    // Without parts and joints only the camera is left to work out.
-    let frame = NOTHING.with(|scene| script.frame(scene, pose.step as usize, t as f32, from(pose)));
-    Some(eye(&pose.camera(frame.camera), aspect))
+    Some(oculum_stage::guide::camera(&script, pose, t, aspect))
 }
 
 /// The canvas of a picture that is no longer shown.
@@ -198,7 +185,7 @@ impl Drawing {
     /// `base`: the picture to add one more sample to.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(dev: &Device, guide: u32, pose: &Pose, t: f64, size: [u32; 2], base: Option<Canvas>, handheld: bool, labels: bool, look: bool) -> Self {
-        let [triangles, pixels] = PIECES.get().limits();
+        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(STEP_MS));
         let view = View {
             highlight: pose.highlight,
             quality: quality(handheld),
@@ -228,7 +215,7 @@ impl Drawing {
             .ok_or_else(lost)?;
         let renderer = RENDERER.with_borrow(Clone::clone).ok_or_else(lost)?;
         let pose = &self.pose;
-        let frame = self.frame.get_or_insert_with(|| script.frame(&scene, pose.step as usize, self.t as f32, from(pose)));
+        let frame = self.frame.get_or_insert_with(|| script.frame(&scene, pose.step as usize, self.t as f32, pose.from()));
         if self.job.is_none() {
             self.view.camera = self.pose.camera(frame.camera);
             self.job = renderer.begin(dev, &gpu.borrow(), frame, &self.view, &self.canvas);
@@ -244,7 +231,10 @@ impl Drawing {
         let job = self.job.as_mut().unwrap();
         let started = wall();
         let mut progress = job.progress();
-        for _ in 0..PIECES.get().batch() {
+        let next = job.pieces().map(|p| Load { pass: p.pass, triangles: p.triangles, pixels: p.pixels * p.samples.max(1) });
+        let loads: Vec<Load> = next.take(64).collect();
+        let count = PIECES.with_borrow(|p| p.batch(loads.iter().copied(), STEP_MS));
+        for _ in 0..count {
             progress = job.step(dev, queue);
             if progress.finished() || progress.stopped {
                 break;
@@ -252,9 +242,7 @@ impl Drawing {
         }
         let ms = settle(queue, started).await?;
         if self.timed {
-            let mut pieces = PIECES.get();
-            pieces.observe(ms, STEP_MS);
-            PIECES.set(pieces);
+            PIECES.with_borrow_mut(|p| p.observe(&loads[..count.min(loads.len())], ms));
         }
         if progress.stopped {
             // Another picture was begun on the same renderer: start over.
@@ -310,10 +298,10 @@ impl Drawing {
     /// Where the labelled structures are now, and after a new search what is under each point.
     #[allow(clippy::type_complexity)]
     pub(super) fn labels(&mut self) -> (Option<Vec<Seen>>, Option<(Vec<u16>, [u32; 2])>) {
-        if !self.labels {
-            return (None, None);
-        }
         let grid = self.map.take().filter(|_| self.look).map(|map| (map.ids.iter().map(|id| (id >> 16) as u16).collect(), [map.width, map.height]));
+        if !self.labels {
+            return (None, grid);
+        }
         let aspect = self.aspect();
         let frame = self.frame.as_ref().expect("finished");
         let anchors = LOOK.with_borrow(|look| {

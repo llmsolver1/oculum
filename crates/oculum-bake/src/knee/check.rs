@@ -198,6 +198,10 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script, skin: &Solid) -> Report {
         let pat = rig.patella_tracking(flex, true);
         r.within(&format!("button on the metal groove at {flex}°, mm"), nearest(&button, &im.femoral, |q| pat.apply(q)), -0.6, 4.);
     }
+    // The repaired capsule covers the implant.
+    let band = scene.parts.iter().find(|q| q.key == "retinaculum-medial").expect("a retinaculum");
+    let over = (0..band.vertices).map(|i| scene.vertex(band, i).pos).map(|v| im.femoral.at(v)).fold(f32::MAX, f32::min);
+    r.within("inner retinaculum above the metal, mm", over, 0.3, 30.);
     // Neutral leg after the operation: hip, knee and ankle in line.
     let ankle = rig.leg_implanted(0.).apply(p.ankle);
     let (a, b) = (p.femur.local(p.hip), p.femur.local(ankle));

@@ -63,15 +63,7 @@ pub(super) fn contrast_area(s: &AppState, w: f32, h: f32) -> [f32; 4] {
 
 /* ----------------------------- geometry helpers --------------------------- */
 
-/// Mirrors `rotate()` in `body/model.wgsl` so labels track the rendered model.
-pub(super) fn rotate_vec(v: [f32; 3], yaw: f32, pitch: f32) -> [f32; 3] {
-    let c = yaw.cos();
-    let s = yaw.sin();
-    let p = pitch.cos();
-    let q = pitch.sin();
-    let z = v[0] * s + v[2] * c;
-    [c * v[0] - s * v[2], p * v[1] - q * z, q * v[1] + p * z]
-}
+pub(super) use oculum_stage::reproject::rotate_vec;
 
 fn project(s: &AppState, anchor: [f32; 3], w: f32, h: f32) -> (f32, f32) {
     let b = &s.body;
@@ -3335,7 +3327,7 @@ mod tests {
     fn rail_selectors_are_checked_before_empty_rows_are_removed() {
         assert_eq!(labels_cache().len(), 10);
         assert!(labels_cache().iter().all(|l| l.rep.is_some() && l.anchor.is_some()));
-        assert_eq!(ATLAS_SYSTEMS.iter().map(|s| s.entries.len()).sum::<usize>(), 119);
+        assert_eq!(ATLAS_SYSTEMS.iter().map(|s| s.entries.len()).sum::<usize>(), 117);
         let mut missing = Vec::new();
         for system in ATLAS_SYSTEMS.iter() {
             for entry in system.entries {

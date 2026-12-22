@@ -1,6 +1,6 @@
 # Heart model · 75 beats per minute
 
-The beating heart of the blood-flow guide is OCULUM's own geometry, driven by one calculated cardiac cycle (`crates/oculum-physiology`). Flow through each valve is set first; chamber volumes, wall movement and the place of every blood cell follow from it. Values are for a resting adult. Not for clinical measurement. Last reviewed: 22 December 2026.
+The beating heart of the blood-flow guide is built from BodyParts3D 4.0 (The Database Center for Life Science, CC BY 4.0), with outlet cusps, vessel walls and blood added by OCULUM. One calculated cardiac cycle drives it (`crates/oculum-physiology`). Flow through each valve is set first; chamber volumes, wall movement and the movement of the blood follow from it. Values are for a resting adult. Not for clinical measurement. Last reviewed: 22 December 2026.
 
 ## Values used
 
@@ -12,12 +12,18 @@ The beating heart of the blood-flow guide is OCULUM's own geometry, driven by on
 - Right ventricular wall 3.0 mm. Prakash R. *Br Heart J.* 1978;40:1257. doi:10.1136/hrt.40.11.1257
 - Descent of the tricuspid ring 23 mm. *J Nepal Med Assoc.* 2020. doi:10.31729/jnma.5302
 - Opening speed of the aortic cusps 21 cm/s. Leyh RG, et al. *Circulation.* 1999;100:2153. doi:10.1161/01.cir.100.21.2153
+- Direction of twist: seen from the apex, the tip turns anticlockwise and the base clockwise. *Circ Cardiovasc Imaging.* 2015. doi:10.1161/circimaging.115.003029
+- Untwisting: about 37% before the mitral valve opens. *Am J Physiol Heart Circ Physiol.* 2010. doi:10.1152/ajpheart.00131.2010
+- The whole heart changes its volume by about 8% during a beat, because the atria fill while the ventricles empty. *Am J Physiol Heart Circ Physiol.* 2004. doi:10.1152/ajpheart.01125.2003
+- Oxygen saturation of mixed venous blood about 75%. Collins JA, et al. *Breathe.* 2015;11:194. PMC4666443
+- Red cells spend about 0.75 s in a lung capillary and are saturated after about 0.25 s. Wagner PD. *Respirology.* 2007. doi:10.1111/j.1440-1843.2007.01068.x
 - Course of the pulmonary trunk and its branches. *Anatomy, Thorax, Pulmonary Arteries*, StatPearls, NCBI Bookshelf NBK534812.
 
 ## What is simplified
 
 - Both sides keep the same timing. In life the right valves open slightly earlier and close slightly later.
 - Venous return is one smooth wave. The brief backward flow into the veins while the atria contract is left out.
-- A lengthwise cut shows two leaflets of each valve. Only the mitral valve really has two; the others have three.
-- The veins of the right lung, the coronary sinus and the coronary arteries' own flow are not shown.
-- Vessels are drawn somewhat narrower than life and the blood cells about five hundred times too large.
+- The blood is drawn as one body per chamber. Its cross-section follows the calculated volume, but it keeps a gap to the wall so that the wall stays visible.
+- This heart is smaller than the one the volumes were measured on, so its valve rings move less than the figures in the text.
+- Papillary muscles in front of the cut are pressed back, so that the cords stay attached.
+- In the lung, cells and capillary are drawn about five times too large beside the air spaces, and the change of colour comes a little late.

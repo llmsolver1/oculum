@@ -164,6 +164,10 @@ impl Solid {
         let f = Field::from_fn(self.b.grow(3. * h), h, |p| self.at(p));
         Solid { b: self.b, f: Arc::new(move |p| f.at(p)) }
     }
+    /// The same, without pieces that do not hang together with the largest one.
+    pub fn whole(&self, h: f32) -> Solid {
+        Field::from_fn(self.b.grow(3. * h), h, |p| self.at(p)).largest().into()
+    }
     pub fn volume(&self, h: f32) -> f32 {
         Field::from_fn(self.b.grow(h), h, |p| self.at(p)).volume()
     }
@@ -278,7 +282,7 @@ mod tests {
     fn a_saw_cut_is_flat_and_both_pieces_fill_the_whole() {
         let bone = Solid::ball(V3::ZERO, 20.);
         let plane = Plane::through(v3(0., -8., 0.), v3(0.1, -1., 0.05));
-        let (keep, slab) = (bone.clone().cut(plane), bone.clone().cut(plane.flip()));
+        let (keep, slab) = (bone.clone().cut(plane), bone.clone().cut(Plane { n: -plane.n, d: -plane.d }));
         let (a, b) = (keep.mesh(0.8, 0.04), slab.mesh(0.8, 0.04));
         assert_eq!((a.open_edges(), b.open_edges()), (0, 0));
         let whole = 4. / 3. * std::f32::consts::PI * 8000.;

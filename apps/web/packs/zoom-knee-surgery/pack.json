@@ -63,8 +63,7 @@
       "guide": true,
       "mesh_scene": {
         "scene": "knee.osc.gz",
-        "script": "guide.json",
-        "film": "film/manifest.json"
+        "script": "guide.json"
       },
       "sources": "@knee-guide.sources",
       "target": {

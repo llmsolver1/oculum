@@ -1,14 +1,15 @@
 //! A scene on the GPU.
-use super::pipelines::Pipelines;
+use super::pipelines::{MOTE_BYTES, Pipelines};
 use super::pose::{JointRow, Reach, reach};
 use crate::format::{MAX_JOINTS, Scene, VERTEX_BYTES};
+use crate::spray::MAX_MOTES;
 use std::sync::atomic::{AtomicU64, Ordering};
 use wgpu::*;
 
 pub const MAX_CUTS: usize = 16;
 /// Size of `Frame` in `scene.wgsl`.
 pub const FRAME_BYTES: u64 = 2 * 64 + 16 * 16;
-pub const PART_BYTES: u64 = 64;
+pub const PART_BYTES: u64 = 80;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -46,6 +47,7 @@ pub struct SceneGpu {
     pub(super) joints: Buffer,
     pub(super) table: Buffer,
     pub(super) cuts: Buffer,
+    pub(super) motes: Buffer,
     pub(super) group: BindGroup,
     sent: usize,
     total: usize,
@@ -107,6 +109,7 @@ impl SceneGpu {
             joints,
             table,
             cuts,
+            motes: buffer("motes", MOTE_BYTES * MAX_MOTES as u64, BufferUsages::VERTEX),
             group,
             sent: 0,
             total: vertex_bytes + index_bytes,

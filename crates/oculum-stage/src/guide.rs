@@ -1,0 +1,62 @@
+//! The camera of a mesh guide at any moment: the script's own, which can move, with the reader's
+//! turn, zoom and shift on top.
+use crate::reproject::{Eye, Lens};
+use oculum_scene::{Camera, Scene, Script, V3};
+use serde::{Deserialize, Serialize};
+
+/// Distance in mm that the depths of a picture count from.
+pub const NEAR: f32 = 2.;
+
+/// The moment a guide shows, and the reader's camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Pose {
+    pub step: u32,
+    /// Seconds into the step.
+    pub t: f32,
+    /// The step before, the time it was left at, and how far the change has come, 0 to 1.
+    pub from: Option<(u32, f32, f32)>,
+    /// Added yaw and pitch (radians) and log distance.
+    pub orbit: [f32; 3],
+    /// Shift of the picture, right and down, in picture heights.
+    pub pan: [f32; 2],
+    /// Height of the picture divided by the height the script's camera was framed for.
+    pub fit: f32,
+    /// Label to mark: its index in the step plus one, or 0.
+    pub highlight: u32,
+}
+impl Pose {
+    pub fn from(&self) -> Option<(usize, f32, f32)> {
+        self.from.map(|(step, t, progress)| (step as usize, t, progress))
+    }
+    /// The script's camera with the reader's changes.
+    pub fn camera(&self, script: Camera) -> Camera {
+        let half = (script.fov.to_radians() * 0.5).tan() * self.fit.clamp(0.2, 12.);
+        let [yaw, pitch, zoom] = self.orbit;
+        Camera { fov: 2. * half.atan().to_degrees(), ..script }.orbit(yaw, pitch, zoom, self.pan)
+    }
+}
+
+/// The same camera for moving pictures.
+pub fn eye(camera: &Camera, aspect: f32) -> Eye {
+    let back = (camera.eye - camera.target).unit_or(V3::Z);
+    let right = camera.up.cross(back).unit_or(V3::X);
+    let half = (camera.fov.to_radians() * 0.5).tan();
+    Lens {
+        eye: camera.eye.arr(),
+        right: right.arr(),
+        up: back.cross(right).arr(),
+        forward: (-back).arr(),
+        scale: [1. / (half * aspect), 1. / half],
+        shift: [0.; 2],
+        near: NEAR,
+        distance: (camera.eye - camera.target).len(),
+    }
+    .eye()
+}
+/// Where the guide is seen from at `t` seconds into the step of `pose`.
+pub fn camera(script: &Script, pose: &Pose, t: f64, aspect: f32) -> Eye {
+    // Without parts and joints only the camera is left to work out.
+    thread_local! { static NOTHING: Scene = Scene::new(""); }
+    let frame = NOTHING.with(|scene| script.frame(scene, pose.step as usize, t as f32, pose.from()));
+    eye(&pose.camera(frame.camera), aspect)
+}

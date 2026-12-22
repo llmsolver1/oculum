@@ -2,6 +2,7 @@
 //! time, so the browser, the native preview and the tests always agree.
 use crate::format::{MAX_JOINTS, Scene};
 use crate::math::{Affine, Quat, Stretch, V3, smooth, v3};
+use crate::spray::{Mote, Spray, motes};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -37,6 +38,10 @@ pub struct Step {
     /// The moment shown when motion is off. It must show what the text describes.
     #[serde(default)]
     pub still: f32,
+    /// Key of an earlier step whose `motion` and `flow` this one shares. They are stored once and
+    /// copied by [`Script::parse`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moves_like: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub motion: Vec<Track>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -45,6 +50,8 @@ pub struct Step {
     pub flow: Vec<Flow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fades: Vec<Fade>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sprays: Vec<Spray>,
     /// Named groups for labels, highlighting and picking.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
@@ -185,11 +192,16 @@ pub struct Frame {
     pub joints: Vec<Affine>,
     /// One per part: 0 hidden to 1 solid.
     pub opacity: Vec<f32>,
+    /// One per part: 1 for see-through context, drawn as clear glass, 0 for a part that is solid or
+    /// dissolving, which keeps its own colour.
+    pub glass: Vec<f32>,
     /// One per part: index into `cuts`, or `u32::MAX`.
     pub cut: Vec<u32>,
     pub cuts: Vec<FrameCut>,
     /// One per part: mm travelled by its flow pattern.
     pub flow: Vec<f32>,
+    /// Chips and droplets in the air.
+    pub motes: Vec<Mote>,
     /// One per part: index into the step's labels plus one, or 0.
     pub label: Vec<u32>,
     pub camera: Camera,
@@ -216,6 +228,14 @@ fn sample_with(keys: &[[f32; 2]], t: f32, ease: fn(f32) -> f32) -> f32 {
             let (a, b) = (keys[i - 1], keys[i]);
             a[1] + (b[1] - a[1]) * ease((t - a[0]) / (b[0] - a[0]).max(1e-6))
         }
+    }
+}
+impl Local {
+    /// The movement relative to the parent.
+    fn affine(&self, joint: &crate::format::Joint) -> Affine {
+        let none = self.stretch == v3(1., 1., 1.);
+        let stretch = if none { Stretch::NONE } else { Stretch::along(joint.axes, self.stretch) };
+        Affine::about(joint.pivot, self.q, stretch, self.shift)
     }
 }
 impl Track {
@@ -339,13 +359,43 @@ impl Camera {
     }
 }
 
+fn shorten(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Number(n) if n.is_f64() => {
+            let x = (n.as_f64().unwrap_or(0.) * 1e4).round() / 1e4;
+            // Whole numbers without a decimal point.
+            *v = if x.fract() == 0. && x.abs() < 1e9 { (x as i64).into() } else { x.into() };
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(shorten),
+        serde_json::Value::Object(o) => o.values_mut().for_each(shorten),
+        _ => {}
+    }
+}
+
 impl Script {
     pub fn parse(json: &str) -> Result<Script, String> {
-        let s: Script = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut s: Script = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if s.schema != 1 || s.steps.is_empty() {
             return Err("unsupported or empty script".into());
         }
+        for i in 0..s.steps.len() {
+            if let Some(key) = &s.steps[i].moves_like {
+                let from = s.steps[..i].iter().find(|o| o.key == *key).ok_or(format!("{}: no earlier step `{key}`", s.steps[i].key))?;
+                let (motion, flow) = (from.motion.clone(), from.flow.clone());
+                (s.steps[i].motion, s.steps[i].flow) = (motion, flow);
+            }
+        }
         Ok(s)
+    }
+    /// JSON without what `moves_like` can restore, and with numbers of four decimals.
+    pub fn write(&self) -> String {
+        let mut s = self.clone();
+        for step in s.steps.iter_mut().filter(|s| s.moves_like.is_some()) {
+            (step.motion, step.flow) = (vec![], vec![]);
+        }
+        let mut v = serde_json::to_value(&s).expect("plain data");
+        shorten(&mut v);
+        v.to_string()
     }
     pub fn step(&self, key: &str) -> Option<usize> {
         self.steps.iter().position(|s| s.key == key)
@@ -370,6 +420,14 @@ impl Script {
                 });
                 if !seen {
                     out.push(format!("{}: label `{}` has no visible part", s.key, l.key));
+                }
+            }
+            for p in &s.sprays {
+                if scene.joint(&p.joint).is_none() {
+                    out.push(format!("{}: spray from unknown joint `{}`", s.key, p.joint));
+                }
+                if p.rate <= 0. || p.to <= p.from {
+                    out.push(format!("{}: spray from `{}` throws nothing", s.key, p.joint));
                 }
             }
             for t in &s.motion {
@@ -428,7 +486,16 @@ impl Script {
         }
         out
     }
-    fn opacities(&self, scene: &Scene, step: usize, t: f32) -> Vec<f32> {
+    /// Where one joint is at any time, also outside the step's length in a loop.
+    pub(crate) fn joint_at(&self, scene: &Scene, step: usize, t: f32, joint: usize) -> Affine {
+        let t = self.local_time(step, t);
+        let j = &scene.joints[joint];
+        let track = self.steps[step].motion.iter().rfind(|track| track.joint == j.key);
+        let own = track.map(|track| track.at(t)).unwrap_or_default().affine(j);
+        j.parent.map_or(own, |p| self.joint_at(scene, step, t, p as usize).then_inner(own))
+    }
+    /// Opacity and glass of each part.
+    fn shares(&self, scene: &Scene, step: usize, t: f32) -> Vec<[f32; 2]> {
         let s = &self.steps[step];
         scene
             .parts
@@ -442,7 +509,8 @@ impl Script {
                     0.
                 };
                 let fade = s.fades.iter().find(|f| any(&f.parts, &p.key));
-                base * fade.map_or(1., |f| sample_with(&f.keys, t, smooth).clamp(0., 1.))
+                let opacity = base * fade.map_or(1., |f| sample_with(&f.keys, t, smooth).clamp(0., 1.));
+                [opacity, f32::from(base > 0. && base < 1.)]
             })
             .collect()
     }
@@ -462,7 +530,7 @@ impl Script {
         let s = &self.steps[step];
         let t = self.local_time(step, t);
         let mut locals = self.locals(scene, step, t);
-        let mut opacity = self.opacities(scene, step, t);
+        let mut shares = self.shares(scene, step, t);
         let mut camera = s.camera_at(t);
         if let Some((old, old_t, progress)) = from.filter(|f| f.0 < self.steps.len() && f.2 < 1.) {
             let u = smooth(progress);
@@ -470,15 +538,16 @@ impl Script {
             for (now, was) in locals.iter_mut().zip(before) {
                 *now = blend(was, *now, u);
             }
-            for (now, was) in opacity.iter_mut().zip(self.opacities(scene, old, self.local_time(old, old_t))) {
-                *now = was + (*now - was) * u;
+            for (now, was) in shares.iter_mut().zip(self.shares(scene, old, self.local_time(old, old_t))) {
+                let (a, b) = (was[0] * (1. - u), now[0] * u);
+                // Each step counts for what it adds, so a part that comes or goes keeps its look.
+                *now = [a + b, (a * was[1] + b * now[1]) / (a + b).max(1e-6)];
             }
             camera = self.steps[old].camera_at(self.local_time(old, old_t)).blend(camera, u);
         }
         let mut joints: Vec<Affine> = Vec::with_capacity(locals.len());
         for (l, j) in locals.iter().zip(&scene.joints) {
-            let stretch = if l.stretch == v3(1., 1., 1.) { Stretch::NONE } else { Stretch::along(j.axes, l.stretch) };
-            let own = Affine::about(j.pivot, l.q, stretch, l.shift);
+            let own = l.affine(j);
             joints.push(j.parent.map_or(own, |p| joints[p as usize].then_inner(own)));
         }
         let cuts: Vec<FrameCut> = s
@@ -507,7 +576,9 @@ impl Script {
             .iter()
             .map(|p| s.flow.iter().find(|f| any(&f.parts, &p.key)).map_or(0., |f| sample(&f.keys, t)))
             .collect();
-        Frame { joints, opacity, cut, cuts, flow, label, camera }
+        let motes = motes(self, scene, step, t);
+        let (opacity, glass) = shares.into_iter().map(|[o, g]| (o, g)).unzip();
+        Frame { joints, opacity, glass, cut, cuts, flow, motes, label, camera }
     }
 }
 
@@ -621,6 +692,18 @@ mod tests {
         assert!(s.problems(&scene).iter().any(|p| p.contains("camera jumps")));
     }
     #[test]
+    fn shared_movement_is_stored_once() {
+        let mut s = script();
+        let mut twin = s.steps[1].clone();
+        (twin.key, twin.moves_like) = ("twin".into(), Some(s.steps[1].key.clone()));
+        s.steps.push(twin);
+        let text = s.write();
+        assert_eq!(text.matches("\"motion\"").count(), s.steps[..2].iter().filter(|s| !s.motion.is_empty()).count());
+        let back = Script::parse(&text).unwrap();
+        assert_eq!(back.steps[2].motion, back.steps[1].motion);
+        assert!(Script::parse(&text.replace("\"moves_like\":\"", "\"moves_like\":\"no-")).is_err());
+    }
+    #[test]
     fn a_part_dissolves_and_comes_back() {
         let (mut s, scene) = (script(), tetrahedron());
         s.steps[1].fades = vec![Fade { parts: vec!["tet".into()], keys: vec![[0., 1.], [1., 0.], [3., 0.], [4., 1.]] }];
@@ -630,6 +713,7 @@ mod tests {
         assert!(1. - at(0.02) < 0.002, "eased at the start");
         // Leaving in the middle of a fade starts the next step from what is on screen.
         assert_eq!(s.frame(&scene, 0, 0., Some((1, 2., 0.))).opacity[0], 0.);
+        assert_eq!(s.frame(&scene, 1, 0.5, None).glass[0], 0., "a dissolving part is no glass");
         s.steps[1].fades[0].keys.pop();
         assert!(s.problems(&scene).iter().any(|p| p.contains("fade") && p.contains("jumps")));
     }

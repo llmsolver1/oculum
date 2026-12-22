@@ -8,6 +8,12 @@ use crate::math::V3;
 use std::ops::Range;
 
 pub const OVERLAY: u32 = Surface::Overlay as u32;
+/// Always drawn see-through.
+pub const FLUID: u32 = Surface::Fluid as u32;
+/// Throws a shadow and darkens its surroundings.
+pub fn has_body(kind: u32) -> bool {
+    kind != OVERLAY && kind != FLUID
+}
 /// A part this solid is drawn without blending.
 pub const SOLID: f32 = 0.997;
 pub const HIDDEN: f32 = 0.004;
@@ -16,7 +22,7 @@ pub const HIDDEN: f32 = 0.004;
 pub const FAINT: f32 = 0.5;
 /// Parts from this opacity on take part in ambient occlusion, which cannot draw a part by halves.
 /// Their own share of it grows from zero here: see `near` in `lit.wgsl`.
-pub const FIRM: f32 = 0.9;
+pub const FIRM: f32 = 0.8;
 
 pub type Rect = [u32; 4];
 #[derive(Clone, Debug)]
@@ -173,7 +179,7 @@ impl Order<'_> {
         let light_pixels = pixels.map(|p| p.saturating_mul(4));
         let mut work = vec![];
         let all = |from: f32| {
-            self.solid.iter().chain(self.ghosts).filter(move |d| d.opacity >= from && d.kind != OVERLAY)
+            self.solid.iter().chain(self.ghosts).filter(move |d| d.opacity >= from && has_body(d.kind))
         };
         if self.shadow {
             let casters: Vec<Draw> = all(FAINT).filter(|d| d.in_light).cloned().collect();

@@ -247,6 +247,19 @@ pub fn emit(scene: &mut Scene, r: &Recipe, material: &dyn Fn(&str) -> u16) {
             v.push(x);
             v.len() as u32 - 1
         })).collect();
+        if key.ends_with("-cut") {
+            // A sawn face is flat up to its rim: its light comes from its own triangles only.
+            let mut n = vec![V3::ZERO; v.len()];
+            for t in i.chunks_exact(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|k| v[k as usize].pos);
+                for &k in t {
+                    n[k as usize] = n[k as usize] + (b - a).cross(c - a);
+                }
+            }
+            for (v, n) in v.iter_mut().zip(n) {
+                v.normal = n.unit_or(v.normal);
+            }
+        }
         scene.push(key, material(mat), r.source, &v, &i);
     };
     let mut tris: Vec<[u32; 3]> = idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();

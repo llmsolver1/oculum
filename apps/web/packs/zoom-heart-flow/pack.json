@@ -1,23 +1,46 @@
 {
   "schema": 1,
   "id": "zoom-heart-flow",
-  "version": "1.1.0",
-  "requires": ["explore"],
+  "version": "2.0.0",
+  "requires": [
+    "explore"
+  ],
   "licences": [
     {
-      "files": ["pack.json", "text/en.json", "SOURCES.md"],
+      "files": [
+        "pack.json",
+        "beat.json",
+        "text/en.json",
+        "SOURCES.md"
+      ],
       "spdx": "MIT",
       "attribution": "OCULUM authors"
+    },
+    {
+      "files": [
+        "heart.osc.gz"
+      ],
+      "spdx": "CC-BY-4.0",
+      "attribution": "BodyParts3D 4.0, (c) The Database Center for Life Science, CC BY 4.0. Modified: smoothed, joined, cut open, papillary muscles moved back, folds added. Pocket valves, branches of the great vessels, blood and lung: OCULUM authors."
     }
   ],
   "mesh_entries": [
     {
       "key": "heart-blood-flow",
-      "systems": ["cardiovascular"],
+      "systems": [
+        "cardiovascular"
+      ],
       "at": 1,
       "title": "@heart-flow.name",
-      "parts": ["ZA-5-0", "ZA-5-3", "ZA-5-16"],
-      "jump": ["heart-flow", "blood-route"]
+      "parts": [
+        "ZA-5-0",
+        "ZA-5-3",
+        "ZA-5-16"
+      ],
+      "jump": [
+        "heart-flow",
+        "blood-route"
+      ]
     }
   ],
   "explore_chains": [
@@ -25,81 +48,132 @@
       "key": "heart-flow",
       "organ": "@heart-flow.organ",
       "guide": true,
-      "shader": "explore:heart",
       "target": {
         "layer": 5,
-        "stems": ["blood flow through the heart", "heart blood flow", "cardiac blood flow", "heart flow"],
+        "stems": [
+          "blood flow through the heart",
+          "heart blood flow",
+          "cardiac blood flow",
+          "heart flow"
+        ],
         "priority": 20
       },
       "sources": "@heart-flow.sources",
+      "mesh_scene": {
+        "scene": "heart.osc.gz",
+        "script": "beat.json"
+      },
       "levels": [
         {
           "key": "blood-route",
           "title": "@heart-flow.route.title",
           "body": "@heart-flow.route.body",
           "detail": "@heart-flow.route.detail",
-          "scene": "blood-route",
-          "camera": {"yaw": 0.12, "pitch": 0.08, "dist": 5.4, "look": [0, 0.18, 0]},
-          "dive": [0, 0, 0],
-          "span_m": 0.279,
           "parts": [
-            {"material": "deoxygenated-red-cell", "name": "@heart-flow.blue.name", "note": "@heart-flow.blue.note"},
-            {"material": "oxygenated-red-cell", "name": "@heart-flow.red.name", "note": "@heart-flow.red.note"},
-            {"material": "tricuspid-leaflet", "name": "@heart-flow.tricuspid.name", "note": "@heart-flow.tricuspid.note"},
-            {"material": "mitral-leaflet", "name": "@heart-flow.mitral.name", "note": "@heart-flow.mitral.note"},
-            {"material": "pulmonary-cusp", "name": "@heart-flow.pulmonary.name", "note": "@heart-flow.pulmonary.note"},
-            {"material": "aortic-cusp", "name": "@heart-flow.aortic.name", "note": "@heart-flow.aortic.note"}
-          ],
-          "still": "filling"
+            {
+              "material": "deoxygenated-red-cell",
+              "name": "@heart-flow.blue.name",
+              "note": "@heart-flow.blue.note"
+            },
+            {
+              "material": "oxygenated-red-cell",
+              "name": "@heart-flow.red.name",
+              "note": "@heart-flow.red.note"
+            },
+            {
+              "material": "tricuspid-leaflet",
+              "name": "@heart-flow.tricuspid.name",
+              "note": "@heart-flow.tricuspid.note"
+            },
+            {
+              "material": "pulmonary-cusp",
+              "name": "@heart-flow.pulmonary.name",
+              "note": "@heart-flow.pulmonary.note"
+            }
+          ]
         },
         {
           "key": "blood-right-fill",
           "title": "@heart-flow.right-fill.title",
           "body": "@heart-flow.right-fill.body",
           "detail": "@heart-flow.right-fill.detail",
-          "scene": "blood-right-fill",
-          "camera": {"yaw": 0.1, "pitch": 0.06, "dist": 3.9, "look": [-0.36, 0.12, 0]},
-          "dive": [-0.32, 0.2, 0],
-          "span_m": 0.202,
           "parts": [
-            {"material": "deoxygenated-red-cell", "name": "@heart-flow.blue.name", "note": "@heart-flow.blue.note"},
-            {"material": "tricuspid-leaflet", "name": "@heart-flow.tricuspid.name", "note": "@heart-flow.tricuspid.note"},
-            {"material": "myocardium", "name": "@heart-flow.wall.name", "note": "@heart-flow.wall.note"}
-          ],
-          "still": "filling"
+            {
+              "material": "deoxygenated-red-cell",
+              "name": "@heart-flow.blue.name",
+              "note": "@heart-flow.blue.note"
+            },
+            {
+              "material": "tricuspid-leaflet",
+              "name": "@heart-flow.tricuspid.name",
+              "note": "@heart-flow.tricuspid.note"
+            },
+            {
+              "material": "myocardium",
+              "name": "@heart-flow.wall.name",
+              "note": "@heart-flow.wall.note"
+            }
+          ]
         },
         {
           "key": "blood-right-eject",
           "title": "@heart-flow.right-eject.title",
           "body": "@heart-flow.right-eject.body",
           "detail": "@heart-flow.right-eject.detail",
-          "scene": "blood-right-eject",
-          "camera": {"yaw": 0.08, "pitch": 0.06, "dist": 4, "look": [-0.05, 0.36, 0]},
-          "dive": [-0.12, 0.28, 0],
-          "span_m": 0.207,
           "parts": [
-            {"material": "deoxygenated-red-cell", "name": "@heart-flow.blue.name", "note": "@heart-flow.blue.note"},
-            {"material": "pulmonary-cusp", "name": "@heart-flow.pulmonary.name", "note": "@heart-flow.pulmonary.note"},
-            {"material": "myocardium", "name": "@heart-flow.wall.name", "note": "@heart-flow.wall.note"}
-          ],
-          "still": "ejection"
+            {
+              "material": "deoxygenated-red-cell",
+              "name": "@heart-flow.blue.name",
+              "note": "@heart-flow.blue.note"
+            },
+            {
+              "material": "pulmonary-cusp",
+              "name": "@heart-flow.pulmonary.name",
+              "note": "@heart-flow.pulmonary.note"
+            },
+            {
+              "material": "myocardium",
+              "name": "@heart-flow.wall.name",
+              "note": "@heart-flow.wall.note"
+            }
+          ]
         },
         {
           "key": "blood-lungs",
           "title": "@heart-flow.lungs.title",
           "body": "@heart-flow.lungs.body",
           "detail": "@heart-flow.lungs.detail",
-          "scene": "blood-lungs",
-          "camera": {"yaw": 0.05, "pitch": 0.04, "dist": 4.1, "look": [0, 0.05, 0]},
-          "dive": [0, 0.02, 0],
-          "span_m": 0.00012,
           "parts": [
-            {"material": "deoxygenated-red-cell", "name": "@heart-flow.blue.name", "note": "@heart-flow.blue.note"},
-            {"material": "oxygenated-red-cell", "name": "@heart-flow.red.name", "note": "@heart-flow.red.note"},
-            {"material": "alveolar-wall", "name": "@heart-flow.alveolus.name", "note": "@heart-flow.alveolus.note"},
-            {"material": "capillary-wall", "name": "@heart-flow.capillary.name", "note": "@heart-flow.capillary.note"},
-            {"material": "oxygen", "name": "@heart-flow.oxygen.name", "note": "@heart-flow.oxygen.note"},
-            {"material": "carbon-dioxide", "name": "@heart-flow.carbon.name", "note": "@heart-flow.carbon.note"}
+            {
+              "material": "deoxygenated-red-cell",
+              "name": "@heart-flow.blue.name",
+              "note": "@heart-flow.blue.note"
+            },
+            {
+              "material": "oxygenated-red-cell",
+              "name": "@heart-flow.red.name",
+              "note": "@heart-flow.red.note"
+            },
+            {
+              "material": "alveolar-wall",
+              "name": "@heart-flow.alveolus.name",
+              "note": "@heart-flow.alveolus.note"
+            },
+            {
+              "material": "capillary-wall",
+              "name": "@heart-flow.capillary.name",
+              "note": "@heart-flow.capillary.note"
+            },
+            {
+              "material": "oxygen",
+              "name": "@heart-flow.oxygen.name",
+              "note": "@heart-flow.oxygen.note"
+            },
+            {
+              "material": "carbon-dioxide",
+              "name": "@heart-flow.carbon.name",
+              "note": "@heart-flow.carbon.note"
+            }
           ]
         },
         {
@@ -107,51 +181,74 @@
           "title": "@heart-flow.left-fill.title",
           "body": "@heart-flow.left-fill.body",
           "detail": "@heart-flow.left-fill.detail",
-          "scene": "blood-left-fill",
-          "camera": {"yaw": 0.08, "pitch": 0.06, "dist": 3.9, "look": [0.42, 0.12, 0]},
-          "dive": [0.32, 0.2, 0],
-          "span_m": 0.202,
           "parts": [
-            {"material": "oxygenated-red-cell", "name": "@heart-flow.red.name", "note": "@heart-flow.red.note"},
-            {"material": "mitral-leaflet", "name": "@heart-flow.mitral.name", "note": "@heart-flow.mitral.note"},
-            {"material": "myocardium", "name": "@heart-flow.wall.name", "note": "@heart-flow.wall.note"}
-          ],
-          "still": "filling"
+            {
+              "material": "oxygenated-red-cell",
+              "name": "@heart-flow.red.name",
+              "note": "@heart-flow.red.note"
+            },
+            {
+              "material": "mitral-leaflet",
+              "name": "@heart-flow.mitral.name",
+              "note": "@heart-flow.mitral.note"
+            },
+            {
+              "material": "myocardium",
+              "name": "@heart-flow.wall.name",
+              "note": "@heart-flow.wall.note"
+            }
+          ]
         },
         {
           "key": "blood-left-eject",
           "title": "@heart-flow.left-eject.title",
           "body": "@heart-flow.left-eject.body",
           "detail": "@heart-flow.left-eject.detail",
-          "scene": "blood-left-eject",
-          "camera": {"yaw": 0.08, "pitch": 0.06, "dist": 4.2, "look": [0.14, 0.38, 0]},
-          "dive": [0.13, 0.28, 0],
-          "span_m": 0.217,
           "parts": [
-            {"material": "oxygenated-red-cell", "name": "@heart-flow.red.name", "note": "@heart-flow.red.note"},
-            {"material": "aortic-cusp", "name": "@heart-flow.aortic.name", "note": "@heart-flow.aortic.note"},
-            {"material": "myocardium", "name": "@heart-flow.wall.name", "note": "@heart-flow.wall.note"}
-          ],
-          "still": "ejection"
+            {
+              "material": "oxygenated-red-cell",
+              "name": "@heart-flow.red.name",
+              "note": "@heart-flow.red.note"
+            },
+            {
+              "material": "aortic-cusp",
+              "name": "@heart-flow.aortic.name",
+              "note": "@heart-flow.aortic.note"
+            },
+            {
+              "material": "myocardium",
+              "name": "@heart-flow.wall.name",
+              "note": "@heart-flow.wall.note"
+            }
+          ]
         },
         {
           "key": "blood-cycle",
           "title": "@heart-flow.cycle.title",
           "body": "@heart-flow.cycle.body",
           "detail": "@heart-flow.cycle.detail",
-          "scene": "blood-cycle",
-          "camera": {"yaw": 0.12, "pitch": 0.08, "dist": 5.4, "look": [0, 0.18, 0]},
-          "dive": [0, 0, 0],
-          "span_m": 0.279,
           "parts": [
-            {"material": "deoxygenated-red-cell", "name": "@heart-flow.blue.name", "note": "@heart-flow.blue.note"},
-            {"material": "oxygenated-red-cell", "name": "@heart-flow.red.name", "note": "@heart-flow.red.note"},
-            {"material": "tricuspid-leaflet", "name": "@heart-flow.tricuspid.name", "note": "@heart-flow.tricuspid.note"},
-            {"material": "mitral-leaflet", "name": "@heart-flow.mitral.name", "note": "@heart-flow.mitral.note"},
-            {"material": "pulmonary-cusp", "name": "@heart-flow.pulmonary.name", "note": "@heart-flow.pulmonary.note"},
-            {"material": "aortic-cusp", "name": "@heart-flow.aortic.name", "note": "@heart-flow.aortic.note"}
-          ],
-          "still": "ejection"
+            {
+              "material": "deoxygenated-red-cell",
+              "name": "@heart-flow.blue.name",
+              "note": "@heart-flow.blue.note"
+            },
+            {
+              "material": "oxygenated-red-cell",
+              "name": "@heart-flow.red.name",
+              "note": "@heart-flow.red.note"
+            },
+            {
+              "material": "tricuspid-leaflet",
+              "name": "@heart-flow.tricuspid.name",
+              "note": "@heart-flow.tricuspid.note"
+            },
+            {
+              "material": "pulmonary-cusp",
+              "name": "@heart-flow.pulmonary.name",
+              "note": "@heart-flow.pulmonary.note"
+            }
+          ]
         }
       ]
     }

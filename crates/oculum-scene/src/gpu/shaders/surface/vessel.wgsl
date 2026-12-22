@@ -13,5 +13,8 @@ fn detail(r: Rest, m: Material) -> Look {
   look.albedo *= 1. + .10 * coat.x * seen(2.2, r.px);
   look.slope += coat.yzw * .035 * seen(2.2, r.px) + broad.yzw * .05;
   look.film = .8;
+  // `wear` is the cut edge: cream, dry and dense.
+  look.albedo = mix(look.albedo, vec3f(.74, .61, .49) * (1. + .08 * ring.x), saturate(r.wear));
+  look.wet = m.wet * (1. - .6 * saturate(r.wear));
   return look;
 }

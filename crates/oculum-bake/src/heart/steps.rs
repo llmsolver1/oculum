@@ -1,7 +1,7 @@
 //! The steps of the blood flow guide: one slowed beat, seen from different places.
 use super::parts::Heart;
 use super::rig::Rig;
-use oculum_physiology::{CardiacCycle, Phase, Valve};
+use oculum_physiology::{CardiacCycle, HeartSide, Phase, Valve};
 use oculum_scene::format::Joint;
 use oculum_scene::math::{V3, v3};
 use oculum_scene::script::{Camera, FLOW_PERIOD, Flow, Label, Script, Step, Track};
@@ -16,7 +16,9 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
     let seconds = period as f32 * SLOWER;
     let joints = rig.joints();
     let mut keys: BTreeMap<&'static str, Vec<_>> = BTreeMap::new();
-    let mut flows: Vec<(&str, Vec<[f32; 2]>)> = [("blood-right-in", 9.), ("blood-right-cava", 7.), ("blood-right-out", 9.), ("blood-left-in", 9.), ("blood-left-out", 10.)].map(|(k, _)| (k, vec![])).to_vec();
+    // Part and lengths of the pattern that pass in a beat.
+    const FLOWS: [(&str, f32); 7] = [("blood-right-cava", 7.), ("blood-right-atrium", 8.), ("blood-right-ventricle", 14.), ("blood-right-artery", 9.), ("blood-left-atrium", 8.), ("blood-left-ventricle", 14.), ("blood-left-aorta", 10.)];
+    let mut flows: Vec<(&str, Vec<[f32; 2]>)> = FLOWS.map(|(k, _)| (k, vec![])).to_vec();
     for i in 0..=MOMENTS {
         let u = i as f64 / MOMENTS as f64;
         // Just before the end, not the first moment of the next beat.
@@ -26,8 +28,13 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
             keys.entry(joint).or_default().push(k);
         }
         let gone = |v: Valve| (s.passed(v) / s.stroke_ml()) as f32;
-        let share = [gone(Valve::Tricuspid), u as f32, gone(Valve::Pulmonary), gone(Valve::Mitral), gone(Valve::Aortic)];
-        for (f, (g, turns)) in flows.iter_mut().zip(share.into_iter().zip([9., 6., 9., 9., 10.])) {
+        // Blood keeps coming back into the atria while the inlet valves are shut.
+        let back = |side: HeartSide| ((s.returned(side) - cycle.at(0.).returned(side)) / s.stroke_ml()) as f32;
+        let (right, left) = (back(HeartSide::Right), back(HeartSide::Left));
+        // In a ventricle it moves while one of the two valves is open.
+        let through = |a: Valve, b: Valve| (gone(a) + gone(b)) * 0.5;
+        let share = [right, right, through(Valve::Tricuspid, Valve::Pulmonary), gone(Valve::Pulmonary), left, through(Valve::Mitral, Valve::Aortic), gone(Valve::Aortic)];
+        for (f, (g, (_, turns))) in flows.iter_mut().zip(share.into_iter().zip(FLOWS)) {
             f.1.push([t, g * turns * FLOW_PERIOD]);
         }
     }
@@ -36,7 +43,7 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
         let first = v[0];
         *v.last_mut().unwrap() = oculum_scene::script::Key { t: seconds, ..first };
     }
-    for (f, turns) in flows.iter_mut().zip([9., 6., 9., 9., 10.]) {
+    for (f, (_, turns)) in flows.iter_mut().zip(FLOWS) {
         f.1.last_mut().unwrap()[1] = turns * FLOW_PERIOD;
     }
     let motion: Vec<Track> = keys.into_iter().map(|(joint, keys)| Track { joint: joint.into(), keys }).collect();
@@ -46,7 +53,7 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
     let still = |p: Phase| cycle.still(p) as f32 * SLOWER;
     let venous = label("deoxygenated-red-cell", &["blood-right-*"]);
     let arterial = label("oxygenated-red-cell", &["blood-left-*"]);
-    let valves = [("tricuspid-leaflet", "tricuspid-*"), ("mitral-leaflet", "mitral-*"), ("pulmonary-cusp", "pulmonary-left"), ("aortic-cusp", "aortic-front")].map(|(k, p)| label(k, &[p]));
+    let valves = [("tricuspid-leaflet", "tricuspid-*"), ("mitral-leaflet", "mitral-*"), ("pulmonary-cusp", "pulmonary-*")].map(|(k, p)| label(k, &[p]));
     let muscle = label("myocardium", &["ventricles-cut", "left-atrium-cut", "right-atrium-cut"]);
     let lung = ["cell-*", "oxygen-*", "dioxide-*", "alveolar-wall", "capillary-wall"];
     let list = |p: &[&str]| p.iter().map(|p| (*p).to_string()).collect::<Vec<String>>();
@@ -58,9 +65,9 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
         }
         let show = if long { list(&["long-*", "blood-left-*"]) } else { list(&["*"]) };
         let hide = if long { vec![] } else { hide };
-        Step { key: key.into(), show, hide, camera, seconds, still: still(at), motion: motion.clone(), flow: flow.clone(), labels, ..Default::default() }
+        Step { key: key.into(), show, hide, camera, seconds, still: still(at), moves_like: (key != "blood-route").then(|| "blood-route".into()), motion: motion.clone(), flow: flow.clone(), labels, ..Default::default() }
     };
-    let [tri, mit, pul, aor] = valves;
+    let [tri, mit, pul] = valves;
     let near = |r: super::parts::Ring, d: V3, far: f32| cam(r.at + r.out * 8. + d.unit() * far, r.at + r.out * 8., 26.);
     // From the right and a little below, square to the cut.
     let axis = |far: f32, at: V3| cam(at + super::parts::LONG_AXIS * far, at, 26.);
@@ -69,7 +76,7 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
     let (exchange, fades) = super::lung::motion();
     let middle = super::lung::AT;
     let steps = vec![
-        step("blood-route", false, cam(v3(30., 16., 430.), v3(2., 8., 0.), 25.), Phase::Ejection, vec![venous.clone(), arterial.clone(), tri.clone(), mit.clone(), pul.clone(), aor.clone()]),
+        step("blood-route", false, cam(v3(30., 16., 430.), v3(2., 8., 0.), 25.), Phase::IsovolumicRelaxation, vec![venous.clone(), arterial.clone(), tri.clone(), pul.clone()]),
         step("blood-right-fill", false, near(h.tricuspid, v3(0.05, 0.12, 1.), 220.), Phase::RapidFilling, vec![venous.clone(), tri.clone(), muscle.clone()]),
         step("blood-right-eject", false, near(h.pulmonary, v3(0.1, -0.12, 1.), 230.), Phase::Ejection, vec![venous.clone(), pul.clone(), muscle]),
         Step {
@@ -88,7 +95,7 @@ pub fn script(h: &Heart, rig: &Rig, cycle: &CardiacCycle) -> (Vec<Joint>, Script
         },
         step("blood-left-fill", true, axis(250., v3(8., -2., -14.)), Phase::RapidFilling, vec![arterial.clone(), long(mit.clone()), wall.clone()]),
         step("blood-left-eject", true, axis(270., v3(4., 10., -8.)), Phase::Ejection, vec![arterial.clone(), label("aortic-cusp", &["long-aortic-*"]), wall]),
-        step("blood-cycle", false, cam(v3(60., 30., 440.), v3(4., 6., 0.), 25.), Phase::RapidFilling, vec![venous, arterial, tri, mit, pul, aor]),
+        step("blood-cycle", false, cam(v3(60., 30., 440.), v3(4., 6., 0.), 25.), Phase::IsovolumicRelaxation, vec![venous, arterial, tri, pul]),
     ];
     let mut joints = joints;
     joints.extend(super::lung::joints());

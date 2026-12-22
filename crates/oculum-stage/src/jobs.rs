@@ -8,16 +8,15 @@
 //!   is ignored, so nothing late can undo anything.
 //! - **Life**: everything sent is answered at once or by a regular sign of life. Silence after
 //!   a question means that the worker is dead.
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-pub(crate) type Id = u32;
+pub type Id = u32;
 
 /// Where the result of a job goes. Each slot has at most one job open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(usize)]
-pub(crate) enum Slot {
+pub enum Slot {
     /// A rail preview.
     Thumb,
     /// Getting a scene ready before it is opened.
@@ -28,7 +27,7 @@ const ALL: [Slot; 2] = [Slot::Thumb, Slot::Warm];
 const NOTES: usize = 240;
 
 /// The page's side. `N`: what a view was. `J`: a job, kept until its reply.
-pub(crate) struct Client<N, J> {
+pub struct Client<N, J> {
     next: Id,
     ready: bool,
     /// When the worker last said anything, and when it was last asked something.
@@ -41,8 +40,13 @@ pub(crate) struct Client<N, J> {
     slots: [Option<(Id, J)>; ALL.len()],
 }
 
+impl<N: Clone, J: Clone> Default for Client<N, J> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl<N: Clone, J: Clone> Client<N, J> {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self { next: 1, ready: false, heard: 0., asked: 0., notes: VecDeque::new(), shown: None, slots: [const { None }; ALL.len()] }
     }
     fn id(&mut self) -> Id {
@@ -57,7 +61,7 @@ impl<N: Clone, J: Clone> Client<N, J> {
     }
 
     /// The stage shows something else from now on. Returns the id to send it with.
-    pub(crate) fn show(&mut self, note: N, now: f64) -> Id {
+    pub fn show(&mut self, note: N, now: f64) -> Id {
         let id = self.id();
         if self.notes.len() == NOTES {
             // Keep the newest and thin out the rest.
@@ -73,7 +77,7 @@ impl<N: Clone, J: Clone> Client<N, J> {
     }
     /// A picture of view `id` is on the stage. Returns what the view was, unless a newer one
     /// is known to be there.
-    pub(crate) fn news(&mut self, id: Id) -> Option<N> {
+    pub fn news(&mut self, id: Id) -> Option<N> {
         if let Some((known, note)) = &self.shown
             && *known >= id
         {
@@ -87,21 +91,21 @@ impl<N: Clone, J: Clone> Client<N, J> {
         Some(note)
     }
     /// The newest view, whether it has a picture or not.
-    pub(crate) fn wanted(&self) -> Option<(Id, &N)> {
+    pub fn wanted(&self) -> Option<(Id, &N)> {
         self.notes.back().or(self.shown.as_ref()).map(|(id, note)| (*id, note))
     }
     /// The stage is not visible any more.
-    pub(crate) fn hide(&mut self) {
+    pub fn hide(&mut self) {
         self.notes.clear();
         self.shown = None;
     }
 
-    pub(crate) fn idle(&self, slot: Slot) -> bool {
+    pub fn idle(&self, slot: Slot) -> bool {
         self.slots[slot as usize].is_none()
     }
     /// Asks for `job`, instead of what the slot was waiting for. Returns the id to send it
     /// with, or `None` while the worker is still starting (see [`Self::connected`]).
-    pub(crate) fn request(&mut self, slot: Slot, job: J, now: f64) -> Option<Id> {
+    pub fn request(&mut self, slot: Slot, job: J, now: f64) -> Option<Id> {
         let id = self.id();
         self.slots[slot as usize] = Some((id, job));
         self.ask(now);
@@ -109,19 +113,19 @@ impl<N: Clone, J: Clone> Client<N, J> {
     }
     /// Job `id` ended. The id is compared before anything is taken, so a late reply for a
     /// cancelled job cannot touch the request that replaced it.
-    pub(crate) fn finish(&mut self, id: Id) -> Option<(Slot, J)> {
+    pub fn finish(&mut self, id: Id) -> Option<(Slot, J)> {
         let slot = ALL.into_iter().find(|&s| self.slots[s as usize].as_ref().is_some_and(|(open, _)| *open == id))?;
         self.slots[slot as usize].take().map(|(_, job)| (slot, job))
     }
     /// Forgets all jobs. Returns the first id that is still wanted, to tell the worker.
-    pub(crate) fn cancel(&mut self) -> Option<Id> {
+    pub fn cancel(&mut self) -> Option<Id> {
         let any = self.slots.iter().any(Option::is_some);
         self.slots = [const { None }; ALL.len()];
         (any && self.ready).then_some(self.next)
     }
 
     /// The worker is up. Returns the jobs it has to be told about, oldest first.
-    pub(crate) fn connected(&mut self, now: f64) -> Vec<(Id, Slot, J)> {
+    pub fn connected(&mut self, now: f64) -> Vec<(Id, Slot, J)> {
         self.ready = true;
         (self.heard, self.asked) = (now, now);
         let mut open: Vec<_> = ALL.into_iter().filter_map(|s| self.slots[s as usize].clone().map(|(id, job)| (id, s, job))).collect();
@@ -132,23 +136,23 @@ impl<N: Clone, J: Clone> Client<N, J> {
         open
     }
     /// The worker is gone, and its canvas with it. The jobs stay open for the next one.
-    pub(crate) fn disconnected(&mut self) {
+    pub fn disconnected(&mut self) {
         self.ready = false;
         self.shown = None;
     }
     /// A message arrived: the worker is alive.
-    pub(crate) fn heard(&mut self, now: f64) {
+    pub fn heard(&mut self, now: f64) {
         self.heard = now;
     }
     /// How long the worker has owed an answer, in ms.
-    pub(crate) fn silence(&self, now: f64) -> f64 {
+    pub fn silence(&self, now: f64) -> f64 {
         let owes = self.ready && (self.asked > self.heard || self.slots.iter().any(Option::is_some));
         if owes { now - self.heard.max(self.asked.min(now)) } else { 0. }
     }
 }
 
 /// One job on the worker's side.
-pub(crate) struct Entry<W> {
+pub struct Entry<W> {
     pub id: Id,
     slot: Slot,
     /// Something it needs is still being prepared.
@@ -156,15 +160,20 @@ pub(crate) struct Entry<W> {
     pub work: W,
 }
 /// The worker's side: what to do when the stage needs nothing. The newest job goes first.
-pub(crate) struct Queue<W> {
+pub struct Queue<W> {
     entries: Vec<Entry<W>>,
     dropped: Vec<Id>,
 }
+impl<W> Default for Queue<W> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl<W> Queue<W> {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self { entries: Vec::new(), dropped: Vec::new() }
     }
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
     fn drop_if(&mut self, unwanted: impl Fn(&Entry<W>) -> bool) {
@@ -178,34 +187,35 @@ impl<W> Queue<W> {
         });
     }
     /// Adds a job. It replaces the older job of its slot.
-    pub(crate) fn push(&mut self, id: Id, slot: Slot, work: W) {
+    pub fn push(&mut self, id: Id, slot: Slot, work: W) {
         self.drop_if(|e| e.slot == slot);
         self.entries.push(Entry { id, slot, waiting: false, work });
     }
     /// Drops every job asked for before `before`, running or not.
-    pub(crate) fn cancel(&mut self, before: Id) {
+    pub fn cancel(&mut self, before: Id) {
         self.drop_if(|e| e.id < before);
     }
-    pub(crate) fn next(&mut self) -> Option<&mut Entry<W>> {
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self) -> Option<&mut Entry<W>> {
         self.entries.iter_mut().filter(|e| !e.waiting).max_by_key(|e| e.id)
     }
     /// What some jobs waited for has arrived.
-    pub(crate) fn wake(&mut self) {
+    pub fn wake(&mut self) {
         self.entries.iter_mut().for_each(|e| e.waiting = false);
     }
     /// Takes a job out when it has ended. `None` when it was dropped meanwhile.
-    pub(crate) fn remove(&mut self, id: Id) -> Option<Entry<W>> {
+    pub fn remove(&mut self, id: Id) -> Option<Entry<W>> {
         let at = self.entries.iter().position(|e| e.id == id)?;
         Some(self.entries.remove(at))
     }
     /// Jobs dropped since the last call. Each still gets its reply.
-    pub(crate) fn dropped(&mut self) -> Vec<Id> {
+    pub fn dropped(&mut self) -> Vec<Id> {
         std::mem::take(&mut self.dropped)
     }
 }
 impl<T> Queue<Option<T>> {
     /// Returns the work taken out for a step. The job then waits for [`Queue::wake`].
-    pub(crate) fn put_back(&mut self, id: Id, work: T) {
+    pub fn put_back(&mut self, id: Id, work: T) {
         if let Some(e) = self.entries.iter_mut().find(|e| e.id == id) {
             (e.waiting, e.work) = (true, Some(work));
         }
@@ -214,7 +224,7 @@ impl<T> Queue<Option<T>> {
 
 /// What to do after the renderer failed or went silent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Remedy {
+pub enum Remedy {
     /// Start a new worker and ask again.
     NewWorker,
     /// Keep the last picture and offer Retry.
@@ -224,17 +234,17 @@ pub(crate) enum Remedy {
 /// One new worker after a failure; a finished picture makes the next failure count as new.
 /// (The worker itself first retries once on a new GPU device.)
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Recovery {
+pub struct Recovery {
     restarted: bool,
 }
 impl Recovery {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self { restarted: false }
     }
-    pub(crate) fn failed(&mut self) -> Remedy {
+    pub fn failed(&mut self) -> Remedy {
         if std::mem::replace(&mut self.restarted, true) { Remedy::GiveUp } else { Remedy::NewWorker }
     }
-    pub(crate) fn worked(&mut self) {
+    pub fn worked(&mut self) {
         self.restarted = false;
     }
 }
