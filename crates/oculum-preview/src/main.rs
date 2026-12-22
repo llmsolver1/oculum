@@ -2,6 +2,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod draw;
 #[cfg(not(target_arch = "wasm32"))]
+mod film;
+#[cfg(not(target_arch = "wasm32"))]
 mod scenes;
 #[cfg(not(target_arch = "wasm32"))]
 mod shape;
@@ -19,7 +21,7 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use crate::{draw, scenes};
+    use crate::{draw, film, scenes};
     use oculum_scene::gpu::{Quality, Slice, View};
     use oculum_scene::{Scene, Script};
     use std::collections::HashMap;
@@ -29,8 +31,9 @@ oculum-preview shot  SCENE.osc SCRIPT.json STEP TIME WxH OUT.png [options]
 oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png [options]     every step, WxH each
 oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: materials tissue bone bend
 oculum-preview materials OUT.png [options]
+oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview shaders DIR                                           every shader module as text
-options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --slices --ids --times --warp DEG";
+options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --slices --ids --times --warp DEG";
 
     struct Args {
         plain: Vec<String>,
@@ -42,7 +45,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             let mut args = std::env::args().skip(1).peekable();
             while let Some(a) = args.next() {
                 match a.strip_prefix("--") {
-                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times")) => {
+                    Some(flag @ ("phone" | "light" | "slices" | "ids" | "times" | "film")) => {
                         named.insert(flag.to_string(), String::new());
                     }
                     Some(key) => {
@@ -92,6 +95,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
             highlight,
             exposure: args.number("exposure", 0.)?,
             quality: match (args.named.contains_key("phone"), args.named.contains_key("light")) {
+                _ if args.named.contains_key("film") || args.plain[0] == "film" => Quality::FILM,
                 (_, true) => Quality::LIGHT,
                 (true, _) => Quality::PHONE,
                 _ => Quality::DESKTOP,
@@ -164,6 +168,21 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                     other => return Err(format!("no test scene `{other}`")),
                 };
                 single(&scene, &script, args.at(2)?, args.at(3)?, args.at(4)?, args.at(5)?)
+            }
+            "film" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?)?;
+                let (width, height) = size(args.named.get("size").map_or("960x720", String::as_str))?;
+                let options = film::Options {
+                    steps: args.named.get("steps").map_or(vec![], |s| s.split(',').map(str::to_string).collect()),
+                    size: [width, height],
+                    fps: args.number("fps", 12.)?,
+                    samples: [args.number("samples", 2.)? as u32, args.number("orbit-samples", 3.)? as u32],
+                    quality: args.number("quality", 65.)?,
+                    limit: args.named.contains_key("limit").then_some(args.number("limit", 0.)? as usize),
+                    lock: args.named.get("lock").map(Into::into),
+                    threads: args.number("threads", 2.)?.max(1.) as usize,
+                };
+                film::run(&scene, &script, args.at(3)?.as_ref(), &|i| view(&args, &script, i), &options)
             }
             "sheet" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?)?;

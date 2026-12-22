@@ -20,6 +20,7 @@ struct Varying {
   @location(4) rest_normal: vec3f,
   @location(5) rest_tangent: vec3f,
   @location(6) @interpolate(flat, either) part: u32,
+  @location(7) hold: vec4f,      // weight of each of the part's main joints
 };
 @vertex fn vs(v: VertexIn) -> Varying {
   let part = parts[v.part];
@@ -37,12 +38,25 @@ struct Varying {
   out.rest_normal = n;
   out.rest_tangent = t;
   out.part = v.part;
+  let top = unpack4xU8(part.top);
+  for (var k = 0; k < 4; k++) {
+    // Repeated entries stay empty.
+    if (k > 0 && top[k] == top[0]) { continue; }
+    out.hold[k] = dot(v.weights, select(vec4f(0.), vec4f(1.), v.joints == vec4u(top[k])));
+  }
   return out;
 }
 
 // What a detail function knows about the point. All vectors are in rest space.
 struct Rest {
   p: vec3f,
+  // The same place in the frame of the joint that holds it most. Where a flap is pulled open,
+  // tissue between two joints stretches and so does any pattern in `p`; a pattern in `q` keeps
+  // its shape. The two are equal wherever one joint holds everything.
+  q: vec3f,
+  qt: vec3f,           // `t` and `b` in that frame
+  qb: vec3f,
+  qx: f32,             // size of a pixel there in mm
   home: vec3f,         // middle of the part
   n: vec3f,
   t: vec3f,            // along the fibres
@@ -73,7 +87,10 @@ struct Look {
 const PI = 3.14159265;
 fn square(v: f32) -> f32 { return v * v; }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); }
-fn level(px: f32) -> f32 { return log2(max(px * 8., 1e-4)); }
+// One whole mip level, chosen per pixel by chance: half the reads of blending two, and the grain
+// between levels is lost in the pattern.
+var<private> chance: f32;
+fn level(px: f32) -> f32 { return max(floor(log2(max(px * 8., 1e-4)) + chance), 0.); }
 // The volumes repeat every 8 features. Turned by this odd angle, no flat cut through them ever
 // shows the period or the grid.
 const SPIN = mat3x3f(.651855, .578202, -.490680, -.370768, .807431, .458897, .661526, -.117206, .740707);
@@ -248,6 +265,26 @@ fn reach_of(ao: f32, ndv: f32, rough: f32) -> f32 {
   return saturate(pow(ndv + ao, exp2(-16. * rough - 1.)) - 1. + ao);
 }
 
+fn back(q: vec4f, v: vec3f) -> vec3f { return turn(vec4f(-q.xyz, q.w), v); }
+struct Held { p: vec3f, turn: vec4f };
+// The joint that holds this point most. Noise makes the border between two joints ragged, so it
+// disappears in the pattern.
+fn holder(in: Varying, top: vec4u) -> Held {
+  var best = 0;
+  if (max(in.hold.x, max(in.hold.y, max(in.hold.z, in.hold.w))) < .98) {
+    var score = -1.;
+    for (var k = 0; k < 4; k++) {
+      if (in.hold[k] < .02) { continue; }
+      let s = in.hold[k] + .16 * flow(in.rest.xyz / 3. + f32(k) * 5.3, .1).x;
+      if (s > score) { score = s; best = k; }
+    }
+  } else {
+    for (var k = 1; k < 4; k++) { if (in.hold[k] > in.hold[best]) { best = k; } }
+  }
+  let j = joints[top[best]];
+  let shift = 2. * (j.dual.xyz * j.real.w - j.real.xyz * j.dual.w + cross(j.real.xyz, j.dual.xyz));
+  return Held(back(j.real, in.world.xyz - shift), j.real);
+}
 // Relief can tip a normal past the horizon, where the light equations blow up.
 fn towards(n: vec3f, v: vec3f) -> vec3f {
   let d = dot(n, v);
@@ -273,6 +310,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let rn = normalize(in.rest_normal) * face;
   let rt = normalize(in.rest_tangent - rn * dot(rn, in.rest_tangent) + vec3f(1e-6, 0., 0.));
   let rb = cross(rn, rt);
+  chance = dither(in.at.xy + 41.);
   let dx = dpdx(in.rest.xyz);
   let dy = dpdy(in.rest.xyz);
   let la = length(dx);
@@ -282,8 +320,13 @@ fn light(in: Varying, front: bool) -> Lit {
   // At the edge of a sliver triangle the pixel centre lies outside it, where baked values run
   // far past their range.
   let baked = saturate(vec4f(in.rest.w, in.world.w, in.normal.w, in.tangent.w));
-  let rest = Rest(in.rest.xyz, part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
-    flow(in.rest.xyz / 120., px / 120.).x * 1.2, baked.x, baked.y * 20., baked.z, baked.w);
+  let wx = dpdx(in.world.xyz);
+  let wy = dpdy(in.world.xyz);
+  let world_px = max(sqrt(length(wx) * length(wy)), max(length(wx), length(wy)) * .4);
+  let held = holder(in, unpack4xU8(part.top));
+  let rest = Rest(in.rest.xyz, held.p, back(held.turn, t0), back(held.turn, b0), max(world_px, 1e-4),
+    part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
+    dot(sin(in.rest.zxy * vec3f(.021, .017, .026) + vec3f(0., 1.7, 4.1)), vec3f(.5)), baked.x, baked.y * 20., baked.z, baked.w);
   var look = detail(rest, m);
   // A faint part is smooth glass: fine relief on it would only be noise over what is inside.
   let body = smoothstep(.45, 1., part.opacity);

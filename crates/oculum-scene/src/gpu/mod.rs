@@ -43,6 +43,8 @@ pub struct Quality {
 impl Quality {
     pub const DESKTOP: Quality = Quality { scale: 1., samples: 4, shadow: 2048, bloom: true, counts: Counts::HIGH };
     pub const PHONE: Quality = Quality { scale: 1., samples: 4, shadow: 1024, bloom: true, counts: Counts::MEDIUM };
+    /// Cheapest way to a finished average. A single sample is too noisy to show.
+    pub const FILM: Quality = Quality { scale: 1., samples: 4, shadow: 2048, bloom: true, counts: Counts::FILM };
     /// For weak or hot devices.
     pub const LIGHT: Quality = Quality { scale: 0.8, samples: 4, shadow: 1024, bloom: false, counts: Counts::LOW };
 }
