@@ -192,6 +192,33 @@ impl Tri {
         self.pos = pos;
     }
 
+    /// Average a value per vertex with its neighbours, `times` times.
+    pub fn soften(&self, value: &mut [f64], times: usize) {
+        let rings = Rings::new(self, &HashSet::new());
+        for _ in 0..times {
+            let old = value.to_vec();
+            for (v, ring) in value.iter_mut().zip(&rings.all) {
+                let sum: f64 = ring.iter().map(|i| old[*i as usize]).sum();
+                *v = 0.5 * *v + 0.5 * sum / ring.len().max(1) as f64;
+            }
+        }
+    }
+
+    /// Even out the vertices. Open borders stay.
+    pub fn relax(&mut self, times: usize) {
+        let open = self
+            .edges()
+            .iter()
+            .filter(|(_, f)| f.len() == 1)
+            .map(|(e, _)| e)
+            .collect();
+        let rings = Rings::new(self, &open);
+        for _ in 0..times {
+            let now = rings.mix(&self.pos, |n| 0.5 / n, 0.0);
+            self.pos = now;
+        }
+    }
+
     pub fn open_edges(&self) -> usize {
         self.edges().iter().filter(|(_, f)| f.len() == 1).count()
     }
@@ -326,9 +353,10 @@ impl Tri {
             .collect()
     }
 
-    /// Loop subdivision. The control points are first moved so that the smooth surface passes
-    /// close to the original vertices: plain subdivision would shrink the shape. The result lies
-    /// on that smooth surface.
+    /// Loop subdivision. Plain subdivision would shrink the shape, so the control points are first
+    /// moved to bring the smooth surface back to the original. What a point misses is shared with
+    /// its neighbours: the surface follows the shape, but not each single vertex, which would bring
+    /// back the facets.
     pub fn refine(&mut self, levels: usize, crease: f64) {
         if levels == 0 {
             return;
@@ -336,10 +364,12 @@ impl Tri {
         let mut sharp = self.sharp_edges(crease);
         let want = self.pos.clone();
         let rings = Rings::new(self, &sharp);
-        for _ in 0..6 {
+        for _ in 0..5 {
             let now = rings.limit(&self.pos);
-            for ((q, w), n) in self.pos.iter_mut().zip(&want).zip(now) {
-                *q = mad(*q, sub(*w, n), 0.8);
+            let miss: Vec<V3> = want.iter().zip(now).map(|(w, n)| sub(*w, n)).collect();
+            let miss = rings.mix(&miss, |n| 0.5 / n, 0.25);
+            for (q, m) in self.pos.iter_mut().zip(miss) {
+                *q = add(*q, m);
             }
         }
         for _ in 0..levels {
@@ -740,8 +770,10 @@ fn collapse(mesh: &Tri, limit: Limit) -> Tri {
         around(a, &fan, &tris, &mut ra);
         heap.extend(ra.iter().filter_map(|v| plan(a, *v, &pos, &q, &stamp)));
     }
-    let mut out = Tri::default();
-    out.pos = pos;
+    let mut out = Tri {
+        pos,
+        ..Default::default()
+    };
     for (i, t) in tris.iter().enumerate() {
         if !dead[i] {
             out.tris.push(*t);

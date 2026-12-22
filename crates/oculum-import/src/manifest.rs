@@ -10,7 +10,7 @@ pub fn gunzip(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn hex(data: &[u8]) -> String {
+pub fn hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -20,4 +20,4 @@ The individual specimens use their own reference frames. They are educational mo
 * The thoracic duct follows one common course. The crossing and termination vary considerably. See https://www.ncbi.nlm.nih.gov/books/NBK513227/ and https://pmc.ncbi.nlm.nih.gov/articles/PMC7394563/
 * Renal fascia and retroperitoneal spaces: https://pmc.ncbi.nlm.nih.gov/articles/PMC11246311/
 * Nail plate, matrix and bed: https://pubmed.ncbi.nlm.nih.gov/24079579/
-* `scripts/regions.py` produces the packed models. Z-Anatomy structures in shared views are credited under Detailed anatomy geometry. The walking movement is an illustrative joint cycle and does not represent a measured gait analysis.
+* `oculum-import regions` produces the packed models. Z-Anatomy structures in shared views are credited under Detailed anatomy geometry. The walking movement is an illustrative joint cycle and does not represent a measured gait analysis.

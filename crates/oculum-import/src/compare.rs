@@ -29,7 +29,7 @@ pub const EXTRAS: [&str; 5] = ["dermatomes", "territories", "female", "ear", "pe
 
 /// Names compare without case, side suffix, brackets around the whole name or copy numbers.
 fn plain(s: &str) -> String {
-    let s = s.trim().to_lowercase().replace('(', " ").replace(')', " ");
+    let s = s.trim().to_lowercase().replace(['(', ')'], " ");
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

@@ -240,6 +240,14 @@ fn array(p: &mut Poly, m: &Rec) {
     }
     let count = match m.int("fit_type") {
         0 => m.int("count") as usize,
+        // As many as fit on a curve.
+        2 => m
+            .follow("curve_ob")
+            .and_then(|c| path(&c))
+            .map_or(1, |line| {
+                let length: f64 = line.points.windows(2).map(|w| dist(w[0].at, w[1].at)).sum();
+                (length / len(step)).max(1.0) as usize
+            }),
         _ => (m.num("length") / l + 1e-6) as usize + 1,
     };
     let one = p.clone();
@@ -290,18 +298,53 @@ fn array(p: &mut Poly, m: &Rec) {
     p.compact();
 }
 
+/// The first path of a curve object in its own space.
+fn path(object: &Rec) -> Option<curve::Line> {
+    curve::paths(&object.follow("data")?, 24).into_iter().next()
+}
+
+/// Curve modifier along +X on a ring: the zonule. Z of the slice points away from the centre and
+/// -Y to the front.
+fn wrap(p: &mut Poly, object: &Rec, ring: &Rec) -> bool {
+    let Some(line) = path(ring) else {
+        return false;
+    };
+    let to_curve = M4::from(&ring.nums("obmat"))
+        .inverse()
+        .times(&M4::from(&object.nums("obmat")));
+    let back = to_curve.inverse();
+    let width = line.points[0].radius;
+    let pts: Vec<V3> = line.points.iter().map(|p| p.at).collect();
+    let n = pts.len();
+    let centre = mean(pts.iter().copied());
+    let normal = (0..n).fold([0.0; 3], |s, i| {
+        add(s, cross(sub(pts[i], centre), sub(pts[(i + 1) % n], centre)))
+    });
+    let front = mul(unit(normal), if normal[1] > 0.0 { -1.0 } else { 1.0 });
+    let local: Vec<V3> = p.pos.iter().map(|q| to_curve.point(*q)).collect();
+    let first = local.iter().map(|v| v[0]).fold(f64::INFINITY, f64::min);
+    for (q, v) in p.pos.iter_mut().zip(&local) {
+        let (mut left, mut i) = (v[0] - first, 0);
+        while left > dist(pts[i % n], pts[(i + 1) % n]) {
+            left -= dist(pts[i % n], pts[(i + 1) % n]);
+            i += 1;
+        }
+        let (a, b) = (pts[i % n], pts[(i + 1) % n]);
+        let at = mad(a, unit(sub(b, a)), left);
+        let out = unit(sub(at, centre));
+        *q = back.point(mad(mad(at, out, v[2] * width), front, -v[1] * width));
+    }
+    true
+}
+
 /// Curve modifier along +Z. The only curve used this way lies in the median plane, so its frame
 /// is fixed by the left-right axis. The path runs down the cord, which turns the cross-section
 /// by half a turn: checked by the anterior and posterior horns.
-fn bend(p: &mut Poly, object: &Rec, path: &Rec) -> bool {
-    let Some(data) = path.follow("data") else {
+fn bend(p: &mut Poly, object: &Rec, along: &Rec) -> bool {
+    let Some(line) = path(along) else {
         return false;
     };
-    let lines = curve::lines(&data, 24);
-    let Some(line) = lines.first() else {
-        return false;
-    };
-    let to_curve = M4::from(&path.nums("obmat"))
+    let to_curve = M4::from(&along.nums("obmat"))
         .inverse()
         .times(&M4::from(&object.nums("obmat")));
     let back = to_curve.inverse();
@@ -318,7 +361,8 @@ fn bend(p: &mut Poly, object: &Rec, path: &Rec) -> bool {
         let centre = mad(a, along, v[2] - at[i - 1]);
         let side = unit(sub([-1.0, 0.0, 0.0], mul(along, -along[0])));
         let front = cross(along, side);
-        *q = back.point(mad(mad(centre, side, v[0]), front, v[1]));
+        let width = pts[i - 1].radius;
+        *q = back.point(mad(mad(centre, side, v[0] * width), front, v[1] * width));
     }
     true
 }
@@ -327,11 +371,6 @@ const REALTIME: i64 = 1;
 const RENDER: i64 = 2;
 
 impl Object<'_> {
-    pub fn is_array(&self) -> bool {
-        let m = self.rec.list("modifiers");
-        m.iter().any(|m| m.kind() == "ArrayModifierData")
-    }
-
     pub fn matrix(&self) -> M4 {
         TO_APP.times(&M4::from(&self.rec.nums("obmat")))
     }
@@ -358,6 +397,18 @@ impl Object<'_> {
         let c = self.rec.follow("data").expect("curve without data");
         let mut l = curve::lines(&c, c.int("resolu").max(1) as usize);
         let m = self.matrix();
+        // The only modifier in use on curves that changes the shape: a mirror through the origin.
+        for m in self.rec.list("modifiers") {
+            if m.kind() == "MirrorModifierData" && m.int("flag") & 8 != 0 && m.ptr("mirror_ob") == 0
+            {
+                let mut other = l.clone();
+                other
+                    .iter_mut()
+                    .flat_map(|l| &mut l.points)
+                    .for_each(|p| p.at[0] = -p.at[0]);
+                l.extend(other);
+            }
+        }
         l.iter_mut().for_each(|l| l.transform(&m));
         l
     }
@@ -423,8 +474,10 @@ impl Object<'_> {
                 }
                 "ArrayModifierData" => array(&mut p, &m),
                 "CurveModifierData"
-                    if m.follow("object")
-                        .is_some_and(|c| bend(&mut p, &self.rec, &c)) => {}
+                    if m.follow("object").is_some_and(|c| match m.int("defaxis") {
+                        1 => wrap(&mut p, &self.rec, &c),
+                        _ => bend(&mut p, &self.rec, &c),
+                    }) => {}
                 "HookModifierData" => {}
                 other => skipped.push(other.trim_end_matches("ModifierData").to_string()),
             }

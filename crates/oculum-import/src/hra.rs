@@ -182,10 +182,15 @@ impl Atlas {
     }
 }
 
-/// Best rotation and shift from paired points (Horn 1987). Both bodies have their true size, so
-/// the scale stays 1.
-fn fit(from: &[V3], to: &[V3]) -> M4 {
+/// Best rotation, shift and, if asked, size from paired points (Horn 1987).
+fn fit(from: &[V3], to: &[V3], resize: bool) -> M4 {
     let (a, b) = (mean(from.iter().copied()), mean(to.iter().copied()));
+    let spread = |p: &[V3], c: V3| p.iter().map(|p| dist(*p, c).powi(2)).sum::<f64>();
+    let size = if resize {
+        (spread(to, b) / spread(from, a)).sqrt()
+    } else {
+        1.0
+    };
     let mut s = [[0.0; 3]; 3];
     for (p, q) in from.iter().zip(to) {
         let (p, q) = (sub(*p, a), sub(*q, b));
@@ -233,6 +238,7 @@ fn fit(from: &[V3], to: &[V3]) -> M4 {
         q = r.map(|x| x / l);
     }
     let mut m = turn([q[1], q[2], q[3], q[0]]);
+    m.0[..3].iter_mut().flatten().for_each(|x| *x *= size);
     let at = sub(b, m.dir(a));
     m.0[3] = [at[0], at[1], at[2], 1.0];
     m
@@ -240,7 +246,8 @@ fn fit(from: &[V3], to: &[V3]) -> M4 {
 
 /// Register one bone set on another: closest points in both directions, refitted until stable.
 /// The worst fifth is left out each time, because a female and a male pelvis differ in shape.
-pub fn register(from: &Tri, to: &Tri) -> (M4, f64) {
+/// `resize` is for two models of one body. Two bodies keep their true sizes.
+pub fn register(from: &Tri, to: &Tri, resize: bool) -> (M4, f64) {
     let (a, b) = (Bounds::of(&from.pos), Bounds::of(&to.pos));
     let mut m = M4::ID;
     for i in 0..3 {
@@ -271,7 +278,7 @@ pub fn register(from: &Tri, to: &Tri) -> (M4, f64) {
         pairs.truncate(pairs.len() * 4 / 5);
         rms = (pairs.iter().map(|p| p.0 * p.0).sum::<f64>() / pairs.len().max(1) as f64).sqrt();
         let (f, t): (Vec<V3>, Vec<V3>) = pairs.iter().map(|p| (p.1, p.2)).unzip();
-        m = fit(&f, &t);
+        m = fit(&f, &t, resize);
     }
     (m, rms)
 }
@@ -286,7 +293,10 @@ mod tests {
         let mut t = Tri::default();
         for i in 0..24u32 {
             for j in 0..12u32 {
-                let (a, b) = (f64::from(i) * 0.2618, f64::from(j) * 0.2856 - 1.5708);
+                let (a, b) = (
+                    f64::from(i) * 0.2618,
+                    f64::from(j) * 0.2856 - std::f64::consts::FRAC_PI_2,
+                );
                 let r = 0.1 * (1.0 + 0.25 * (2.0 * a).sin() * b.cos() + 0.2 * b.sin());
                 t.pos.push([
                     r * b.cos() * a.cos(),
@@ -305,9 +315,16 @@ mod tests {
         for p in &mut target.pos {
             *p = add(*p, [0.4, 0.9, -0.05]);
         }
-        let (m, rms) = register(&t, &target);
+        let (m, rms) = register(&t, &target, false);
         assert!((m.det() - 1.0).abs() < 1e-9);
         assert!(dist(m.point([0.0; 3]), [0.4, 0.9, -0.05]) < 0.0005);
+        assert!(rms < 0.0005, "{rms}");
+        // The same body, five percent larger.
+        for (p, q) in target.pos.iter_mut().zip(&t.pos) {
+            *p = add(mul(*q, 1.05), [0.4, 0.9, -0.05]);
+        }
+        let (m, rms) = register(&t, &target, true);
+        assert!((m.det().cbrt() - 1.05).abs() < 0.002, "{}", m.det().cbrt());
         assert!(rms < 0.0005, "{rms}");
     }
 
@@ -329,7 +346,7 @@ mod tests {
         let mut m = turn([q[0], q[1], q[2], half.cos()]);
         m.0[3] = [0.1, -0.2, 0.3, 1.0];
         let moved: Vec<V3> = points.iter().map(|p| m.point(*p)).collect();
-        let found = fit(&points, &moved);
+        let found = fit(&points, &moved, false);
         for p in &points {
             assert!(dist(found.point(*p), m.point(*p)) < 1e-9);
         }

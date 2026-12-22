@@ -31,9 +31,11 @@ coordinates, facial surfaces or dataset metadata tables are embedded.
 | Left hip | s1399 | hip.ctz |
 | Thighs & fixation | s0358 | thighs.ctz |
 
-Run `python3 scripts/volumes.py` with NumPy, SciPy and nibabel, optionally
-passing the ZIP path. The script pins SHA-256 for the central directory and
-the ZIP ranges containing the scans and corresponding `segmentations/*.nii.gz`.
+Rebuild with
+`oculum-import volumes <downloads> apps/web crates/oculum/src/body/volumes/points.rs`.
+It downloads only the parts of the ZIP that are needed (420 MB of 3.2 GB) and pins
+SHA-256 for the central directory and for the ranges containing the scans and
+their `segmentations/*.nii.gz`.
 It verifies 1.5 mm isotropic RAS orientation, crops the specified index ranges,
 then reverses all axes. The output is unsigned bytes, x fastest, right to left,
 anterior to posterior, superior to inferior. Dimensions are in `points.rs`.

@@ -9,7 +9,7 @@ use crate::{
     hra::Atlas,
     manifest::gunzip,
     recipe::{CREASE, Library, Made, TENDON},
-    shipped::{self, Part, STRIDE},
+    shipped::{self, Geometry, Part, STRIDE},
     tri::{Limit, Shaded, Tri, shade, simplify},
 };
 use rayon::prelude::*;
@@ -24,7 +24,7 @@ pub struct Ready {
     pub mesh: Shaded,
     /// 0 to 1 per vertex.
     pub tendon: Vec<f32>,
-    /// Largest distance from the detailed surface to the packed one, in mm.
+    /// Largest distance from an original point to the packed surface, in mm.
     pub off: f64,
     pub detailed: usize,
 }
@@ -42,6 +42,12 @@ pub struct Row {
 fn layer_of(id: &str) -> Result<usize> {
     let at = if id.starts_with("ZA-X-") { 2 } else { 1 };
     Ok(id.split('-').nth(at).ok_or("bad part id")?.parse()?)
+}
+
+fn recipes(rows: &[Row]) -> std::collections::HashMap<String, String> {
+    rows.iter()
+        .map(|r| (r.id.clone(), r.source.clone()))
+        .collect()
 }
 
 pub fn table(path: &Path) -> Result<Vec<Row>> {
@@ -76,10 +82,10 @@ struct Fineness {
 }
 
 const FINE: Fineness = Fineness {
-    share: 0.0005,
-    least: 0.000_025,
-    most: 0.000_15,
-    thin: 0.12,
+    share: 0.0004,
+    least: 0.000_015,
+    most: 0.000_12,
+    thin: 0.1,
 };
 
 fn fineness(row: &Row) -> Fineness {
@@ -94,17 +100,23 @@ fn fineness(row: &Row) -> Fineness {
         },
         _ if base => FINE,
         1 => Fineness {
-            share: 0.0006,
-            least: 0.000_04,
-            most: 0.0002,
-            thin: 0.15,
+            share: 0.0005,
+            least: 0.000_03,
+            most: 0.000_15,
+            thin: 0.12,
         },
         // Gyri and nuclei are seen together, not one by one.
-        6 => Fineness {
+        // The tracts of the cord are thin and long: there the thickness decides.
+        6 if !row.name.contains("lens") => Fineness {
             share: 0.001,
-            least: 0.000_05,
-            most: 0.000_15,
-            thin: 0.25,
+            least: 0.000_04,
+            most: 0.000_12,
+            thin: 0.05,
+        },
+        // The eye is shown larger than anything else.
+        12 | 6 => Fineness {
+            least: 0.000_005,
+            ..FINE
         },
         14 => Fineness {
             share: 0.0008,
@@ -268,7 +280,7 @@ pub fn finish(row: &Row, made: Made, heart: bool) -> Result<Ready> {
     let mut mesh = shade(&coarse, &fine, CREASE);
     let off = {
         let tree = crate::bvh::Bvh::new(&coarse.pos, &coarse.tris);
-        crate::compare::gap(&fine.pos, &tree, 4000).1
+        crate::compare::gap(&made.mesh.pos, &tree, 4000).1
     };
     let mut w = if layer == 1 {
         tendon(&mesh)
@@ -365,7 +377,7 @@ fn renumber(path: &Path, vertices: usize, first: usize) -> Result<()> {
 }
 
 /// Part of the cache key. Raise it when the geometry code changes.
-const VERSION: u32 = 1;
+const VERSION: u32 = 4;
 
 /// Finished parts by recipe, so a rebuild only repeats what changed. The folder is optional.
 struct Cache(Option<std::path::PathBuf>);
@@ -408,16 +420,15 @@ pub struct Sources<'a> {
     pub hra: &'a Path,
 }
 
-/// Time and result of single parts, for tuning.
-pub fn try_parts(from: &Sources, parts: &Path, ids: &[&str]) -> Result<()> {
+/// Make single parts, for tuning: prints times and sizes and returns the packed parts.
+pub fn try_parts(from: &Sources, parts: &Path, ids: &[&str]) -> Result<Vec<(Part, Geometry)>> {
     let file = Blend::open(from.blend)?;
     let objects = atlas::objects(&file);
     let archive = Archive::open(from.bp3d)?;
-    let library = Library::new(&objects, &archive, Atlas::open(from.hra)?)?;
-    for row in table(parts)?
-        .iter()
-        .filter(|r| ids.contains(&r.id.as_str()))
-    {
+    let rows = table(parts)?;
+    let library = Library::new(&objects, &archive, Atlas::open(from.hra)?, recipes(&rows))?;
+    let mut out = vec![];
+    for row in rows.iter().filter(|r| ids.contains(&r.id.as_str())) {
         let start = std::time::Instant::now();
         let made = library.make(&row.source)?;
         let (source, made_in) = (made.mesh.tris.len(), start.elapsed().as_millis());
@@ -430,10 +441,17 @@ pub fn try_parts(from: &Sources, parts: &Path, ids: &[&str]) -> Result<()> {
             r.mesh.tris.len(),
             start.elapsed().as_millis() - made_in,
             r.off,
-            r.part.region.unwrap_or_default()
+            r.part.region.as_deref().unwrap_or_default()
         );
+        let g = Geometry {
+            pos: r.mesh.pos,
+            normal: r.mesh.normal,
+            tendon: r.tendon,
+            tris: r.mesh.tris,
+        };
+        out.push((r.part, g));
     }
-    Ok(())
+    Ok(out)
 }
 
 /// Every part of the table that is not retired, and a line per part that failed.
@@ -441,7 +459,7 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
     let file = Blend::open(from.blend)?;
     let objects = atlas::objects(&file);
     let archive = Archive::open(from.bp3d)?;
-    let library = Library::new(&objects, &archive, Atlas::open(from.hra)?)?;
+    let library = Library::new(&objects, &archive, Atlas::open(from.hra)?, recipes(rows))?;
     let hearts: std::collections::HashSet<&str> = objects
         .iter()
         .filter(|o| {
@@ -459,7 +477,14 @@ fn make_all(from: &Sources, rows: &[Row]) -> Result<(Vec<Ready>, String)> {
         let name = r.source.strip_prefix("object ").unwrap_or("");
         let heart =
             hearts.contains(name.split("; ").next().unwrap_or("")) || r.id.starts_with("ZA-5-");
-        let code = library.version(name.split("; ").next().unwrap_or(""));
+        let mut code = library
+            .version(name.split("; ").next().unwrap_or(""))
+            .to_string();
+        // A part that uses another one changes with it.
+        if let Some(other) = library.refers(&r.source) {
+            code.push_str(other);
+        }
+        let code = code.as_str();
         if let Some(done) = cache.get(r, heart, code) {
             return Ok(done);
         }
