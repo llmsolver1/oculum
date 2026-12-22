@@ -15,7 +15,7 @@ export async function dataFiles(web: string): Promise<string[]> {
 }
 
 /** Files that packs name for the app to load, as paths below `web`. A build without one of them
- * would have a view that never opens. */
+ * would have a view that never opens. A film is optional: the app looks in the list for it. */
 export async function namedFiles(web: string): Promise<string[]> {
   const named = new Set<string>();
   for (const folder of await readdir(join(web, 'packs'))) {
@@ -23,7 +23,7 @@ export async function namedFiles(web: string): Promise<string[]> {
     if (!await file.exists()) continue;
     const { explore_chains = [] } = await file.json();
     for (const { mesh_scene } of explore_chains) {
-      for (const name of [mesh_scene?.scene, mesh_scene?.script, mesh_scene?.film]) if (name) named.add(`packs/${folder}/${name}`);
+      for (const name of [mesh_scene?.scene, mesh_scene?.script]) if (name) named.add(`packs/${folder}/${name}`);
     }
   }
   return [...named].sort();
