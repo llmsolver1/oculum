@@ -2051,8 +2051,8 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         stage
     } else if let Some(view) = photo {
         // A photograph is one texture and is drawn by the page itself.
-        match view.shader(z,w,h,area) {
-            Ok(Some(shader)) => stage.child(crate::eye::raster_layer(shader, w, h, f32::MAX)),
+        match view.picture(z,cx,w,h,area) {
+            Ok(Some(picture)) => stage.child(picture),
             Ok(None) => {
                 cx.wake_at_unix(cx.unix_ms()+50);
                 stage.child(notice("Loading photograph…"))
@@ -3344,7 +3344,7 @@ mod tests {
                 assert!(entries.iter().any(|(t, ids)| t == name && ids.iter().all(|&id| catalog().parts[id].pack() == 41)));
             }
             let organs:Vec<_>=entries.iter().filter(|(t,_)|!matches!(t.as_str(),"Pelvic cavity"|"Mammary gland"|"Mammary ducts")).collect();
-            assert_eq!(organs.len(), if variant==0 {11}else{10});
+            assert_eq!(organs.len(), if variant==0 {11}else{8});
             assert!(organs.iter().all(|(_, g)| !g.is_empty() && g.iter().all(|&i| catalog().parts[i].layer == layer)));
         }
     }

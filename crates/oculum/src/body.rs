@@ -2878,7 +2878,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 cx,
             );
             if resting {
-                if !crate::web::handheld() && !crate::web::no_gpu() {
+                if !crate::web::handheld() && !crate::web::cpu_interface() {
                     crate::eye::tiles::prepare();
                     crate::eye::tiles::warm(s, cx, w, h);
                 }

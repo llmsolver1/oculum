@@ -340,10 +340,18 @@ pub fn metered() -> bool {
         )
 }
 
-/// The browser has no WebGPU (found out by index.html before the app starts). The interface is
-/// then drawn on the CPU and the stage shows pictures made at build time.
+/// What index.html found out before the app started: `some`, `none` or `software`.
+fn page_gpu() -> Option<String> {
+    get(&js_sys::global(), "__oculumGpu").and_then(|v| v.as_string())
+}
+/// The browser has no WebGPU. The stage shows pictures made at build time.
 pub fn no_gpu() -> bool {
-    get(&js_sys::global(), "__oculumGpu").and_then(|v| v.as_string()).as_deref() == Some("none")
+    page_gpu().as_deref() == Some("none")
+}
+/// The interface is drawn on the CPU: there is no GPU, or only one that the CPU simulates. Such
+/// a GPU takes seconds for one frame of the interface.
+pub fn cpu_interface() -> bool {
+    matches!(page_gpu().as_deref(), Some("none" | "software"))
 }
 /// Milliseconds on a clock that the page and its workers share.
 pub fn wall() -> f64 {
