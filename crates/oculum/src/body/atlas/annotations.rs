@@ -4,12 +4,12 @@
 //! Points come from the renderers (`wire::seen`): the same one for as long as it can be seen.
 //! They are projected with every frame, so nothing is searched for while the view moves.
 use super::{
-    board::{Board, Drawn, FRAME, Found, View},
+    board::{Board, Drawn, Found, View},
     signs::{self, Point, Rect, Track},
     *,
 };
 use crate::body::wire::{Seen, seen};
-use rune::{LineCap, Shape};
+use rune::{LineCap, Live, LiveShape, Shape};
 use std::{
     cell::{Cell, RefCell},
     collections::hash_map::DefaultHasher,
@@ -82,23 +82,100 @@ fn clock() -> f64 {
         START.with(|s| s.elapsed().as_secs_f64() * 1000.)
     }
 }
-/// Whether the labels have moved by themselves. Called before every frame.
-pub(in crate::body) fn advance(tx: &mut rune::Tx) -> bool {
-    let Some(due) = AGAIN.get() else { return false };
-    let left = due - clock();
-    if left > 1. {
-        tx.wake_after(std::time::Duration::from_secs_f64(left / 1000.));
-        return false;
+/// Whether the labels want to move by themselves now. Otherwise it asks for that moment.
+pub(in crate::body) fn due(tx: &mut rune::Tx) -> bool {
+    if AGAIN.get().is_some_and(|due| due - clock() <= 1.) {
+        AGAIN.set(None);
+        return true;
     }
-    AGAIN.set(None);
-    tx.wake_after(std::time::Duration::from_millis(FRAME as u64));
-    true
+    ask(tx);
+    false
 }
-/// Asks for the next frame that the labels need. Called while a frame is built.
-pub(in crate::body) fn wake(cx: &rune::Cx<AppState>) {
+/// Asks for the next moment that the labels need.
+pub(in crate::body) fn ask(tx: &mut rune::Tx) {
     if let Some(due) = AGAIN.get() {
-        cx.wake_at_unix(cx.unix_ms() + (due - clock()).max(1.) as i64);
+        tx.wake_after(std::time::Duration::from_secs_f64((due - clock()).max(1.) / 1000.));
     }
+}
+/// The same after a view has been built. That cannot ask for a `poll` itself: what it can ask for
+/// is another view.
+pub(in crate::body) fn wake() {
+    #[cfg(target_arch = "wasm32")]
+    if AGAIN.get().is_some() {
+        crate::body::link::nudge();
+    }
+}
+
+/* ----------------------------------- the layer ---------------------------------- */
+
+/// What is on the screen. Names and lines hang on live values: while the same names are there,
+/// they move and fade without a view of the page.
+#[derive(Default)]
+struct Layer {
+    lines: LiveShape,
+    /// Place of the text and its opacity.
+    names: std::collections::HashMap<usize, (Live<[f32; 2]>, Live<f32>)>,
+    /// The names that the last view has built.
+    built: Option<u64>,
+}
+/// A name that cannot be seen is not to be hit either.
+const AWAY: [f32; 2] = [-9999., -9999.];
+impl Layer {
+    /// Puts everything where it is now.
+    fn show(&mut self, drawn: &[Drawn], w: f32, h: f32) {
+        self.lines.set(strokes(drawn, w, h));
+        for (id, (place, alpha)) in &self.names {
+            match drawn.iter().find(|d| d.id == *id) {
+                Some(d) => {
+                    place.set([d.rect[0], d.rect[1]]);
+                    alpha.set(d.alpha);
+                }
+                None => {
+                    place.set(AWAY);
+                    alpha.set(0.);
+                }
+            }
+        }
+    }
+}
+thread_local! { static LAYER: RefCell<Layer> = RefCell::default(); }
+
+/// Of everything that a view builds: which names there are, on which side, and the pages.
+fn built(board: &Board, page: usize) -> u64 {
+    let mut hash = DefaultHasher::new();
+    (board.count, page % board.count.max(1)).hash(&mut hash);
+    for n in board.names(page) {
+        (n.id, n.name, n.left, n.size.map(f32::to_bits)).hash(&mut hash);
+    }
+    hash.finish()
+}
+/// Moves the labels to where they belong now, without a view. `false`: other names belong there
+/// than the last view has built.
+pub(in crate::body) fn flow(s: &AppState, w: f32, h: f32) -> bool {
+    let offset = if s.body.zoom.active { scene_offset(s, w, h) } else { 0. };
+    prepare(s, w, h, None, offset, false);
+    let now = BOARD.with_borrow(|b| (b.count > 0).then(|| built(b, s.ui.annotation_page)));
+    LAYER.with_borrow_mut(|layer| {
+        let same = now.is_some() && layer.built == now;
+        if same {
+            layer.show(&DRAWN.take(), w, h);
+        }
+        same
+    })
+}
+/// What the button of a part is called.
+#[cfg(test)]
+pub(in crate::body) fn called(id: usize) -> String {
+    format!("Identify {}", beautify(&catalog().parts[id].name))
+}
+/// Where the texts are on the screen, and how opaque.
+#[cfg(test)]
+pub(in crate::body) fn places() -> std::collections::BTreeMap<usize, [f32; 3]> {
+    let of = |(id, (place, alpha)): (&usize, &(Live<[f32; 2]>, Live<f32>))| {
+        let [x, y] = place.get();
+        ([x, y] != AWAY).then(|| (*id, [x, y, alpha.get()]))
+    };
+    LAYER.with_borrow(|l| l.names.iter().filter_map(of).collect())
 }
 
 /* ------------------------------------- the view --------------------------------- */
@@ -285,25 +362,15 @@ pub(super) fn pager(s: &AppState) -> Option<El> {
 }
 
 /// The soft dark edge that keeps a name readable on bone.
-fn shadows(alpha: f32) -> [rune::TextShadow; 2] {
+fn shadows() -> [rune::TextShadow; 2] {
     let ink = Color::srgb(0x060505);
-    [rune::TextShadow::new(0., 0., 7., ink.alpha(0.9 * alpha)), rune::TextShadow::new(0., 1., 2., ink.alpha(0.95 * alpha))]
+    [rune::TextShadow::new(0., 0., 7., ink.alpha(0.9)), rune::TextShadow::new(0., 1., 2., ink.alpha(0.95))]
 }
 
-pub(super) fn overlay(mut root: El, s: &AppState, w: f32, h: f32, transition: bool) -> El {
-    if !active_plan(s, transition) {
-        return root;
-    }
-    let b = &s.body;
-    if BOARD.with_borrow(|b| b.count) == 0 {
-        if !b.zoom.active && b.atlas_system.is_none() && b.only.is_none() {
-            root = root.children(labels_els(s, w, h, w < 760.));
-        }
-        return root;
-    }
-    let drawn = DRAWN.take();
+/// The lines and their points.
+fn strokes(drawn: &[Drawn], w: f32, h: f32) -> Shape {
     let mut lines = Shape::new().view_box(w, h);
-    for d in &drawn {
+    for d in drawn {
         let ink = Color::srgb(0x100d0b).alpha(0.6 * d.alpha);
         let pale = Color::srgb(0xfff1e2).alpha(0.92 * d.alpha);
         let [from, bend, to] = d.line;
@@ -313,41 +380,70 @@ pub(super) fn overlay(mut root: El, s: &AppState, w: f32, h: f32, transition: bo
         let [x, y] = from;
         lines = lines.rounded_rect([x - 3., y - 3., 6., 6.], 3., ink).rounded_rect([x - 2., y - 2., 4., 4.], 2., pale);
     }
-    root = root.child(rune::canvas(lines).absolute(0., 0.).size(w, h).inert());
-    for d in drawn {
-        let [x, y, r, b] = d.rect;
-        let (id, part) = (d.id, d.name.clone());
-        let lines = d.lines.into_iter().map(|line| {
-            text(line)
-                .font(sans(11.8, 560.).lh(signs::LINE))
-                .color(Color::srgb(0xfff7ee).alpha(d.alpha))
-                .text_shadows(shadows(d.alpha))
-                .single_line()
-        });
-        // The text begins at the end of its line, on whichever side it hangs.
-        let name = col().children(lines);
-        let name = if d.left { name.items_end() } else { name };
-        root = root.child(
-            { let place = row().absolute(x, y).size(r - x, b - y).px(5.).center_y(); if d.left { place.justify_end() } else { place } }
-                .key(format!("sign-{id}"))
-                .role("button")
-                .label(format!("Identify {part}"))
-                .focusable(true)
-                .child(name)
-                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
-                    let b = &mut s.body;
-                    if b.zoom.active && b.zoom.current().cut.is_none() {
-                        b.zoom.select(id);
-                    } else if b.zoom.active {
-                        b.spotlight = Some((vec![id], part.clone()));
-                    } else {
-                        atlas_open_part(s, id, None, true);
-                    }
-                    tx.instant();
-                }),
-        );
+    lines
+}
+
+pub(super) fn overlay(mut root: El, s: &AppState, w: f32, h: f32, transition: bool) -> El {
+    LAYER.with_borrow_mut(|l| l.built = None);
+    if !active_plan(s, transition) {
+        return root;
     }
-    root
+    let b = &s.body;
+    let page = s.ui.annotation_page;
+    BOARD.with_borrow(|board| {
+        if board.count == 0 {
+            if !b.zoom.active && b.atlas_system.is_none() && b.only.is_none() {
+                root = root.children(labels_els(s, w, h, w < 760.));
+            }
+            return root;
+        }
+        LAYER.with_borrow_mut(|layer| {
+            layer.names = board.names(page).map(|n| (n.id, layer.names.remove(&n.id).unwrap_or_else(|| (Live::new(AWAY), Live::new(0.))))).collect();
+            layer.built = Some(built(board, page));
+            layer.show(&DRAWN.take(), w, h);
+            root = root.child(rune::canvas_live(&layer.lines).absolute(0., 0.).size(w, h).inert());
+            for n in board.names(page) {
+                let (place, alpha) = &layer.names[&n.id];
+                root = root.child(name(n, place, alpha));
+            }
+            root
+        })
+    })
+}
+/// A name as a button. Its place and opacity follow the live values.
+fn name(n: board::Name, place: &Live<[f32; 2]>, alpha: &Live<f32>) -> El {
+    let (id, part) = (n.id, n.name.to_owned());
+    let lines = n.lines.iter().map(|line| {
+        text(line.clone())
+            .font(sans(11.8, 560.).lh(signs::LINE))
+            .color(Color::srgb(0xfff7ee))
+            .text_shadows(shadows())
+            .single_line()
+    });
+    // The text begins at the end of its line, on whichever side it hangs.
+    let text = col().children(lines);
+    let text = if n.left { text.items_end() } else { text };
+    let button = row().absolute(0., 0.).size(n.size[0], n.size[1]).px(5.).center_y();
+    let button = if n.left { button.justify_end() } else { button };
+    button
+        .live_offset(place)
+        .live_opacity(alpha)
+        .key(format!("sign-{id}"))
+        .role("button")
+        .label(format!("Identify {part}"))
+        .focusable(true)
+        .child(text)
+        .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+            let b = &mut s.body;
+            if b.zoom.active && b.zoom.current().cut.is_none() {
+                b.zoom.select(id);
+            } else if b.zoom.active {
+                b.spotlight = Some((vec![id], part.clone()));
+            } else {
+                atlas_open_part(s, id, None, true);
+            }
+            tx.instant();
+        })
 }
 
 #[cfg(test)]

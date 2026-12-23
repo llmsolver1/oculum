@@ -84,16 +84,81 @@ fn a_pointer_over_nothing_takes_no_frame() {
     assert_eq!(frames(), 0);
 }
 
-/// What does hang on the camera gets its views: labels, and a name beside the pointer once.
-#[test]
-fn names_on_the_picture_still_move_with_it() {
+/// As if the worker had shown the open view: a point on some of its parts that face the reader.
+fn picture(s: &mut AppState) {
+    let b = &mut s.body;
+    let visible = b.visible();
+    b.spots = visible
+        .iter()
+        .step_by(visible.len() / 30 + 1)
+        .map(|&i| {
+            let [low, high] = catalog().parts[i].bounds;
+            wire::Seen { id: i as u32 + 1, at: [0.5; 2], point: std::array::from_fn(|k| (low[k] + high[k]) * 0.5), area: 100 }
+        })
+        .collect();
+    (b.ids, b.size) = (vec![0], [1, 1]);
+    b.presented_view = b.view_key();
+    b.spots_view = b.presented_view;
+    b.spots_news += 1;
+}
+fn labelled() -> rune::Runtime<AppState> {
     let mut rt = runtime((1280., 800.));
     rt.check_live_only(false);
-    rt.update(|s, _| s.ui.atlas_labels = true);
+    rt.update(|s, _| {
+        crate::body::atlas_open_system(s, 1);
+        (s.body.flight, s.body.motion_paused, s.ui.atlas_labels) = (None, true, true);
+        picture(s);
+    });
     settle(&mut rt);
+    rt
+}
+
+/// With labels on, a turn takes no view either: names and lines hang on live values.
+#[test]
+fn labels_follow_a_turn_without_a_view() {
+    let mut rt = labelled();
+    let before = atlas::annotations::places();
+    assert!(before.len() >= 4, "{before:?}");
     work::take();
     let [_, during] = drag(&mut rt);
-    assert!(during >= 15, "{during} views for 20 movements");
+    let after = atlas::annotations::places();
+    let moved = after.iter().filter(|(id, p)| before.get(id).is_some_and(|q| (p[0] - q[0]).hypot(p[1] - q[1]) > 1.)).count();
+    assert!(moved >= 2, "{moved} labels moved: {before:?} {after:?}");
+    assert_eq!(during, 0, "views during the turn");
+    // They stay buttons with their names, where they are drawn.
+    for id in after.keys() {
+        assert!(!rt.find_all_by_role("button", &atlas::annotations::called(*id)).is_empty(), "no button for {id}");
+    }
+}
+
+/// Names fade in and settle without views as well: one view builds them, and that is all.
+#[test]
+fn labels_fade_without_views() {
+    let mut rt = labelled();
+    // Another system: all names are new.
+    rt.update(|s, _| {
+        crate::body::atlas_open_system(s, 4);
+        s.body.flight = None;
+        picture(s);
+    });
+    rt.frame(1. / 60.);
+    let shown = || atlas::annotations::places().values().map(|p| p[2]).sum::<f32>();
+    let begin = shown();
+    work::take();
+    for _ in 0..80 {
+        // They keep real time.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        // In the browser the app is woken for this after a view (`annotations::wake`).
+        rt.update_if(|s, tx| labels(s, tx));
+        rt.frame(1. / 60.);
+    }
+    assert!(shown() > begin + 1., "{begin} to {}", shown());
+    assert_eq!(frames(), 0);
+}
+
+/// What does hang on the camera gets its views.
+#[test]
+fn a_name_beside_the_pointer_needs_a_view() {
     let mut s = AppState::new();
     s.body.flight = None;
     assert!(free(&s));
@@ -127,15 +192,18 @@ fn a_wheel_is_seen_once_at_its_end() {
 /// Rune builds the view after quiet movements in debug builds and compares it with the screen.
 #[test]
 fn nothing_on_the_screen_is_stale_after_a_quiet_movement() {
-    let mut rt = runtime((1280., 800.));
-    for _ in 0..3 {
-        // Its check waits for a quarter of a second without a view.
-        for _ in 0..20 {
+    for labels in [false, true] {
+        let mut rt = if labels { labelled() } else { runtime((1280., 800.)) };
+        rt.check_live_only(true);
+        for _ in 0..3 {
+            // Its check waits for a quarter of a second without a view.
+            for _ in 0..20 {
+                rt.frame(1. / 60.);
+            }
+            drag(&mut rt);
+            rt.pointer_up(700., 340.);
             rt.frame(1. / 60.);
         }
-        drag(&mut rt);
-        rt.pointer_up(700., 340.);
-        rt.frame(1. / 60.);
+        assert!(rt.live_only_warnings().is_empty(), "labels {labels}: {:?}", rt.live_only_warnings());
     }
-    assert!(rt.live_only_warnings().is_empty(), "{:?}", rt.live_only_warnings());
 }

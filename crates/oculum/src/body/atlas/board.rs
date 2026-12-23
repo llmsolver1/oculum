@@ -47,12 +47,20 @@ struct Sign {
 #[derive(Clone, Debug)]
 pub(super) struct Drawn {
     pub id: usize,
+    #[cfg(test)]
     pub name: String,
-    pub lines: Vec<String>,
     pub line: [Point; 3],
     pub rect: Rect,
-    pub left: bool,
     pub alpha: f32,
+}
+/// A name on the open page, whether it can be seen now or not.
+pub(super) struct Name<'a> {
+    pub id: usize,
+    pub name: &'a str,
+    pub lines: &'a [String],
+    pub size: Point,
+    /// It hangs on the left of its point.
+    pub left: bool,
 }
 pub(super) struct View<'a> {
     /// Of everything that decides which labels belong here. Another key starts afresh.
@@ -149,7 +157,14 @@ impl Board {
             let rect = signs::text_rect(p, offset, s.size);
             let alpha = alpha * view.room.edge(rect);
             if alpha > 0.004 {
-                drawn.push(Drawn { id: s.id, name: s.name.clone(), lines: s.lines.clone(), line: signs::line(p, offset), rect, left: offset[0] < 0., alpha });
+                drawn.push(Drawn {
+                    id: s.id,
+                    #[cfg(test)]
+                    name: s.name.clone(),
+                    line: signs::line(p, offset),
+                    rect,
+                    alpha,
+                });
             }
         }
         let again = if runs {
@@ -160,6 +175,12 @@ impl Board {
             (view.playing && !drawn.is_empty()).then_some(PLAYING)
         };
         (drawn, again)
+    }
+
+    /// The names of a page. They change only when places are given.
+    pub fn names(&self, page: usize) -> impl Iterator<Item = Name<'_>> {
+        let page = page % self.count.max(1);
+        self.signs.iter().filter(move |s| s.page == page).map(|s| Name { id: s.id, name: &s.name, lines: &s.lines, size: s.size, left: s.offset.to[0] < 0. })
     }
 
     /// Whether the camera has taken a label further from `mark` than a hand trembles.

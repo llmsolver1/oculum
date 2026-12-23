@@ -1436,7 +1436,7 @@ pub(crate) fn rest() {
 
 /// Uses the answers of the worker. Returns whether anything on screen changed.
 #[cfg(target_arch = "wasm32")]
-fn receive(b: &mut Body, labels: bool) -> bool {
+fn receive(b: &mut Body) -> bool {
     link::watch();
     let mut changed = link::changed();
     for event in link::events() {
@@ -1448,11 +1448,15 @@ fn receive(b: &mut Body, labels: bool) -> bool {
             link::Event::Failed(message) => b.error = Some(message),
             link::Event::Slow => zoom::scene::offer(),
             link::Event::Shown { note: link::Note::Body(framing), news, ids } => {
-                // The interface only shows whether the open view is there, and names on it.
-                changed |= labels || b.ids.is_empty() || b.presented_view != framing.view_key;
+                // The interface only shows whether the open view is there. Names follow by themselves.
+                steer::news();
+                changed |= b.ids.is_empty() || b.presented_view != framing.view_key;
                 shown(b, &framing, &news, ids);
             }
-            link::Event::Shown { note: link::Note::Scene(shot), news, ids } => changed |= zoom::scene::shown(shot, news, ids) || labels,
+            link::Event::Shown { note: link::Note::Scene(shot), news, ids } => {
+                steer::news();
+                changed |= zoom::scene::shown(shot, news, ids);
+            }
         }
     }
     changed
@@ -1489,8 +1493,11 @@ pub(crate) fn downloading() -> bool {
     gpu::downloading() || link::waits().is_some()
 }
 
-/// `labels`: names hang on the picture, so news about it change the interface.
-pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool, labels: bool) -> bool {
+/// Lets the names on the picture follow it. Returns whether that takes a view of the page.
+pub(crate) fn labels(s: &AppState, tx: &mut Tx) -> bool {
+    steer::labels(s, tx)
+}
+pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool) -> bool {
     #[cfg(target_arch="wasm32")]
     if !b.zoom.active || b.micro.active || zoom::uses_mesh(&b.zoom) { zoom::scene::clear(); }
     #[cfg(all(target_arch="wasm32",not(feature="review")))]
@@ -1501,9 +1508,9 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool, labels: bool) -> b
         }
     }
     #[cfg(target_arch="wasm32")]
-    let received = receive(b, labels) | steer::ended(b, tx.unix_ms());
+    let received = receive(b) | steer::ended(b, tx.unix_ms());
     #[cfg(not(target_arch="wasm32"))]
-    let received = { let _ = labels; steer::ended(b, tx.unix_ms()) };
+    let received = steer::ended(b, tx.unix_ms());
     // Look in on the worker while something is awaited; its messages wake the page earlier.
     #[cfg(target_arch="wasm32")]
     if link::waits().is_some() || link::state() == 1 {
@@ -1514,7 +1521,7 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool, labels: bool) -> b
         return micro::advance(b, t, tx) | received;
     }
     if b.zoom.active {
-        let changed = zoom::advance(b, t, tx,reading) | idle_changed | atlas::annotations::advance(tx);
+        let changed = zoom::advance(b, t, tx,reading) | idle_changed;
         if !zoom::uses_mesh(&b.zoom) {
             let flying = fly_on(b, t, tx);
             b.last_frame = t;
@@ -1530,7 +1537,6 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool, labels: bool) -> b
         b.anim_t += dt;
         tx.wake_after(std::time::Duration::from_millis(500));
     }
-    idle_changed |= atlas::annotations::advance(tx);
     let mut changed = b.muscle.advance(t, tx) || idle_changed;
     #[cfg(all(feature = "review", target_arch = "wasm32"))]
     {
@@ -2784,7 +2790,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         }
         let view = atlas::ladder(s, cx, w, h);
         steer::viewed([w, h], cx.env().scale);
-        atlas::annotations::wake(cx);
+        atlas::annotations::wake();
         return view;
     }
     if b.offline {
@@ -2830,15 +2836,20 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     let stage = hole(el().key("body-stage").w_full().h_full(), BG);
     let stage = stage
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
+            let (labels, free) = (s.ui.atlas_labels, steer::free(s));
             let b = &mut s.body;
-            // Only a name beside the pointer depends on where that is.
+            // Only a name beside the pointer depends on where that is. With labels on there is none.
             let mut seen = false;
             if !p.pressing && !b.dragging && b.question.is_none() {
                 b.pointer = [p.x, p.y];
                 let i = b.hit(p.x, p.y, p.w, p.h);
-                seen = i.is_some() || b.hover.is_some();
+                seen = !labels && (i.is_some() || b.hover.is_some());
                 if i != b.hover {
                     b.hover = i;
+                    if labels {
+                        // Only the picture shows it.
+                        return steer::moved(s, free, tx);
+                    }
                     tx.instant();
                 }
             }
@@ -3001,7 +3012,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             return root;
         }
         let view = atlas::render(s, w, h, root);
-        atlas::annotations::wake(cx);
+        atlas::annotations::wake();
         return view;
     }
     if b.landmarks && b.flight.is_none() {

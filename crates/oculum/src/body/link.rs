@@ -119,7 +119,7 @@ pub(super) fn wake() {
     nudge();
 }
 /// Runs the app's `poll`, which decides whether anything on the page has changed.
-fn nudge() {
+pub(super) fn nudge() {
     WAKER.with_borrow(|w| {
         if let Some(wake) = w {
             wake();

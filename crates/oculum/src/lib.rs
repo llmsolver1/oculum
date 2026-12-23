@@ -936,7 +936,7 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     shell_changed |= expire_toasts(s, t, tx);
     if s.body.active {
         let reading = s.ui.sheet.is_some() || s.ui.atlas_tray;
-        let body_changed = body::poll(&mut s.body, t, tx, reading, s.ui.atlas_labels);
+        let body_changed = body::poll(&mut s.body, t, tx, reading) | body::labels(s, tx);
         s.clock = t;
         return body_changed || shell_changed;
     }

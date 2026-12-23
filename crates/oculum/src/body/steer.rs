@@ -2,6 +2,7 @@
 //! own that the worker draws on. While nothing of the interface hangs on the camera, a movement is
 //! only a small message to the worker: the handler sends it and tells Rune that the view reads
 //! nothing of what it changed (`Tx::live_only`). One view follows when the movement has ended.
+//! Labels go with the picture without a view as well: they hang on live values.
 use super::*;
 use std::cell::Cell;
 
@@ -10,6 +11,8 @@ thread_local! {
     static STAGE: Cell<Option<([f32; 2], f32)>> = const { Cell::new(None) };
     /// The view has not seen the camera of now.
     static UNSEEN: Cell<bool> = const { Cell::new(false) };
+    /// The worker has told something about the picture that names hang on.
+    static NEWS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A view of the stage is built: it shows everything as it is now.
@@ -27,8 +30,8 @@ pub(super) fn active() -> bool {
 /// it takes off the screen, such as a name beside the pointer, needs a view.
 pub(super) fn free(s: &AppState) -> bool {
     let (b, z) = (&s.body, &s.body.zoom);
-    // Names on the stage, beside the pointer or on a lit structure move with the picture.
-    let names = s.ui.atlas_labels || b.hover.is_some() || b.spotlight.is_some() || b.landmarks;
+    // A name beside the pointer or on a lit structure. With labels on there is none of the two.
+    let names = !s.ui.atlas_labels && (b.hover.is_some() || b.spotlight.is_some()) || b.landmarks;
     let other = !b.overview || b.subworkspace() || b.compare_mode || b.muscle.motion.is_some() || b.micro.active;
     // A photograph is drawn by the page. The map shows where the view looks.
     let drawn = z.active && (z.current().photograph.is_some() || z.current().choose_field || z.map_open);
@@ -48,10 +51,11 @@ fn ready(_: &Body) -> bool {
 /// A handler has moved the camera. `was_free`: what [`free`] said before.
 pub(super) fn moved(s: &mut AppState, was_free: bool, tx: &mut Tx) {
     let stage = STAGE.get().filter(|_| was_free && free(s));
-    let Some((size, density)) = stage.filter(|&(size, density)| send(s, size, density, tx.unix_ms())) else {
+    let Some(([w, h], density)) = stage else { return tx.instant() };
+    if !send(s, [w, h], density, tx.unix_ms()) || s.ui.atlas_labels && !atlas::annotations::flow(s, w, h) {
         return tx.instant();
-    };
-    let _ = (size, density);
+    }
+    atlas::annotations::ask(tx);
     UNSEEN.set(true);
     crate::work::add(crate::work::Kind::Moves, 1);
     let b = &s.body;
@@ -73,6 +77,28 @@ fn send(s: &AppState, [w, h]: [f32; 2], density: f32, now: i64) -> bool {
 #[cfg(not(target_arch = "wasm32"))]
 fn send(_: &AppState, _: [f32; 2], _: f32, _: i64) -> bool {
     true
+}
+
+/// There is something new about the picture on the stage.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(super) fn news() {
+    NEWS.set(true);
+}
+/// Lets the labels follow news, fade and glide. Returns whether that takes a view: when other names
+/// belong there. Called with every poll.
+pub(super) fn labels(s: &AppState, tx: &mut Tx) -> bool {
+    let news = NEWS.replace(false);
+    if !s.ui.atlas_labels || !(atlas::annotations::due(tx) | news) {
+        return false;
+    }
+    let (b, z) = (&s.body, &s.body.zoom);
+    let still = b.flight.is_none() && z.dive.is_none() && !(z.active && z.current().photograph.is_some());
+    let Some(([w, h], _)) = STAGE.get().filter(|_| still) else { return true };
+    if !atlas::annotations::flow(s, w, h) {
+        return true;
+    }
+    atlas::annotations::ask(tx);
+    false
 }
 
 /// Whether a movement has ended that the interface has not seen: the ruler and the sharp picture
