@@ -85,7 +85,7 @@ jobs:
       - name: Nothing large is loaded unasked, and the offline copy is complete
         run: bun scripts/downloads.ts apps/web/dist
       - name: No study blocks the interface
-        run: bun scripts/studies.ts apps/web/dist --limit 500
+        run: bun scripts/studies.ts apps/web/dist --limit 1000
       - name: The stage follows the reader, with a simulated render worker
         run: |
           bun scripts/pages.ts apps/web/dist --port 5199 --net none &
