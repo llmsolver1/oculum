@@ -33,7 +33,10 @@ impl Facts<Need, usize> for World<'_> {
     }
 }
 
-const SIDE: u32 = 64;
+/// A thirtieth of the width: 64 pixels at 1920.
+fn side(width: u32) -> u32 {
+    (width / 240).max(1) * 8
+}
 const PASSES: [&str; 10] = ["shadow", "shadow copy", "normals", "occlusion", "occlusion blur", "depth", "main", "diffusion", "bloom", "finish"];
 
 struct Way {
@@ -60,9 +63,11 @@ impl Way {
 /// `looks` moments, spread over the step, each with the one a 24th of a second later.
 pub fn run(scene: &Scene, script: &Script, step: usize, view: &View, [w, h]: [u32; 2], looks: u32, out: Option<&str>) -> bool {
     let (full, kept) = (Way::new(scene, view, [w, h]), Way::new(scene, view, [w, h]));
-    let lamp = Lamp::of_step(&kept.gpu, scene, script, step, w as f32 / h as f32);
+    let shapes = reuse::Shapes::new(scene);
+    let lamp = Lamp::of_step(&shapes, scene, script, step, w as f32 / h as f32);
     let mut slots = Slots::default();
     let mut after = 0;
+    let mut depths: Option<reuse::Depths> = None;
     let (mut sum, mut triangles, mut share, mut worst, mut worst_share) = ([[0f32; PASSES.len()]; 2], [0u64; 2], 0f32, 0u8, 0f32);
     let (mut counted, mut compared, mut good) = (0, 0, true);
     let seconds = script.steps[step].seconds;
@@ -71,10 +76,10 @@ pub fn run(scene: &Scene, script: &Script, step: usize, view: &View, [w, h]: [u3
             let t = (seconds - 0.05) * i as f32 / (looks - 1).max(1) as f32 + t;
             let frame = script.frame(scene, step, t, None);
             let view = View { camera: frame.camera, lamp: Some(lamp), slice: Some(Slice { triangles: 20_000_000, pixels: 100_000_000 }), ..view.clone() };
-            let near = reuse::facts(&kept.gpu, &frame, &view, [w, h], SIDE);
-            let world = World { near, view: &view };
+            let near = reuse::facts(&shapes, &frame, &view, [w, h], side(w), depths.as_ref());
+            let world = World { near: near.tiles.clone(), view: &view };
             let stale = slots.renew((0..world.near.len()).map(|tile| Key::of(&TILE, &tile, &world)));
-            let mut tiles = Tiles { side: SIDE, stale: vec![false; world.near.len()], after };
+            let mut tiles = Tiles { side: side(w), stale: vec![false; world.near.len()], after };
             stale.iter().for_each(|&t| tiles.stale[t] = true);
             let part = stale.len() as f32 / world.near.len() as f32;
             let a = full.draw(&frame, &view);
@@ -83,6 +88,9 @@ pub fn run(scene: &Scene, script: &Script, step: usize, view: &View, [w, h]: [u3
             let (pa, pb) = (full.studio.read(full.canvas.color()), kept.studio.read(kept.canvas.color()));
             let most = pa.iter().zip(&pb).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
             let wrong = pa.chunks(4).zip(pb.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1)).count();
+            let texels = kept.studio.read(kept.canvas.depth());
+            let texels: Vec<f32> = texels.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+            depths = Some(reuse::Depths::new(&texels, [w, h], side(w), &near));
             compared += 1;
             if most > worst || wrong as f32 > worst_share {
                 (worst, worst_share) = (worst.max(most), worst_share.max(wrong as f32));
