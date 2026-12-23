@@ -1,6 +1,6 @@
 //! Runs the queue in the browser. Files the window needs are fetched and unpacked in a worker
 //! (`apps/web/loader.js`); files for later go straight into the service worker's store.
-use super::{Copy, CopyState, Need};
+use super::{Copy, CopyState, Need, Progress};
 use super::queue::{Conditions, Queue};
 use crate::web;
 use std::{
@@ -162,6 +162,13 @@ pub fn cancel_copy() {
     QUEUE.with_borrow_mut(Queue::cancel_copy);
 }
 
+/// How much of the site is stored: cheap enough for every frame.
+pub fn progress() -> Progress {
+    if LISTED.get().is_none() {
+        spawn_local(async { list().await; });
+    }
+    QUEUE.with_borrow(Queue::progress)
+}
 pub fn copy() -> Copy {
     if LISTED.get().is_none() {
         spawn_local(async { list().await; });

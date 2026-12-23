@@ -11,6 +11,13 @@ pub(super) struct Added {
     more: usize,
 }
 
+impl Added {
+    /// What `extend` adds and leaves out.
+    pub(super) fn shown(&self) -> (&BTreeSet<usize>, &BTreeSet<usize>) {
+        (&self.extra, &self.hidden)
+    }
+}
+
 pub(super) fn open(s: &mut AppState) {
     let b = &mut s.body;
     if b.compare_mode {

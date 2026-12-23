@@ -249,6 +249,11 @@ pub(super) fn toggle(s: &AppState, size: f32) -> El {
     .border(1., if active { tint() } else { rim() })
 }
 
+/// The open page of labels and how many there are.
+pub(super) fn pages(s: &AppState) -> (usize, usize) {
+    let count = BOARD.with_borrow(|b| b.count);
+    (s.ui.annotation_page % count.max(1), count)
+}
 pub(super) fn pager(s: &AppState) -> Option<El> {
     let count = BOARD.with_borrow(|b| b.count);
     if count <= 1 {

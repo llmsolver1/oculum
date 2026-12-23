@@ -255,6 +255,7 @@ mod soft;
 mod state;
 mod theme;
 mod vision;
+mod work;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -912,7 +913,7 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     {
         let typing = tx.text_focused();
         perf::typing(typing);
-        let copied = downloads::copy().progress;
+        let copied = downloads::progress();
         perf::ui(
             s.ui.sheet.map_or(0, |k| k as u8 + 1),
             s.ui.clean,

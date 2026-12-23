@@ -96,7 +96,7 @@ thread_local! {
     static NEWS: Cell<Id> = const { Cell::new(0) };
     /// Shaders and guides by key, as the worker is told about them, and which it has.
     static KITS: RefCell<HashMap<u32, Rc<ToWorker>>> = RefCell::default();
-    static KNOWN: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    static GIVEN_TO: RefCell<Given> = const { RefCell::new(Given::new()) };
     static WAKER: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
     static CHANGED: Cell<bool> = const { Cell::new(false) };
     static TICKED: Cell<f64> = const { Cell::new(0.) };
@@ -169,19 +169,22 @@ pub(super) fn show(note: Note, mut show: Show) {
     send_show(&show);
     SHOW.set(Some(show));
 }
+fn colors(choice: &Choice) -> JsValue {
+    Uint32Array::from(choice.colors.as_slice()).buffer().into()
+}
 fn send_show(show: &Show) {
     if !READY.get() {
         return;
     }
     match &show.scene {
         Scene::March { shader: key, .. } | Scene::Guide { guide: key, .. } => send_kit(*key),
-        Scene::Body(_) => {}
+        Scene::Body(job) => {
+            if GIVEN_TO.with_borrow_mut(|g| g.choice(job.choice.version)) {
+                send(&ToWorker::Choice(Whole(job.choice.clone())), &[colors(&job.choice)]);
+            }
+        }
     }
-    let parts: Vec<JsValue> = match &show.scene {
-        Scene::Body(job) => vec![Uint32Array::from(job.colors.as_slice()).buffer().into()],
-        _ => vec![],
-    };
-    send(&ToWorker::Show(Box::new(show.clone())), &parts);
+    send(&ToWorker::Show(Box::new(show.clone())), &[]);
 }
 /// Views that do not show the stage hide it: they paint over the whole page.
 pub(super) fn begin_view() {
@@ -254,14 +257,15 @@ fn ask(slot: Slot, aim: Aim, work: Work) {
     }
 }
 fn send_job(id: Id, slot: Slot, work: &Work) {
-    let parts: Vec<JsValue> = match work {
-        Work::Thumb(job) => vec![Uint32Array::from(job.colors.as_slice()).buffer().into()],
+    let choice = match work {
+        Work::Thumb(job) => Some(Whole(job.choice.clone())),
         Work::Warm { key, .. } => {
             send_kit(*key);
-            vec![]
+            None
         }
     };
-    send(&ToWorker::Job { id, slot, work: work.clone() }, &parts);
+    let parts: Vec<JsValue> = choice.iter().map(|c| colors(&c.0)).collect();
+    send(&ToWorker::Job { id, slot, work: work.clone(), choice }, &parts);
 }
 
 /// Registers a shader once; views carry only its key.
@@ -282,11 +286,8 @@ pub(super) fn guide(scene: &str, script: &str) -> u32 {
     key
 }
 fn send_kit(key: u32) {
-    if KNOWN.with_borrow(|k| k.contains(&key)) {
-        return;
-    }
-    if let Some(kit) = KITS.with_borrow(|k| k.get(&key).cloned()) {
-        KNOWN.with_borrow_mut(|k| k.push(key));
+    let kit = KITS.with_borrow(|k| k.get(&key).cloned());
+    if let Some(kit) = kit && GIVEN_TO.with_borrow_mut(|g| g.kit(key)) {
         send(&*kit, &[]);
     }
 }
@@ -409,7 +410,7 @@ fn failed(reason: &str) {
     crate::perf::mark("body-worker-failed", 1.);
     CLIENT.with_borrow_mut(Client::disconnected);
     READY.set(false);
-    KNOWN.with_borrow_mut(Vec::clear);
+    GIVEN_TO.set(Given::new());
     gpu::worker_gone();
     let mut recovery = RECOVERY.get();
     let remedy = recovery.failed();

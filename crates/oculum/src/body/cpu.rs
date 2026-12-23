@@ -188,17 +188,17 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
     let mut view = job.view;
     view[14] = if fine { 1. } else { 0. };
     let spans: Vec<Span> = gpu::spans(job, &colors, fine);
-    if spans.is_empty() && job.mask != 0 {
+    if spans.is_empty() && job.choice.mask != 0 {
         return None;
     }
     let shift = if fine { reproject::jitter(sample) } else { [0.; 2] };
     let job = Job {
         size,
         view,
-        mood: job.mood,
+        mood: job.choice.mood,
         slope,
         colors,
-        dimmed: { let mut d = job.dimmed.clone(); d.sort_unstable(); d },
+        dimmed: { let mut d = job.choice.dimmed.clone(); d.sort_unstable(); d },
         vignette: job.vignette,
         contrast: job.contrast,
         irises: irises(job),
@@ -215,8 +215,8 @@ fn irises(job: &BodyJob) -> Vec<(usize, [f32; 4])> {
     }
     let parts = &super::catalog().parts;
     let side = |i: usize| parts[i].bounds[0][0].signum();
-    let seen = |i: usize| super::material::group("sensory:iris").iter().any(|&iris| job.colors[iris + 1] == 0x916337 && side(iris) == side(i));
-    let corneas = super::material::group("sensory:cornea").iter().filter(|&&i| job.colors[i + 1] == 0x9caeb3 && seen(i));
+    let seen = |i: usize| super::material::group("sensory:iris").iter().any(|&iris| job.choice.colors[iris + 1] == 0x916337 && side(iris) == side(i));
+    let corneas = super::material::group("sensory:cornea").iter().filter(|&&i| job.choice.colors[i + 1] == 0x9caeb3 && seen(i));
     corneas
         .map(|&i| {
             let [lo, hi] = parts[i].bounds;
