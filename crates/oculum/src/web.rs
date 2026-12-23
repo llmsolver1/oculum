@@ -61,7 +61,9 @@ pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
 }
 
 /// Gives the body renderer the survey the page has already downloaded and unpacked. The renderer
-/// waits for it, and downloads its own copy only if the page has none to give.
+/// waits for it, and downloads its own copy only if the page has none to give. The page keeps the
+/// survey: a worker that replaces this one needs it too, and the published file is a compact form
+/// that only the preview can read.
 pub fn hand_over_survey(port: &Worker) {
     let Some(survey) = get(&js_sys::global(), "__oculumFirst").and_then(|f| get(&f, "survey")) else { return };
     let path = JsValue::from("anatomy/survey-home.mesh");
@@ -72,8 +74,7 @@ pub fn hand_over_survey(port: &Worker) {
     wasm_bindgen_futures::spawn_local(async move {
         let survey = settle(survey).await.unwrap_or(JsValue::NULL);
         let message = Array::of3(&"file".into(), &path, &survey);
-        let transfer = if survey.is_object() { Array::of1(&survey) } else { Array::new() };
-        let _ = port.post_message_with_transfer(&message, &transfer);
+        let _ = port.post_message(&message);
     });
 }
 
