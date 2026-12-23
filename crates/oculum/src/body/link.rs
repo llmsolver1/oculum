@@ -2,7 +2,7 @@
 //! draws on behind the interface, and says what the stage shows. The page never waits for a
 //! picture and never touches one: the browser joins the two canvases.
 use super::{
-    gpu,
+    detail, gpu,
     jobs::{Client, Id, Recovery, Remedy, Slot},
     wire::*,
 };
@@ -413,6 +413,7 @@ fn failed(reason: &str) {
     gpu::worker_gone();
     let mut recovery = RECOVERY.get();
     let remedy = recovery.failed();
+    detail::no_report();
     RECOVERY.set(recovery);
     let give_up = remedy == Remedy::GiveUp;
     if give_up {
@@ -509,6 +510,12 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Adapter { label, software } => gpu::adapter(label, software),
         FromWorker::Packs(packs) => gpu::mirror(packs),
+        FromWorker::Speed(speed) => {
+            if !detail::told(speed) {
+                return;
+            }
+        }
+        FromWorker::Report(facts) => detail::report(&facts),
         FromWorker::Alive => return,
         FromWorker::Painted => {
             wasm_bindgen_futures::spawn_local(async {

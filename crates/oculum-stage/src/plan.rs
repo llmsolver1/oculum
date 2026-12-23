@@ -1,18 +1,22 @@
 //! What the worker draws next, and what it shows meanwhile. Pure rules over a clock and
 //! measured times; the same code runs in the tests on simulated devices.
 //!
-//! - A view that has just changed gets a picture that is ready in time, however small.
-//! - A view that stays gets larger pictures and more samples until nothing is left to improve.
+//! - A view under the reader's hand gets a picture that is ready in time, however small.
+//! - A view that stays gets a sharp picture and more samples until nothing is left to improve.
 //! - A motion that repeats is drawn once for each moment of its period, then only shown.
-//! - Any other motion is drawn live, at a size that keeps up.
+//! - Any other motion is drawn live, as sharp as a still view. A slower device shows fewer
+//!   pictures of it, not softer ones.
 use crate::{
-    cost::{Fit, Heat, Size},
+    cost::{Fit, Heat, Size, Steady},
     phases::{Blend, Cycle, Phases, Task},
+    reproject,
 };
 use std::collections::HashMap;
 
-/// GPU time of a picture that has to keep up with 60 frames a second.
-const BUDGET: f32 = 8.;
+/// GPU time of a picture under the reader's hand: one after the other, without gaps, at about 60 a
+/// second. A GPU with gaps lowers its clock, or never raises it after a rest, and then the same time
+/// is worth a third of the pixels. The page gets its turn between the short pieces.
+const BUDGET: f32 = 16.;
 /// The same while the interface moves too, which needs the GPU as well.
 const BUDGET_BUSY: f32 = 5.;
 /// A view that has come to rest gets a better picture within this time, then its best one.
@@ -22,9 +26,19 @@ const BEST: f32 = 9_000.;
 /// picture before it is sharp and in place, and should not give way to a soft one.
 const GENTLE: f32 = 120.;
 /// A view has to stay this long (ms) before better pictures are worth starting.
-const SETTLE: f64 = 50.;
+pub(crate) const SETTLE: f64 = 50.;
 /// Moving things are drawn at most this often (ms).
 const FRAME: f64 = 15.5;
+/// A camera that has not moved for so long (ms) is at rest, even if the hand still holds it.
+/// Labels follow the same rule. A sharp picture of a motion is drawn a little earlier.
+pub const REST: f64 = 250.;
+const PAUSE: f64 = 120.;
+/// Share of the GPU's time for a motion that plays. The rest is for the page and the browser.
+pub(crate) const SHARE: f32 = 0.88;
+/// The same while the interface moves.
+const SHARE_BUSY: f32 = 0.6;
+/// Fewer samples than this do not make a picture better, only different.
+const FEW: u32 = 3;
 
 /// The time a view shows, in seconds. Wall time is in ms, the same for page and worker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -64,8 +78,18 @@ pub struct View {
     pub cycle: Option<Cycle>,
     /// The moment to stand still at on a device that cannot show the motion.
     pub still: Option<f64>,
-    /// GPU time for one picture of a motion, in ms. Slow movement in tissue may be sharp and a
-    /// little rough; what a guide shows with instruments has to be smooth.
+    /// What it is a view of. Within one subject, pictures of a motion keep their size.
+    pub subject: u64,
+    /// The reader moves the view.
+    pub hand: bool,
+    /// The fewest pixels of a picture that nobody's hand hurries: about one for each point of
+    /// the page.
+    pub least: f32,
+    /// Pictures a second below which they get smaller.
+    pub rate: f32,
+    /// Time in ms from rest to the finished picture.
+    pub finish: f32,
+    /// A motion that repeats is drawn live, not kept, if a picture takes at most so many ms.
     pub live: f32,
     /// A single picture is good enough: a device that can draw it in time needs no others.
     pub single: bool,
@@ -89,6 +113,8 @@ pub struct Draw {
     pub sample: u32,
     /// Somebody waits for it. Otherwise it only improves what is there.
     pub urgent: bool,
+    /// It is replaced within moments: a hand moves the view.
+    pub brief: bool,
     /// One moment of a period: only movement that repeats may be drawn.
     pub looped: bool,
     home: Home,
@@ -112,9 +138,9 @@ pub enum Next {
 #[derive(Clone, Copy, Debug, Default)]
 struct Cost {
     fit: Fit,
-    /// Sizes for a view under the user's hand, and for a view that plays by itself.
+    /// Sizes for a view under the reader's hand, and for all others.
     hand: Size,
-    play: Size,
+    play: Steady,
     heat: Heat,
     /// Too slow to show anything moving.
     frozen: bool,
@@ -124,14 +150,25 @@ struct Cost {
 const FROZEN: f32 = 250.;
 const THAWED: f32 = 100.;
 const SMALLEST: f32 = 12_000.;
+/// The smallest picture that is sharp takes longer than this (ms): nothing here looks like motion.
+const CRAWLS: f32 = 400.;
 /// The smallest picture takes so many budgets: this device cannot follow a hand.
 const LATE: f32 = 4.;
 
 /// `T` is a finished picture. It is cheap to copy.
 pub struct Planner<T> {
     view: Option<View>,
-    /// When the view last changed.
+    /// When the view last changed, and when a hand last moved it.
     changed: f64,
+    moved: f64,
+    /// The subject and the end of the last hand movement that the size of moving pictures is for.
+    sized: Option<(u64, f64)>,
+    /// Times of the motion, in order, between which nothing in the picture changes.
+    /// `None`: nobody has said yet.
+    quiet: Option<Vec<[f64; 2]>>,
+    /// Samples that the still view gets, once that is decided, and since when it is at rest.
+    goal: Option<u32>,
+    rested_at: f64,
     costs: HashMap<u32, Cost>,
     /// The view at one moment of its clock.
     still: Phases<T>,
@@ -140,7 +177,7 @@ pub struct Planner<T> {
     cycle: Option<(Phases<T>, f32)>,
     /// The newest picture of any view, for as long as the open one has none.
     last: Option<T>,
-    /// Start and duration of the last live picture.
+    /// Start and duration of the last picture of something that moves by itself.
     live: (f64, f32),
     /// The motion is drawn live now, not shown from the pictures of its period.
     is_live: bool,
@@ -152,9 +189,15 @@ pub struct Planner<T> {
     rested: bool,
 }
 
-fn budget(v: &View, heat: Heat, play: bool) -> f32 {
-    let most = if v.busy { BUDGET_BUSY } else { BUDGET };
-    heat.share() * if play && !v.busy { v.live.max(most) } else { most }
+/// GPU time for a picture under the reader's hand. What every picture costs at any size, mostly
+/// its triangles, is paid less often: then there are fewer pictures with more pixels, and the last
+/// one moves with the hand in between.
+fn budget(v: &View, heat: Heat, fit: &Fit) -> f32 {
+    heat.share() * if v.busy { BUDGET_BUSY } else { (BUDGET + 2. * fit.fixed()).min(2. * BUDGET) }
+}
+/// Share of the GPU's time for something that moves by itself. A hot device shows fewer pictures.
+fn share(v: &View, heat: Heat) -> f32 {
+    heat.share() * if v.busy { SHARE_BUSY } else { SHARE }
 }
 
 impl<T: Clone> Default for Planner<T> {
@@ -164,7 +207,7 @@ impl<T: Clone> Default for Planner<T> {
 }
 impl<T: Clone> Planner<T> {
     pub fn new() -> Self {
-        Self { view: None, changed: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, live: (0., 0.), is_live: false, gentle: false, late: false, rested: false }
+        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, live: (0., 0.), is_live: false, gentle: false, late: false, rested: false }
     }
     pub fn view(&self) -> Option<&View> {
         self.view.as_ref()
@@ -184,7 +227,14 @@ impl<T: Clone> Planner<T> {
             self.still = Phases::new(1);
             (self.still_at, self.cycle) = (None, None);
             self.changed = now;
+            self.goal = None;
             self.gentle = self.last.is_some() && old.is_some_and(|o| (o.camera, o.full) == (view.camera, view.full));
+            if view.hand && old.is_some_and(|o| o.camera != view.camera) {
+                self.moved = now;
+            }
+        }
+        if old.is_none_or(|o| o.subject != view.subject) {
+            self.quiet = None;
         }
         self.freeze();
         let v = &view;
@@ -197,6 +247,28 @@ impl<T: Clone> Planner<T> {
             self.cycle = None;
         }
         running.is_some_and(|draw| !self.wants(draw, now))
+    }
+    /// Between these times of its motion nothing in the open view changes. It is told once for
+    /// each subject, when [`Self::asks_for_pauses`].
+    pub fn quiet(&mut self, spans: Vec<[f64; 2]>) {
+        self.quiet = Some(spans);
+    }
+    pub fn asks_for_pauses(&self) -> bool {
+        self.view.is_some() && self.quiet.is_none()
+    }
+    /// The time of the picture that a view shows as long as nothing in it moves, and how many
+    /// seconds that will last.
+    fn still_time(&self, v: &View, now: f64) -> Option<(f64, f64)> {
+        let t = v.clock.time(now);
+        if !v.clock.runs(now) {
+            return Some((t, f64::INFINITY));
+        }
+        // Kept moments show the pause as well.
+        if self.cycle.is_some() && !self.is_live {
+            return None;
+        }
+        let t = v.cycle.map_or(t, |c| t.rem_euclid(f64::from(c.period).max(1e-3)));
+        self.quiet.iter().flatten().find(|s| (s[0]..s[1]).contains(&t)).map(|s| (s[0], s[1] - t))
     }
     /// Stops the clock of a view that the device cannot show moving.
     fn freeze(&mut self) {
@@ -230,9 +302,15 @@ impl<T: Clone> Planner<T> {
         draw.key == v.key
             && match draw.home {
                 Home::Live => true,
-                Home::Still(_) => !self.runs(now) && self.still_at == Some(draw.t),
+                Home::Still(_) => self.still_at == Some(draw.t) && self.still_time(v, now).is_some_and(|s| s.0 == draw.t),
                 Home::Cycle(_) => self.runs(now),
             }
+    }
+    /// How far a picture may be pulled out of shape to stand in for another camera. A view that
+    /// moves by itself has a new one within moments, and lagging behind would be seen as a jerk.
+    pub fn bears(&self, now: f64) -> f32 {
+        let brief = now - self.moved > REST && now - self.live.0 < 200.;
+        if self.frozen() { reproject::PARALLAX_COARSE } else if brief { reproject::PARALLAX_BRIEF } else { reproject::PARALLAX }
     }
     /// The device cannot even keep up with its smallest pictures.
     pub fn late(&self) -> bool {
@@ -242,11 +320,39 @@ impl<T: Clone> Planner<T> {
     pub fn frozen(&self) -> bool {
         self.view.as_ref().and_then(|v| self.costs.get(&v.kind)).is_some_and(|c| c.frozen)
     }
-    /// The interface has come to rest.
+    /// The interface has come to rest, and the reader's hand with it.
     pub fn calm(&mut self) {
         if let Some(v) = &mut self.view {
-            v.busy = false;
+            (v.busy, v.hand) = (false, false);
         }
+    }
+    /// Expected ms of a picture of the open view: of its full size, and of the size that plays.
+    pub fn expects(&self) -> Option<[f32; 2]> {
+        let v = self.view.as_ref()?;
+        let cost = self.costs.get(&v.kind).filter(|c| !c.fit.learning())?;
+        Some([v.full, v.full.min(cost.play.size())].map(|pixels| cost.fit.predict(pixels).unwrap_or(0.)))
+    }
+    /// How many samples of so many ms the finished picture of the open view will have.
+    pub fn affords(&self, ms: f32) -> u32 {
+        self.view.as_ref().map_or(1, |v| match (v.finish / ms.max(0.1)) as u32 {
+            n if n < FEW => 1,
+            n => n.min(v.samples),
+        })
+    }
+    /// Expected ms that no picture of the open view goes below, and for a megapixel.
+    pub fn line(&self) -> Option<[f32; 2]> {
+        let fit = &self.costs.get(&self.view.as_ref()?.kind)?.fit;
+        let fixed = fit.fixed();
+        fit.predict(1e6).map(|ms| [fixed, ms - fixed])
+    }
+    /// Share of the time in which the GPU was at work lately.
+    pub fn usage(&self, now: f64) -> f32 {
+        self.view.as_ref().and_then(|v| self.costs.get(&v.kind)).map_or(0., |c| c.heat.usage(now))
+    }
+    /// The samples that the picture on its way will have when it is finished.
+    pub fn samples(&self) -> u32 {
+        let most = self.view.map_or(0, |v| v.samples);
+        self.goal.unwrap_or(most).min(most)
     }
     /// The picture is animated by the clock.
     pub fn runs(&self, now: f64) -> bool {
@@ -260,36 +366,50 @@ impl<T: Clone> Planner<T> {
     pub fn next(&mut self, now: f64) -> Next {
         let Some(v) = self.view else { return Next::Nothing };
         let runs = v.clock.runs(now);
-        let cost = self.costs.entry(v.kind).or_default();
-        let fit = cost.fit;
-        let live = runs
+        let fit = self.costs.entry(v.kind).or_default().fit;
+        self.is_live = runs
             && (self.cycle.is_none() || (v.single && fit.predict(v.full).is_some_and(|ms| ms <= v.live)));
-        self.is_live = live;
-        // A camera that has just changed goes before a smooth motion.
-        let quick = if live && now - self.changed > 400. {
-            cost.play.pixels(&fit, v.full, budget(&v, cost.heat, true))
+        let still = self.still_time(&v, now);
+        let live = self.is_live && still.is_none();
+        let kept = runs && still.is_none() && !live;
+        let settled = now - self.changed;
+        let cost = self.costs.get_mut(&v.kind).unwrap();
+        // A camera that a hand has just moved goes before everything else.
+        let hurry = now - self.moved < if runs { PAUSE } else { SETTLE };
+        // A device that needs very long shows something small first.
+        let crawls = fit.predict(v.least).is_some_and(|ms| ms > CRAWLS);
+        let quick = if hurry || crawls {
+            cost.hand.pixels(&fit, v.full, budget(&v, cost.heat, &fit))
         } else {
-            cost.hand.pixels(&fit, v.full, budget(&v, cost.heat, false))
+            // More than one shaded point for a pixel is for still views, and for fast devices.
+            let easy = fit.predict(v.full).is_some_and(|ms| ms <= v.live);
+            let full = if easy { v.full } else { v.full.min(v.kept) };
+            let now_for = (v.subject, self.moved);
+            let fresh = self.sized.replace(now_for) != Some(now_for);
+            cost.play.pixels(&fit, full, v.least, 1_000. * SHARE / v.rate.max(1.), fresh, now)
+        };
+        // Leave the GPU some rest. Only a hand cannot wait for that.
+        let pause = {
+            let (start, ms) = self.live;
+            let due = start + FRAME.max(f64::from(ms / share(&v, cost.heat))).min(1_000.);
+            (!hurry && now < due).then_some(Next::Later(due - now))
         };
         let ahead = |pixels: f32| now + f64::from(fit.predict(pixels).unwrap_or(0.).min(400.));
         let draw = |pixels, t, sample, urgent, home| {
-            Next::Draw(Draw { key: v.key, kind: v.kind, pixels, t, sample, urgent, looped: matches!(home, Home::Cycle(_)), home })
+            Next::Draw(Draw { key: v.key, kind: v.kind, pixels, t, sample, urgent, brief: hurry && urgent, looped: matches!(home, Home::Cycle(_)), home })
         };
-        let settled = now - self.changed;
 
         if live {
-            let (start, ms) = self.live;
-            // Leave the GPU some rest.
-            let due = start + FRAME.max(f64::from(ms) * 1.3).min(1_000.);
-            if start > self.changed && now < due {
-                return Next::Later(due - now);
+            if let Some(later) = pause {
+                return later;
             }
             self.live = (now, 0.);
             return draw(quick, v.clock.time(ahead(quick)), 1, true, Home::Live);
         }
-        let most = self.cycle.as_ref().filter(|_| runs).map_or(v.full, |c| c.1);
+        let cycle = self.cycle.as_ref().filter(|_| kept);
+        let most = cycle.map_or(v.full, |c| c.1);
         // Many moments share the time that one still picture could take.
-        let count = self.cycle.as_ref().filter(|_| runs).map_or(1, |c| c.0.len()) as f32;
+        let count = cycle.map_or(1, |c| c.0.len()) as f32;
         let larger = |pixels: f32| {
             let reach = |ms: f32| fit.reach(ms / count.sqrt()).map_or(pixels, |w| w.min(most));
             let (soon, best) = (reach(SOON), reach(BEST));
@@ -301,24 +421,54 @@ impl<T: Clone> Planner<T> {
                 (best > pixels * 1.1).then_some(best)
             }
         };
-        let task = if runs {
-            let (phases, _) = self.cycle.as_ref().unwrap();
+        let task = if let Some((phases, _)) = cycle {
             phases.next(Self::phase(&v, ahead(quick)), v.samples, larger)
         } else {
-            let t = v.clock.time(now);
+            let (t, lasts) = still.expect("neither live nor kept");
             if self.still_at != Some(t) {
                 self.last = self.at(now, Some(&v)).map(|b| b.picture.clone()).or(self.last.take());
                 self.still = Phases::new(1);
                 self.still_at = Some(t);
+                (self.goal, self.rested_at) = (None, now);
             }
-            self.still.next(0., v.samples, larger)
+            // As many samples as fit into the time that the reader wants to wait.
+            let (_, have) = self.still.quality();
+            if self.goal.is_none()
+                && have > 0
+                && !fit.learning()
+                && let Some(ms) = fit.predict(v.full).map(f64::from)
+            {
+                let left = self.rested_at.max(self.changed) + f64::from(v.finish) - now;
+                let more = if have == 1 { f64::from(FEW - 1) } else { 1. };
+                if ms * more > left && (have == 1 || have >= FEW) {
+                    self.goal = Some(have);
+                }
+            }
+            let goal = self.samples();
+            let task = self.still.next(0., goal, larger);
+            // The motion goes on before this picture would be finished.
+            if let Some(task) = task.filter(|t| !t.empty)
+                && fit.predict(task.pixels).is_some_and(|ms| f64::from(ms) > lasts * 1_000.)
+            {
+                return Next::Later((lasts * 1_000.).max(1.));
+            }
+            if task.is_none() && lasts.is_finite() {
+                return Next::Later((lasts * 1_000.).max(1.));
+            }
+            task
         };
         let Some(task) = task else { return Next::Nothing };
         if !task.empty && settled < SETTLE {
             return Next::Later(SETTLE - settled);
         }
-        if runs {
-            let (phases, _) = self.cycle.as_ref().unwrap();
+        // Better pictures of a view at rest need not wait, unless the interface moves.
+        if (task.empty || runs || v.busy)
+            && let Some(later) = pause
+        {
+            return later;
+        }
+        self.live = (now, 0.);
+        if let Some((phases, _)) = &self.cycle.as_ref().filter(|_| kept) {
             let t = phases.moment(task.slot) * f64::from(v.cycle.unwrap().period);
             draw(task.pixels, t, task.sample, task.empty, Home::Cycle(task))
         } else {
@@ -338,19 +488,16 @@ impl<T: Clone> Planner<T> {
         if let Some(ms) = ms {
             let cost = self.costs.entry(draw.kind).or_default();
             cost.fit.observe(draw.pixels, ms);
-            cost.heat.observe(&cost.fit, now);
+            cost.heat.observe(&cost.fit, ms, now);
             if draw.urgent && let Some(v) = &self.view {
-                cost.hand.judge(&cost.fit, v.full, budget(v, cost.heat, false));
-                cost.play.judge(&cost.fit, v.full, budget(v, cost.heat, true));
+                cost.hand.judge(&cost.fit, v.full, budget(v, cost.heat, &cost.fit));
                 self.late = cost.fit.predict(SMALLEST).is_some_and(|ms| ms > BUDGET * LATE);
             }
             let least = cost.fit.predict(SMALLEST).unwrap_or(0.);
             cost.frozen = least > if cost.frozen { THAWED } else { FROZEN };
             self.freeze();
         }
-        if draw.home == Home::Live {
-            self.live.1 = ms.unwrap_or(0.);
-        }
+        self.live.1 = ms.unwrap_or(0.);
         let current = self.view.is_some_and(|v| v.key == draw.key);
         match draw.home {
             Home::Still(task) if current && self.still_at == Some(draw.t) => self.still.store(task, picture),
@@ -365,23 +512,20 @@ impl<T: Clone> Planner<T> {
     }
     fn at(&self, now: f64, view: Option<&View>) -> Option<Blend<'_, T>> {
         let v = view?;
-        if v.clock.runs(now) {
+        if self.still_time(v, now).is_none() {
             return self.cycle.as_ref().filter(|_| !self.is_live)?.0.at(Self::phase(v, now));
         }
-        self.still.at(0.)
+        // In a pause of a motion the picture before it stays until the still one is there.
+        self.still.at(0.).filter(|_| !v.clock.runs(now) || self.still_time(v, now).map(|s| s.0) == self.still_at)
     }
     /// The open view has a picture of its own.
     pub fn has_own(&self, now: f64) -> bool {
         self.at(now, self.view.as_ref()).is_some()
     }
     /// Pixels and samples of the view's worst moment.
-    #[cfg(test)]
     pub fn quality(&self, now: f64) -> (f32, u32) {
         let phases = if self.runs(now) { self.cycle.as_ref().map(|c| &c.0) } else { Some(&self.still) };
-        phases.map_or((0., 0), |p| {
-            let (samples, pixels) = p.worst();
-            (pixels, samples)
-        })
+        phases.map_or((0., 0), Phases::quality)
     }
 }
 
@@ -494,6 +638,11 @@ mod tests {
             clock: Clock::default(),
             cycle: None,
             still: None,
+            subject: 1,
+            hand: true,
+            least: FULL * 0.5,
+            rate: 15.,
+            finish: 1e9,
             live: 10.,
             single: false,
             busy: false,
@@ -502,7 +651,7 @@ mod tests {
         }
     }
     fn playing(key: u64, cycle: Option<Cycle>) -> View {
-        View { clock: Clock { t: 0., at: 1_000., playing: true, end: None }, cycle, ..view(key) }
+        View { clock: Clock { t: 0., at: 1_000., playing: true, end: None }, cycle, hand: false, ..view(key) }
     }
     const HEART: Cycle = Cycle { period: 0.8, rate: 30. };
     const DEVICES: [(&str, Device); 5] = [
@@ -621,7 +770,7 @@ mod tests {
             let mut first = true;
             sim.run(4_000., |_| std::mem::take(&mut first).then_some(v));
             let live = sim.log.drawn.len();
-            assert!(live > 50, "{name}: {live} pictures in 3 s");
+            assert!(live > if *name == "old phone" { 15 } else { 50 }, "{name}: {live} pictures in 3 s");
             // Each picture shows the moment at which it appears.
             for d in &sim.log.drawn[8..] {
                 assert!((d.2.t * 1e3 + 1_000. - d.1).abs() < 14. || d.2.t == 3., "{name}: {} ms late", d.1 - 1_000. - d.2.t * 1e3);

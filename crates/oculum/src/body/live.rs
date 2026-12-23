@@ -14,6 +14,7 @@ use super::{
     worker::{Did, Fault, Slice, tell, wall},
 };
 use js_sys::Uint16Array;
+use oculum_stage::detail::{self, Auto, Level};
 use std::{
     cell::RefCell,
     hash::{DefaultHasher, Hash, Hasher},
@@ -25,6 +26,8 @@ use wgpu::*;
 
 /// Time a new subject takes to fade in, in ms.
 const FADE: f64 = 240.;
+/// The same for the first picture after a pause in a motion: the one before it has more samples.
+const RESUME: f64 = 140.;
 /// The last picture darkens after this long without one of the new subject.
 const DIM_AFTER: f64 = 250.;
 const DIM: f64 = 0.35;
@@ -69,7 +72,8 @@ pub(super) struct Live {
     running: Option<Running>,
     /// The picture on the stage, and one that is fading out below it.
     shown: Option<Rc<Picture>>,
-    fading: Option<(Rc<Picture>, f64)>,
+    /// Since when, and for how long.
+    fading: Option<(Rc<Picture>, f64, f64)>,
     /// Since when the stage waits for a picture of the open subject.
     waiting: f64,
     /// When the page last said something.
@@ -82,6 +86,15 @@ pub(super) struct Live {
     told: Id,
     /// This view failed. It waits for another one, or for Retry.
     blocked: Option<Id>,
+    /// The detail that suits the device, and one whose shaders are still being compiled.
+    auto: Option<Auto>,
+    next: Option<oculum_stage::detail::Detail>,
+    /// What the page was last told about it.
+    speed: Speed,
+    /// The last pictures of something that moves: when, and pixels.
+    moving: std::collections::VecDeque<(f64, f32)>,
+    played: Option<[f32; 3]>,
+    last: [f32; 2],
 }
 
 thread_local! {
@@ -100,6 +113,12 @@ thread_local! {
         looked: (0, 0.),
         told: 0,
         blocked: None,
+        auto: None,
+        next: None,
+        speed: Speed::default(),
+        moving: Default::default(),
+        played: None,
+        last: [0.; 2],
     });
 }
 pub(super) fn with<T>(f: impl FnOnce(&mut Live) -> T) -> T {
@@ -172,11 +191,21 @@ impl PictureSource<Show> for Live {
 fn view(show: &Show) -> View {
     let mut hash = DefaultHasher::new();
     serde_json::to_string(&show.scene).unwrap_or_default().hash(&mut hash);
-    (show.size, show.handheld, show.labels).hash(&mut hash);
+    (show.size, show.handheld, show.labels, show.detail.0.to_bits()).hash(&mut hash);
     let kept = (show.size[0] * show.size[1]) as f32;
     let mut place = DefaultHasher::new();
-    if let Some(eye) = camera(show, show.clock.at) {
-        eye.matrix.0.iter().flatten().for_each(|v| v.to_bits().hash(&mut place));
+    match &show.scene {
+        // The script moves the camera as well. This is about the reader's part.
+        Scene::Guide { pose, .. } => {
+            let own = pose.orbit.iter().chain(&pose.pan).chain([&pose.fit]);
+            own.for_each(|v| v.to_bits().hash(&mut place));
+            pose.step.hash(&mut place);
+        }
+        _ => {
+            if let Some(eye) = camera(show, show.clock.at) {
+                eye.matrix.0.iter().flatten().for_each(|v| v.to_bits().hash(&mut place));
+            }
+        }
     }
     show.space.hash(&mut place);
     let mut kind = DefaultHasher::new();
@@ -184,18 +213,19 @@ fn view(show: &Show) -> View {
         Scene::Body(job) => {
             (&job.colors, gpu::resident()).hash(&mut hash);
             0u8.hash(&mut kind);
-            // Four shaded points per pixel, as far as the device class allows.
-            let most = 1e6 * super::quality::budget_ceiling(show.handheld);
+            // Four shaded points per pixel, as far as the detail and the device class allow.
+            let most = 1e6 * super::quality::budget_ceiling(show.handheld) * (show.detail.0 * 2.).min(1.);
             ((kept * 4.).min(most.max(kept)), true, 10., 4)
         }
         Scene::March { shader, params } => {
             (1u8, shader, params[0][2].to_bits()).hash(&mut kind);
-            (kept, false, 60., 8)
+            (kept, false, 60., show.detail.samples(8))
         }
         Scene::Guide { guide, .. } => {
+            // Another level of detail is not another kind: its times are close enough to begin with.
             (2u8, guide).hash(&mut kind);
             // The quick picture, then the samples of its canvas.
-            (kept, true, 10., 1 + oculum_scene::gpu::Canvas::SAMPLES)
+            (kept, true, 10., show.detail.samples(1 + oculum_scene::gpu::Canvas::SAMPLES))
         }
     };
     View {
@@ -207,6 +237,11 @@ fn view(show: &Show) -> View {
         clock: show.clock,
         cycle: show.cycle,
         still: show.still,
+        subject: show.subject,
+        hand: show.hand,
+        least: kept.min((show.points[0] * show.points[1]) as f32 * 0.8),
+        rate: show.detail.rate(),
+        finish: show.detail.finish(),
         live,
         single,
         busy: show.busy,
@@ -229,6 +264,74 @@ fn camera(show: &Show, now: f64) -> Option<Eye> {
 }
 
 /* ------------------------------------ drawing ----------------------------------- */
+
+/// Finds the detail that suits the device, while nothing is drawn, and tells the page.
+fn suit(dev: &Device, queue: &Queue, show: &Show) {
+    let Scene::Guide { guide, .. } = show.scene else { return };
+    let now = wall();
+    let news = LIVE.with_borrow_mut(|l| {
+        let [ms, plays] = l.planner.expects()?;
+        // Never during a step, and not for a size or a level that is only on its way.
+        let rests = !l.planner.runs(now) && !show.hand && l.next.is_none();
+        if show.auto {
+            let auto = l.auto.get_or_insert_with(|| Auto::new(Some(show.detail)));
+            if rests && auto.detail() == show.detail && auto.judge(ms, now) {
+                l.next = Some(auto.detail());
+            }
+        }
+        let speed = Speed { auto: None, picture: ms, samples: l.planner.affords(ms), rate: detail::rate(plays) };
+        if let Some(next) = l.next {
+            // Another level needs other shaders. They are compiled first.
+            if !guides::prepare(dev, queue, guide, show.handheld, next.level()) {
+                super::worker::wake_in(60.);
+                return None;
+            }
+            l.next = None;
+            l.speed = Speed { auto: Some(next), ..speed };
+            return Some(l.speed);
+        }
+        let differs = |a: f32, b: f32| (a - b).abs() > 0.15 * b.abs().max(0.1);
+        let old = l.speed;
+        if old.samples == speed.samples && !differs(old.picture, speed.picture) && !differs(old.rate, speed.rate) {
+            return None;
+        }
+        l.speed = speed;
+        Some(speed)
+    });
+    if let Some(speed) = news {
+        tell(&FromWorker::Speed(speed), &[]);
+    }
+}
+/// The level that guides are drawn at now.
+pub(super) fn level() -> Level {
+    LIVE.with_borrow(|l| l.show.as_ref().map_or_else(Level::default, |s| s.detail.level()))
+}
+
+/// What the performance report says about this view, with its tests if it is a guide.
+pub(super) async fn facts() -> Facts {
+    let show = LIVE.with_borrow(|l| l.show.clone());
+    let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, ..Default::default() });
+    let Some(show) = show else { return facts };
+    (facts.stage, facts.points, facts.detail, facts.auto) = (show.size, show.points, show.detail.0, show.auto);
+    facts.level = format!("{:?}", show.detail.level()).to_lowercase();
+    facts.scene = match &show.scene {
+        Scene::Body(_) => "atlas".into(),
+        Scene::March { .. } => "explore scene".into(),
+        Scene::Guide { pose, .. } => format!("guide, step {}", pose.step + 1),
+    };
+    let Ok(Some((dev, queue))) = gpu::device() else { return facts };
+    let Scene::Guide { guide, pose } = &show.scene else { return facts };
+    if let Ok(None) = guides::ready(&dev, &queue, *guide, show.handheld, show.detail.level()).await {
+        let t = show.clock.time(wall());
+        if let Ok(mut tests) = guides::measure(&dev, &queue, *guide, pose, t, show.size, show.handheld, show.detail.level()).await
+            && let Ok((way, copy)) = super::worker::basics(&dev, &queue).await
+        {
+            (tests.way, tests.copy) = (way, copy);
+            facts.tests = Some(tests);
+        }
+    }
+    facts
+}
 
 /// One slice of the most useful picture.
 pub(super) async fn step() -> Result<Did, (Id, Fault)> {
@@ -259,7 +362,15 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
             gpu::Ready::Empty => Some(Did::Nothing),
         },
         Scene::March { shader, .. } => march::pipeline(&dev, *shader).map_err(failed)?.is_none().then_some(Did::Wait(Phase::Preparing)),
-        Scene::Guide { guide, .. } => guides::ready(&dev, &queue, *guide, show.handheld).await.map_err(failed)?,
+        Scene::Guide { guide, .. } => {
+            let did = guides::ready(&dev, &queue, *guide, show.handheld, show.detail.level()).await.map_err(failed)?;
+            LIVE.with_borrow_mut(|l| {
+                if did.is_none() && l.planner.asks_for_pauses() && let Scene::Guide { guide, pose } = &show.scene {
+                    l.planner.quiet(guides::pauses(*guide, pose.step));
+                }
+            });
+            did
+        }
     };
     if let Some(did) = did {
         return Ok(did);
@@ -278,6 +389,9 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
                 }
                 next
             });
+            if !matches!(next, Next::Draw(_)) {
+                suit(&dev, &queue, &show);
+            }
             let draw = match next {
                 Next::Draw(draw) => draw,
                 Next::Later(ms) => return Ok(Did::Later(ms)),
@@ -340,7 +454,7 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
         }
         Scene::Guide { guide, pose } => {
             let base = LIVE.with_borrow(|l| l.planner.base(draw).and_then(|p| p.canvas()));
-            Painting::Guide(Box::new(guides::Drawing::new(dev, *guide, pose, draw.t, size, base, show.handheld, show.labels, look)))
+            Painting::Guide(Box::new(guides::Drawing::new(dev, *guide, pose, draw.t, size, base, guides::quality(show.handheld, show.detail.level()), draw.brief, show.labels, look)))
         }
     }
 }
@@ -348,6 +462,10 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
 async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fault)> {
     let Running { draw, show, mut painting, ms } = run;
     let timed = painting.timed();
+    let ms = match &painting {
+        Painting::Guide(p) => p.gpu_ms().unwrap_or(ms),
+        _ => ms,
+    };
     let news = LIVE.with_borrow_mut(|l| {
         let base = l.planner.base(&draw).cloned();
         let about = |p: &mut Picture| (p.space, p.subject, p.joins) = (show.space, show.subject, show.joins);
@@ -361,7 +479,7 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
             Painting::Body(p) => keep(p.painted())?,
             Painting::March(p) => keep(p.painted())?,
             Painting::Guide(p) => {
-                if l.planner.view().is_some_and(|v| v.samples <= draw.sample) {
+                if l.planner.samples() <= draw.sample {
                     p.settle();
                 }
                 // More samples went into the canvas that the picture already has.
@@ -372,7 +490,21 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
                 })
             }
         };
-        l.planner.done(draw, picture, timed.then_some(ms), wall());
+        let now = wall();
+        l.planner.done(draw, picture, timed.then_some(ms), now);
+        l.last = [draw.pixels / 1e3, draw.sample as f32];
+        if show.clock.runs(now) && draw.sample == 1 {
+            l.moving.push_back((now, draw.pixels));
+            while l.moving.front().is_some_and(|m| m.0 < now - 2_000.) {
+                l.moving.pop_front();
+            }
+            let count = l.moving.len() as f32;
+            if count > 8. && now - l.moving[0].0 > 1_000. {
+                let seconds = ((now - l.moving[0].0) / 1_000.) as f32;
+                let pixels = l.moving.iter().map(|m| m.1).sum::<f32>() / count;
+                l.played = Some([(count - 1.) / seconds, pixels / 1e3, l.planner.usage(now)]);
+            }
+        }
         l.draw = None;
         super::worker::worked();
         Some(l.told != show.id)
@@ -438,17 +570,19 @@ impl Live {
         if let Some(old) = shown.as_ref().filter(|old| !Rc::ptr_eq(old, picture)) {
             // A picture of something else fades in over the last one.
             if old.subject != picture.subject && !picture.joins && !show.calm {
-                *fading = Some((old.clone(), now));
+                *fading = Some((old.clone(), now, FADE));
+            } else if old.subject == picture.subject && old.refined() && !picture.refined() && show.clock.runs(now) && !show.hand {
+                *fading = Some((old.clone(), now, RESUME));
             }
         }
         *shown = Some(picture.clone());
-        let (camera, coarse) = (camera(show, now), planner.frozen());
+        let (camera, bears) = (camera(show, now), planner.bears(now));
         let stage = show.size.map(|v| v as f32);
-        let change = |p: &Picture| camera.as_ref().filter(|_| p.space.is_some() && p.space == show.space).and_then(|now| p.camera.to(now, stage, coarse));
+        let change = |p: &Picture| camera.as_ref().filter(|_| p.space.is_some() && p.space == show.space).and_then(|now| p.camera.to(now, stage, bears));
         let mut layers = Vec::with_capacity(2);
         let mut opacity = 1.;
-        if let Some((old, since)) = &*fading {
-            let t = (now - since) / FADE;
+        if let Some((old, since, time)) = &*fading {
+            let t = (now - since) / time;
             if t < 1. {
                 opacity = smooth(t) as f32;
                 layers.push(Layer { blend: Blend { picture: old, next: None }, change: change(old), opacity: 1., brightness: 1. });

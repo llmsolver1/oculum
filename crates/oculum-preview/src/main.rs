@@ -4,6 +4,8 @@ mod draw;
 #[cfg(not(target_arch = "wasm32"))]
 mod film;
 #[cfg(not(target_arch = "wasm32"))]
+mod reuse;
+#[cfg(not(target_arch = "wasm32"))]
 mod scenes;
 #[cfg(not(target_arch = "wasm32"))]
 mod shape;
@@ -21,7 +23,7 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use crate::{draw, film, scenes};
+    use crate::{draw, film, reuse, scenes};
     use oculum_scene::gpu::{Quality, Slice, View};
     use oculum_scene::{Scene, Script};
     use std::collections::HashMap;
@@ -33,6 +35,8 @@ oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: m
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview cost [--phone | --light]                             cost of every material per pixel
+oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH           what each pass and each kind of detail costs
+oculum-preview reuse SCENE.osc SCRIPT.json WxH [--tile 64]          how much of the picture is new from moment to moment
 oculum-preview shaders DIR                                           every shader module as text
 options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --presets --slices --ids --times --warp DEG";
 
@@ -195,6 +199,18 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 }
                 Ok(())
             }
+            "passes" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let i = step(&script, args.at(3)?)?;
+                let time = if args.at(4)? == "still" { script.steps[i].still } else { args.at(4)?.parse().map_err(|_| "bad time")? };
+                passes(&scene, &script.frame(&scene, i, time, None), &view(&args, &script, i, time)?, size(args.at(5)?)?);
+                Ok(())
+            }
+            "reuse" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                reuse::run(&scene, &script, size(args.at(3)?)?, args.number("tile", 64.)?.max(8.) as usize);
+                Ok(())
+            }
             "shaders" => {
                 let dir = args.at(1)?;
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -243,6 +259,49 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 sheet(&args, &scene, &script, &cells, size(args.at(3)?)?, args.at(4)?, samples)
             }
             other => Err(format!("unknown command `{other}`")),
+        }
+    }
+    /// The same picture with one thing changed at a time: ms of each pass, the least of some runs.
+    fn passes(scene: &Scene, frame: &oculum_scene::Frame, view: &View, (w, h): (u32, u32)) {
+        let high = Quality::DESKTOP;
+        let counts = |f: &dyn Fn(&mut oculum_scene::gpu::Counts)| {
+            let mut q = high;
+            f(&mut q.counts);
+            q
+        };
+        let small = |v: u32| (v as f32 * 0.5f32.sqrt()).round() as u32;
+        let ways: Vec<(&str, Quality, bool, [u32; 2])> = vec![
+            ("high", high, false, [w, h]),
+            ("high, half the pixels", high, false, [small(w), small(h)]),
+            ("high, few shadow reads", high, true, [w, h]),
+            ("high, one shadow read", counts(&|c| (c.shadow, c.blockers) = (1, 1)), false, [w, h]),
+            ("high, no pattern", counts(&|c| c.pattern = false), false, [w, h]),
+            ("high, no diffusion", counts(&|c| c.scatter = false), false, [w, h]),
+            ("high, 1 sample", Quality { samples: 1, ..high }, false, [w, h]),
+            ("medium", Quality { shadow: 2048, ..Quality::PHONE }, false, [w, h]),
+            ("light", Quality { scale: 1., ..Quality::LIGHT }, false, [w, h]),
+        ];
+        const PASSES: [&str; 9] = ["shadow", "normals", "occlusion", "occlusion blur", "depth", "main", "diffusion", "bloom", "finish"];
+        let studio = draw::Studio::new();
+        // Another picture in between, so that the shadow map is drawn again.
+        let mut other = frame.clone();
+        if let Some(j) = other.joints.last_mut() {
+            *j = oculum_scene::Rigid::about(oculum_scene::V3::ZERO, oculum_scene::Quat::ID, oculum_scene::v3(0.01, 0., 0.)).into();
+        }
+        println!("{w}x{h}, {} triangles, ms", scene.indices.len() / 3);
+        println!("{:<24}{:>9}{}", "", "all", PASSES.map(|p| format!("{p:>15}")).concat());
+        for (name, quality, brief, [w, h]) in ways {
+            let view = View { quality, brief, slice: Some(Slice { triangles: 20_000_000, pixels: 100_000_000 }), ..view.clone() };
+            let gpu = studio.upload(scene, &view);
+            let canvas = studio.canvas(w, h);
+            let mut best = [f32::MAX; PASSES.len()];
+            for run in 0..5 {
+                studio.draw(&gpu, if run % 2 == 0 { frame } else { &other }, &view, &canvas, 1);
+                for (pass, best) in PASSES.iter().zip(&mut best) {
+                    *best = best.min(studio.times.borrow().iter().filter(|t| t.0.pass == *pass).map(|t| t.1).sum());
+                }
+            }
+            println!("{name:<24}{:>9.0}{}", best.iter().sum::<f32>(), best.map(|b| format!("{b:>15.0}")).concat());
         }
     }
     /// One picture for each step and time.

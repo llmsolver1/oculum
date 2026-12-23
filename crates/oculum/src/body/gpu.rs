@@ -8,7 +8,7 @@ use crate::body::{
     stage,
     tiles::{Load, Pieces},
     wire::*,
-    worker::{self, Clock, Fault, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
+    worker::{self, Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
 };
 use oculum_mesh::{self as mesh, HOME, Layout, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
 use std::{
@@ -124,6 +124,21 @@ thread_local! {
 }
 pub(super) fn software() -> bool { SOFTWARE.get() }
 pub(in crate::body) fn adapter_info() -> String { ADAPTER.with_borrow(|s| s.clone()) }
+/// Adds what is known about the device to a performance report.
+pub(super) fn describe(facts: &mut Facts) {
+    facts.adapter = adapter_info();
+    RAW.with_borrow(|raw| {
+        let Some((dev, _)) = raw else { return };
+        let limits = dev.limits();
+        facts.features = format!("{:?}", dev.features());
+        facts.limits = format!(
+            "texture side {}, buffer {} MB, storage binding {} MB",
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size >> 20,
+            limits.max_storage_buffer_binding_size >> 20
+        );
+    });
+}
 fn worker_thread() -> bool { !crate::is_window() }
 
 /* ------------------------------- the page's side ------------------------------- */
@@ -323,6 +338,7 @@ pub(super) struct Painting {
     depths: Option<Readback>,
     depth: Option<TextureView>,
     timed: bool,
+    flight: Flight<Vec<Load>>,
 }
 impl Painting {
     /// `scale`: shaded points per pixel along each side. `t`: seconds on the living body's
@@ -377,25 +393,29 @@ impl Painting {
         });
         Ok(Some((ids, size, points)))
     }
-    /// Draws the next pieces, as many as fit into a step.
+    /// Sends the next pieces, as many as fit into a step, and waits for the oldest on their way.
     pub(super) async fn step(&mut self, dev: &Device, queue: &Queue) -> Result<Slice, Fault> {
-        let clock = Clock::get(dev);
-        let mut enc = dev.create_command_encoder(&Default::default());
-        let count = PIECES.with_borrow(|p| p.batch(self.pieces.iter().map(Piece::load), step_ms())).min(self.pieces.len());
-        let loads: Vec<Load> = self.pieces.iter().take(count).map(Piece::load).collect();
-        GPU.with_borrow_mut(|gpu| {
-            let Some(gpu) = gpu.as_mut() else { return };
-            gpu.load(self);
-            for i in 0..count {
-                let piece = self.pieces.pop_front().unwrap();
-                gpu.draw(self, &piece, &mut enc, clock.as_ref().and_then(|c| c.writes(i, count)));
-            }
-        });
-        let ms = worker::finish(queue, enc, clock.as_ref()).await?;
+        while self.flight.has_room() && !self.pieces.is_empty() {
+            let clock = Clock::get(dev);
+            let mut enc = dev.create_command_encoder(&Default::default());
+            let count = PIECES.with_borrow(|p| p.batch(self.pieces.iter().map(Piece::load), step_ms())).min(self.pieces.len());
+            let loads: Vec<Load> = self.pieces.iter().take(count).map(Piece::load).collect();
+            GPU.with_borrow_mut(|gpu| {
+                let Some(gpu) = gpu.as_mut() else { return };
+                gpu.load(self);
+                for i in 0..count {
+                    let piece = self.pieces.pop_front().unwrap();
+                    gpu.draw(self, &piece, &mut enc, clock.as_ref().and_then(|c| c.writes(i, count)));
+                }
+            });
+            self.flight.send(queue, enc, clock, loads);
+        }
+        let Some((ms, loads)) = self.flight.land().await? else { return Ok(Slice::Done(0.)) };
         if self.timed {
             PIECES.with_borrow_mut(|p| p.observe(&loads, ms));
         }
-        Ok(if self.pieces.is_empty() { Slice::Done(ms) } else { Slice::More(ms, 1. - self.pieces.len() as f32 / self.total as f32) })
+        let done = self.pieces.is_empty() && self.flight.is_empty();
+        Ok(if done { Slice::Done(ms) } else { Slice::More(ms, 1. - self.pieces.len() as f32 / self.total as f32) })
     }
 }
 
@@ -655,10 +675,14 @@ pub(super) fn allow(yes: bool) {
 async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
     let mut desc = InstanceDescriptor::new_without_display_handle();
     desc.backends = Backends::BROWSER_WEBGPU;
-    let adapter = Instance::new(desc)
-        .request_adapter(&Default::default())
-        .await
-        .map_err(|e| {
+    let instance = Instance::new(desc);
+    // Only laptops with two GPUs know a difference. On battery the browser decides.
+    let strong = RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, ..Default::default() };
+    let adapter = match instance.request_adapter(&strong).await {
+        Ok(adapter) => Ok(adapter),
+        Err(_) => instance.request_adapter(&Default::default()).await,
+    };
+    let adapter = adapter.map_err(|e| {
             cpu::start();
             stage::adapter(Adapter::None);
             e.to_string()
@@ -673,6 +697,7 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
         || name.contains("software") || name.contains("subzero");
     SOFTWARE.set(software);
     let label = format!("{} · {:?} · {:?}", info.name, info.device_type, info.backend);
+    ADAPTER.set([label.as_str(), &info.driver, &info.driver_info].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · "));
     if software {
         cpu::start();
     }
@@ -1351,6 +1376,7 @@ impl Studio {
             ids: None,
             depths: None,
             depth: None,
+            flight: Flight::default(),
             timed: std::mem::replace(&mut self.used, true),
         }
     }

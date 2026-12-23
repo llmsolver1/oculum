@@ -8,6 +8,7 @@ pub(super) mod related;
 mod location;
 pub(super) mod annotations;
 mod board;
+mod detail_control;
 mod signs;
 use crate::shell::icons::{
     ARROW_RIGHT, BACK, BRAIN_ORGAN, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, CONNECTIVE_ORGAN, EYE_ORGAN,
@@ -2141,7 +2142,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         let stage = match zoom::source(z, w, h, offset, area) {
             Ok(Some(source)) => {
                 let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
-                zoom::scene::show(z, &source, [w, h], cx.env().scale, playing, s.ui.atlas_labels);
+                zoom::scene::show(z, &source, [w, h], cx.env().scale, playing, s.ui.atlas_labels, s.body.dragging || z.dragging || wheel);
                 let stage = if z.chain().mesh.is_some() { stage.child(scrim(area)) } else { stage };
                 let middle = field_centre[0];
                 match slow {
@@ -2311,7 +2312,11 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             .inert();
         root = root.child(bar);
     }
+    let drawn = photo.is_none();
     root = annotations::overlay(root, s, w, h, transition);
+    if drawn {
+        root = detail_control::overlay(root, s, w, h);
+    }
     if s.ui.sheet.is_none() && !s.ui.atlas_tray {
         root=root.children(location::expanded(z,w,h));
     }
@@ -2751,6 +2756,7 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     }
     stack = stack.child(zoom_controls(s, w, h, compact));
     stack = annotations::overlay(stack, s, w, h, s.body.flight.is_some());
+    stack = detail_control::overlay(stack, s, w, h);
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {
             stack = stack.child(tip);

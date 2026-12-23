@@ -34,6 +34,8 @@ pub(crate) enum ToWorker {
     /// The mesh packs a rail preview needs.
     Preview { mask: u64 },
     RetryPacks,
+    /// The reader wants a performance report.
+    Report,
 }
 
 /// Work beside the stage, done when the stage needs nothing.
@@ -53,6 +55,13 @@ pub(crate) struct Show {
     /// Stage in device pixels.
     pub size: [u32; 2],
     pub handheld: bool,
+    /// Points of the page that it covers.
+    pub points: [u32; 2],
+    pub detail: Detail,
+    /// The device chooses the detail.
+    pub auto: bool,
+    /// The reader moves the view.
+    pub hand: bool,
     pub clock: Clock,
     /// The motion repeats.
     pub cycle: Option<Cycle>,
@@ -133,7 +142,7 @@ impl BodyJob {
     }
 }
 
-pub(crate) use oculum_stage::{guide::Pose, reproject::Params};
+pub(crate) use oculum_stage::{detail::Detail, guide::Pose, report::Facts, reproject::Params};
 
 /// Worker to page.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -155,10 +164,23 @@ pub(crate) enum FromWorker {
     Slow { id: Id },
     /// View `id` cannot be drawn. `fatal`: the renderer itself is broken, not just this view.
     Failed { id: Id, message: String, fatal: bool },
+    /// What the reader gets for the detail of the open view.
+    Speed(Speed),
+    Report(Box<Facts>),
     /// Job `id` has ended. Sent exactly once per job. The pixels of a preview may follow.
     Done { id: Id, outcome: Outcome },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Speed {
+    /// What suits the device, when that has changed.
+    pub auto: Option<Detail>,
+    /// ms of a full picture of the open view, how many the finished one consists of, and pictures
+    /// a second while something moves.
+    pub picture: f32,
+    pub samples: u32,
+    pub rate: f32,
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Packs {
     pub resident: u64,
@@ -352,6 +374,10 @@ mod tests {
             scene: Scene::March { shader: 3, params },
             size: [900, 620],
             handheld: true,
+            points: [450, 310],
+            detail: Detail::default(),
+            auto: true,
+            hand: false,
             clock: Clock { t: 0.1, at: 1.8e12 + 0.25, playing: true, end: Some(9.) },
             cycle: Some(Cycle { period: 0.8, rate: 30. }),
             still: None,

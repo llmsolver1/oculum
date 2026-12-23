@@ -109,11 +109,10 @@ impl<T> Phases<T> {
             *s = Slot { picture: Some(picture), pixels: task.pixels, samples: task.sample };
         }
     }
-    /// The fewest samples and the smallest size of any moment.
-    #[cfg(test)]
-    pub fn worst(&self) -> (u32, f32) {
+    /// The smallest size and the fewest samples of any moment.
+    pub fn quality(&self) -> (f32, u32) {
         let samples = self.slots.iter().map(|s| s.samples).min().unwrap_or(0);
-        (samples, self.slots.iter().map(|s| s.pixels).fold(f32::INFINITY, f32::min))
+        (self.slots.iter().map(|s| s.pixels).fold(f32::INFINITY, f32::min), samples)
     }
 }
 
@@ -159,7 +158,7 @@ mod tests {
         for each in [0.008, 0.05, 0.13, 1. / 24., 0.3] {
             let mut phases = Phases::new(24);
             let drawn = run(&mut phases, each, 300. * each.max(0.05), 8);
-            assert_eq!(phases.worst(), (8, 400.), "{each}");
+            assert_eq!(phases.quality(), (400., 8), "{each}");
             assert_eq!(drawn, 24 * 9, "{each}: a small picture, a large one and seven samples each");
             assert_eq!(phases.next(0.4, 8, |_| None), None);
         }

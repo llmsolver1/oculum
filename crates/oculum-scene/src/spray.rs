@@ -57,6 +57,10 @@ struct Flight {
 /// pieces fall. Together with a short life it keeps the cloud near the cut.
 const FALL: f32 = 900.;
 impl SprayKind {
+    /// Longest time in seconds that a piece is in the air.
+    pub fn life(self) -> f32 {
+        self.flight().life
+    }
     fn flight(self) -> Flight {
         match self {
             SprayKind::BoneDust => Flight { speed: 200., spread: 0.75, drag: 3.2, life: 0.55, size: [0.22, 0.95] },

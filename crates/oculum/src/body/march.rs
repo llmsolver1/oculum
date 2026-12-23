@@ -5,7 +5,7 @@ use super::{
     screen::Painted,
     tiles::{Pace, Tiles},
     wire::*,
-    worker::{Clock, Fault, Readback, Slice, compile, finish, sampled_pass, step_ms, texture, wake},
+    worker::{Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, wake},
 };
 use std::{cell::RefCell, collections::HashMap};
 use wasm_bindgen_futures::spawn_local;
@@ -124,6 +124,8 @@ pub(super) struct March {
     want_labels: bool,
     labels: Option<Readback>,
     depth: Option<TextureView>,
+    /// Pixels of each tile on its way, and whether the pipeline had been used before.
+    flight: Flight<(u32, bool)>,
 }
 impl Drop for March {
     fn drop(&mut self) {
@@ -157,12 +159,32 @@ impl March {
             want_labels: labels,
             labels: None,
             depth: None,
+            flight: Flight::default(),
         }
     }
-    /// Draws the next tile. The last one also makes the small copies.
+    /// Sends the next tile, and waits for the oldest on its way.
     pub(super) async fn step(&mut self, dev: &Device, queue: &Queue) -> Result<Slice, Fault> {
         let Some((pipe, used)) = pipeline(dev, self.shader)? else { return Ok(Slice::Wait(Phase::Preparing)) };
         super::worker::first_use(!used);
+        while self.flight.has_room() && !self.tiles.done() {
+            self.tile(dev, queue, &pipe, used).await?;
+        }
+        let Some((ms, (pixels, used))) = self.flight.land().await? else { return Ok(Slice::Done(0.)) };
+        SHADERS.with_borrow_mut(|s| {
+            let Some(s) = s.get_mut(&self.shader) else { return };
+            if used {
+                s.pace.observe(pixels, ms, step_ms());
+            } else if let Pipe::Ready { used, .. } = &mut s.pipe {
+                *used = true;
+            }
+        });
+        self.timed &= used;
+        super::worker::first_use(false);
+        let done = self.tiles.done() && self.flight.is_empty();
+        Ok(if done { Slice::Done(ms) } else { Slice::More(ms, self.tiles.finished()) })
+    }
+    /// Draws a tile. The last one also makes the small copies.
+    async fn tile(&mut self, dev: &Device, queue: &Queue, pipe: &RenderPipeline, used: bool) -> Result<(), Fault> {
         let pace = SHADERS.with_borrow(|s| s.get(&self.shader).map_or_else(Pace::default, |s| s.pace));
         let first = self.tiles.finished() == 0.;
         // The first draw of a pipeline can include compiling: keep that tile small, and do not
@@ -189,26 +211,15 @@ impl March {
             });
             pass.set_viewport(0., 0., self.size[0] as f32, self.size[1] as f32, 0., 1.);
             pass.set_scissor_rect(x, y, w, h);
-            pass.set_pipeline(&pipe);
+            pass.set_pipeline(pipe);
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        let done = self.tiles.done();
-        if done {
+        if self.tiles.done() {
             self.small_copies(dev, &mut enc, &views[1]).await?;
         }
-        let ms = finish(queue, enc, clock.as_ref()).await?;
-        SHADERS.with_borrow_mut(|s| {
-            let Some(s) = s.get_mut(&self.shader) else { return };
-            if used {
-                s.pace.observe(w * h, ms, step_ms());
-            } else if let Pipe::Ready { used, .. } = &mut s.pipe {
-                *used = true;
-            }
-        });
-        self.timed &= used;
-        super::worker::first_use(false);
-        Ok(if done { Slice::Done(ms) } else { Slice::More(ms, self.tiles.finished()) })
+        self.flight.send(queue, enc, clock, (w * h, used));
+        Ok(())
     }
     async fn small_copies(&mut self, dev: &Device, enc: &mut CommandEncoder, surface: &TextureView) -> Result<(), Fault> {
         if SMALL.with_borrow(Option::is_none) {

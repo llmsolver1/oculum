@@ -13,18 +13,20 @@ pub struct Counts {
     pub soft: u32,
     /// The light diffusion pass runs.
     pub scatter: bool,
+    /// The pattern of the tissue. Without it only for measuring what it costs.
+    pub pattern: bool,
 }
 impl Counts {
     pub const HIGH: Counts =
-        Counts { shadow: 14, blockers: 10, shadow_soft: 12, marrow: 9, ao_slices: 2, ao_steps: 4, soft: 6, scatter: true };
+        Counts { shadow: 14, blockers: 10, shadow_soft: 12, marrow: 9, ao_slices: 2, ao_steps: 4, soft: 6, scatter: true, pattern: true };
     pub const MEDIUM: Counts =
-        Counts { shadow: 10, blockers: 8, shadow_soft: 20, marrow: 6, ao_slices: 1, ao_steps: 4, soft: 4, scatter: true };
+        Counts { shadow: 10, blockers: 8, shadow_soft: 20, marrow: 6, ao_slices: 1, ao_steps: 4, soft: 4, scatter: true, pattern: true };
     /// For averages of several samples only: each sample is rough, the average is not.
     pub const FILM: Counts =
-        Counts { shadow: 5, blockers: 4, shadow_soft: 12, marrow: 7, ao_slices: 1, ao_steps: 3, soft: 5, scatter: true };
+        Counts { shadow: 5, blockers: 4, shadow_soft: 12, marrow: 7, ao_slices: 1, ao_steps: 3, soft: 5, scatter: true, pattern: true };
     /// Without the diffusion pass: soft light edges are approximated in the surface shader.
     pub const LOW: Counts =
-        Counts { shadow: 10, blockers: 9, shadow_soft: 24, marrow: 5, ao_slices: 1, ao_steps: 4, soft: 4, scatter: false };
+        Counts { shadow: 10, blockers: 9, shadow_soft: 24, marrow: 5, ao_slices: 1, ao_steps: 4, soft: 4, scatter: false, pattern: true };
 }
 /// Mip level of the studio picture for the roughest surface.
 pub const STUDIO_LEVELS: u32 = 5;
@@ -63,9 +65,9 @@ fn constants(c: Counts) -> String {
     format!(
         "const SHADOW_TAPS = {};\nconst BLOCKER_TAPS = {};\nconst SHADOW_SOFT = {:.1};\nconst LAMP_SIZE = .18;\nconst MARROW_STEPS = {};\n\
          const AO_SLICES = {};\nconst AO_STEPS = {};\nconst SOFT_TAPS = {};\n\
-         const SCATTER = {};\nconst STUDIO_LEVELS = {}.;\n\
+         const SCATTER = {};\nconst PATTERN = {};\nconst STUDIO_LEVELS = {}.;\n\
          const FLOW_PERIOD = {FLOW_PERIOD:.1};\n",
-        c.shadow, c.blockers, c.shadow_soft as f32 / 10., c.marrow, c.ao_slices, c.ao_steps, c.soft, c.scatter, STUDIO_LEVELS
+        c.shadow, c.blockers, c.shadow_soft as f32 / 10., c.marrow, c.ao_slices, c.ao_steps, c.soft, c.scatter, c.pattern, STUDIO_LEVELS
     )
 }
 pub fn surface(kind: usize, counts: Counts) -> String {

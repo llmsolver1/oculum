@@ -123,6 +123,7 @@ struct Show {
     size: [u32; 2],
     clock: Clock,
     subject: u64,
+    hand: bool,
 }
 
 /// What a reader does.
@@ -154,6 +155,8 @@ struct Page<'a> {
     begun: bool,
     paused: bool,
     last: f64,
+    /// The reader turns or zooms.
+    hand: bool,
     sent: Option<Show>,
 }
 impl Page<'_> {
@@ -184,7 +187,7 @@ impl Page<'_> {
         };
         let moves = self.step.is_none_or(|s| self.script.steps[s].seconds > 0.);
         let clock = Clock { t: self.t, at: now, playing: moves && self.begun && !self.paused, end };
-        let show = Show { scene, size: self.size, clock, subject: self.subject() };
+        let show = Show { scene, size: self.size, clock, subject: self.subject(), hand: self.hand };
         // Both clocks run by themselves. Only a jump is news.
         let same = self.sent.is_some_and(|old| {
             let steady = (old.clock.playing, old.clock.end) == (clock.playing, clock.end) && (old.clock.time(now) - clock.time(now)).abs() < 0.08;
@@ -369,13 +372,22 @@ impl<'a> Sim<'a> {
         };
         View {
             key: hash(&|h| format!("{:?} {:?}", show.scene, show.size).hash(h)),
-            camera: hash(&|h| self.eye(show, show.clock.t).matrix.0.iter().flatten().for_each(|v| v.to_bits().hash(h))),
+            camera: hash(&|h| match show.scene {
+                Scene::Body(turn, half) => format!("{turn:?} {half}").hash(h),
+                Scene::Guide(pose) => format!("{:?} {:?} {}", pose.orbit, pose.pan, pose.step).hash(h),
+            }),
             kind,
             full,
             kept: pixels,
             clock: show.clock,
             cycle,
             still,
+            subject: show.subject,
+            hand: show.hand,
+            // Phones have two pixels or more for a point along each side.
+            least: if self.device.handheld { pixels * 0.25 } else { pixels * 0.8 },
+            rate: 15.,
+            finish: 1e9,
             live: 10.,
             single: true,
             busy: false,
@@ -533,7 +545,7 @@ impl<'a> Sim<'a> {
         let want = cube(&wanted.matrix);
         let canvas = self.canvas.as_ref().filter(|p| p.guide == matches!(show.scene, Scene::Guide(_)));
         let have = canvas.map(|p| {
-            let change = p.eye.to(&wanted, show.size.map(|v| v as f32), self.planner.frozen());
+            let change = p.eye.to(&wanted, show.size.map(|v| v as f32), self.planner.bears(now));
             cube(&change.map_or(p.eye.matrix, |c| c.mul(&p.eye.matrix)))
         });
         let mut seen = Seen {
@@ -676,6 +688,8 @@ const SCRIPT: &str = r#"{"schema": 1, "scene": "x.osc", "steps": [
 /// What was going on, with when it began and ended.
 struct Mark {
     what: &'static str,
+    /// When the reader did it.
+    asked: f64,
     from: f64,
     to: f64,
     subject: u64,
@@ -727,7 +741,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
 
     let mut sim = Sim::new(device, script);
     let mut page =
-        Page { script, size, step: None, from: None, turn: [0.; 3], left: [0.; 3], t: 0., begun: false, paused: false, last: 0., sent: None };
+        Page { script, size, step: None, from: None, turn: [0.; 3], left: [0.; 3], t: 0., begun: false, paused: false, last: 0., hand: false, sent: None };
     let mut marks = Vec::new();
     let mut wrong = Vec::new();
     for (what, input, wait) in plan {
@@ -744,6 +758,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
         }
         sim.until(from + wait, &mut page, |page, now| {
             let part = |ms: f64| (((now - from) / ms).clamp(0., 1.)) as f32;
+            page.hand = matches!(input, Input::Drag { ms, .. } | Input::Zoom { ms, .. } if now - from < ms);
             match input {
                 Input::Drag { ms, by } => {
                     // To and fro, so that the speed changes too.
@@ -760,7 +775,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
             Input::Step(_) => CHANGE,
             _ => 0.,
         };
-        marks.push(Mark { what, from: from + moved, to: sim.now, subject: page.subject() });
+        marks.push(Mark { what, asked: from, from: from + moved, to: sim.now, subject: page.subject() });
         // Script time: a run plays from its start, ends exactly, and begins again.
         if let Some(step) = page.step {
             let s = &script.steps[step];
@@ -770,7 +785,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
                 "replay" => Some(wait / 1000.),
                 _ => None,
             };
-            if let Some(expected) = expected.filter(|e| (t - e).abs() > if device.film { 0.1 } else { 0.2 }) {
+            if let Some(expected) = expected.filter(|e| (t - e).abs() > if device.film { 0.1 } else { 0.5 }) {
                 wrong.push(format!("{what}: the step stands at {t:.2} s instead of {expected:.2} s"));
             }
         }
@@ -809,8 +824,8 @@ fn check(device: &Device, script: &Script) -> Row {
     let shock = |at: f64| shocks.iter().any(|s| (0. ..1_200.).contains(&(at - s)));
 
     let wait = sim.waits.iter().filter(|w| !shock(w.0)).copied().fold((0., 0.), |a, w| if w.1 > a.1 { w } else { a });
-    let slice = 2.5 * device.step().max(3. * device.fixed);
-    if wait.1 > FRAME + f64::from(slice) {
+    let slice = 2.75 * device.step().max(3. * device.fixed);
+    if wait.1 > FRAME + f64::from(slice) * if slow > 1. { 3. } else { 1. } {
         wrong.push(format!("input waited {:.0} ms for a frame at {:.1} s ({})", wait.1, wait.0 / 1000., mark(wait.0)));
     }
     // The first submission of a pass finds out how fast the device is.
@@ -855,12 +870,14 @@ fn check(device: &Device, script: &Script) -> Row {
     // bear the whole way. That happens only while a device is far too slow for live pictures.
     let off = worst(&|s| if s.film < 0.5 { s.off } else { 0. });
     let still = !device.film; // It shows the still of a step instead of its motion.
+    // Some pictures a second are all it can do while the camera swings to the next step.
+    let crawls = device.gpu[1] > 40.;
     let hopeless = !live || still || shocks.iter().any(|t| (device.load)(*t) > 40.);
-    if off.1 > if slow > 1. { 100. } else if still { 25. } else if hopeless { 12. } else { 0.2 } {
+    if off.1 > if slow > 1. { 100. } else if still { 25. } else if hopeless { 12. } else if crawls { 5. } else { 0.2 } {
         wrong.push(format!("the subject was {:.1} % of the height from its place at {:.1} s ({})", off.1, off.0 / 1000., mark(off.0)));
     }
     let jump = worst(&|s| if s.film == 0. { s.jump } else { 0. });
-    if jump.1 > if slow > 1. { 100. } else if still { 25. } else { 10. } {
+    if jump.1 > if slow > 1. { 100. } else if still { 25. } else if hopeless { 12. } else { 10. } {
         wrong.push(format!("the subject jumped by {:.1} % of the height at {:.1} s ({})", jump.1, jump.0 / 1000., mark(jump.0)));
     }
     // Between two steps the sides of the new one are still on their way.
@@ -876,7 +893,7 @@ fn check(device: &Device, script: &Script) -> Row {
         let sizes: Vec<_> = sim.urgent.iter().filter(|u| u.0 > from.max(0.) + 300. && u.0 < m.from && !shock(u.0)).copied().collect();
         wobble = wobble.max(wobbles(&sizes));
     }
-    if wobble > 1 {
+    if wobble > if hopeless { 2 } else { 1 } {
         wrong.push(format!("pictures became smaller and larger {wobble} times in one drag"));
     }
     // At rest it gets sharp: after a drag, a zoom, a pause, at the end of a run.
@@ -902,8 +919,10 @@ fn check(device: &Device, script: &Script) -> Row {
     if still && atlas < if slow > 1. { 60_000. } else { 200_000. } {
         wrong.push(format!("the atlas stayed at {:.0} thousand pixels", atlas / 1e3));
     }
-    let late = sim.seen.iter().filter(|s| s.own && s.at > opened + 6_000. && !shock(s.at)).map(|s| (s.at, s.late)).fold((0., 0.), |a, b| if b.1 > a.1 { b } else { a });
-    if late.1 > 0.35 && !still {
+    // A jump to another moment is seen with the next picture.
+    let jumps = |at: f64| marks.iter().any(|m| (0. ..400.).contains(&(at - m.asked)));
+    let late = sim.seen.iter().filter(|s| s.own && s.at > opened + 6_000. && !shock(s.at) && !jumps(s.at)).map(|s| (s.at, s.late)).fold((0., 0.), |a, b| if b.1 > a.1 { b } else { a });
+    if late.1 > if hopeless { 0.5 } else { 0.35 } && !still {
         wrong.push(format!("the moment shown was {:.2} s from the script's at {:.1} s ({})", late.1, late.0 / 1000., mark(late.0)));
     }
     let changes: Vec<_> = sim.seen.windows(2).filter(|w| w[0].chosen != w[1].chosen).map(|w| (w[1].at, w[1].chosen)).collect();

@@ -9,6 +9,8 @@ oculum-preview sheet SCENE.osc SCRIPT.json WxH OUT.png          every step at it
 oculum-preview materials OUT.png                                every material preset
 oculum-preview test  NAME STEP TIME WxH OUT.png                 built-in scenes: tissue, bone, bend, heart-parts, fluid, dissolve, materials
 oculum-preview cost [--phone | --light]                         cost of every material per pixel, plain plastic = 1
+oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH       one picture with one thing changed at a time, ms of each pass
+oculum-preview reuse SCENE.osc SCRIPT.json WxH [--tile 64]      how much of the picture is new from moment to moment (no GPU needed)
 oculum-preview shaders DIR                                      every shader module, to try in a browser
 ```
 

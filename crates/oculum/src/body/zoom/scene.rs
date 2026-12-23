@@ -1,6 +1,7 @@
 //! Explore scenes on the page: what the stage shows of the open level, and where its
 //! structures are for labels and picking. One path for both renderers.
 use super::super::{
+    detail,
     film,
     jobs::Slot,
     link::{self, Note},
@@ -90,7 +91,7 @@ thread_local! {
     static OPEN: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2], density: f32, playing: bool, labels: bool) {
+pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2], density: f32, playing: bool, labels: bool, hand: bool) {
     let handheld = crate::web::handheld();
     let hash = |level: Option<usize>| {
         let mut hash = DefaultHasher::new();
@@ -142,13 +143,17 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
         Show {
             id: 0,
             scene,
-            size: quality::stage_size([w, h], density, handheld),
+            size: quality::stage_size([w, h], density, handheld, detail::current()),
             handheld,
+            points: [w as u32, h as u32],
+            detail: detail::current(),
+            auto: detail::chosen().is_none(),
+            hand: hand && !turning,
             clock,
             cycle,
             still,
             slow: slow(z) == Some(Slow::Drawing),
-            busy: quality::busy(),
+            busy: quality::busy(hand || turning),
             labels,
             calm: super::calm(),
             subject: hash(Some(z.level)),

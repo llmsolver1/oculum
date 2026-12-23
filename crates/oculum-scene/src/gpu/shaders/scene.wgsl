@@ -13,7 +13,7 @@ struct Frame {
   env_y: vec4f,
   env_z: vec4f,        // w: studio brightness
   shadow: vec4f,       // half width mm, depth range mm, texels, texel size mm
-  ao: vec4f,           // radius mm, half-size pixels per mm at distance 1, strength, half width
+  ao: vec4f,           // radius mm, half-size pixels per mm at distance 1, strength, share of the shadow reads
   centre: vec4f,       // backdrop colour, w: grain
   edge: vec4f,         // w: vignette
   sample: vec4f,       // index, noise turn, weight of this sample, bloom
