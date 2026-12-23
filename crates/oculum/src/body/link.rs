@@ -76,6 +76,8 @@ thread_local! {
     /// The stage of a worker that has ended.
     static OLD: RefCell<Option<HtmlElement>> = const { RefCell::new(None) };
     static STARTED: Cell<f64> = const { Cell::new(0.) };
+    /// Which worker this is. `STARTED` does not tell: it moves on when the page has slept.
+    static NUMBER: Cell<u32> = const { Cell::new(0) };
     static RECOVERY: Cell<Recovery> = const { Cell::new(Recovery::new()) };
     /// Both the worker and its replacement failed: the text to show beside Retry.
     static BROKEN: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -345,6 +347,7 @@ pub(super) fn connect() {
         return;
     }
     STARTED.set(now());
+    NUMBER.set(NUMBER.get() + 1);
     let Ok(worker) = crate::web::worker("render.js", "OCULUM renderer") else {
         return failed("the worker could not be created");
     };
@@ -507,13 +510,13 @@ fn receive(data: &JsValue) {
         FromWorker::Alive => return,
         FromWorker::Painted => {
             wasm_bindgen_futures::spawn_local(async {
-                let port = STARTED.get();
+                let number = NUMBER.get();
                 for _ in 0..SETTLE.0 {
                     crate::web::frame().await;
                 }
                 crate::web::sleep(SETTLE.1).await;
                 // Unless that worker has failed meanwhile: then its stage is the old one now.
-                if port == STARTED.get() && READY.get() {
+                if number == NUMBER.get() && READY.get() {
                     PAINTED.set(true);
                     clear_old();
                     wake();
