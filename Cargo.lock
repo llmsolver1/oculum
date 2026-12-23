@@ -2022,6 +2022,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "oculum-mesh",
+ "oculum-scene",
  "png",
  "serde_json",
 ]
