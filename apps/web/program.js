@@ -3,7 +3,8 @@
 self.onmessage = async ({ data: { file, brotli } }) => {
   try {
     const url = new URL(file, self.location);
-    const unpacker = brotli ? await native() ?? own() : null;
+    const unpacker = brotli ? Promise.resolve(native() ?? own()) : null;
+    unpacker?.catch(() => {});  // Its failure is met below, where it is awaited.
     const response = await fetch(url, { priority: 'high' });
     if (!response.ok) throw new Error(`HTTP ${response.status} for ${file}`);
     let received = 0, told = 0;
