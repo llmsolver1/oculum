@@ -72,25 +72,27 @@ pub fn clear_of(p: V3, solid: &Solid, clear: f32) -> V3 {
 fn bundle(bands: &mut HashMap<&'static str, Band>, front: &[(Solid, f32)]) {
     const KEYS: [&str; 3] = ["popliteal-artery", "popliteal-vein", "tibial-nerve"];
     const RADIUS: [f32; 3] = [3., 3.4, 2.3];
-    const GAP: f32 = 0.6;
+    const GAP: f32 = 1.4;
     let step = 1.5;
     let n = ((TOP - BOTTOM + 7.) / step) as usize;
     let level = |i: usize| BOTTOM - 3.5 + i as f32 * step;
     let on = |b: &Band, y: f32| b.s.iter().min_by(|a, c| (a.at.y - y).abs().total_cmp(&(c.at.y - y).abs())).unwrap().at;
-    let measured: Vec<[V3; 3]> = (0..=n).map(|i| KEYS.map(|k| V3 { y: level(i), ..on(&bands[k], level(i)) })).collect();
-    let mut way = measured.clone();
+    let mut way: Vec<[V3; 3]> = (0..=n).map(|i| KEYS.map(|k| V3 { y: level(i), ..on(&bands[k], level(i)) })).collect();
     // Where the labels are one lump, the vein starts behind the artery.
     for w in &mut way {
         let apart = RADIUS[0] + RADIUS[1] + GAP;
         let d = V3 { y: 0., ..w[1] - w[0] };
-        if d.len() < apart || d.z > -0.5 * apart {
+        if w[0].y < 8. || d.len() < apart || d.z > -0.5 * apart {
             w[1] = w[0] + v3(-0.35, 0., -0.94) * apart;
         }
     }
+    let start = way.clone();
     for round in 0..500 {
-        for (w, m) in way.iter_mut().zip(&measured) {
+        for (w, m) in way.iter_mut().zip(&start) {
             for k in 0..3 {
-                w[k] = w[k] + (m[k] - w[k]) * 0.03;
+                if round < 440 {
+                    w[k] = w[k] + (m[k] - w[k]) * 0.02;
+                }
             }
             for (a, b) in [(0, 1), (1, 2), (0, 2)] {
                 let apart = RADIUS[a] + RADIUS[b] + GAP;
@@ -108,14 +110,17 @@ fn bundle(bands: &mut HashMap<&'static str, Band>, front: &[(Solid, f32)]) {
             }
             for k in 0..3 {
                 for (s, clear) in front {
-                    let q = clear_of(w[k], s, RADIUS[k] + clear);
-                    // Only backwards or to the side: never through to the front.
-                    w[k] = v3(q.x, w[k].y, q.z.min(w[k].z + 0.2));
+                    // Always backwards: whatever is in the way lies in front.
+                    let short = RADIUS[k] + clear - s.at(w[k]);
+                    if short > 0. {
+                        let out = V3 { y: 0., ..s.grad(w[k], 0.8) }.unit_or(-V3::Z);
+                        w[k] = w[k] + (out - V3::Z * 0.9).unit() * short.min(1.2);
+                    }
                 }
             }
         }
         // Smooth along the course, except in the last rounds, which settle the distances.
-        if round < 470 {
+        if round < 440 {
             let old = way.clone();
             for i in 1..n {
                 for k in 0..3 {
@@ -368,9 +373,9 @@ impl Tissue {
         // The label of the adductor tendon ends 34 mm below its muscle.
         {
             let (low, vm, fem) = (solids["adductor-tendon"].clone(), solids["vastus-medialis"].clone(), bones.femur.clone());
-            let mut way: Vec<V3> = (0..=24).map(|i| v3(33., 32., -1.5).lerp(v3(30.5, 88., 8.), i as f32 / 24.)).collect();
+            let mut way: Vec<V3> = (0..=24).map(|i| v3(33., 32., -1.5).lerp(v3(30.5, 92., 8.), i as f32 / 24.)).collect();
             for _ in 0..60 {
-                for p in &mut way[2..] {
+                for p in &mut way[2..19] {
                     *p = clear_of(clear_of(*p, &fem, 3.), &vm, 1.8);
                 }
                 let old = way.clone();
@@ -426,7 +431,9 @@ impl Tissue {
         let mut quad = vec![q(-11.5, 38., 40.5, 17., 3.2), q(-9.5, 46., 38.5, 15.5, 4.2), q(-12.5, 57., 33.2, 14., 3.8)];
         for i in 1..=12 {
             let y = 57. + i as f32 * 6.;
-            quad.push(q(-13. - i as f32 * 0.5, y, 33.4 + i as f32 * 0.25, 14. + i as f32 * 0.35, 3.8));
+    // Above the end of the arthrotomy it narrows to a point between the muscle bellies.
+            let narrow = smooth((y - 68.) / 46.);
+            quad.push(q(-13. - i as f32 * 0.5 + 3. * narrow, y, 33.4 + i as f32 * (0.25 + 0.5 * narrow), (14. + i as f32 * 0.35) * (1. - 0.86 * narrow), 3.8 - 1.6 * narrow));
         }
         let mut fine = vec![];
         for w in quad.windows(2) {
@@ -514,17 +521,25 @@ impl Tissue {
                 let all = Field::from_fn(b, 0.9, |p| parts.iter().map(|s| s.at(p)).fold(16., f32::min)).redistance();
                 all.map(|_, d| d - 14.).redistance().map(|_, d| d + 14.).blur(1.6)
             });
-            Solid::new(v3box(-46., -36., -56., 46., 30., -8.), move |p| {
-                let d = f.at(p) - 1.5;
-                // Its upper edge follows the condyles, its lower edge the rim of the shin bone.
-                let top = p.y - 27. + 0.004 * p.x * p.x;
+            let bone = fem.clone();
+            Solid::new(v3box(-54., -37., -60., 54., 31., -1.), move |p| {
+                // Drawn across the notch below, grown onto the femur just above the condyles.
+                let w = smooth((p.y - 6.) / 12.);
+                let d = f.at(p) * (1. - w) + bone.at(p) * w - 1.5;
+                let top = p.y - 21.;
                 let low = -33.5 - p.y;
                 smax(smax(d, -d - 1.5, 0.1), top.max(low).max(p.z + 10. - 0.1 * p.x.abs()), 0.8)
             })
         };
         {
             // Muscle and tendon that the vessels pass behind, and the least distance to each.
-            let front = [(fem.clone(), 1.6), (tib.clone(), 2.6), (fib.clone(), 1.6), (solids["popliteus"].clone(), 0.5), (capsule_back.clone(), 0.5)];
+            // Below the plateau popliteus and fat hold them further off the shin bone.
+            // A scanned bone knows distances only up to about 4 mm; here they have to be right further out.
+            let far = |s: &Solid, sink: f32| {
+                let f = Field::from_fn(Bounds::new(v3(-60., BOTTOM - 6., -72.), v3(40., TOP + 6., 12.)), 1.2, |p| s.at(p)).redistance();
+                Solid::new(f.bounds(), move |p| f.at(p) - sink * smooth((-26. - p.y) / 10.))
+            };
+            let front = [(far(fem, 0.), 4.), (far(tib, 3.), 3.), (far(fib, 0.), 1.6), (far(&solids["popliteus"], 0.), 0.5), (capsule_back.clone(), 0.5)];
             bundle(&mut bands, &front);
         }
 
@@ -532,7 +547,7 @@ impl Tissue {
         // continuous sheet.
         let (qt, pt, pat) = (bands["quadriceps-tendon"].clone(), bands["patellar-tendon"].clone(), bones.patella.clone());
         let range = qt.bounds().union(pt.bounds()).grow(3.).clip(region());
-        let sheet = cache::field("extensor-6", || Field::from_fn(range, 0.6, |p| {
+        let sheet = cache::field("extensor-8", || Field::from_fn(range, 0.6, |p| {
             let n = pat.grad(p, 1.).unit();
             let d = pat.at(p);
             // Front face of the patella only, thinning towards its edges.
@@ -559,7 +574,7 @@ impl Tissue {
                     Solid::new(b.bounds().grow(3.), move |p| b.at(p).0)
                 })).collect();
             let s = skin.clone();
-            let f = cache::field("deep-9", || {
+            let f = cache::field("deep-11", || {
                 let all = Field::from_fn(region(), 1., |p| {
                     parts.iter().filter(|s| {
                         let b = s.b.grow(14.);
