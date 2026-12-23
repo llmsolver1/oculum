@@ -88,6 +88,8 @@ thread_local! {
     static SUBJECT: Cell<Option<u64>> = const { Cell::new(None) };
     /// The first view of the open subject. A slow device shows one while a newer one is wanted.
     static SINCE: Cell<Id> = const { Cell::new(0) };
+    /// The view of the last news.
+    static NEWS: Cell<Id> = const { Cell::new(0) };
     /// Shaders and guides by key, as the worker is told about them, and which it has.
     static KITS: RefCell<HashMap<u32, Rc<ToWorker>>> = RefCell::default();
     static KNOWN: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
@@ -536,7 +538,18 @@ fn receive(data: &JsValue) {
             } else if SUBJECT.get().is_none() {
                 SUBJECT.set(Some(0));
             }
-            EVENTS.with_borrow_mut(|e| e.push(Event::Shown { note, news, ids }));
+            // While the body only breathes, news about it is a newer grid for taps. That changes
+            // nothing on the page, so it waits for the next frame, and only the newest is kept.
+            let again = NEWS.replace(id) == id && matches!(note, Note::Body(_));
+            EVENTS.with_borrow_mut(|e| {
+                if again {
+                    e.retain(|old| !matches!(old, Event::Shown { note: Note::Body(_), .. }));
+                }
+                e.push(Event::Shown { note, news, ids });
+            });
+            if again {
+                return;
+            }
         }
         FromWorker::Failed { id, message, fatal } => {
             if fatal {
