@@ -217,7 +217,7 @@ pub(super) fn prepare(s: &AppState, w: f32, h: f32, photo: Option<zoom::photo::V
         held: (b.dragging || b.zoom.dragging) && b.flight.is_none(),
         playing,
         calm: zoom::calm(),
-        room: signs::Room { bounds, corner: detail_corner(card, bottom, compact) },
+        room: signs::Room { bounds, corner: detail_corner(s, w, h, compact) },
         most: if compact { 6 } else { 14 },
         widest: if compact { 122. } else { 150. },
         page: s.ui.annotation_page,

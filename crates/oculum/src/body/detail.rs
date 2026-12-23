@@ -72,6 +72,10 @@ pub(super) fn set_open(open: bool) {
         });
     }
 }
+/// Changes with everything that the control shows, apart from its open panel.
+pub(super) fn stamp() -> (Option<u32>, u32, bool) {
+    (chosen().map(|d| d.0.to_bits()), current().0.to_bits(), open())
+}
 pub(super) fn copy_state() -> Report {
     REPORT.with_borrow(Clone::clone)
 }
