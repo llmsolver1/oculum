@@ -278,7 +278,11 @@ impl Knee {
             // Thin tendons need smaller cells than bellies.
             let (h, error) = if matches!(key, "sartorius" | "gracilis" | "semitendinosus" | "semimembranosus" | "vastus-lateralis") { (0.75, 0.07) } else { (1.1, 0.09) };
             out.push(Recipe::new(m.key, "muscle", m.solid, move |q| match key { "vastus-lateralis" => side(q), "popliteus" | "semimembranosus" | "gastrocnemius-medial" | "gastrocnemius-lateral" => calf(&r, q), "vastus-medialis" => r.vastus(q), "rectus-femoris" => r.extensor(q), _ => r.soft(q) })
-                .fine(h, error).bends(8.).from("SPL Knee Atlas; Z-Anatomy").along(move |q| along(q)).worn(move |q| white(q)));
+                .fine(h, error).bends(8.).from("SPL Knee Atlas; Z-Anatomy").along(move |q| along(q)).worn(move |q| {
+                    // The three tendons of the inner hamstring group are white from the joint line down to the shin.
+                    let thin = if matches!(key, "sartorius" | "gracilis" | "semitendinosus") { 1. - smooth((q.y + 8.) / 42.) } else { 0. };
+                    white(q).max(thin)
+                }));
         }
 
         // ---- vessels and nerves
