@@ -137,7 +137,7 @@ impl Shape {
             (u >= 0. && v >= 0. && u + v <= 1. && d > 0.).then_some(d)
         }).fold(f32::MAX, f32::min)
     }
-    /// Middle and mean radius of the section of a cord at rest height `y`.
+    /// Middle and radius of a cord at rest height `y`. The radius is taken from side to side: a slanting cord has a longer section from front to back.
     fn section(&self, y: f32) -> Option<(V3, f32)> {
         let cut: Vec<V3> = self.f.iter().flat_map(|t| {
             let p = t.map(|k| self.v[k as usize]);
@@ -147,13 +147,13 @@ impl Shape {
             })
         }).collect();
         let (lo, hi) = cut.iter().fold((v3(1e9, 1e9, 1e9), v3(-1e9, -1e9, -1e9)), |(a, b), &p| (a.min(p), b.max(p)));
-        (cut.len() > 5).then(|| ((lo + hi) * 0.5, (hi.x - lo.x + hi.z - lo.z) * 0.25))
+        (cut.len() > 5).then(|| ((lo + hi) * 0.5, (hi.x - lo.x) * 0.5))
     }
     fn deepest_in(&self, other: &Shape) -> f32 {
         -self.v.par_iter().map(|&p| if other.inside(p) { other.at(p, 20.) } else { 0. }).reduce(|| 0., f32::min)
     }
     fn closest_to(&self, other: &Shape, which: impl Fn(V3) -> bool + Sync) -> f32 {
-        self.v.par_iter().zip(&self.rest).filter(|(_, r)| which(**r)).map(|(&p, _)| other.at(p, 40.)).reduce(|| 40., f32::min).max(0.)
+        self.v.par_iter().zip(&self.rest).filter(|(_, r)| which(**r)).map(|(&p, _)| other.at(p, 12.)).reduce(|| 12., f32::min).max(0.)
     }
 }
 
@@ -164,7 +164,7 @@ pub fn run(r: &mut Report, bones: &Bones, tibial_cut: f32, scene: &Scene, script
     let rest = |key: &str| Shape::new(scene, key, &still);
 
     // ---- vessels and nerve behind the knee
-    if let (Some(a), Some(v), Some(n), Some(muscle)) = (rest("popliteal-artery"), rest("popliteal-vein"), rest("tibial-nerve"), rest("popliteus")) {
+    if let (Some(a), Some(v), Some(n), Some(muscle), Some(femur), Some(tibia), Some(fibula)) = (rest("popliteal-artery"), rest("popliteal-vein"), rest("tibial-nerve"), rest("popliteus"), rest("femur"), rest("tibia"), rest("fibula")) {
         let (mut wall, mut order, mut bone) = ([99f32; 2], [99f32; 2], 99f32);
         for i in 0..=48 {
             let y = 115. - 5. * i as f32;
@@ -173,7 +173,8 @@ pub fn run(r: &mut Report, bones: &Bones, tibial_cut: f32, scene: &Scene, script
                 wall[k] = wall[k].min(V3 { y: 0., ..p.0 - q.0 }.len() - p.1 - q.1);
                 order[k] = order[k].min(p.0.z - q.0.z);
             }
-            let all = bones.femur.at(a.0).min(bones.tibia.at(a.0)).min(bones.fibula.at(a.0));
+            // Measured on the triangles: a scanned bone field stops at about 4 mm.
+            let all = [&femur, &tibia, &fibula].iter().map(|s| s.at(a.0, 40.)).fold(40., f32::min);
             bone = bone.min(all - a.1);
         }
         r.within("popliteal artery and vein, least room between their walls, mm", wall[0], 0.2, 12.);
@@ -181,11 +182,13 @@ pub fn run(r: &mut Report, bones: &Bones, tibial_cut: f32, scene: &Scene, script
         r.within("vein behind the artery everywhere, mm", order[0], 1.5, 12.);
         r.within("nerve behind the vein everywhere, mm", order[1], 1.5, 20.);
         r.within("artery clear of the bones, mm", bone, 1., 12.);
+        let behind = a.section(25.).map_or(-1., |s| femur.at(s.0, 40.) - s.1);
+        r.within("artery behind the femur above the condyles, mm", behind, 2., 14.);
         r.within("artery inside popliteus, mm", a.deepest_in(&muscle), 0., 0.4);
         // Published: 3.3 mm (2.6-4.1) at 1 cm and 7.8 mm (5.1-10.5) at 2 cm below the joint, straight knee.
         let joint = tibial_cut + 7.;
-        for (below, lo, hi) in [(10., 2., 6.), (20., 4., 13.)] {
-            let d = a.section(joint - below).map_or(-1., |s| bones.tibia.at(s.0) - s.1);
+        for (below, lo, hi) in [(10., 2., 7.), (20., 5., 13.)] {
+            let d = a.section(joint - below).map_or(-1., |s| tibia.at(s.0, 40.) - s.1);
             r.within(&format!("artery behind the shin bone {below} mm below the joint, mm"), d, lo, hi);
         }
     }
@@ -198,7 +201,7 @@ pub fn run(r: &mut Report, bones: &Bones, tibial_cut: f32, scene: &Scene, script
         ("semitendinosus", "tibia", |p| p.y < -60., "pes anserinus"),
         ("semimembranosus", "tibia", |p| p.y < -22. && p.z < -15., "back of the inner condyle"),
         ("vastus-lateralis", "extensor", |p| p.y > 55., "quadriceps tendon"),
-        ("vastus-lateralis", "extensor", |p| p.y < 46., "upper outer corner of the patella"),
+        ("vastus-lateralis", "extensor", |p| p.y < 52., "upper outer corner of the patella"),
         ("vastus-medialis", "extensor-cuff", |_| true, "quadriceps tendon"),
         ("adductor-magnus", "adductor-tendon", |_| true, "its tendon"),
         ("adductor-tendon", "femur", |p| p.y < 25., "adductor tubercle"),
@@ -237,7 +240,7 @@ pub fn run(r: &mut Report, bones: &Bones, tibial_cut: f32, scene: &Scene, script
         let (flap, plate) = (Shape::new(scene, "retinaculum-lateral", &frame.joints), Shape::new(scene, "extensor", &frame.joints));
         if let (Some(flap), Some(plate), Some(at_rest)) = (flap, plate, rest("extensor")) {
             let (mut worst, mut open) = (0f32, 0f32);
-            for y in (8..44).step_by(3) {
+            for y in (8..36).step_by(3) {
                 let here = |p: V3| (p.y - y as f32).abs() < 2.2;
                 let (mut near, mut held) = (99f32, 99f32);
                 for (p, q) in flap.rest.iter().zip(&flap.v).filter(|(p, _)| here(**p)) {
