@@ -116,6 +116,10 @@ pub(crate) fn set_waker(wake: impl Fn() + 'static) {
 }
 pub(super) fn wake() {
     CHANGED.set(true);
+    nudge();
+}
+/// Runs the app's `poll`, which decides whether anything on the page has changed.
+fn nudge() {
     WAKER.with_borrow(|w| {
         if let Some(wake) = w {
             wake();
@@ -545,6 +549,9 @@ fn receive(data: &JsValue) {
             // The page only changes when labels or picking do. The picture itself is there.
             let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));
             let subject = SHOW.with_borrow(|s| s.as_ref().filter(|_| id >= SINCE.get()).map(|s| s.subject));
+            // Another picture of what is on the stage already. The app looks at the news, and says
+            // itself whether they change the interface.
+            let plain = subject.is_some() && SUBJECT.get() == subject && WAITS.get().is_none();
             if let Some(subject) = subject {
                 SUBJECT.set(Some(subject));
                 WAITS.set(None);
@@ -555,12 +562,19 @@ fn receive(data: &JsValue) {
             // nothing on the page, so it waits for the next frame, and only the newest is kept.
             let again = NEWS.replace(id) == id && matches!(note, Note::Body(_));
             EVENTS.with_borrow_mut(|e| {
-                if again {
+                if again || plain && matches!(note, Note::Body(_)) {
                     e.retain(|old| !matches!(old, Event::Shown { note: Note::Body(_), .. }));
                 }
                 e.push(Event::Shown { note, news, ids });
             });
             if again {
+                return;
+            }
+            if plain {
+                // During a movement the next look is early enough.
+                if !super::steer::active() {
+                    nudge();
+                }
                 return;
             }
         }

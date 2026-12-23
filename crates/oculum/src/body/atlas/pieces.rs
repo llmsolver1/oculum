@@ -12,9 +12,10 @@ fn piece(id: &'static str, version: impl Hash, build: impl FnOnce() -> El) -> El
         build()
     })
 }
-/// The size of the window, and whether panels blur what is behind them: every piece uses both.
-fn frame(w: f32, h: f32) -> [u32; 3] {
-    [w, h, quality::blur(1.)].map(f32::to_bits)
+/// The size of the window, whether panels blur what is behind them, and the texts: every piece
+/// uses them.
+fn frame(w: f32, h: f32) -> ([u32; 3], u64) {
+    ([w, h, quality::blur(1.)].map(f32::to_bits), oculum_content::registry().version())
 }
 
 /// Which system, structure, station or level is open and what is chosen in it, but not where it

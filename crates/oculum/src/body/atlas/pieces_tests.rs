@@ -52,7 +52,7 @@ fn a_turn_builds_no_piece_again() {
                 });
                 assert!(made.is_empty(), "{size:?} {place}: {made:?}");
             }
-            assert_eq!(work::take(), [0; 3], "{size:?} {place}: parts, choices, views");
+            assert_eq!(work::take()[..3], [0; 3], "{size:?} {place}: parts, choices, views");
         }
     }
 }
@@ -75,5 +75,41 @@ fn each_input_makes_its_own_pieces() {
         let mut rt = runtime((1280., 800.));
         after(&mut rt, heart);
         assert_eq!(after(&mut rt, change), expected, "{name}");
+    }
+}
+
+/// Turns the home view for the test below, which reads what Rune says about it.
+#[test]
+#[ignore = "run by unchanged_pieces_are_copied_when_painted"]
+fn a_turn_to_look_at() {
+    let mut rt = runtime((1280., 800.));
+    for i in 1..=10 {
+        after(&mut rt, move |s| s.body.angles = [i as f32 * 0.02, 0.]);
+    }
+}
+
+/// Rune copies a subtree that has not changed instead of painting it again. That is most of what a
+/// frame costs, and it works only for pieces that are not built anew.
+#[test]
+fn unchanged_pieces_are_copied_when_painted() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "body::atlas::pieces::tests::a_turn_to_look_at", "--ignored", "--nocapture"])
+        .env("RUNE_PAINT_KEEP_LOG", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let log = String::from_utf8_lossy(&out.stderr);
+    // "rune: paint keep: 91 of 112 nodes copied (…"
+    let frames: Vec<(usize, usize)> = log
+        .lines()
+        .filter_map(|l| {
+            let (copied, rest) = l.strip_prefix("rune: paint keep: ")?.split_once(" of ")?;
+            Some((copied.parse().ok()?, rest.split_once(" nodes copied")?.0.parse().ok()?))
+        })
+        .collect();
+    let turns = &frames[frames.len().saturating_sub(10)..];
+    assert_eq!(turns.len(), 10, "{log}");
+    for (copied, all) in turns {
+        assert!(copied * 100 >= all * 75, "{copied} of {all} elements copied");
     }
 }
