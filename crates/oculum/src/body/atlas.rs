@@ -265,6 +265,7 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
     let center_x = w * 0.5;
     struct Placed<'a> {
         spec: &'a LabelSpec,
+        group: Vec<usize>,
         px: f32,
         py: f32,
         x: f32,

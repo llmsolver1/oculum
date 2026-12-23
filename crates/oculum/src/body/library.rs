@@ -418,7 +418,7 @@ fn systems() -> El {
     }))
 }
 
-fn details(entry: Entry, page: usize) -> El {
+fn details(entry: Entry, page: usize, variant: u8) -> El {
     let idx = index();
     let mut content = pane(format!("library-detail-{entry:?}-{page}"))
         .child(eyebrow(match entry {
@@ -584,7 +584,7 @@ pub(super) fn view(s: &AppState, w: f32, h: f32) -> El {
         body = body.child(scrollable("library-browse".into(), browse(lib, wide, s.body.variant)));
     }
     if let Some((entry, page)) = selected {
-        body = body.child(scrollable("library-entry".into(), details(entry, page)));
+        body = body.child(scrollable("library-entry".into(), details(entry, page, s.body.variant)));
     } else if wide {
         body = body.child(scrollable("library-systems-area".into(), systems()));
     }
