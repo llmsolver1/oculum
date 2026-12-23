@@ -139,6 +139,8 @@ pub struct SectorDefect {
     pub apex: Vec2,
     pub start_deg: f64,
     pub end_deg: f64,
+    /// Seen again closer to the apex than this; 0 for a full wedge.
+    pub inner_radius: f64,
     pub radius: f64,
     pub depth: f64,
     pub feather: f64,

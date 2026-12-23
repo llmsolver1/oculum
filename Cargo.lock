@@ -1984,6 +1984,14 @@ name = "oculum-optics"
 version = "0.1.0"
 
 [[package]]
+name = "oculum-pathways"
+version = "0.1.0"
+dependencies = [
+ "oculum-physiology",
+ "oculum-vision",
+]
+
+[[package]]
 name = "oculum-physiology"
 version = "0.1.0"
 
