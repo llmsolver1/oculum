@@ -1,6 +1,7 @@
 //! The control at the bottom right of the stage: from faster to finer.
 use super::*;
 use crate::body::detail::{self, Report};
+use crate::shell::icons::ADJUST;
 
 /// Whether pictures of the stage are drawn on this device, so that the choice means something.
 fn useful(s: &AppState) -> bool {
@@ -42,7 +43,7 @@ fn toggle(size: f32) -> El {
     el().key("detail-more").role("button").label(if open { "Close detail" } else { "Detail and speed" }).focusable(true).expanded(open)
         .size(size, size).center().radius(size * 0.5)
         .hover_fill(Color::srgb(0xfff2e4).alpha(0.10))
-        .child(icon(if open { &CHEVRON_DOWN } else { &CHEVRON_UP }, 16.).color(ink()))
+        .child(icon(if open { &CHEVRON_DOWN } else { &ADJUST }, 17.).color(ink()))
         .on_press(move |_: &mut AppState, tx: &mut rune::Tx| {
             detail::set_open(!open);
             tx.instant();
@@ -79,7 +80,7 @@ pub(super) fn overlay(root: El, s: &AppState, w: f32, h: f32) -> El {
     let wide = 272f32.min(w - 24.);
     let high = if compact { 214. } else { 158. };
     let auto = detail::chosen().is_none();
-    let line = detail::line().unwrap_or_else(|| "Open a 3D view to see how fast it is here".into());
+    let line = detail::line().unwrap_or_else(|| "Measuring how fast it is here…".into());
     let (label, action): (&str, Option<String>) = match detail::copy_state() {
         Report::None => ("Copy performance report", None),
         Report::Testing => ("Testing for some seconds…", None),

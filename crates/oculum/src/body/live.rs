@@ -267,13 +267,14 @@ fn camera(show: &Show, now: f64) -> Option<Eye> {
 
 /// Finds the detail that suits the device, while nothing is drawn, and tells the page.
 fn suit(dev: &Device, queue: &Queue, show: &Show) {
-    let Scene::Guide { guide, .. } = show.scene else { return };
+    let guide = if let Scene::Guide { guide, .. } = show.scene { Some(guide) } else { None };
     let now = wall();
     let news = LIVE.with_borrow_mut(|l| {
         let [ms, plays] = l.planner.expects()?;
         // Never during a step, and not for a size or a level that is only on its way.
         let rests = !l.planner.runs(now) && !show.hand && l.next.is_none();
-        if show.auto {
+        // Only the shaders of guides know levels.
+        if show.auto && guide.is_some() {
             let auto = l.auto.get_or_insert_with(|| Auto::new(Some(show.detail)));
             if rests && auto.detail() == show.detail && auto.judge(ms, now) {
                 l.next = Some(auto.detail());
@@ -282,7 +283,7 @@ fn suit(dev: &Device, queue: &Queue, show: &Show) {
         let speed = Speed { auto: None, picture: ms, samples: l.planner.affords(ms), rate: detail::rate(plays) };
         if let Some(next) = l.next {
             // Another level needs other shaders. They are compiled first.
-            if !guides::prepare(dev, queue, guide, show.handheld, next.level()) {
+            if guide.is_some_and(|guide| !guides::prepare(dev, queue, guide, show.handheld, next.level())) {
                 super::worker::wake_in(60.);
                 return None;
             }
