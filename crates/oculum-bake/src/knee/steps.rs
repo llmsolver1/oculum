@@ -667,7 +667,7 @@ impl<'a> Author<'a> {
                 aside(&mut m, 5.8 + 2.6 * i as f32 / 8., flex, r.leg_spaced(flex, gap));
             }
             let (straight, bent) = (r.leg_spaced(0., gap), r.leg_spaced(90., gap));
-            for (time, leg, out, open) in [(4.6, straight, 0., 0.2), (6.4, straight, 230., 0.2), (8.4, bent, 230., 0.), (10.2, bent, 11., 0.), (11.8, bent, 11., 1.), (13.6, bent, 11., 1.)] {
+            for (time, leg, out, open) in [(4.6, straight, 0., 0.2), (6.4, straight, 230., 0.2), (8.4, bent, 230., 0.), (10.2, bent, 7., 0.), (11.8, bent, 7., 1.), (13.6, bent, 7., 1.)] {
                 let (low, high) = plates(leg, out, open);
                 self.at(&mut m, "guide", time, low);
                 self.at(&mut m, "tool", time, high);
@@ -826,7 +826,7 @@ impl<'a> Author<'a> {
             let pat = r.patella_everted(flex, evert, &leg);
             spread(10.4 + o, 11.4 + o, &[v3(-6., 8., -1.), v3(8., 6., -1.), v3(9., -7., -1.), v3(-4., -8., -1.)].map(|q| pat.apply(p.patella.world(q))));
             // Each part waits outside the picture until its turn.
-            for (j, dir, a, b) in [("tibial-tray", t.y * 56. + t.z * 20., 2.6, 4.2), ("insert", t.y * 34. + t.z * 74., 10.8, 12.4), ("button", p.patella.z * -46., 11.2, 13.)] {
+            for (j, dir, a, b) in [("tibial-tray", t.y * 56. + t.z * 20., 2.6, 4.2), ("insert", t.y * 34. + t.z * 74., 10.6, 12.5), ("button", p.patella.z * -46., 11.2, 13.)] {
                 let outside = dir + t.y * 60. + t.x * 230. + t.z * 260.;
                 for (time, v) in [(0., outside), (a + o, outside), (a + o + (b - a) * 0.6, dir), (b + o, V3::ZERO)] {
                     self.at(&mut m, j, time, shift(v));

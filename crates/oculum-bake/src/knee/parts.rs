@@ -220,8 +220,10 @@ impl Knee {
         // ---- patella
         out.push(Recipe::new("patella", "cortical-bone", b.patella.clone(), |_| rigid("patella")).from(SPL).fine(0.7, 0.04));
         let behind = Solid::new(b.patella.b, { let q = p.patellar; move |x| -q.at(x) });
-        out.push(Recipe::new("patella-slab", "cortical-bone", b.patella.clone().and(&behind), |_| rigid("patella-slab")).sawn(&b.patella).fine(0.55, 0.03).from(SPL));
-        out.push(Recipe::new("patella-cut", "cortical-bone", b.patella.clone().cut(p.patellar).minus(&im.peg_holes), |_| rigid("patella")).sawn(&b.patella).fine(0.55, 0.03).from(SPL));
+        // The rim of the cut is told by the depth in the bone, and that has to be a true distance.
+        let deep = { let b = b.patella.clone(); Solid::from(crate::field::Field::from_fn(b.b.grow(3.), 0.7, |q| b.at(q)).redistance()) };
+        out.push(Recipe::new("patella-slab", "cortical-bone", b.patella.clone().and(&behind), |_| rigid("patella-slab")).sawn(&deep).fine(0.55, 0.03).from(SPL));
+        out.push(Recipe::new("patella-cut", "cortical-bone", b.patella.clone().cut(p.patellar).minus(&im.peg_holes), |_| rigid("patella")).sawn(&deep).fine(0.55, 0.03).from(SPL));
         out.push(Recipe::new("cartilage-patella", "cartilage", t.cartilage["patella"].solid.clone(), |_| rigid("patella-slab")).fine(0.6, 0.04).from(SPL));
 
         // ---- ligaments and tendons

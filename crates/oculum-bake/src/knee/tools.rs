@@ -331,7 +331,7 @@ impl Tools {
         s.insert("probe-balls", Solid::all(pts.map(|q| Solid::ball(q + v3(0., 0., 7.), 5.7))));
 
         // ---- tensioner: two plates between the cut surfaces, modelled at the tibial frame
-        let plate = |s: f32| Solid::block(v3(11., 1.4, 17.), 1.2).moved(v3(s * 19., 0., -1.));
+        let plate = |s: f32| Solid::block(v3(9.5, 1.4, 14.), 1.2).moved(v3(s * 16.5, 0., 0.));
         let bridge = Solid::block(v3(24., 1.4, 5.), 1.2).moved(v3(0., 0., 17.));
         let lower = plate(1.).or(plate(-1.)).or(bridge).join(Solid::block(v3(6., 1.4, 40.), 1.).moved(v3(0., 0., 56.)), 1.);
         s.insert("tensioner-lower", t.place(lower.clone().moved(v3(0., 1.6, 0.))));
