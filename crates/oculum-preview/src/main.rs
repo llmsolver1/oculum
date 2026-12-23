@@ -39,7 +39,7 @@ oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: m
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview cost [--phone | --light]                             cost of every material per pixel
-oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH [--triangles SHARE] [--only TEXT,TEXT] [--runs 4]   what each pass and each kind of detail costs
+oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH [--triangles SHARE] [--only 'TEXT;TEXT'] [--runs 4]   what each pass and each kind of detail costs
 oculum-preview reuse SCENE.osc SCRIPT.json WxH [--tile 64]          how much of the picture is new from moment to moment
 oculum-preview kept SCENE.osc SCRIPT.json STEP WxH [--looks 21] [--out NAME]   draws only new tiles, and compares with full pictures
 oculum-preview shaders DIR                                           every shader module as text
@@ -306,7 +306,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         }
         println!("{w}x{h}, {} triangles, ms of CPU on a software driver", scene.indices.len() / 3);
         println!("{:<24}{:>9}{}", "", "all", PASSES.map(|p| format!("{p:>15}")).concat());
-        for (name, quality, brief, [w, h]) in ways.into_iter().filter(|w| only.is_empty() || only.split(',').any(|o| o == w.0)) {
+        for (name, quality, brief, [w, h]) in ways.into_iter().filter(|w| only.is_empty() || only.split(';').any(|o| o == w.0)) {
             let view = View { quality, brief, slice: Some(Slice { triangles: 20_000_000, pixels: 100_000_000 }), ..view.clone() };
             let gpu = studio.upload(scene, &view);
             let canvas = studio.canvas(w, h);
