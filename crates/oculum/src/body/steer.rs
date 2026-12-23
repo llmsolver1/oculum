@@ -11,6 +11,9 @@ thread_local! {
     static STAGE: Cell<Option<([f32; 2], f32)>> = const { Cell::new(None) };
     /// The view has not seen the camera of now.
     static UNSEEN: Cell<bool> = const { Cell::new(false) };
+    /// The picture on the stage, as the worker says. Names go by it, not by the clock and the camera
+    /// of the page: those can be ahead of it.
+    static SHOWN: Cell<Option<wire::Stage>> = const { Cell::new(None) };
     /// The worker has told something about the picture that names hang on.
     static NEWS: Cell<bool> = const { Cell::new(false) };
 }
@@ -52,7 +55,8 @@ fn ready(_: &Body) -> bool {
 pub(super) fn moved(s: &mut AppState, was_free: bool, tx: &mut Tx) {
     let stage = STAGE.get().filter(|_| was_free && free(s));
     let Some(([w, h], density)) = stage else { return tx.instant() };
-    if !send(s, [w, h], density, tx.unix_ms()) || s.ui.atlas_labels && !atlas::annotations::flow(s, w, h) {
+    // Labels wait for the worker to say where the picture is: they move together with it.
+    if !send(s, [w, h], density, tx.unix_ms()) || s.ui.atlas_labels && shown().is_none() && !atlas::annotations::flow(s, w, h) {
         return tx.instant();
     }
     atlas::annotations::ask(tx);
@@ -79,6 +83,14 @@ fn send(_: &AppState, _: [f32; 2], _: f32, _: i64) -> bool {
     true
 }
 
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+pub(super) fn stage(stage: Option<wire::Stage>) {
+    SHOWN.set(stage);
+    news();
+}
+pub(super) fn shown() -> Option<wire::Stage> {
+    SHOWN.get()
+}
 /// There is something new about the picture on the stage.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(super) fn news() {

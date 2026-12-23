@@ -10,7 +10,8 @@ use super::{
 };
 use oculum_scene::{
     Frame, Scene, Script,
-    gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, View},
+    held::{Held, Moves},
+    gpu::{Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, View},
 };
 use oculum_stage::{
     detail::Level,
@@ -52,7 +53,7 @@ struct Guide {
 /// Where the labels of the last searched picture are, fixed to the joints that carry them.
 struct Look {
     of: (u32, u32),
-    anchors: Vec<(u32, u32, Anchor)>,
+    anchors: Vec<(u32, u32, Held)>,
 }
 
 thread_local! {
@@ -347,15 +348,20 @@ impl Drawing {
             let frame = self.frame.as_ref().unwrap();
             LOOK.with_borrow_mut(|look| {
                 let before = look.take().filter(|l| l.of == of).map(|l| l.anchors).unwrap_or_default();
-                let gpu = gpu.borrow();
+                let moves = Moves::new(&scene, frame);
+                let camera = &self.view.camera;
                 let anchors = map
                     .spots(&[])
                     .iter()
-                    .map(|s| {
+                    .filter_map(|s| {
                         // A label stays on its place on the structure for as long as that can be seen.
                         let old = before.iter().find(|a| a.0 == s.label).map(|a| a.2);
-                        let kept = old.filter(|a| a.place(&self.view.camera, aspect, &frame.joints).is_some_and(|(at, depth)| map.shows(s.label, at, depth)));
-                        (s.label, s.pixels, kept.unwrap_or_else(|| Anchor::new(s, &self.view.camera, aspect, gpu.main_joint(s.part), &frame.joints)))
+                        let sees = |h: &Held| {
+                            let place = moves.place(h).and_then(|p| oculum_scene::gpu::ids::project(camera, aspect, p));
+                            place.is_some_and(|(at, depth)| map.shows(s.label, at, depth))
+                        };
+                        let new = || moves.hold(&scene, s.part, oculum_scene::gpu::ids::unproject(camera, aspect, s.anchor, s.depth));
+                        Some((s.label, s.pixels, old.filter(sees).or_else(new)?))
                     })
                     .collect();
                 *look = Some(Look { of, anchors });
@@ -388,14 +394,19 @@ impl Drawing {
         }
         let aspect = self.aspect();
         let frame = self.frame.as_ref().expect("finished");
+        let scene = GUIDES.with_borrow(|g| match &g.get(&self.guide)?.model {
+            Model::Here(scene) => Some(scene.clone()),
+            _ => None,
+        });
         let anchors = LOOK.with_borrow(|look| {
             let look = look.as_ref().filter(|l| l.of == (self.guide, self.pose.step))?;
-            // Each point moves with the joint that carries it.
+            let moves = Moves::new(scene.as_ref()?, frame);
+            // Each point moves with its tissue, and goes when that fades or is cut away.
             Some(
                 look.anchors
                     .iter()
-                    .filter_map(|&(id, area, anchor)| {
-                        let point = frame.joints[anchor.joint].apply(anchor.rest);
+                    .filter_map(|(id, area, held)| {
+                        let (id, area, point) = (*id, *area, moves.place(held)?);
                         let (at, _) = oculum_scene::gpu::ids::project(&self.view.camera, aspect, point)?;
                         at.iter().all(|v| (0. ..=1.).contains(v)).then(|| Seen { id, at, point: point.arr(), area })
                     })

@@ -1,7 +1,7 @@
 //! Atlas meshes: their packs and the renderer that draws them, both in the render worker; and
 //! the page's view of which packs have arrived. Requests and answers go through `link`.
 use crate::body::{
-    LAYERS, catalog, cpu, link, quality,
+    LAYERS, catalog, cpu, link, living, muscles, quality,
     reproject::{self, Eye},
     screen::Painted,
     source::Adapter,
@@ -334,9 +334,11 @@ pub(super) struct Painting {
     total: usize,
     targets: Rc<Targets>,
     eye: Eye,
+    /// How the body moves in it.
+    motion: living::Motion,
     grid: Option<[u32; 2]>,
     ids: Option<Readback>,
-    /// The depths again, for the points of labels.
+    /// The depths of exactly those cells, for the points of labels.
     depths: Option<Readback>,
     depth: Option<TextureView>,
     timed: bool,
@@ -366,7 +368,6 @@ impl Painting {
         let size = read.size;
         let ids: Vec<u16> = read.bytes().await?.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
         let Some(read) = self.depths.take() else { return Ok(Some((ids, size, vec![]))) };
-        let grid = read.size;
         let depths: Vec<f32> = read.bytes().await?.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
         let Some(back) = self.eye.matrix.inverse() else { return Ok(Some((ids, size, vec![]))) };
         let cells: Vec<([f32; 3], f32)> = ids
@@ -376,13 +377,11 @@ impl Painting {
                 if id == 0 {
                     return ([0.; 3], 0.);
                 }
-                let at = [(i as u32 % size[0]) as f32 + 0.5, (i as u32 / size[0]) as f32 + 0.5];
-                let [u, v] = [at[0] / size[0] as f32, at[1] / size[1] as f32];
-                let cell = ((v * grid[1] as f32) as u32).min(grid[1] - 1) * grid[0] + ((u * grid[0] as f32) as u32).min(grid[0] - 1);
-                let depth = depths.get(cell as usize).copied().unwrap_or(0.);
+                let [u, v] = [((i as u32 % size[0]) as f32 + 0.5) / size[0] as f32, ((i as u32 / size[0]) as f32 + 0.5) / size[1] as f32];
+                let depth = depths.get(i).copied().unwrap_or(0.);
                 let p = back.apply([u * 2. - 1., 1. - v * 2., depth, 1.]);
-                // The backdrop shows in this cell of the coarser grid.
-                (if depth > 0. { [p[0], p[1], p[2]] } else { [f32::NAN; 3] }, f32::from(id))
+                let (segment, leaflet) = living::kind(usize::from(id) - 1);
+                (if depth > 0. { living::rest([p[0], p[1], p[2]], segment, leaflet, &self.motion) } else { [f32::NAN; 3] }, f32::from(id))
             })
             .collect();
         thread_local! { static POINTS: RefCell<(u64, Vec<Seen>)> = const { RefCell::new((0, Vec::new())) }; }
@@ -1253,6 +1252,14 @@ impl Studio {
         if job.choice.walk {
             view[17] = (t as f32 / super::STRIDE + 0.75).fract();
         }
+        let motion = living::Motion {
+            female: view[22],
+            breathing: view[23],
+            t: view[20],
+            breath: view[21],
+            beat: job.heart().map_or(0., |_| (oculum_physiology::HEART_RATE_BPM / 60.) as f32),
+            stride: job.choice.walk.then_some(view[17]),
+        };
         let plane = job.view[8] as i32;
         // On the intact globe shade the iris through the corneal envelope. Keep
         // the isolated cornea and any cut section in their own tissue colours.
@@ -1375,6 +1382,7 @@ impl Studio {
             pieces,
             targets,
             eye,
+            motion,
             grid: job.ids.filter(|_| want_ids),
             ids: None,
             depths: None,
@@ -1453,12 +1461,14 @@ impl Studio {
             out
         };
         let cells = p.size.map(|v| v.div_ceil(DEPTH_CELL).clamp(8, 400));
-        let depth = copy(&self.distance, TextureFormat::R32Float, cells, 1, &t.depth, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC);
+        let depth = copy(&self.distance, TextureFormat::R32Float, cells, 1, &t.depth, TextureUsages::TEXTURE_BINDING);
         p.depth = Some(depth.create_view(&Default::default()));
         if let Some(size) = p.grid.map(|size| size.map(|v| v.clamp(1, 1024))) {
             let ids = copy(&self.ids, TextureFormat::R16Uint, size, 0, &t.out_ids, TextureUsages::COPY_SRC);
             p.ids = Some(Readback::new(&self.dev, encoder, &ids, size, 2));
-            p.depths = Some(Readback::new(&self.dev, encoder, &depth, cells, 4));
+            // A coarser grid would give the edge of one structure the depth of its neighbour.
+            let depths = copy(&self.distance, TextureFormat::R32Float, size, 1, &t.depth, TextureUsages::COPY_SRC);
+            p.depths = Some(Readback::new(&self.dev, encoder, &depths, size, 4));
         }
     }
 }

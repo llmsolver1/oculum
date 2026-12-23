@@ -128,6 +128,10 @@ fn walk(src: V, segment: u32, phase: f32) -> V {
     p
 }
 
+/// The segment of a part, and whether it is a valve of the heart.
+pub(crate) fn kind(part: usize) -> (u32, bool) {
+    super::catalog().parts.get(part).map_or((0, false), |p| (super::muscles::segment(p), p.layer == 5 && super::is_valve_tissue(&p.name)))
+}
 /// Where a point at rest is at this moment. `segment`: of its part (`muscles::segment`).
 pub(crate) fn place(rest: V, segment: u32, leaflet: bool, m: &Motion) -> V {
     let q = shape(rest, m, leaflet);

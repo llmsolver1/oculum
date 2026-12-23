@@ -58,7 +58,7 @@ impl Scene {
             page: 0,
             found: &found,
             name: &|id| format!("Structure number {id}"),
-            place: &|p| Some(spot(turned(p, turn))),
+            place: &|_, p| Some(spot(turned(p, turn))),
         };
         self.board.frame(&view, self.now)
     }
@@ -283,7 +283,7 @@ fn another_point_does_not_make_a_label_jump() {
     let mut show = |x: f32| {
         now += 16.;
         let found = [Found { id: 3, point: [x, 0., 0.], rank: 0 }];
-        let view = View { key: 1, pose: 1, news: now as u64, resting: true, held: false, playing: true, calm: false, room: ROOM, most: 6, widest: 112., page: 0, found: &found, name: &|_| "Femur".into(), place: &|p| Some([600. + p[0], 300.]) };
+        let view = View { key: 1, pose: 1, news: now as u64, resting: true, held: false, playing: true, calm: false, room: ROOM, most: 6, widest: 112., page: 0, found: &found, name: &|_| "Femur".into(), place: &|_, p| Some([600. + p[0], 300.]) };
         board.frame(&view, now).0.first().cloned()
     };
     let mut last = None;
@@ -356,7 +356,7 @@ fn labels_go_with_the_tissue_of_a_playing_guide() {
         for i in 0..(seconds.min(6.) * 60.) as usize {
             let t = i as f32 / 60.;
             let (camera, truth) = (script.steps[step].camera_at(t), at(t));
-            let place = |[x, y, z]: [f32; 3]| project(&camera, V3 { x, y, z });
+            let place = |_: usize, [x, y, z]: [f32; 3]| project(&camera, V3 { x, y, z });
             let found: Vec<Found> = (0..count).filter_map(|id| Some(Found { id, point: track.at(id, t, None)?, rank: id as u32 })).collect();
             let view = View { key: 1, pose: 1, news: (t * 24.) as u64, resting: true, held: false, playing: true, calm: false, room: ROOM, most: 14, widest: 150., page: 0, found: &found, name: &|id| script.steps[step].labels[id].key.clone(), place: &place };
             let (drawn, again) = board.frame(&view, t as f64 * 1000.);
