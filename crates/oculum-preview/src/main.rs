@@ -233,6 +233,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                     limit: args.named.contains_key("limit").then_some(args.number("limit", 0.)? as usize),
                     lock: args.named.get("lock").map(Into::into),
                     threads: args.number("threads", 2.)?.max(1.) as usize,
+                    few: args.named.contains_key("few"),
                 };
                 film::run(&scene, &script, args.at(3)?.as_ref(), &|i, t| view(&args, &script, i, t), &options)
             }

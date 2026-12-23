@@ -23,6 +23,8 @@ pub struct Options {
     /// Held while the GPU is in use, and released between pictures.
     pub lock: Option<PathBuf>,
     pub threads: usize,
+    /// 18 views around a step instead of 48.
+    pub few: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -93,7 +95,13 @@ fn motion(seconds: f32, once: bool, fps: f32) -> Vec<Shot> {
     let count = if seconds <= 0. { 1 } else { (seconds * fps).round() as u32 + once as u32 };
     (0..count).map(|i| Shot { name: format!("m{i:03}"), time: i as f32 / fps, turn: None }).collect()
 }
-fn orbit(still: f32) -> Vec<Shot> {
+/// `few`: every 30° at the step's height, and three each from above and below at the front.
+fn orbit(still: f32, few: bool) -> Vec<Shot> {
+    if few {
+        let level = (0..12).map(|i| (i as f32 * 30., 0.));
+        let tilted = [25., -20.].into_iter().flat_map(|pitch| [0., 30., 330.].map(|yaw| (yaw, pitch)));
+        return level.chain(tilted).map(|(yaw, pitch)| Shot { name: format!("o{pitch:+03.0}-{yaw:03.0}"), time: still, turn: Some([yaw, pitch]) }).collect();
+    }
     let ring = |(pitch, count): (f32, u32)| {
         (0..count).map(move |i| {
             let yaw = i as f32 * 360. / count as f32;
@@ -205,7 +213,7 @@ pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize, f32)
         let s = &script.steps[i];
         let frames: Vec<Frame> =
             motion(s.seconds, s.once, o.fps).iter().map(|m| script.frame(scene, i, m.time, None)).collect();
-        first_alike(&frames).iter().enumerate().filter(|(i, f)| i == *f).count() + orbit(0.).len()
+        first_alike(&frames).iter().enumerate().filter(|(i, f)| i == *f).count() + orbit(0., o.few).len()
     };
     let total: usize = chosen.iter().map(|&i| count(i)).sum();
     let every: usize = (0..script.steps.len()).map(count).sum();
@@ -224,7 +232,7 @@ pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize, f32)
     let gpu = film.studio.upload(scene, &view(chosen[0], 0.)?);
     for &i in &chosen {
         let step = &script.steps[i];
-        let mark = stamp(scene, script, i, o);
+        let mark = format!("{}{}", stamp(scene, script, i, o), if o.few { "-few" } else { "" });
         if manifest.steps.iter().any(|e| e.key == step.key && e.stamp == mark) {
             eprintln!("{}: up to date", step.key);
             continue;
@@ -239,7 +247,7 @@ pub fn run(scene: &Scene, script: &Script, out: &Path, view: &dyn Fn(usize, f32)
         let view = |t: f32| view(i, t);
         let moving = film.set(&gpu, i, &view, "motion", motion(step.seconds, step.once, o.fps), o.samples[0])?;
         let around = match &moving {
-            Some(_) => film.set(&gpu, i, &view, "orbit", orbit(step.still), o.samples[1])?,
+            Some(_) => film.set(&gpu, i, &view, "orbit", orbit(step.still, o.few), o.samples[1])?,
             None => None,
         };
         let (Some(moving), Some(around)) = (moving, around) else {
@@ -393,7 +401,7 @@ mod tests {
     }
     #[test]
     fn the_orbit_covers_the_circle_at_three_heights_with_unique_names() {
-        let o = orbit(2.);
+        let o = orbit(2., false);
         assert_eq!(o.len(), 48);
         let mut names: Vec<_> = o.iter().map(|s| s.name.clone()).collect();
         names.sort();
@@ -401,6 +409,10 @@ mod tests {
         assert_eq!(names.len(), 48);
         assert_eq!(o[1].turn, Some([15., 0.]));
         assert!(o.iter().all(|s| s.time == 2.));
+        // The small set is a part of the large one.
+        let few = orbit(2., true);
+        assert_eq!(few.len(), 18);
+        assert!(few.iter().all(|s| names.contains(&s.name)), "{:?}", few.iter().map(|s| &s.name).collect::<Vec<_>>());
     }
     #[test]
     fn packed_depth_keeps_the_range_and_marks_nothing() {
