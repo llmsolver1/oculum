@@ -424,11 +424,11 @@
     // A worker calls them first (warm.rs). Its later steps go on while the app runs.
     const rehearsal = module => new Promise(resolve => {
       let worker;
-      const end = () => { worker?.terminate(); resolve(); };
+      const end = () => { worker?.terminate(); resolve([]); };
       try {
         worker = new Worker('b/__BUILD_ID__/warm.js', { type: 'module', name: 'OCULUM rehearsal' });
         worker.onerror = e => { e.preventDefault(); console.warn('Rehearsal:', e.message); end(); };
-        worker.onmessage = () => resolve();
+        worker.onmessage = ({ data }) => resolve(data);
         worker.postMessage({ module, width: innerWidth, height: innerHeight, scale: devicePixelRatio || 1, cpu: window.__oculumGpu !== 'some' });
       } catch { end(); }
     });
@@ -460,8 +460,13 @@
       setProgress(90, 'Starting the atlas', 'STARTING');
       // Slow devices answer late, so the wait begins only when everything else is here.
       window.__oculumGpu = await Promise.race([gpu, sleep(4000).then(() => 'some')]);
-      await rehearsal(module);
+      const fonts = await rehearsal(module);
+      // Each step is a task of its own, so that a press is noticed between them.
+      const pause = () => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(0); });
+      await pause();
       await mod.default({ module_or_path: module });
+      for (let step = 0; await pause(), mod.prepare(step); step++);
+      mod.open(fonts);
       // The page is covered only until the app has drawn. It shows the body itself from then on.
       const done = () => {
         setProgress(100, 'Ready', 'READY');

@@ -11,6 +11,10 @@ use std::cell::{Cell, RefCell};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 thread_local! {
+    /// The first frame of the window is empty: the start of Rune is work enough for one task.
+    static OPENING: Cell<bool> = const { Cell::new(false) };
+    static STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
+    static FONTS: Cell<Option<&'static [&'static [u8]]>> = const { Cell::new(None) };
     static ON: Cell<bool> = const { Cell::new(false) };
     static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
 }
@@ -35,6 +39,47 @@ impl Run {
         let scene = Scene::new(&self.rt.instances, &self.rt.text.atlas, &self.rt.images, (w, h), [0.; 4]).lcd(false);
         let _ = painter.paint(&scene, &mut Target::new(&mut pixels, w, h));
     }
+}
+
+pub fn opening() -> bool {
+    OPENING.get()
+}
+/// A frame was drawn. `true`: it was the empty one.
+pub fn opened() -> bool {
+    OPENING.replace(false)
+}
+pub fn fonts() -> Option<&'static [&'static [u8]]> {
+    FONTS.get()
+}
+
+/// The interface fonts, unpacked. The rehearsal gives them to the window.
+#[wasm_bindgen]
+pub fn unpacked_fonts() -> Vec<js_sys::Uint8Array> {
+    crate::FONTS.iter().filter_map(|f| rune::text::decode_woff2(f).ok()).map(|f| js_sys::Uint8Array::from(&f[..])).collect()
+}
+
+/// Prepares the window's own tables, one per call so that each is a short task. `false`: done.
+#[wasm_bindgen]
+pub fn prepare(step: u32) -> bool {
+    match step {
+        0 => STATE.set(Some(AppState::new())),
+        _ => return crate::body::prepare(step - 1),
+    }
+    true
+}
+pub fn state() -> AppState {
+    STATE.take().unwrap_or_else(AppState::new)
+}
+
+/// Starts the interface.
+#[wasm_bindgen]
+pub fn open(fonts: Vec<js_sys::Uint8Array>) {
+    if fonts.len() == crate::FONTS.len() {
+        let fonts: Vec<&'static [u8]> = fonts.iter().map(|f| &*f.to_vec().leak()).collect();
+        FONTS.set(Some(fonts.leak()));
+    }
+    OPENING.set(true);
+    crate::start();
 }
 
 /// One step of the rehearsal. The window needs step 0 before it starts; the others are what a

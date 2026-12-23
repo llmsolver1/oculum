@@ -28,7 +28,8 @@ if (stub) {
   const folder = join(site, 'b', old), list = await Bun.file(join(folder, 'files.json')).json();
   const wasm = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
   const button = (label: string) => `<button style="position:fixed;left:40px;top:90px;z-index:5" onclick="show(1)">${label}</button>`;
-  const app = `export default async ({ module_or_path }) => {
+  const app = `export const prepare = () => false, open = () => {};
+  export default async ({ module_or_path }) => {
     await WebAssembly.instantiate(module_or_path, {});
     const host = document.body.appendChild(document.createElement('div'));
     let inside = !!sessionStorage.getItem('oculum.resume');

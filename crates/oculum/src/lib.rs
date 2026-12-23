@@ -277,6 +277,14 @@ static FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/source-sans-3.woff2"),
 ];
 
+fn fonts() -> &'static [&'static [u8]] {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(fonts) = warm::fonts() {
+        return fonts;
+    }
+    FONTS
+}
+
 /* -------------------------------------------------------------------------- */
 /* Top bar                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -761,6 +769,10 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
 /* -------------------------------------------------------------------------- */
 
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    #[cfg(target_arch = "wasm32")]
+    if warm::opening() {
+        return el().w_full().h_full();
+    }
     let [w, h] = cx.layout_size("app-root").unwrap_or_else(|| {
         let (w,h) = cx.window_size();
         if w>0. && h>0. { [w,h] } else { [1280.,860.] }
@@ -1186,13 +1198,16 @@ fn app() -> App<AppState> {
         size: (1280.0, 860.0),
         min_size: Some((320.0, 480.0)),
         init: || {
+            #[cfg(target_arch = "wasm32")]
+            let mut s = warm::state();
+            #[cfg(not(target_arch = "wasm32"))]
             let mut s = AppState::new();
             shell::resume(&mut s);
             s
         },
         view,
         scenes: &[],
-        fonts: FONTS,
+        fonts: fonts(),
         families: ("Geist", "ui-monospace"),
         setup: None,
         poll: Some(poll),
@@ -1211,7 +1226,18 @@ pub fn start() {
         body::set_waker(move || handle.wake());
     }
     #[cfg(target_arch = "wasm32")]
-    let app = app.cpu_first(if web::cpu_interface() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(|_rt| {
+    let opened = app.handle();
+    #[cfg(target_arch = "wasm32")]
+    let app = app.cpu_first(if web::cpu_interface() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(move |_rt| {
+        if warm::opened() {
+            // In a task of its own.
+            let opened = opened.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                web::sleep(0).await;
+                opened.update(|_, _| {});
+            });
+            return;
+        }
         perf::frame();
         body::quality::drew();
     });
