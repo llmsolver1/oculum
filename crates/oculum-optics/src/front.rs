@@ -171,7 +171,8 @@ impl Iris {
     }
 }
 
-/// One sheet of fibres in the plane of a meridian: ciliary body, sagging middle, lens capsule.
+/// One sheet of fibres in the plane of a meridian: a parabola from the ciliary body through its
+/// lowest point in the middle to the lens capsule.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fibre {
     pub ciliary: [f64; 2],
@@ -182,6 +183,14 @@ pub struct Fibre {
 impl Fibre {
     pub fn chord(&self) -> f64 {
         (self.ciliary[0] - self.capsule[0]).hypot(self.ciliary[1] - self.capsule[1])
+    }
+
+    /// Point at t = 0 (capsule) to 1 (ciliary body).
+    pub fn at(&self, t: f64) -> [f64; 2] {
+        [0, 1].map(|i| {
+            let straight = self.capsule[i] + t * (self.ciliary[i] - self.capsule[i]);
+            straight + 4.0 * t * (1.0 - t) * (self.middle[i] - 0.5 * (self.capsule[i] + self.ciliary[i]))
+        })
     }
 
     /// How far the middle hangs from the straight line.
@@ -234,7 +243,8 @@ impl FrontEye {
         for (fibre, taut) in fibres.iter_mut().zip(taut) {
             // The length stays that of the taut fibre; what is too long hangs backwards.
             let chord = fibre.chord();
-            let sag = 0.5 * (taut.chord().powi(2) - chord * chord).max(0.0).sqrt();
+            // Length of a flat parabola: chord + 8/3 · sag² / chord.
+            let sag = (0.375 * chord * (taut.chord() - chord).max(0.0)).sqrt();
             let along = [0, 1].map(|i| (fibre.ciliary[i] - fibre.capsule[i]) / chord);
             fibre.middle = [fibre.middle[0] + sag * along[1], fibre.middle[1] - sag * along[0]];
         }

@@ -155,12 +155,23 @@ fn oc_ciliary_sd(m: vec2f, turn: f32) -> f32 {
     return min(base, length(max(ridge, vec2f(0.0))) + min(max(ridge.x, ridge.y), 0.0) - 0.07);
 }
 
+// Distance to a fibre that hangs in a parabola through `middle`.
+fn oc_fibre(m: vec2f, a: vec2f, middle: vec2f, b: vec2f) -> f32 {
+    let size = length(b - a);
+    let along = (b - a) / size;
+    let across = vec2f(-along.y, along.x);
+    let sag = dot(middle - a, across);
+    let x = dot(m - a, along) / size;
+    let t = clamp(x, 0.0, 1.0);
+    let slope = 4.0 * sag * (1.0 - 2.0 * t) / size;
+    return length(vec2f((dot(m - a, across) - 4.0 * sag * t * (1.0 - t)) / sqrt(1.0 + slope * slope), (x - t) * size));
+}
+
 // Bundles of fibres from the ciliary body to the lens: two for each process, thicker than in life.
 fn oc_zonule_sd(m: vec2f, turn: f32) -> f32 {
-    let f = oc_f.tail.zw;
-    var d = min(oc_front_seg(m, f, oc_f.hang.xy), oc_front_seg(m, oc_f.hang.xy, oc_f.capsule.xy));
-    d = min(d, min(oc_front_seg(m, f, oc_f.hang.zw), oc_front_seg(m, oc_f.hang.zw, oc_f.lens.xy)));
-    d = min(d, min(oc_front_seg(m, f, oc_f.tail.xy), oc_front_seg(m, oc_f.tail.xy, oc_f.capsule.zw)));
+    let origin = oc_f.tail.zw;
+    let d = min(oc_fibre(m, oc_f.capsule.xy, oc_f.hang.xy, origin),
+        min(oc_fibre(m, oc_f.lens.xy, oc_f.hang.zw, origin), oc_fibre(m, oc_f.capsule.zw, oc_f.tail.xy, origin)));
     let step = 3.14159265 / OC_PROCESSES;
     return length(vec2f(d, m.x * sin(turn - step * round(turn / step)))) - 0.032;
 }
