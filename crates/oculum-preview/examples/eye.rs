@@ -2,6 +2,8 @@
 //!
 //! `eye shot OUT.png WxH [--view cutaway|front|section] [--near 0..1] [--light 0..1] [--cut 0..1]
 //!  [--span MM] [--at R,Z] [--yaw RAD] [--pitch RAD] [--quality N] [--source FILE,FILE]`
+//! `eye sheet FILE [--source FILE,FILE]`: one `shot` in each line. The shader is compiled once, which on
+//!  a software driver takes far longer than a picture.
 //! `eye check`: compares the shapes in WGSL with oculum-optics and looks for overlaps.
 //!
 //! Needs a Vulkan driver, see the README. `--source` draws another version of the shader files.
@@ -96,7 +98,20 @@ fn pupil(light: f32) -> f32 {
     4.0 - 2.75 * light * light * (3.0 - 2.0 * light)
 }
 
-fn shot(args: &[String]) {
+fn compile(source: &str) -> (Gpu, ComputePipeline) {
+    let source: Vec<String> = source.split(',').map(|f| fs::read_to_string(f).expect(f)).collect();
+    let gpu = Gpu::new();
+    let start = cpu_seconds();
+    let pipeline = gpu.pipeline(&shader::tiles(&source.join("\n"), false), "render_tile");
+    println!("pipeline: {:.1} s of CPU time", cpu_seconds() - start);
+    (gpu, pipeline)
+}
+
+fn source(args: &[String]) -> &str {
+    args.iter().position(|a| a == "--source").map_or(FILES, |i| &args[i + 1])
+}
+
+fn shot(gpu: &Gpu, pipeline: &ComputePipeline, args: &[String]) {
     let option = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].as_str());
     let number = |name: &str, default: f32| option(name).map_or(default, |v| v.parse().expect(name));
     let [w, h] = <[u32; 2]>::try_from(args[1].split('x').map(|v| v.parse().unwrap()).collect::<Vec<_>>()).expect("WxH");
@@ -138,9 +153,6 @@ fn shot(args: &[String]) {
     p[29] = 65535.0;
     // An overlay without marks.
     p[36..64].fill(f32::from_bits(0x2000_0000));
-    let source: Vec<String> = option("--source").unwrap_or(FILES).split(',').map(|f| fs::read_to_string(f).expect(f)).collect();
-    let gpu = Gpu::new();
-    let pipeline = gpu.pipeline(&shader::tiles(&source.join("\n"), false), "render_tile");
     let (mut rgb, mut first) = (Vec::new(), 0.0);
     let mut start = cpu_seconds();
     let rows = 16;
@@ -148,7 +160,7 @@ fn shot(args: &[String]) {
     for (i, y) in std::iter::once(0).chain((0..h).step_by(rows as usize)).enumerate() {
         let count = rows.min(h - y);
         p[64..68].copy_from_slice(&[w as f32, h as f32, y as f32, count as f32]);
-        let data = gpu.run(&pipeline, &p, (w * count) as usize, [w.div_ceil(8), count.div_ceil(8)]);
+        let data = gpu.run(pipeline, &p, (w * count) as usize, [w.div_ceil(8), count.div_ceil(8)]);
         if i == 0 {
             first = cpu_seconds() - start;
             start = cpu_seconds();
@@ -156,7 +168,7 @@ fn shot(args: &[String]) {
         }
         rgb.extend(data.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]));
     }
-    println!("{}: compile {first:.1} s, picture {:.2} s of CPU time", args[0], cpu_seconds() - start);
+    println!("{}: first strip {first:.1} s, picture {:.2} s of CPU time", args[0], cpu_seconds() - start);
     let mut encoder = png::Encoder::new(fs::File::create(&args[0]).expect("the output file"), w, h);
     encoder.set_color(png::ColorType::Rgb);
     encoder.write_header().unwrap().write_image_data(&rgb).unwrap();
@@ -238,8 +250,18 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("shot") if args.len() > 2 => shot(&args[1..]),
+        Some("shot") if args.len() > 2 => {
+            let (gpu, pipeline) = compile(source(&args));
+            shot(&gpu, &pipeline, &args[1..]);
+        }
+        Some("sheet") if args.len() > 1 => {
+            let (gpu, pipeline) = compile(source(&args));
+            for line in fs::read_to_string(&args[1]).expect("the list").lines() {
+                let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+                shot(&gpu, &pipeline, &args);
+            }
+        }
         Some("check") => check(),
-        _ => eprintln!("eye shot OUT.png WxH [options] | eye check"),
+        _ => eprintln!("eye shot OUT.png WxH [options] | eye sheet FILE | eye check"),
     }
 }
