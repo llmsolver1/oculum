@@ -1490,7 +1490,8 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
                 end: None,
             },
             cycle: if breathing > 0. { cycle } else { None },
-            still: None,
+            // What a device shows that is too slow for the breathing.
+            still: Some(0.),
             busy: quality::busy(),
             labels: true,
             calm: zoom::calm(),

@@ -438,9 +438,9 @@ impl Live {
             }
         }
         *shown = Some(picture.clone());
-        let camera = camera(show, now);
+        let (camera, coarse) = (camera(show, now), planner.frozen());
         let stage = show.size.map(|v| v as f32);
-        let change = |p: &Picture| camera.as_ref().filter(|_| p.space.is_some() && p.space == show.space).and_then(|now| p.camera.to(now, stage));
+        let change = |p: &Picture| camera.as_ref().filter(|_| p.space.is_some() && p.space == show.space).and_then(|now| p.camera.to(now, stage, coarse));
         let mut layers = Vec::with_capacity(2);
         let mut opacity = 1.;
         if let Some((old, since)) = &*fading {
