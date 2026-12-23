@@ -1,6 +1,6 @@
 //! How much detail the reader wants, kept on this device, and the performance report. The control
 //! for it is in `atlas/detail_control.rs`; what follows from the number is in `oculum_stage::detail`.
-use super::wire::{Facts, Speed};
+use super::wire::Speed;
 use oculum_stage::detail::{Detail, promise};
 use std::cell::{Cell, RefCell};
 
@@ -119,7 +119,7 @@ pub(super) use browser::{no_report, report};
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use super::*;
-    use crate::body::{link, wire::ToWorker};
+    use crate::body::{link, wire::{Facts, ToWorker}};
     use wasm_bindgen::prelude::*;
 
     // The clipboard may only be used right after a press. A promise handed over then can be kept
@@ -135,15 +135,19 @@ export async function ocCopyLater() {
     } catch (_) { return false; }
 }
 export function ocCopyGive(text) { if (give) give(text); give = null; }
-export function ocBuild() { return (window.__oculumBoot && window.__oculumBoot.build) || ''; }
+export function ocMachine() {
+    const boot = window.__oculumBoot;
+    return [(boot && boot.build) || '', navigator.userAgent, (window.devicePixelRatio || 1).toFixed(2), String(navigator.hardwareConcurrency || '')].join('\n');
+}
 "#)]
     extern "C" {
         #[wasm_bindgen(js_name = ocCopyLater)]
         async fn copy_later() -> JsValue;
         #[wasm_bindgen(js_name = ocCopyGive)]
         fn give(text: &str);
-        #[wasm_bindgen(js_name = ocBuild)]
-        fn build() -> String;
+        /// Build, browser, pixel ratio and CPU threads, a line each.
+        #[wasm_bindgen(js_name = ocMachine)]
+        fn machine() -> String;
     }
     thread_local! {
         static TEXT: RefCell<String> = const { RefCell::new(String::new()) };
@@ -173,14 +177,11 @@ export function ocBuild() { return (window.__oculumBoot && window.__oculumBoot.b
         static WAITS: Cell<bool> = const { Cell::new(false) };
     }
     pub(in crate::body) fn report(facts: &Facts) {
-        let window = web_sys::window();
-        let of = |f: fn(&web_sys::Window) -> String| window.as_ref().map(f).unwrap_or_default();
-        let text = facts.text(&[
-            ("App", format!("{} {}", env!("CARGO_PKG_VERSION"), build()).trim().to_owned()),
-            ("Browser", of(|w| w.navigator().user_agent().unwrap_or_default())),
-            ("Pixel ratio", of(|w| format!("{:.2}", w.device_pixel_ratio()))),
-            ("CPU threads", of(|w| format!("{:.0}", w.navigator().hardware_concurrency()))),
-        ]);
+        let machine = machine();
+        let mut lines = machine.lines().map(str::to_owned);
+        let mut line = || lines.next().unwrap_or_default();
+        let app = format!("{} {}", env!("CARGO_PKG_VERSION"), line()).trim().to_owned();
+        let text = facts.text(&[("App", app), ("Browser", line()), ("Pixel ratio", line()), ("CPU threads", line())]);
         if WAITS.replace(false) {
             TEXT.set(text.clone());
             give(&text);
