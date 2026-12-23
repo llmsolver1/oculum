@@ -1,7 +1,7 @@
 //! Trial: a guide under a resting camera draws only the tiles that are new. Proves that the picture
 //! is the one a full drawing gives, and compares what both cost.
 use crate::draw::{Studio, save};
-use oculum_scene::gpu::{Canvas, Lamp, SceneGpu, Tiles, View, reuse};
+use oculum_scene::gpu::{Canvas, Lamp, SceneGpu, Slice, Tiles, View, reuse};
 use oculum_scene::{Frame, Scene, Script};
 use oculum_stage::store::{Facts, Key, Kind, Slots};
 
@@ -50,7 +50,7 @@ impl Way {
     }
     fn draw(&self, frame: &Frame, view: &View) -> ([f32; PASSES.len()], u64, u32) {
         self.studio.draw(&self.gpu, frame, view, &self.canvas, 1);
-        let times = self.studio.times.borrow();
+        let times = self.studio.cpu.borrow();
         let ms = PASSES.map(|p| times.iter().filter(|t| t.0.pass == p).map(|t| t.1).sum());
         let triangles = times.iter().map(|t| t.0.triangles).sum();
         (ms, self.studio.number.get(), triangles)
@@ -70,7 +70,7 @@ pub fn run(scene: &Scene, script: &Script, step: usize, view: &View, [w, h]: [u3
         for (next, t) in [(false, 0.), (true, 1. / 24.)] {
             let t = (seconds - 0.05) * i as f32 / (looks - 1).max(1) as f32 + t;
             let frame = script.frame(scene, step, t, None);
-            let view = View { camera: frame.camera, lamp: Some(lamp), ..view.clone() };
+            let view = View { camera: frame.camera, lamp: Some(lamp), slice: Some(Slice { triangles: 20_000_000, pixels: 100_000_000 }), ..view.clone() };
             let near = reuse::facts(&kept.gpu, &frame, &view, [w, h], SIDE);
             let world = World { near, view: &view };
             let stale = slots.renew((0..world.near.len()).map(|tile| Key::of(&TILE, &tile, &world)));

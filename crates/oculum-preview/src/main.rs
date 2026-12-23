@@ -297,17 +297,17 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         if let Some(j) = other.joints.last_mut() {
             *j = oculum_scene::Rigid::about(oculum_scene::V3::ZERO, oculum_scene::Quat::ID, oculum_scene::math::v3(0.01, 0., 0.)).into();
         }
-        println!("{w}x{h}, {} triangles, ms", scene.indices.len() / 3);
+        println!("{w}x{h}, {} triangles, ms of CPU on a software driver", scene.indices.len() / 3);
         println!("{:<24}{:>9}{}", "", "all", PASSES.map(|p| format!("{p:>15}")).concat());
         for (name, quality, brief, [w, h]) in ways {
             let view = View { quality, brief, slice: Some(Slice { triangles: 20_000_000, pixels: 100_000_000 }), ..view.clone() };
             let gpu = studio.upload(scene, &view);
             let canvas = studio.canvas(w, h);
             let mut best = [f32::MAX; PASSES.len()];
-            for run in 0..5 {
+            for run in 0..4 {
                 studio.draw(&gpu, if run % 2 == 0 { frame } else { &other }, &view, &canvas, 1);
                 for (pass, best) in PASSES.iter().zip(&mut best) {
-                    *best = best.min(studio.times.borrow().iter().filter(|t| t.0.pass == *pass).map(|t| t.1).sum());
+                    *best = best.min(studio.cpu.borrow().iter().filter(|t| t.0.pass == *pass).map(|t| t.1).sum());
                 }
             }
             println!("{name:<24}{:>9.0}{}", best.iter().sum::<f32>(), best.map(|b| format!("{b:>15.0}")).concat());
