@@ -23,6 +23,7 @@ mod cpu;
 #[cfg(target_arch = "wasm32")]
 mod first;
 mod choice;
+mod steer;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(target_arch = "wasm32")]
@@ -1279,13 +1280,30 @@ struct Framing {
 /// Tells the worker what the atlas stage shows.
 #[cfg(target_arch = "wasm32")]
 fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
-    use std::hash::{Hash, Hasher};
     let b = &s.body;
     if b.error.is_some() {
         // The last picture stays until Retry.
         return link::keep();
     }
     let now = cx.unix_ms();
+    send_body(s, w, h, cx.env().scale, now);
+    let moving = b.mode(now).moving;
+    if moving && !b.dragging && b.flight.is_none() {
+        // A wheel or pinch burst just ended: come back for the sharp frame.
+        cx.wake_at_unix(b.moving_until + 8);
+    }
+    // Rail previews are drawn when nothing else is.
+    if !moving && b.current_frame() && link::idle(jobs::Slot::Thumb)
+        && let Some((tag, job)) = thumbs::next(b, cx.env().scale)
+    {
+        link::thumb(tag, job);
+    }
+}
+/// Shows the open view of the atlas on the stage, for the camera of now.
+#[cfg(target_arch = "wasm32")]
+fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
+    use std::hash::{Hash, Hasher};
+    let b = &s.body;
     let mode = b.mode(now);
     let moving = mode.moving;
     let handheld = crate::web::handheld();
@@ -1294,7 +1312,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let walking = choice.walk;
     // Seen from near, the home view needs its full models like any other.
     gpu::request(choice.mask, home && b.half > 0.6, handheld);
-    first::draw(b, w, h, cx.env().scale, b.dragging || b.flight.is_some(), choice.layers);
+    first::draw(b, w, h, density, b.dragging || b.flight.is_some(), choice.layers);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     if walking {
@@ -1345,16 +1363,6 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         breathing,
     ];
     let contrast = atlas::contrast_area(s, w, h);
-    if moving && !b.dragging && b.flight.is_none() {
-        // A wheel or pinch burst just ended: come back for the sharp frame.
-        cx.wake_at_unix(b.moving_until + 8);
-    }
-    // Rail previews are drawn when nothing else is.
-    if !moving && b.current_frame() && link::idle(jobs::Slot::Thumb)
-        && let Some((tag, job)) = thumbs::next(b, cx.env().scale)
-    {
-        link::thumb(tag, job);
-    }
     let studio = b.style == 0 && !b.compare_mode;
     // A grid cell is about two points at rest, enough for a fingertip or a mouse; six while
     // moving, where only the label leaders use it. The clock does not move structures by a cell.
@@ -1390,7 +1398,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         wire::Show {
             id: 0,
             scene: wire::Scene::Body(Box::new(job)),
-            size: quality::stage_size([w, h], cx.env().scale, handheld, detail::current()),
+            size: quality::stage_size([w, h], density, handheld, detail::current()),
             handheld,
             points: [w as u32, h as u32],
             detail: detail::current(),
@@ -1428,9 +1436,9 @@ pub(crate) fn rest() {
 
 /// Uses the answers of the worker. Returns whether anything on screen changed.
 #[cfg(target_arch = "wasm32")]
-fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
+fn receive(b: &mut Body, labels: bool) -> bool {
     link::watch();
-    let changed = link::changed();
+    let mut changed = link::changed();
     for event in link::events() {
         match event {
             link::Event::Thumb(tag, Some((rgba, [w, h]))) => thumbs::store(tag, w, h, rgba),
@@ -1439,11 +1447,14 @@ fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
             link::Event::Failed(_) if crate::web::no_gpu() && !b.zoom.active && b.only.is_none() => {}
             link::Event::Failed(message) => b.error = Some(message),
             link::Event::Slow => zoom::scene::offer(),
-            link::Event::Shown { note: link::Note::Body(framing), news, ids } => shown(b, &framing, &news, ids),
-            link::Event::Shown { note: link::Note::Scene(shot), news, ids } => zoom::scene::shown(shot, news, ids),
+            link::Event::Shown { note: link::Note::Body(framing), news, ids } => {
+                // The interface only shows whether the open view is there, and names on it.
+                changed |= labels || b.ids.is_empty() || b.presented_view != framing.view_key;
+                shown(b, &framing, &news, ids);
+            }
+            link::Event::Shown { note: link::Note::Scene(shot), news, ids } => changed |= zoom::scene::shown(shot, news, ids) || labels,
         }
     }
-    let _ = (t, tx);
     changed
 }
 /// The worker has put a picture of the atlas on the stage.
@@ -1478,7 +1489,8 @@ pub(crate) fn downloading() -> bool {
     gpu::downloading() || link::waits().is_some()
 }
 
-pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
+/// `labels`: names hang on the picture, so news about it change the interface.
+pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool, labels: bool) -> bool {
     #[cfg(target_arch="wasm32")]
     if !b.zoom.active || b.micro.active || zoom::uses_mesh(&b.zoom) { zoom::scene::clear(); }
     #[cfg(all(target_arch="wasm32",not(feature="review")))]
@@ -1489,9 +1501,9 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
         }
     }
     #[cfg(target_arch="wasm32")]
-    let received = receive(b, t, tx);
+    let received = receive(b, labels) | steer::ended(b, tx.unix_ms());
     #[cfg(not(target_arch="wasm32"))]
-    let received = false;
+    let received = { let _ = labels; steer::ended(b, tx.unix_ms()) };
     // Look in on the worker while something is awaited; its messages wake the page earlier.
     #[cfg(target_arch="wasm32")]
     if link::waits().is_some() || link::state() == 1 {
@@ -2771,6 +2783,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             render(s, cx, w, h);
         }
         let view = atlas::ladder(s, cx, w, h);
+        steer::viewed([w, h], cx.env().scale);
         atlas::annotations::wake(cx);
         return view;
     }
@@ -2810,6 +2823,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         }
         render(s, cx, w, h);
     }
+    steer::viewed([w, h], cx.env().scale);
     #[cfg(test)]
     choice::of(b);
     let small = w < 980.0;
@@ -2817,13 +2831,19 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     let stage = stage
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
             let b = &mut s.body;
+            // Only a name beside the pointer depends on where that is.
+            let mut seen = false;
             if !p.pressing && !b.dragging && b.question.is_none() {
                 b.pointer = [p.x, p.y];
                 let i = b.hit(p.x, p.y, p.w, p.h);
+                seen = i.is_some() || b.hover.is_some();
                 if i != b.hover {
                     b.hover = i;
                     tx.instant();
                 }
+            }
+            if !seen {
+                tx.live_only();
             }
         })
         .on_hover_change(|s: &mut AppState, inside, _| {
@@ -2834,6 +2854,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         .on_wheel(move |s: &mut AppState, e: WheelEvent, tx: &mut Tx| {
             #[cfg(target_arch = "wasm32")]
             crate::eye::tiles::release_background();
+            let free = steer::free(s);
             let b = &mut s.body;
             b.interrupt();
             b.moving_until = tx.unix_ms() + 180;
@@ -2845,12 +2866,13 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             } else {
                 b.zoom_at(wheel::factor(&e), e.x, e.y, w, h);
             }
-            tx.instant();
+            steer::moved(s, free, tx);
             true
         })
         .on_magnify(move |s: &mut AppState, e: rune::MagnifyEvent, tx: &mut Tx| {
             #[cfg(target_arch = "wasm32")]
             crate::eye::tiles::release_background();
+            let free = steer::free(s);
             let b = &mut s.body;
             b.interrupt();
             b.moving_until = tx.unix_ms() + 180;
@@ -2859,10 +2881,11 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 b.hover = None;
                 b.dragging = e.phase != GesturePhase::Ended;
             }
-            tx.instant();
+            steer::moved(s, free, tx);
             true
         })
         .on_drag(|s: &mut AppState, d: &mut Drag, tx: &mut Tx| {
+            let free = steer::free(s);
             let b = &mut s.body;
             match d.phase {
                 Phase::Down => {
@@ -2893,6 +2916,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                             ];
                         }
                     }
+                    return steer::moved(s, free, tx);
                 }
                 Phase::Up => {
                     // A second finger cancels the first finger's press: that is

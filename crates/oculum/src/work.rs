@@ -10,8 +10,12 @@ pub(crate) enum Kind {
     Choices,
     /// Pieces of the interface built: bars, lists, cards.
     Views,
+    /// Views of the whole page.
+    Frames,
+    /// Movements that went to the worker without one.
+    Moves,
 }
-const KINDS: usize = 3;
+const KINDS: usize = 5;
 thread_local! { static COUNTS: [Cell<usize>; KINDS] = const { [const { Cell::new(0) }; KINDS] }; }
 
 pub(crate) fn add(kind: Kind, n: usize) {

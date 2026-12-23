@@ -770,6 +770,7 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
 /* -------------------------------------------------------------------------- */
 
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    work::add(work::Kind::Frames, 1);
     #[cfg(target_arch = "wasm32")]
     if warm::opening() {
         return el().w_full().h_full();
@@ -935,7 +936,7 @@ fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
     shell_changed |= expire_toasts(s, t, tx);
     if s.body.active {
         let reading = s.ui.sheet.is_some() || s.ui.atlas_tray;
-        let body_changed = body::poll(&mut s.body, t, tx, reading);
+        let body_changed = body::poll(&mut s.body, t, tx, reading, s.ui.atlas_labels);
         s.clock = t;
         return body_changed || shell_changed;
     }

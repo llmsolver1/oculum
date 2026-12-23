@@ -52,7 +52,7 @@ fn a_turn_builds_no_piece_again() {
                 });
                 assert!(made.is_empty(), "{size:?} {place}: {made:?}");
             }
-            assert_eq!(work::take(), [0; 3], "{size:?} {place}: parts, choices, views");
+            assert_eq!(work::take()[..3], [0; 3], "{size:?} {place}: parts, choices, views");
         }
     }
 }

@@ -191,9 +191,10 @@ fn film(z: &super::Ladder, source: &Source, w: f32, h: f32) -> Option<film::Look
 }
 
 /// The worker has put a picture of a level on the stage.
-pub(in crate::body) fn shown(shot: Shot, news: News, ids: Option<Vec<u16>>) {
-    STATE.with_borrow_mut(|s| {
-        s.shown = Some(shot);
+/// Returns whether it is the first picture of this level.
+pub(in crate::body) fn shown(shot: Shot, news: News, ids: Option<Vec<u16>>) -> bool {
+    let first = STATE.with_borrow_mut(|s| {
+        let first = s.shown.replace(shot) != Some(shot);
         if s.of != Some(shot) {
             (s.of, s.grid) = (Some(shot), None);
             s.points.clear();
@@ -205,10 +206,12 @@ pub(in crate::body) fn shown(shot: Shot, news: News, ids: Option<Vec<u16>>) {
         if let (Some(labels), Some(size)) = (ids, news.ids) {
             s.grid = Some(Grid { labels, size });
         }
+        first
     });
     crate::perf::mark("scene-resolved", 1.);
     crate::perf::mark("scene-frame-worker", f64::from(news.gpu_ms.unwrap_or(0.)));
     crate::perf::mark("scene-resolved-kpx", f64::from(news.pixels) / 1e3);
+    first
 }
 /// The stage shows the open level.
 pub(super) fn shows(z: &super::Ladder) -> bool {

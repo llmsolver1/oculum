@@ -615,6 +615,11 @@ fn open_sheet(s: &mut AppState, sheet: SheetKind) {
 
 /* ---------------------------------- chrome -------------------------------- */
 
+/// Ends the opening animation: until then it asks for a view every 16 ms of real time.
+#[cfg(test)]
+pub(super) fn end_intro() {
+    intro::finish();
+}
 /// Brand intro: the mark turns in, OCULUM writes on letter by letter, then a warm highlight
 /// sweeps across the wordmark. It starts when the boot overlay begins to fade (before that
 /// it would play unseen underneath it) and is skipped when the system asks for less motion.
@@ -2096,18 +2101,31 @@ fn rail_item(label: String, active: bool) -> El {
 
 /// The explore ladder: its scene fills the stage while the masthead, rail, card and controls
 /// keep the atlas layout, so diving from an organ into its cells stays in one place.
+/// Centres the scene of a level in the free column between the rail and the card.
+fn scene_offset(s: &AppState, w: f32, h: f32) -> f32 {
+    if w < 760. || s.ui.clean {
+        return 0.;
+    }
+    let (x, _, rw) = rail_frame(w, h);
+    let left = if s.ui.atlas_rail_folded { 0.0 } else { x + rw };
+    ((left + card_x(w)) * 0.5 / w) * 2.0 - 1.0
+}
+/// Shows the open level on the stage, for the camera of now. `false`: it is not there yet.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn show_scene(s: &AppState, w: f32, h: f32, density: f32, now: i64) -> bool {
+    let z = &s.body.zoom;
+    let Ok(Some(source)) = zoom::source(z, w, h, scene_offset(s, w, h), contrast_area(s, w, h)) else { return false };
+    let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
+    let hand = s.body.dragging || z.dragging || now < s.body.moving_until;
+    zoom::scene::show(z, &source, [w, h], density, playing, s.ui.atlas_labels, hand);
+    true
+}
+
 pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) -> El {
     use rune::{Drag, Phase, WheelEvent};
     let z = &s.body.zoom;
     let compact = w < 760.0;
-    // Centre the scene in the free column between the rail and the card.
-    let offset = if compact || s.ui.clean {
-        0.0
-    } else {
-        let (x, _, rw) = rail_frame(w, h);
-        let left = if s.ui.atlas_rail_folded { 0.0 } else { x + rw };
-        ((left + card_x(w)) * 0.5 / w) * 2.0 - 1.0
-    };
+    let offset = scene_offset(s, w, h);
     let wheel = cx.unix_ms() < s.body.moving_until;
     let field_centre = if compact && !s.ui.clean {
         let [_,shift]=mobile_stage(w,h);
@@ -2154,9 +2172,8 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         // the stage keeps what it showed before.
         #[cfg(target_arch="wasm32")]
         let stage = match zoom::source(z, w, h, offset, area) {
-            Ok(Some(source)) => {
-                let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
-                zoom::scene::show(z, &source, [w, h], cx.env().scale, playing, s.ui.atlas_labels, s.body.dragging || z.dragging || wheel);
+            Ok(Some(_)) => {
+                show_scene(s, w, h, cx.env().scale, cx.unix_ms());
                 let stage = if z.chain().mesh.is_some() { stage.child(scrim(area)) } else { stage };
                 let middle = field_centre[0];
                 match slow {
@@ -2179,6 +2196,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     };
     let stage = stage
         .on_drag(move |s: &mut AppState, d: &mut Drag, tx: &mut rune::Tx| {
+            let free = steer::free(s);
             let b = &mut s.body;
             let on_cut = b.zoom.current().cut.is_some();
             match d.phase {
@@ -2243,16 +2261,18 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             if d.phase==Phase::Move && !b.zoom.current().choose_field {
                 b.zoom.dragging=true;
             }
-            tx.instant();
+            if d.phase == Phase::Move { steer::moved(s, free, tx) } else { tx.instant() }
         })
         .on_magnify(move |s: &mut AppState, ev:rune::MagnifyEvent, tx:&mut rune::Tx| {
+            let free = steer::free(s);
             let b=&mut s.body;
             b.moving_until=tx.unix_ms()+150;
             zoom::zoom_at(b,1.+ev.delta,[ev.x,ev.y],field_centre,[w,h]);
-            tx.instant();
+            steer::moved(s, free, tx);
             true
         })
         .on_wheel(move |s: &mut AppState, ev: WheelEvent, tx: &mut rune::Tx| {
+            let free = steer::free(s);
             if ev.touch {
                 let b=&mut s.body;
                 b.moving_until=tx.unix_ms()+150;
@@ -2265,7 +2285,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                 }else if !b.zoom.current().choose_field {
                     b.zoom.pan=[b.zoom.pan[0]+ev.dx/w,b.zoom.pan[1]+ev.dy/h].map(|v|v.clamp(-0.45,0.45));
                 }
-                tx.instant();
+                steer::moved(s, free, tx);
                 return true;
             }
             let factor = wheel::factor(&ev);
@@ -2275,7 +2295,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             let b = &mut s.body;
             b.moving_until = tx.unix_ms() + 150;
             zoom::zoom_at(b, factor, [ev.x, ev.y], field_centre, [w, h]);
-            tx.instant();
+            steer::moved(s, free, tx);
             true
         });
     let root = el().key("app-root").w_full().h_full();
