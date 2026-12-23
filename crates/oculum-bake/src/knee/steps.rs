@@ -193,7 +193,7 @@ impl<'a> Author<'a> {
         let cover = ["skin-*", "fat-medial", "fat-lateral", "capsule-*"];
         let field = ["extensor", "extensor-cuff", "retinaculum-medial", "lcl", "mcl", "fibula"];
         const FLAP: f32 = 58.;
-        const SLEEVE: f32 = 40.;
+        const SLEEVE: f32 = 46.;
         const VARUS: f32 = 4.;
         let evert = 158.;
 
@@ -339,7 +339,7 @@ impl<'a> Author<'a> {
                     // comes in when the skin has been cut, before the edges open.
                     Self::fade(&["extensor", "extensor-cuff", "patella", "cartilage-patella", "lcl", "biceps-*", "iliotibial-tract", "fat-pad-*", "vastus-*"], &[[0., 0.], [3.5, 0.], [3.6, 1.]]),
                     // In a bent knee it has slid down with its tendon, further than the skin of the thigh follows.
-                    Self::fade(&["rectus-femoris"], &[[0., 0.], [5.9, 0.], [7.2, 1.]]),
+                    Self::fade(&["rectus-femoris"], &[[0., 0.], [6.9, 0.], [7.7, 1.]]),
                 ],
                 labels: vec![
                     Self::label("skin", &["skin-*"]),
@@ -546,6 +546,8 @@ impl<'a> Author<'a> {
             for (time, d) in [(0., 0.), (12.1, 0.), (14.2, 1.), (23.2, 1.)] {
                 self.at(&mut m, "guide", time, shift((f.y * -260. + f.x * 330.) * d));
             }
+            // Clear of the block, or the saw would turn inside its slots.
+            self.at(&mut m, "saw", 12.6, { let mut q = slot(f.world(v3(0., -12., za - 21.5)), f.dir(v3(0., r2, -r2)), f.dir(v3(0., r2, r2))); q.p = q.p - f.y * 90. - f.z * 40.; q });
             // The sides of the box, once the block is off. The blade stands upright.
             let (half, front) = (BOX_HALF + 0.8, (za + zp) * 0.5 + 12.);
             for (i, side) in [1f32, -1.].into_iter().enumerate() {
@@ -632,7 +634,7 @@ impl<'a> Author<'a> {
                 motion: Self::tracks(m),
                 sprays: vec![Self::dust("tibia", &self.k.bones.tibia, p.tibial, middle, -t.z, t.z * 0.6 + t.y * 0.5 + t.x, 15., [1.5, 4.6])],
                 cuts: vec![Self::cut(&["tibia-*", "cartilage-tibia-*"], p.tibial, -t.z, vec![[1., -start - 6.], [4.6, -t.o.dot(t.z) + through]])],
-                labels: vec![Self::label("cutting-guide", &["guide-tibia", "pins-tibia"]), Self::label("saw-blade", &["saw-tibia*"]), Self::label("artery", &["popliteal-artery", "popliteal-vein", "tibial-nerve"])],
+                labels: vec![Self::label("cutting-guide", &["guide-tibia", "pins-tibia"]), Self::label("saw-blade", &["saw-tibia*"])],
                 ..Default::default()
             });
         }
@@ -665,7 +667,7 @@ impl<'a> Author<'a> {
                 aside(&mut m, 5.8 + 2.6 * i as f32 / 8., flex, r.leg_spaced(flex, gap));
             }
             let (straight, bent) = (r.leg_spaced(0., gap), r.leg_spaced(90., gap));
-            for (time, leg, out, open) in [(4.6, straight, 0., 0.2), (6.4, straight, 230., 0.2), (8.4, bent, 230., 0.), (10.2, bent, 6., 0.), (11.8, bent, 6., 1.), (13.6, bent, 6., 1.)] {
+            for (time, leg, out, open) in [(4.6, straight, 0., 0.2), (6.4, straight, 230., 0.2), (8.4, bent, 230., 0.), (10.2, bent, 7., 0.), (11.8, bent, 7., 1.), (13.6, bent, 7., 1.)] {
                 let (low, high) = plates(leg, out, open);
                 self.at(&mut m, "guide", time, low);
                 self.at(&mut m, "tool", time, high);
@@ -824,7 +826,7 @@ impl<'a> Author<'a> {
             let pat = r.patella_everted(flex, evert, &leg);
             spread(10.4 + o, 11.4 + o, &[v3(-6., 8., -1.), v3(8., 6., -1.), v3(9., -7., -1.), v3(-4., -8., -1.)].map(|q| pat.apply(p.patella.world(q))));
             // Each part waits outside the picture until its turn.
-            for (j, dir, a, b) in [("tibial-tray", t.y * 56. + t.z * 20., 2.6, 4.2), ("insert", t.y * 34. + t.z * 74., 10.8, 12.4), ("button", p.patella.z * -46., 11.6, 13.)] {
+            for (j, dir, a, b) in [("tibial-tray", t.y * 56. + t.z * 20., 2.6, 4.2), ("insert", t.y * 34. + t.z * 74., 10.6, 12.5), ("button", p.patella.z * -46., 11.2, 13.)] {
                 let outside = dir + t.y * 60. + t.x * 230. + t.z * 260.;
                 for (time, v) in [(0., outside), (a + o, outside), (a + o + (b - a) * 0.6, dir), (b + o, V3::ZERO)] {
                     self.at(&mut m, j, time, shift(v));
