@@ -15,7 +15,7 @@ use crate::shell::icons::{
 };
 use crate::shell::SheetKind;
 use crate::state::AppState;
-use rune::{Color, El, Family, ScrollSpec, TextStyle, col, el, icon, row, text};
+use rune::{Color, El, Family, ScrollSpec, Shape, TextStyle, canvas, col, el, icon, row, text};
 use super::content::{CutRailDef, ExploreDef, LabelDef, OrganRailDef, PartQuery, RailItemDef, RailTo, SummaryDef};
 pub(super) use super::content::ExploreTo as Explore;
 
@@ -59,6 +59,39 @@ pub(super) fn contrast_area(s: &AppState, w: f32, h: f32) -> [f32; 4] {
         card_x(w)
     } else { w };
     [w, h, rail, card]
+}
+
+/// Dark edges under the rail, the card and the header of a mesh guide, whose pictures can be
+/// bright there. The other scenes darken their own light (`legibility.wgsl`, same distances).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn scrim([w, h, left, right]: [f32; 4]) -> El {
+    const STRIP: f32 = 8.;
+    let mut shape = Shape::new();
+    if w <= 0. {
+        return canvas(shape);
+    }
+    let ink = Color::srgb(0x07080c);
+    let margin = (w * 0.168).clamp(103., 260.);
+    let fade = |from: f32, to: f32, v: f32| {
+        let t = ((v - from) / (to - from)).clamp(0., 1.);
+        0.72 * (1. - t * t * (3. - 2. * t))
+    };
+    // How dark it is so far from an edge that is covered up to `solid`.
+    let mut edge = |solid: f32, reach: f32, strip: &dyn Fn(f32, f32) -> [f32; 4]| {
+        shape = std::mem::take(&mut shape).rounded_rect(strip(0., solid), 0., ink.alpha(0.72));
+        for i in 0..(reach / STRIP).ceil() as u32 {
+            let at = i as f32 * STRIP;
+            shape = std::mem::take(&mut shape).rounded_rect(strip(solid + at, STRIP), 0., ink.alpha(fade(0., reach, at + STRIP * 0.5)));
+        }
+    };
+    if left > 0. {
+        edge(left.round(), margin, &|at, size| [at, 0., size, h]);
+    }
+    if right < w {
+        edge((w - right).round(), margin * 0.6, &|at, size| [w - at - size, 0., size, h]);
+    }
+    edge(56., (h * 0.2).clamp(60., 150.), &|at, size| [0., at, w, size]);
+    canvas(shape).absolute(0., 0.).size(w, h)
 }
 
 /* ----------------------------- geometry helpers --------------------------- */
@@ -2067,7 +2100,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             Ok(Some(source)) => {
                 let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
                 zoom::scene::show(z, &source, [w, h], cx.env().scale, playing, s.ui.atlas_labels);
-                stage
+                if z.chain().mesh.is_some() { stage.child(scrim(area)) } else { stage }
             }
             Ok(None) => {
                 link::keep();
