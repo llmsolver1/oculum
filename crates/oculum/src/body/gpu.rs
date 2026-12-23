@@ -291,7 +291,7 @@ pub(super) fn prepare(job: &BodyJob, calm: bool) -> Result<Ready, Fault> {
     if calm || !drawable(job) {
         install_arrived();
     }
-    if job.mask != 0 && !drawable(job) {
+    if job.choice.mask != 0 && !drawable(job) {
         if !loading_local()
             && let Some(layer) = failed_detail_local()
         {
@@ -484,13 +484,13 @@ pub(super) fn resident() -> u64 {
 /// A broad camera flight can reuse the resident survey, even after the
 /// full mesh has arrived. Keep fine geometry near a specimen and on sections.
 fn show(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
-    if job.colors[id]==0 {return false;}
+    if job.choice.colors[id]==0 {return false;}
     let part=&catalog().parts[id-1];
     let source = part.pack();
     if slot==RESPIRATORY_CONTEXT {
-        return job.colors[id]!=0 && job.mask & (1<<source)==0;
+        return job.choice.colors[id]!=0 && job.choice.mask & (1<<source)==0;
     }
-    if job.mask & (1<<source)==0 {return false;}
+    if job.choice.mask & (1<<source)==0 {return false;}
     // A genuine software adapter keeps the coarse survey even for a settled view:
     // the full layered geometry at 200k pixels still costs many seconds on SwiftShader.
     // Rail previews use the same coarse survey: drawing the detailed organ packs at
@@ -509,9 +509,9 @@ fn show_as(id: usize, slot: usize, ready: u64, job: &BodyJob, coarse: bool) -> b
     let part = &catalog().parts[id - 1];
     let source = part.pack();
     if slot == RESPIRATORY_CONTEXT {
-        return job.mask & (1 << source) == 0;
+        return job.choice.mask & (1 << source) == 0;
     }
-    job.mask & (1 << source) != 0 && chosen(part, source, slot, ready, coarse && job.view[8] == 0. && job.view[3] > 0.135)
+    job.choice.mask & (1 << source) != 0 && chosen(part, source, slot, ready, coarse && job.view[8] == 0. && job.view[3] > 0.135)
 }
 fn chosen(part: &super::Part, source: usize, slot: usize, ready: u64, survey: bool) -> bool {
     if survey && part.primary() && !cfg!(feature="review")
@@ -523,18 +523,18 @@ fn chosen(part: &super::Part, source: usize, slot: usize, ready: u64, survey: bo
 }
 
 fn drawable(job: &BodyJob) -> bool {
-    let needs_solid = job.colors[..job.colors.len() / 2]
+    let needs_solid = job.choice.colors[..job.choice.colors.len() / 2]
         .iter()
         .any(|&p| p != 0 && p & 0x8000_0000 == 0);
     GPU.with_borrow(|g| {
         g.as_ref().is_some_and(|g| {
             let ready = g.uploaded();
             g.layers.iter().enumerate().any(|(slot, layer)| {
-                (job.mask | SURVEYS) & (1 << slot) != 0
+                (job.choice.mask | SURVEYS) & (1 << slot) != 0
                     && layer.as_ref().is_some_and(|layer| {
                         layer.ranges.iter().any(|&(id, _)| {
                             show(id, slot, ready, job)
-                                && (!needs_solid || job.colors[id] & 0x8000_0000 == 0)
+                                && (!needs_solid || job.choice.colors[id] & 0x8000_0000 == 0)
                         })
                     })
             })
@@ -907,7 +907,7 @@ fn mark_cut(job: &BodyJob, colors: &mut [u32]) -> [f32; 3] {
 
 /// The colours of a job with its cut parts marked, and the normal of an oblique cut.
 pub(super) fn words(job: &BodyJob) -> (Vec<u32>, [f32; 3]) {
-    let mut colors = job.colors.clone();
+    let mut colors = job.choice.colors.clone();
     let slope = mark_cut(job, &mut colors);
     (colors, slope)
 }
@@ -915,7 +915,7 @@ pub(super) fn words(job: &BodyJob) -> (Vec<u32>, [f32; 3]) {
 pub(super) fn spans(job: &BodyJob, colors: &[u32], fine: bool) -> Vec<oculum_soft::Span> {
     let ready = cpu::packs();
     let mut out = vec![];
-    for pack in (0..64).filter(|slot| (ready & (job.mask | SURVEYS)) >> slot & 1 == 1) {
+    for pack in (0..64).filter(|slot| (ready & (job.choice.mask | SURVEYS)) >> slot & 1 == 1) {
         cpu::draws_of(pack, |part, indices| {
             if colors[part] != 0 && show_as(part, pack, ready, job, !fine) {
                 out.push(oculum_soft::Span { pack, part, indices });
@@ -933,7 +933,7 @@ pub(super) fn hand_over() {
 }
 /// Why nothing of a job can be drawn, unless something is still on its way.
 pub(super) fn missing(job: &BodyJob) -> Option<String> {
-    let layer = failed_detail_of(job.mask, FAILED.get()).filter(|_| !loading_local())?;
+    let layer = failed_detail_of(job.choice.mask, FAILED.get()).filter(|_| !loading_local())?;
     Some(format!("Could not load {layer}."))
 }
 
@@ -1224,7 +1224,7 @@ impl Studio {
     }
     #[allow(clippy::too_many_arguments)]
     fn plan(&mut self, job: &BodyJob, size: [u32; 2], scale: f32, t: f64, shift: [f32; 2], fine: bool, want_ids: bool, period: Option<f32>) -> Painting {
-        let mut colors = job.colors.clone();
+        let mut colors = job.choice.colors.clone();
         let max = self.dev.limits().max_texture_dimension_2d.min(quality::MAX_SIDE);
         let [width, height] = size.map(|v| v.clamp(1, max));
         let inner = quality::shaded(width, height, scale, max);
@@ -1247,7 +1247,7 @@ impl Studio {
                 view[21] = super::BREATH_REST;
             }
         }
-        if job.walk {
+        if job.choice.walk {
             view[17] = (t as f32 / super::STRIDE + 0.75).fract();
         }
         let plane = job.view[8] as i32;
@@ -1279,7 +1279,7 @@ impl Studio {
             .copied()
             .flat_map(u32::to_le_bytes)
             .collect();
-        for id in &job.dimmed {
+        for id in &job.choice.dimmed {
             table[(colors.len() + id) * 4 + 3] |= 0x80;
         }
         if self
@@ -1303,7 +1303,7 @@ impl Studio {
         let camera: Vec<u8> = view
             .into_iter()
             .chain(frame)
-            .chain(job.mood)
+            .chain(job.choice.mood)
             .chain(section)
             .flat_map(f32::to_le_bytes)
             .collect();
@@ -1332,7 +1332,7 @@ impl Studio {
             pieces.push_back(Piece::Geometry { draws: std::mem::take(draws), first: pieces.is_empty() });
         };
         for (i, layer) in self.layers.iter().enumerate() {
-            let Some(layer) = layer.as_ref().filter(|_| (job.mask | SURVEYS) & (1 << i) != 0) else { continue };
+            let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS) & (1 << i) != 0) else { continue };
             let mut spans: Vec<Range<u32>> = Vec::new();
             for (_, span) in layer.ranges.iter().filter(|(id, _)| show(*id, i, ready, job)) {
                 match spans.last_mut() {

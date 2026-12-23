@@ -211,7 +211,7 @@ fn view(show: &Show) -> View {
     let mut kind = DefaultHasher::new();
     let (full, single, live, samples) = match &show.scene {
         Scene::Body(job) => {
-            (&job.colors, gpu::resident()).hash(&mut hash);
+            (job.choice.version, gpu::resident()).hash(&mut hash);
             0u8.hash(&mut kind);
             // Four shaded points per pixel, as far as the detail and the device class allow.
             let most = 1e6 * super::quality::budget_ceiling(show.handheld) * (show.detail.0 * 2.).min(1.);

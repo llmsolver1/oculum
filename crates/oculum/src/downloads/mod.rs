@@ -9,7 +9,7 @@ pub use queue::{CopyState, Need, Progress};
 #[cfg(target_arch = "wasm32")]
 pub use queue::Outcome;
 #[cfg(target_arch = "wasm32")]
-pub use run::{Kind, add, open, plan};
+pub use run::{Kind, add, open, plan, progress};
 
 /// State and progress of the offline copy.
 pub struct Copy {

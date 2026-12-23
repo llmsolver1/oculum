@@ -9,6 +9,7 @@ mod location;
 pub(super) mod annotations;
 mod board;
 mod detail_control;
+mod pieces;
 mod signs;
 use crate::shell::icons::{
     ARROW_RIGHT, BACK, BRAIN_ORGAN, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, CONNECTIVE_ORGAN, EYE_ORGAN,
@@ -660,6 +661,16 @@ mod intro {
     }
     pub fn started() -> bool {
         LAST.get() != 0
+    }
+    /// Skips to its end.
+    #[cfg(test)]
+    pub fn finish() {
+        LAST.set(1);
+        PLAYED.set(LENGTH);
+    }
+    /// Changes with every step of the animation, and no more after it.
+    pub fn stamp() -> (bool, u32) {
+        (started(), PLAYED.get().to_bits())
     }
     fn local(delay: f32) -> f32 {
         PLAYED.get() - DELAY - delay
@@ -2268,19 +2279,19 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     let root = if photo.is_some() { root.fill(Color::srgb(0x0d0e10)) } else { hole(root, Color::srgb(0x0d0e10)) };
     let mut root = root.child(stage);
     if s.ui.clean { return root; }
-    root = root.child(top_bar(s, w, compact));
+    root = root.child(pieces::top_bar(s, w, compact));
     let transition = z.dive.is_some() || (mesh && s.body.flight.is_some());
     annotations::prepare(s, w, h, photo, offset, transition);
     if compact {
-        root = root.child(mobile_pills(s,w));
+        root = root.child(pieces::pills(s, w));
     } else {
-        root = root.child(ladder_rail(s, w, h));
+        root = root.child(pieces::rail(s, w, h));
         if s.ui.sheet.is_none() { root=root.children(location::button(z,w,false)); }
     }
     if s.ui.sheet.is_none() {
-        root = root.child(ladder_card(s, w, h, compact));
+        root = root.child(pieces::step_card(s, w, h, compact));
     }
-    root = root.child(ladder_controls(s, w, h, compact));
+    root = root.child(pieces::controls(s, w, h, compact));
     if let Some(message) = s.body.problem().filter(|_| photo.is_none()) {
         root = root.child(problem(message, h * 0.45, w));
     }
@@ -2563,14 +2574,19 @@ fn scale_for_span(span: f32, w: f32, h: f32) -> (String, String, f32) {
     (label, mag_label, px.max(28.0))
 }
 
-fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
+/// What the ruler of a level says: length, magnification and its width.
+fn ladder_ruler(s: &AppState, w: f32, h: f32, compact: bool) -> (String, String, f32) {
     let z = &s.body.zoom;
     let (span, extent) = if z.current().cut.is_some() {
         (s.body.view_half(super::zoom::mesh_span(&s.body),w,h),h)
     } else {
         (super::zoom::view_span(z),if compact {mobile_stage(w,h)[0]} else {h.min(w)})
     };
-    let (label, mag, px) = scale_for_span(span, w, extent);
+    scale_for_span(span, w, extent)
+}
+fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
+    let z = &s.body.zoom;
+    let (label, mag, px) = ladder_ruler(s, w, h, compact);
     let scale = if z.field_guide() {
         col().gap(1.).items_center()
             .child(text(z.field.field()).font(sans(11.,520.)).color(tint()))
@@ -2705,7 +2721,7 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     }
     let mut stack = root;
     if s.ui.clean {
-        if let Some(card) = reading_card(s, w, h) {
+        if let Some(card) = pieces::card(s, w, h) {
             stack = stack.child(card.inert());
         }
         return stack;
@@ -2728,33 +2744,29 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
                     .child(text("Preparing the anatomy…").font(sans(13.0, 450.0)).color(tint()))),
         );
     }
-    stack = stack.child(top_bar(s, w, compact));
+    stack = stack.child(pieces::top_bar(s, w, compact));
     if compact {
-        stack = stack.child(mobile_pills(s, w));
+        stack = stack.child(pieces::pills(s, w));
         if s.ui.sheet.is_none() {
-            if let Some(card) = reading_card(s, w, h) {
+            if let Some(card) = pieces::card(s, w, h) {
                 stack = stack.child(card);
             }
         }
-    } else if s.body.atlas_system.is_some() {
-        stack = stack.child(system_view_rail(s, w, h));
-    } else if s.body.only.is_some() || s.body.selected.is_some() {
-        stack = stack.child(inside_rail(s, w, h));
     } else {
-        stack = stack.child(overview_rail(s, w, h));
+        stack = stack.child(pieces::rail(s, w, h));
     }
     if !compact && s.ui.sheet.is_none() {
-        if let Some(card) = reading_card(s, w, h) {
+        if let Some(card) = pieces::card(s, w, h) {
             stack = stack.child(card);
         }
     }
     if !compact && s.ui.sheet.is_none() {
-        stack = stack.child(hint_el(s, w, h, compact));
+        stack = stack.child(pieces::hint(s, w, h, compact));
         if !s.ui.atlas_labels && let Some(label) = spotlight_label(s, w, h) {
             stack = stack.child(label);
         }
     }
-    stack = stack.child(zoom_controls(s, w, h, compact));
+    stack = stack.child(pieces::controls(s, w, h, compact));
     stack = annotations::overlay(stack, s, w, h, s.body.flight.is_some());
     stack = detail_control::overlay(stack, s, w, h);
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
@@ -3085,6 +3097,8 @@ mod tests {
 
     fn desktop() -> rune::Runtime<AppState> {
         let mut rt = rune::Runtime::new(AppState::new(), crate::view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        // A reused piece of the interface has to be what would be built now.
+        rt.verify_memos(rune::memo::MemoVerifyMode::Strict { every: 1 });
         settle(&mut rt);
         rt
     }

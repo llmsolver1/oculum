@@ -80,6 +80,8 @@ pub struct Queue {
     copy: Vec<Path>,
     active: Vec<(Need, Path)>,
     kept: BTreeSet<Path>,
+    /// Counted along, because every frame of the page asks for it.
+    done: Progress,
     tries: BTreeMap<Path, u8>,
     ahead: u64,
     fetched: u64,
@@ -105,6 +107,7 @@ impl Queue {
 
     pub fn set_files(&mut self, files: impl IntoIterator<Item = (String, u64)>) {
         self.sizes = files.into_iter().map(|(path, bytes)| (path.into(), bytes)).collect();
+        self.done = self.count();
     }
 
     /// Replace the automatic downloads. Called when the view changes. The offline copy stays.
@@ -183,7 +186,11 @@ impl Queue {
                         self.ahead += bytes;
                     }
                 }
-                self.kept.insert(path);
+                let bytes = self.sizes.get(&path).copied();
+                if self.kept.insert(path) && let Some(bytes) = bytes {
+                    self.done.files += 1;
+                    self.done.bytes += bytes;
+                }
             }
             Outcome::Failed => *self.tries.entry(path).or_default() += 1,
             Outcome::Full => {
@@ -210,7 +217,11 @@ impl Queue {
     }
 
     pub fn progress(&self) -> Progress {
-        let mut p = Progress { fetched: self.fetched, ..Progress::default() };
+        Progress { fetched: self.fetched, ..self.done }
+    }
+    /// Goes through every file of the site.
+    fn count(&self) -> Progress {
+        let mut p = Progress::default();
         for (path, bytes) in &self.sizes {
             p.of_files += 1;
             p.of_bytes += bytes;
@@ -243,6 +254,22 @@ mod tests {
         }
         assert!(q.idle(&c));
         order
+    }
+
+    /// What is counted along is what a count of all files gives.
+    #[test]
+    fn progress_is_counted_along() {
+        let mut q = queue(&[("a", 1), ("b", 20), ("c", 300)]);
+        q.plan([(Need::Next, "a"), (Need::Next, "b"), (Need::Next, "c")]);
+        for outcome in [KEPT, Outcome::Kept { hit: true }, Outcome::Failed, KEPT] {
+            let Some(path) = q.next(&REST) else { panic!() };
+            q.finish(&path, outcome);
+            assert_eq!(q.progress(), Progress { fetched: q.fetched, ..q.count() });
+        }
+        assert_eq!((q.progress().files, q.progress().bytes), (3, 321));
+        // A list that comes later counts what is there already.
+        q.set_files([("a".to_string(), 1), ("d".to_string(), 4000)]);
+        assert_eq!((q.progress().files, q.progress().of_files, q.progress().of_bytes), (1, 2, 4001));
     }
 
     #[test]

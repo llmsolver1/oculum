@@ -32,13 +32,9 @@ pub(super) fn ready() -> bool {
 }
 
 /// Ask for the current view. Called with the stage size.
-pub(super) fn draw(b: &Body, w: f32, h: f32, scale: f32, moving: bool, visible: &[usize]) {
+pub(super) fn draw(b: &Body, w: f32, h: f32, scale: f32, moving: bool, layers: u32) {
     if OVER.get() || link::painted() || w < 1. || h < 1. {
         return;
-    }
-    let mut layers = 0u32;
-    for &i in visible {
-        layers |= 1 << super::catalog().parts[i].layer;
     }
     let density = scale.clamp(1., 2.).min((PIXELS[usize::from(moving)] / (w * h)).sqrt()).min(2048. / w.max(h));
     let request = Request { size: [(w * density) as u32, (h * density) as u32], view: b.camera(w, h), layers };
