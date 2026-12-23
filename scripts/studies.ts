@@ -47,6 +47,15 @@ async function click(target: any) {
   if (!box) throw new Error(`no position: ${target}`);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
+/** Chooses a row of the region list. The last ones are below its edge. */
+async function region(title: string) {
+  const row = page.getByText(title).first();
+  await row.waitFor({ state: 'attached' });
+  await page.mouse.move(view.width / 2, view.height / 2);
+  await page.mouse.wheel(0, ct.indexOf(title) > ct.length / 2 ? 2000 : -2000);
+  await page.waitForTimeout(400);
+  await click(row);
+}
 type Row = { study: string; longest: number; total: number };
 const rows: Row[] = [];
 /** Runs one step and records the tasks over 50 ms until the page has been quiet for a while. */
@@ -79,7 +88,7 @@ try {
   if (want('ct')) {
     await step(`CT first: ${ct[1]}`, () => click('CT'), () => slider('Slice'));
     for (const title of ct) {
-      await step(`CT ${title}`, async () => { await click(/^CT · .*▾$/); await click(page.getByText(title).first()); }, async () => { await page.waitForTimeout(150); await slider('Slice'); });
+      await step(`CT ${title}`, async () => { await click(/^CT · .*▾$/); await region(title); }, async () => { await page.waitForTimeout(150); await slider('Slice'); });
     }
   }
   if (want('mri')) {

@@ -63,7 +63,8 @@ async function publish(name: string, changed: string) {
   await Bun.write(join(site, 'version.json'), JSON.stringify({ build: name }));
 }
 
-const browser = await launch();
+// Without WebGPU: this is about files and tabs, and two tabs on a software GPU do not get to start.
+const browser = await launch(false);
 let server = serve(site, PORT, 'none');
 try {
   // Reduced motion: an animated tab would leave a software GPU no time for the second one.
@@ -93,23 +94,40 @@ try {
     return page;
   };
   const running = (page: any) => page.evaluate(() => (window as any).__oculumBoot.build);
+  // Playwright takes the promise of an async condition for a yes, so these conditions are asked from here.
+  const until = async (ask: () => Promise<boolean>, ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(500)) if (await ask()) return true;
+    return false;
+  };
+  /** Which program files of the old build, and its list, the browser keeps. */
+  const stored = async (page: any): Promise<string[]> => {
+    const urls: string[] = await page.evaluate(async () => {
+      const out: string[] = [];
+      for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) out.push(r.url);
+      return out;
+    });
+    const shas = new Set(urls.map(u => new URL(u).searchParams.get('sha256')));
+    return [...program.filter(([, sha]) => shas.has(sha)).map(([path]) => path), ...(urls.some(u => u.endsWith(`/b/${old}/files.json`)) ? ['files.json'] : [])];
+  };
   const read = (page: any, url: string) => page.evaluate(async (u: string) => { const r = await fetch(u); return [r.status, await r.text()]; }, url);
 
   const a = await open();
   await a.waitForFunction(() => navigator.serviceWorker.controller, undefined, { timeout: 30000 });
-  // The first visit stores what it loaded. Then a system is opened, so there is a view to keep.
-  await a.waitForFunction(async (b: string) => {
-    for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) if (r.url.includes('/app.js?')) return true;
-    return !b;
-  }, old, { timeout: 60000, polling: 500 });
+  // The first visit stores what it loaded, the program last. Then a system is opened, so there is a view to keep.
+  const program = Object.entries((await Bun.file(join(site, 'b', old, 'files.json')).json()).files as Record<string, [string, number]>)
+    .filter(([path]) => ['index.html', 'app.js', 'app_bg.wasm', 'first.js'].includes(path)).map(([path, [sha]]) => [path, sha]);
+  if (!await until(async () => (await stored(a)).filter(p => p !== 'files.json').length === program.length, 120000)) {
+    const have = await stored(a);
+    check(false, `the first visit keeps its program; missing: ${program.filter(([p]) => !have.includes(p)).map(([p]) => p).join(', ')}`);
+  }
   const press = async (page: any, name: string) => {
     const box = await page.getByRole('button', { name, exact: true }).first().boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   };
   await press(a, 'Cardiovascular');
   await a.getByRole('button', { name: /Whole body/ }).first().waitFor({ state: 'attached' });
-  const program = await read(a, `b/${old}/app.js`);
-  check(program[0] === 200, 'the open tab reads its own program');
+  const code = await read(a, `b/${old}/app.js`);
+  check(code[0] === 200, 'the open tab reads its own program');
 
   const changed = 'anatomy/voxels/skeleton.vox';
   const before = sha(await Bun.file(join(site, changed)).bytes());
@@ -121,7 +139,7 @@ try {
   await a.locator('#update').waitFor({ timeout: 60000 });
   check(await a.locator('#update').innerText().then((t: string) => t.includes('Update available')), 'the open tab offers the update');
   check(await running(a) === old, 'the open tab was not reloaded');
-  check((await read(a, `b/${old}/app.js`))[1] === program[1], 'the open tab still gets its own program');
+  check((await read(a, `b/${old}/app.js`))[1] === code[1], 'the open tab still gets its own program');
   const data = await read(a, `${changed}?v=${encodeURIComponent(before)}`);
   check(data[0] !== 200, `a changed file it had not loaded is refused (status ${data[0]}), not mixed in`);
 
@@ -132,17 +150,14 @@ try {
   await started(b, 'newbuild00000000');
   check(true, 'pressing Update opens the new build');
   check(await running(a) === old, 'the first tab goes on undisturbed');
-  check((await read(a, `b/${old}/app.js`))[1] === program[1], 'and still gets its own program from the new worker');
+  check((await read(a, `b/${old}/app.js`))[1] === code[1], 'and still gets its own program from the new worker');
 
   await a.locator('#update button').first().click();
   await b.close(); // One page less for a software GPU.
   await started(a, 'newbuild00000000');
   await a.getByRole('button', { name: /Whole body/ }).first().waitFor({ state: 'attached', timeout: 15000 })
     .then(() => check(true, 'its view is open again after the update'), () => check(false, 'its view is open again after the update'));
-  await a.waitForFunction(async (o: string) => {
-    for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) if (r.url.includes(`/b/${o}/`)) return false;
-    return true;
-  }, old, { timeout: 30000, polling: 1000 }).then(() => check(true, 'files of the old build are removed when no tab uses them'), () => check(false, 'files of the old build are removed when no tab uses them'));
+  check(await until(async () => (await stored(a)).every(p => p !== 'files.json' && p !== 'app.js'), 30000), 'files of the old build are removed when no tab uses them');
 
   server.stop(true);
   await a.reload();
