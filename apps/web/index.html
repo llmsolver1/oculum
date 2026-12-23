@@ -96,14 +96,35 @@
     #boot.preview .boot-eye svg { width: 100%; height: 100%; }
     #boot.preview .boot-name { font-size: 23px; }
     #boot.preview .boot-rule, #boot.preview .boot-note, #boot.preview .boot-meta, #boot.preview .boot-sub { display: none; }
+    /* What a reader can press before the app is here, where the app will draw the same. */
+    #entry button { position: absolute; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: 400 15px/1.2 "Source Sans 3", system-ui, sans-serif; cursor: pointer; border-radius: 12px; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    #boot.gone #entry button { pointer-events: none; }
+    #entry button:hover, #entry button:focus-visible { background: rgba(255,239,216,.07); }
+    #entry button:active, #entry button[aria-pressed=true] { background: rgba(237,182,148,.2); box-shadow: inset 0 0 0 1px var(--peach); }
+    #entry .icon { width: 39px; height: 39px; top: 21px; border-radius: 50%; display: grid; place-items: center; }
+    #entry svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+    #entry .search { right: 160px; top: 20px; width: 205px; height: 41px; border-radius: 21px; border: 1px solid var(--dim); display: flex; align-items: center; gap: 10px; padding-left: 14px; font-size: 14px; }
+    #entry .help { right: 117px; } #entry .more { right: 31px; }
+    #entry .male { left: 207px; top: 24px; width: 40px; height: 34px; } #entry .female { left: 257px; top: 24px; width: 56px; height: 34px; color: var(--soft); }
+    #entry .open { display: none; }
+    #entry .list { position: absolute; left: 26px; top: 120px; width: 212px; max-height: calc(100vh - 150px); overflow: hidden; pointer-events: auto; }
+    #entry .list button { position: static; display: flex; align-items: center; gap: 19px; width: 212px; height: 41.6px; padding-left: 17px; text-align: left; }
+    #entry .list i { width: 14px; height: 14px; border-radius: 50%; border: 1.6px solid; flex: none; margin-right: 2px; }
+    #tapped { position: absolute; width: 34px; height: 34px; margin: -17px; border-radius: 50%; border: 2px solid var(--peach); animation: pulse 1.4s ease-in-out infinite; }
     #boot-error { pointer-events: auto; user-select: text; }
     #boot.preview .boot-status { position: fixed; bottom: 31px; right: 3vw; font-size: 13px; color: var(--ink); }
     #boot.preview .boot-progress { position: fixed; bottom: 20px; right: 3vw; width: 200px; }
     #first-hint { display: none; }
     #boot.turns #first-hint { display: block; position: absolute; left: 3vw; bottom: 24px; color: var(--ink); font-size: 14px; }
     @media (max-width: 760px), (max-height: 490px) {
-      #boot.preview .boot-status { top: 20px; bottom: auto; max-width: 54vw; justify-content: flex-end; text-align: right; font-size: 12px; }
-      #boot.preview .boot-progress { top: 50px; bottom: auto; width: 42vw; }
+      #boot.preview .boot-status { bottom: 47px; right: 0; left: 0; justify-content: center; text-align: center; font-size: 12px; }
+      #boot.preview .boot-progress { bottom: 39px; right: 29vw; width: 42vw; }
+      #entry .icon { width: 34px; height: 34px; top: 16px; } #entry .help { right: 46px; } #entry .more { right: 10px; }
+      #entry .search { right: 82px; top: 16px; width: 34px; height: 34px; border: 0; padding: 0; justify-content: center; } #entry .search span { display: none; }
+      #entry .male { left: 110px; top: 16px; width: 31px; font-size: 13px; } #entry .female { left: 146px; top: 16px; width: 44px; font-size: 13px; }
+      #entry .open { display: block; left: 10px; top: 52px; width: 106px; height: 36px; border-radius: 18px; border: 1px solid var(--dim); font-size: 14px; }
+      #entry .list { display: none; left: 10px; top: 94px; max-height: calc(100vh - 170px); overflow: auto; background: rgba(12,14,18,.96); border: 1px solid var(--dim); border-radius: 14px; }
+      #entry.listed .list { display: block; }
       #boot.preview .boot-card { top: 16px; }
       #boot.preview .boot-name { font-size: 18px; }
       #boot.preview #first-hint { bottom: 13px; left: 50%; transform: translateX(-50%); }
@@ -128,6 +149,14 @@
     <img id="poster" alt="" src="b/__BUILD_ID__/poster.jpg" fetchpriority="high" decoding="sync" />
     <div id="first-body" aria-hidden="true"></div>
     <div id="first-hint">Drag to rotate</div>
+    <nav id="entry" aria-label="Atlas">
+      <button class="male" data-wish="male">Male</button><button class="female" data-wish="female">Female</button>
+      <button class="search" data-wish="search" aria-label="Search anatomy"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Search anatomy</span></button>
+      <button class="icon help" data-wish="help" aria-label="How to explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.6c-.8.4-1.2.9-1.2 1.9M12 17h.01"/></svg></button>
+      <button class="icon more" data-wish="more" aria-label="More options"><svg viewBox="0 0 24 24"><path stroke-width="2.7" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+      <button class="open" aria-expanded="false">Systems</button>
+      <div class="list">__SYSTEMS__</div>
+    </nav>
     <div class="boot-card">
       <div class="boot-strip"><span class="dot"></span>OCULUM · STARTUP<span class="right">RUST + RUNE + WEBGPU</span></div>
       <div class="boot-eye" aria-hidden="true">
@@ -233,7 +262,10 @@
         home();
       };
       host.onpointerup = host.onpointercancel = e => {
-        if (drag?.id === e.pointerId) { drag = null; home(); }
+        if (drag?.id !== e.pointerId) return;
+        if (e.type === 'pointerup' && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) first.tapped(e.clientX, e.clientY);
+        drag = null;
+        home();
       };
       window.addEventListener('resize', home);
       const sha = new URL('__SURVEY__', location.href).searchParams.get('v');
@@ -243,8 +275,53 @@
     const setProgress = (p, label, stepName) => {
       fill.style.width = p + '%';
       pct.textContent = p + '%';
-      if (label) statusText.textContent = label;
+      if (label) statusText.textContent = start.wished ? `${start.wished} · ${label}` : label;
       if (stepName) step.textContent = stepName;
+    };
+    // What the reader pressed before the app is ready. The last press counts: it is shown at once,
+    // and the app carries it out with its first frame (`grant` in lib.rs).
+    const entry = document.getElementById('entry');
+    const wish = (what, label, button) => {
+      start.wish = what;
+      start.wished = `Opening ${label}`;
+      for (const b of entry.querySelectorAll('[aria-pressed]')) b.removeAttribute('aria-pressed');
+      button?.setAttribute('aria-pressed', 'true');
+      document.getElementById('tapped')?.remove();
+      statusText.textContent = start.wished + ' …';
+      // The app runs but may be at rest: it looks for a wish when something moves.
+      if (window.__oculum?.frames) document.querySelector('canvas')?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, isPrimary: true, clientX: 1, clientY: 1 }));
+    };
+    entry.addEventListener('click', e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      const open = entry.querySelector('.open');
+      if (button === open) entry.classList.toggle('listed');
+      else {
+        wish(button.dataset.wish, button.getAttribute('aria-label') ?? button.textContent, button);
+        entry.classList.remove('listed');
+      }
+      open.setAttribute('aria-expanded', String(entry.classList.contains('listed')));
+    });
+    first.tapped = (x, y) => {
+      wish(null, 'what you tapped');
+      start.tap = [x, y];
+      const ring = document.createElement('div');
+      ring.id = 'tapped';
+      ring.style.cssText = `left:${x}px;top:${y}px`;
+      boot.append(ring);
+    };
+    // A tap on the body needs the app's own picture of it. Then it is pressed again, there.
+    const replay = () => {
+      if (!start.tap || start.wish) return;
+      const [clientX, clientY] = start.tap, until = performance.now() + 20000;
+      const go = () => {
+        if (!(window.__oculum?.firstBodyMs > 0)) { if (performance.now() < until) setTimeout(go, 100); return; }
+        const canvas = document.elementFromPoint(clientX, clientY);
+        for (const [type, buttons] of [['pointerdown', 1], ['pointerup', 0]]) {
+          canvas?.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX, clientY, button: 0, buttons, pressure: buttons / 2 }));
+        }
+      };
+      setTimeout(go, 700);  // The cover has gone.
     };
     // The preview stays usable under a message: only the full app could not start.
     const fail = (e) => {
@@ -343,6 +420,18 @@
       location.reload();
       return true;
     };
+    // Compiling the program's functions as they are first called would hold the page for a second.
+    // A worker calls them first (warm.rs). Its later steps go on while the app runs.
+    const rehearsal = module => new Promise(resolve => {
+      let worker;
+      const end = () => { worker?.terminate(); resolve(); };
+      try {
+        worker = new Worker('b/__BUILD_ID__/warm.js', { type: 'module', name: 'OCULUM rehearsal' });
+        worker.onerror = e => { e.preventDefault(); console.warn('Rehearsal:', e.message); end(); };
+        worker.onmessage = () => resolve();
+        worker.postMessage({ module, width: innerWidth, height: innerHeight, scale: devicePixelRatio || 1, cpu: window.__oculumGpu !== 'some' });
+      } catch { end(); }
+    });
     try {
       // What draws the interface: a GPU, or the CPU when there is none or only one that is simulated
       // in software (`start` in lib.rs).
@@ -371,6 +460,7 @@
       setProgress(90, 'Starting the atlas', 'STARTING');
       // Slow devices answer late, so the wait begins only when everything else is here.
       window.__oculumGpu = await Promise.race([gpu, sleep(4000).then(() => 'some')]);
+      await rehearsal(module);
       await mod.default({ module_or_path: module });
       // The page is covered only until the app has drawn. It shows the body itself from then on.
       const done = () => {
@@ -378,6 +468,7 @@
         // The app's brand intro starts from this moment, so it plays where it can be seen.
         window.__oculumRevealed = true;
         boot.classList.add('gone');
+        replay();
         setTimeout(() => boot.remove(), 600);
         whenQuiet();
       };

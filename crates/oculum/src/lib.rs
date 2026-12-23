@@ -5,6 +5,8 @@
 
 #[cfg(target_arch="wasm32")]
 pub fn is_window()->bool { web_sys::window().is_some() }
+#[cfg(target_arch = "wasm32")]
+mod warm;
 
 /// Lightweight wasm-only frame/perf telemetry for verification and benchmark docs.
 /// It simply increments `window.__oculum.frames` per drawn Rune frame and records rolling FPS;
@@ -860,7 +862,30 @@ fn expire_toasts(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     s.toasts.len() != before
 }
 
+/// Carries out what was pressed on the page before the app was there. The names are those of
+/// `index.html`.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn grant(s: &mut AppState, wish: &str) {
+    match wish {
+        "search" => s.ui.sheet = Some(shell::SheetKind::Search),
+        "more" => s.ui.sheet = Some(shell::SheetKind::More),
+        "help" => s.ui.sheet = Some(shell::SheetKind::Help),
+        "female" => body::atlas_set_variant(s, 1),
+        _ => {
+            if let Some(system) = wish.strip_prefix("system:").and_then(body::atlas_system_index) {
+                body::atlas_open_system(s, system);
+            }
+        }
+    }
+}
+
 fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let mut deferred_close = web::wish().is_some_and(|wish| {
+        grant(s, &wish);
+        true
+    });
+    #[cfg(not(target_arch = "wasm32"))]
     let mut deferred_close = false;
     if let Some(at) = s.ui.close_at {
         if t >= at {
@@ -1155,8 +1180,8 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-pub fn start() {
-    let spec = AppSpec {
+fn app() -> App<AppState> {
+    App::new(AppSpec {
         title: "OCULUM — Anatomy atlas",
         size: (1280.0, 860.0),
         min_size: Some((320.0, 480.0)),
@@ -1172,8 +1197,11 @@ pub fn start() {
         setup: None,
         poll: Some(poll),
         on_key: Some(on_key),
-    };
-    let app = App::new(spec);
+    })
+}
+
+pub fn start() {
+    let app = app();
     // The 3D stage is a canvas of its own behind this one (see `body/link.rs`).
     #[cfg(target_arch = "wasm32")]
     let app = app.window_options(rune::WindowOptions::default().transparent(true));
@@ -1193,4 +1221,28 @@ pub fn start() {
         web::before_update(move || handle.update(|s, _| shell::keep_for_update(s)));
     }
     app.run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_button_of_the_page_does_something_in_the_app() {
+        let page = include_str!("../../../apps/web/index.html");
+        let wishes = page.split("data-wish=\"").skip(1).filter_map(|t| t.split('"').next()).map(String::from);
+        let systems = body::ATLAS_SYSTEMS.iter().map(|s| format!("system:{}", s.key));
+        let mut n = 0;
+        for wish in wishes.chain(systems).filter(|w| w != "male") {
+            let mut s = AppState::new();
+            let before = (s.ui.sheet, s.body.variant, s.body.atlas_system);
+            grant(&mut s, &wish);
+            assert_ne!((s.ui.sheet, s.body.variant, s.body.atlas_system), before, "{wish}");
+            n += 1;
+        }
+        assert!(n > 14, "{n}");
+        let mut s = AppState::new();
+        grant(&mut s, "system:unknown");
+        assert_eq!(s.body.atlas_system, None);
+    }
 }

@@ -3994,7 +3994,7 @@ pub struct AtlasMoment {
     pub clock: f64,
 }
 
-fn atlas_system_index(key: &str) -> Option<usize> {
+pub(crate) fn atlas_system_index(key: &str) -> Option<usize> {
     ATLAS_SYSTEMS.iter().position(|sys| sys.key == key)
 }
 
