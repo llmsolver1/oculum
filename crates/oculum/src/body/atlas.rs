@@ -65,7 +65,7 @@ pub(super) fn contrast_area(s: &AppState, w: f32, h: f32) -> [f32; 4] {
 /// bright there. The other scenes darken their own light (`legibility.wgsl`, same distances).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 fn scrim([w, h, left, right]: [f32; 4]) -> El {
-    const STRIP: f32 = 8.;
+    const STRIP: f32 = 2.;
     let mut shape = Shape::new();
     if w <= 0. {
         return canvas(shape);
