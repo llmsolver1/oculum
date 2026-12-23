@@ -1,5 +1,7 @@
 //! Renders scenes to PNG. See the README.
 #[cfg(not(target_arch = "wasm32"))]
+mod coarse;
+#[cfg(not(target_arch = "wasm32"))]
 mod draw;
 #[cfg(not(target_arch = "wasm32"))]
 mod film;
@@ -25,7 +27,7 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use crate::{draw, film, kept, reuse, scenes};
+    use crate::{coarse, draw, film, kept, reuse, scenes};
     use oculum_scene::gpu::{Quality, Slice, View};
     use oculum_scene::{Scene, Script};
     use std::collections::HashMap;
@@ -37,7 +39,7 @@ oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: m
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview cost [--phone | --light]                             cost of every material per pixel
-oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH           what each pass and each kind of detail costs
+oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH [--triangles SHARE] [--only TEXT,TEXT] [--runs 4]   what each pass and each kind of detail costs
 oculum-preview reuse SCENE.osc SCRIPT.json WxH [--tile 64]          how much of the picture is new from moment to moment
 oculum-preview kept SCENE.osc SCRIPT.json STEP WxH [--looks 21] [--out NAME]   draws only new tiles, and compares with full pictures
 oculum-preview shaders DIR                                           every shader module as text
@@ -203,10 +205,15 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 Ok(())
             }
             "passes" => {
-                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let (mut scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let share = args.number("triangles", 1.)?;
+                if share < 1. {
+                    coarse::reduce(&mut scene, share);
+                }
+                let only = args.named.get("only").map_or("", String::as_str);
                 let i = step(&script, args.at(3)?)?;
                 let time = if args.at(4)? == "still" { script.steps[i].still } else { args.at(4)?.parse().map_err(|_| "bad time")? };
-                passes(&scene, &script.frame(&scene, i, time, None), &view(&args, &script, i, time)?, size(args.at(5)?)?);
+                passes(&scene, &script.frame(&scene, i, time, None), &view(&args, &script, i, time)?, size(args.at(5)?)?, only, args.number("runs", 4.)? as u32);
                 Ok(())
             }
             "kept" => {
@@ -271,7 +278,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         }
     }
     /// The same picture with one thing changed at a time: ms of each pass, the least of some runs.
-    fn passes(scene: &Scene, frame: &oculum_scene::Frame, view: &View, (w, h): (u32, u32)) {
+    fn passes(scene: &Scene, frame: &oculum_scene::Frame, view: &View, (w, h): (u32, u32), only: &str, runs: u32) {
         let high = Quality::DESKTOP;
         let counts = |f: &dyn Fn(&mut oculum_scene::gpu::Counts)| {
             let mut q = high;
@@ -299,12 +306,12 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         }
         println!("{w}x{h}, {} triangles, ms of CPU on a software driver", scene.indices.len() / 3);
         println!("{:<24}{:>9}{}", "", "all", PASSES.map(|p| format!("{p:>15}")).concat());
-        for (name, quality, brief, [w, h]) in ways {
+        for (name, quality, brief, [w, h]) in ways.into_iter().filter(|w| only.is_empty() || only.split(',').any(|o| o == w.0)) {
             let view = View { quality, brief, slice: Some(Slice { triangles: 20_000_000, pixels: 100_000_000 }), ..view.clone() };
             let gpu = studio.upload(scene, &view);
             let canvas = studio.canvas(w, h);
             let mut best = [f32::MAX; PASSES.len()];
-            for run in 0..4 {
+            for run in 0..runs {
                 studio.draw(&gpu, if run % 2 == 0 { frame } else { &other }, &view, &canvas, 1);
                 for (pass, best) in PASSES.iter().zip(&mut best) {
                     *best = best.min(studio.cpu.borrow().iter().filter(|t| t.0.pass == *pass).map(|t| t.1).sum());
