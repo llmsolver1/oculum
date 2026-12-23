@@ -344,10 +344,15 @@
       return true;
     };
     try {
-      // What draws the interface: a GPU, or without one the CPU (`start` in lib.rs). A browser that
-      // takes long to answer has one.
-      const gpu = Promise.race([sleep(2500).then(() => 'some'),
-        (async () => (await navigator.gpu?.requestAdapter()) ? 'some' : 'none')().catch(() => 'none')]);
+      // What draws the interface: a GPU, or the CPU when there is none or only one that is simulated
+      // in software (`start` in lib.rs). A browser that takes long to answer has one.
+      const kind = async () => {
+        const adapter = await navigator.gpu?.requestAdapter();
+        if (!adapter) return 'none';
+        const { vendor, architecture, device, description, isFallbackAdapter } = adapter.info ?? {};
+        return isFallbackAdapter || adapter.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|softpipe|basic render/i.test([vendor, architecture, device, description].join(' ')) ? 'software' : 'some';
+      };
+      const gpu = Promise.race([sleep(2500).then(() => 'some'), kind().catch(() => 'none')]);
       setProgress(8, 'Loading the atlas', 'LOADING');
       const watch = setInterval(() => {
         const part = Math.min(1, start.received / (start.total || 1));

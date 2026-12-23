@@ -1,7 +1,8 @@
 //! Square, registered photographs in a guide. Compressed bytes use the same
 //! offline cache as models. Only the current guide warms decoded photographs.
 use super::{ElementShader, Ladder, ShaderSpec, ShaderUniforms, Tx};
-use rune::Pixels;
+use crate::{soft, state::AppState};
+use rune::{Cx, El, Pixels};
 use std::cell::{Cell, RefCell};
 #[cfg(not(target_arch = "wasm32"))]
 use zune_jpeg::{
@@ -141,13 +142,8 @@ impl View {
             .map(|(i, _)| i)
     }
 
-    pub fn shader(
-        self,
-        z: &Ladder,
-        w: f32,
-        h: f32,
-        area: [f32; 4],
-    ) -> Result<Option<ElementShader>, ()> {
+    /// The photograph and what `photo.wgsl` needs to place it. `None` while it loads.
+    fn parts(self, z: &Ladder, w: f32, h: f32, area: [f32; 4]) -> Result<Option<(Pixels, [f32; 12])>, ()> {
         let path = z.current().photograph.as_deref().ok_or(())?;
         if !IMAGES.with_borrow(|m| m.contains_key(path)) {
             load(path);
@@ -158,22 +154,28 @@ impl View {
             .and_then(|i| z.current().parts.get(i))
             .and_then(|p| p.landmark)
             .unwrap_or_default();
-        let uniforms = area
-            .into_iter()
-            .chain([w, h])
-            .chain(self.origin)
-            .chain([self.side])
-            .chain(mark)
-            .fold(ShaderUniforms::new(), |u, v| u.f32(v));
+        let ([a, b, c, d], [left, top], [x, y, r]) = (area, self.origin, mark);
+        let values = [a, b, c, d, w, h, left, top, self.side, x, y, r];
         IMAGES.with_borrow(|m| match m.get(path) {
-            Some(State::Ready(image)) => Ok(Some(SPEC.with(|spec| {
-                ElementShader::new(spec.clone())
-                    .texture(image)
-                    .uniforms(uniforms)
-            }))),
+            Some(State::Ready(image)) => Ok(Some((image.clone(), values))),
             Some(State::Failed) => Err(()),
             _ => Ok(None),
         })
+    }
+    fn shader(image: &Pixels, values: [f32; 12]) -> ElementShader {
+        let uniforms = values.into_iter().fold(ShaderUniforms::new(), |u, v| u.f32(v));
+        SPEC.with(|spec| ElementShader::new(spec.clone()).texture(image).uniforms(uniforms))
+    }
+    /// The stage with the photograph.
+    pub fn picture(self, z: &Ladder, cx: &Cx<AppState>, w: f32, h: f32, area: [f32; 4]) -> Result<Option<El>, ()> {
+        Ok(self.parts(z, w, h, area)?.map(|(image, values)| {
+            if soft::on() {
+                let of = (image.signature(), values.map(f32::to_bits));
+                soft::layer(cx, soft::Slot::Photo, of, [w, h], f32::MAX, || soft::photo(soft::Texture::new(&image), values))
+            } else {
+                crate::eye::raster_layer(Self::shader(&image, values), w, h, f32::MAX)
+            }
+        }))
     }
 }
 
@@ -201,7 +203,7 @@ mod tests {
             for (yaw, pitch, zoom) in [(0., 0., 0.), (0.2, -0.1, -0.65)] {
                 (z.yaw, z.pitch, z.zoom) = (yaw, pitch, zoom);
                 let view = View::new(&z, [10., 110., 380., 515.]);
-                assert!(view.shader(&z, 390., 844., [0.; 4]).unwrap().is_some());
+                assert!(view.parts(&z, 390., 844., [0.; 4]).unwrap().is_some());
                 for (j, p) in lv.parts.iter().enumerate() {
                     let [x, y, _] = p.landmark.unwrap();
                     assert_eq!(

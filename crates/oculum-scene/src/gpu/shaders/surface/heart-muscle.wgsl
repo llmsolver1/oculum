@@ -6,8 +6,8 @@ fn detail(r: Rest, m: Material) -> Look {
   let mottle = flow(r.p / 4.3 + broad.yzw * .2, r.px / 4.3);
   let stroke = fibres(r, r.t, f, 7., 0.);
   let hair = fibres(r, r.t, f * .42, 13., 2.9);
-  let s1 = seen(f * .8, r.px);
-  let s2 = seen(f * .36, r.px);
+  let s1 = seen(f * .8, r.fx);
+  let s2 = seen(f * .36, r.fx);
   let here = smoothstep(-.35, .55, mottle.x + broad.x * .8);
   look.albedo = m.albedo * (1. + .16 * broad.x + .13 * mottle.x);
   look.albedo *= 1. + (.20 * stroke.x * s1 + .20 * hair.x * s2) * mix(.45, 1., here);

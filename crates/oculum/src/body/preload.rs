@@ -39,7 +39,8 @@ impl Plan {
         if let Some(files) = &c.mesh {
             self.file(&files.script);
             // Several megabytes: on a metered connection only when the guide is opened.
-            let need = std::mem::replace(&mut self.need, self.need.max(Need::System));
+            let need = self.need;
+            self.need = need.max(Need::System);
             self.file(&files.scene);
             self.need = need;
         }
@@ -225,7 +226,8 @@ mod tests {
         let cardiac = Plan::plan(&s.body);
         assert_eq!(zoom::chains()[cardiac.chains[0]].key, "heart");
         for layer in ["cardiac", "arterial", "venous"] {
-            assert!(cardiac.files.iter().any(|(_, f)| f.ends_with(&format!("/{layer}.surface"))));
+            let own = |f: &str| f.contains(&format!("/{layer}")) && f.ends_with(".surface");
+            assert!(cardiac.files.iter().any(|(_, f)| own(f)), "{layer}");
         }
         atlas_open_system(&mut s, atlas_system_index("respiratory").unwrap());
         let lungs = Plan::plan(&s.body);

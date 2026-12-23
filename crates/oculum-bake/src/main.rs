@@ -378,6 +378,10 @@ fn main() {
             let r = knee::check::run(&k, &scene, &script, &k.whole_skin(body));
             finish(r);
         }
+        ["knee-probe", scan, body] => {
+            let k = knee::parts::Knee::build(scan, body);
+            knee::steps::probe(&k);
+        }
         ["leg", body] => {
             // Where the body atlas skin lies relative to its own right femur.
             let m = import::obj(format!("{body}/bodyparts3d/skin--skin--FJ2810.obj"));

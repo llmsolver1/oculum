@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Spray {
     /// The joint it comes from. For a saw that is usually the bone, at the mouth of the cut: the tip
-    /// of the blade is inside the bone and hides the pieces.
+    /// of the blade is inside the bone and hides the pieces. Where a guide block covers the mouth,
+    /// start in front of the block's slot.
     pub joint: String,
     /// Where it comes from and where to, in the rest pose. It moves with the joint.
     pub at: V3,
@@ -53,13 +54,13 @@ struct Flight {
     size: [f32; 2],
 }
 /// Weaker than real gravity: tools move slowly in a guide, and at full speed nobody would see the
-/// pieces fall.
-const FALL: f32 = 1300.;
+/// pieces fall. Together with a short life it keeps the cloud near the cut.
+const FALL: f32 = 900.;
 impl SprayKind {
     fn flight(self) -> Flight {
         match self {
-            SprayKind::BoneDust => Flight { speed: 230., spread: 0.75, drag: 3.2, life: 0.95, size: [0.22, 0.95] },
-            SprayKind::Drops => Flight { speed: 200., spread: 0.45, drag: 0.7, life: 0.75, size: [0.25, 0.75] },
+            SprayKind::BoneDust => Flight { speed: 200., spread: 0.75, drag: 3.2, life: 0.55, size: [0.22, 0.95] },
+            SprayKind::Drops => Flight { speed: 200., spread: 0.45, drag: 0.7, life: 0.6, size: [0.25, 0.75] },
         }
     }
 }
@@ -136,11 +137,13 @@ mod tests {
         let at = |t| s.frame(&scene, 0, t, None).motes;
         assert!(at(0.99).is_empty() && at(4.).len() > 30);
         let air = at(2.);
-        assert!((60..=85).contains(&air.len()), "{}", air.len());
+        assert!((38..=50).contains(&air.len()), "{}", air.len());
         let young = air.iter().min_by(|a, b| a.age.total_cmp(&b.age)).unwrap();
         // The tool has risen by about 40 mm by then.
         assert!((young.at - v3(0., 45., 0.)).len() < 8. && young.velocity.x > 0., "{young:?}");
-        assert!(air.iter().filter(|m| m.age > 0.7).all(|m| m.velocity.y < 0.));
+        assert!(air.iter().filter(|m| m.age > 0.4).all(|m| m.velocity.y < 0.));
+        let far = air.iter().filter(|m| (m.at - v3(0., 45., 0.)).len() > 150.).count();
+        assert!(far * 8 < air.len(), "{far} pieces far from the tool");
         assert_eq!(at(2.), at(2.), "the same moment, the same picture");
         assert!(air.iter().all(|m| m.size > 0. && m.size < 1.));
     }
@@ -149,8 +152,8 @@ mod tests {
         let (s, scene) = (sprayed(false), tetrahedron());
         let near = |t: f32, seed: f32| s.frame(&scene, 0, t, None).motes.into_iter().find(|m| m.seed == seed);
         let last = s.frame(&scene, 0, 3.9999, None).motes;
-        assert!(last.len() > 40);
-        for m in last.iter().filter(|m| m.age < 0.8) {
+        assert!(last.len() > 30);
+        for m in last.iter().filter(|m| m.age < 0.5) {
             let next = near(0.0001, m.seed).expect("still in the air after the restart");
             assert!((next.at - m.at).len() < 0.5);
         }
