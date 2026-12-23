@@ -19,7 +19,7 @@ use oculum_stage::{
     plan::{Clock, Draw, Next, Planner, View},
     reproject::{self, Eye, Mat4},
     source::{Adapter, Director, Kind},
-    tiles::{Load, Pieces},
+    tiles::{Load, Pieces, step_ms},
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -33,7 +33,6 @@ const FRAME: f64 = 1000. / 60.;
 /// Triangles of a scene.
 const TRIANGLES: u32 = 600_000;
 /// GPU time one submission should take, as in the worker.
-const STEP_MS: f32 = 4.;
 /// Time a change of step takes, as on the page.
 const CHANGE: f64 = 900.;
 
@@ -48,6 +47,8 @@ struct Device {
     gpu: [f32; 2],
     /// ms that a submission takes even if there is nothing in it.
     fixed: f32,
+    /// And the same for each piece in it.
+    piece: f32,
     /// There are pictures of the guide made ahead of time.
     film: bool,
     /// How much slower the GPU is at a time.
@@ -58,6 +59,11 @@ struct Device {
     sharp: [f64; 2],
     /// The source it should end with.
     ends: Kind,
+}
+impl Device {
+    fn step(&self) -> f32 {
+        step_ms(self.adapter == Adapter::Software)
+    }
 }
 /// No GPU takes the same time twice: a fifth more or less, and now and then twice as long.
 fn noise(n: usize) -> f32 {
@@ -83,7 +89,7 @@ fn hot(t: f64) -> f32 {
     1. + (t / 40_000.).clamp(0., 1.) as f32 * 1.2
 }
 const DEVICES: [Device; 12] = {
-    let d = Device { name: "", adapter: Adapter::Hardware, handheld: false, gpu: [0.3, 2.], fixed: 0.2, film: true, load: steady, prepare: 700., sharp: [0.; 2], ends: Kind::Live };
+    let d = Device { name: "", adapter: Adapter::Hardware, handheld: false, gpu: [0.3, 2.], fixed: 0.2, piece: 0.02, film: true, load: steady, prepare: 700., sharp: [0.; 2], ends: Kind::Live };
     [
         Device { name: "desktop card", sharp: [120., 300.], ..d },
         Device { name: "laptop", gpu: [1., 12.], prepare: 1_200., sharp: [250., 700.], ..d },
@@ -95,7 +101,7 @@ const DEVICES: [Device; 12] = {
         Device { name: "GPU breaks down", gpu: [1., 12.], load: broken, prepare: 1_200., sharp: [2_500., f64::INFINITY], ..d },
         Device { name: "software, unnoticed", gpu: [40., 2_500.], prepare: 6_000., sharp: [700., 700.], ends: Kind::Film, ..d },
         Device { name: "software GPU", adapter: Adapter::Software, gpu: [40., 2_500.], prepare: 6_000., sharp: [700., 700.], ends: Kind::Film, ..d },
-        Device { name: "software, no film", adapter: Adapter::Software, gpu: [40., 2_500.], fixed: 15., film: false, prepare: 6_000., sharp: [f64::INFINITY; 2], ..d },
+        Device { name: "software, no film", adapter: Adapter::Software, gpu: [40., 2_500.], fixed: 2., piece: 8., film: false, prepare: 6_000., sharp: [f64::INFINITY; 2], ..d },
         Device { name: "no GPU", adapter: Adapter::None, sharp: [700., 700.], ends: Kind::Film, ..d },
     ]
 };
@@ -434,18 +440,18 @@ impl<'a> Sim<'a> {
         if self.run.is_none() {
             let Next::Draw(draw) = self.planner.next(self.now) else { return false };
             // As in the worker: cut into pieces when a picture begins.
-            let [triangles, pixels] = self.pieces.limits(STEP_MS);
+            let [triangles, pixels] = self.pieces.limits(self.device.step());
             let cut = |all: u32, each: u32| (0..all.div_ceil(each)).map(move |i| each.min(all - i * each));
             let geometry = cut(TRIANGLES, triangles).map(|triangles| Load { pass: "geometry", triangles, pixels: 0 });
             let light = cut(draw.pixels as u32, pixels).map(|pixels| Load { pass: "light", triangles: 0, pixels });
             self.run = Some(Run { draw, show, left: geometry.chain(light).collect(), spent: 0. });
         }
         let run = self.run.as_mut().unwrap();
-        let count = self.pieces.batch(run.left.iter().copied(), STEP_MS);
+        let count = self.pieces.batch(run.left.iter().copied(), self.device.step());
         let done: Vec<Load> = run.left.drain(..count).collect();
         let [triangles, pixels] = self.device.gpu;
         let work: f32 = done.iter().map(|l| triangles * l.triangles as f32 / TRIANGLES as f32 + pixels * l.pixels as f32 * 1e-6).sum();
-        let ms = (self.device.fixed + work * (self.device.load)(self.now)) * noise(self.slices.len());
+        let ms = (self.device.fixed + self.device.piece * done.len() as f32 + work * (self.device.load)(self.now)) * noise(self.slices.len());
         self.pieces.observe(&done, ms);
         let new = done.iter().any(|l| !std::mem::replace(&mut self.known[usize::from(l.pixels > 0)], true));
         self.slices.push((self.now, ms, new));
@@ -781,7 +787,7 @@ fn check(device: &Device, script: &Script) -> Row {
     let shock = |at: f64| shocks.iter().any(|s| (0. ..1_200.).contains(&(at - s)));
 
     let wait = sim.waits.iter().filter(|w| !shock(w.0)).copied().fold((0., 0.), |a, w| if w.1 > a.1 { w } else { a });
-    let slice = 2.5 * STEP_MS.max(3. * device.fixed);
+    let slice = 2.5 * device.step().max(3. * device.fixed);
     if wait.1 > FRAME + f64::from(slice) {
         wrong.push(format!("input waited {:.0} ms for a frame at {:.1} s ({})", wait.1, wait.0 / 1000., mark(wait.0)));
     }

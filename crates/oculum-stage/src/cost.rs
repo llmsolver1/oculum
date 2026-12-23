@@ -170,8 +170,8 @@ impl Size {
         let fits = step_for(full, fit.reach(budget).unwrap_or(UNKNOWN));
         if !self.set || fit.learning() {
             (self.step, self.good, self.set) = (fits, 0, true);
-        } else if fits > self.step + 1 || fits > self.step && self.slow > 1 {
-            // Far too slow counts at once, a little only the second time: it can be chance.
+        } else if fits > self.step + 1 || fits > self.step && self.slow > 2 {
+            // Far too slow counts at once, a little only the third time in a row: it can be chance.
             if self.grown < TRIAL {
                 self.patience = (self.patience * 2).min(MOST_PATIENCE);
             }
