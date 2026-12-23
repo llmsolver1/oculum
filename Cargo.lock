@@ -2025,6 +2025,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oculum-unpack"
+version = "0.1.0"
+dependencies = [
+ "brotli-decompressor",
+]
+
+[[package]]
 name = "oculum-vision"
 version = "0.1.0"
 dependencies = [

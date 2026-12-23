@@ -7,7 +7,7 @@ const BUILD = '__BUILD_ID__';
 const root = new URL(self.registration.scope);
 const STORE = `oculum-files-${root.href}`;
 const LEGACY = `oculum-static-${root.href}-`;
-const CORE = ['index.html', 'app.js', 'app_bg.wasm', 'render.js', 'loader.js', 'first.js', 'first.wasm'];
+const CORE = ['index.html', 'app.js', 'app_bg.wasm.br', 'app_bg.wasm', 'program.js', 'unpack.wasm', 'warm.js', 'render.js', 'loader.js', 'first.js', 'first.wasm'];
 const MARK = new URL('builds', root).href;  // Present once a worker of this design has run.
 const MB = 1024 * 1024;
 
@@ -57,6 +57,8 @@ self.addEventListener('install', event => event.waitUntil((async () => {
   // Fetch the new program now, so accepting the update is quick. Failure is not fatal.
   if (self.registration.active && !self.navigator?.connection?.saveData) {
     for (const path of CORE) {
+      // One copy of the program is enough.
+      if (path === 'app_bg.wasm' && list['app_bg.wasm.br']) continue;
       if (list[path]) await load(item(path, list[path][0], BUILD), { background: true }).catch(() => {});
     }
   }
