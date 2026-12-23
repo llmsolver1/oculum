@@ -18,6 +18,8 @@ mod content;
 mod controls;
 mod exams;
 #[cfg(target_arch = "wasm32")]
+mod cpu;
+#[cfg(target_arch = "wasm32")]
 mod first;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
@@ -1499,6 +1501,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
             cycle: if breathing > 0. { cycle } else { None },
             // What a device shows that is too slow for the breathing.
             still: Some(0.),
+            slow: false,
             busy: quality::busy(),
             labels: true,
             calm: zoom::calm(),
@@ -1531,6 +1534,7 @@ fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
             // Without a GPU and without a film the CPU preview goes on showing the whole body.
             link::Event::Failed(_) if crate::web::no_gpu() && !b.zoom.active && b.only.is_none() => {}
             link::Event::Failed(message) => b.error = Some(message),
+            link::Event::Slow => zoom::scene::offer(),
             link::Event::Shown { note: link::Note::Body(framing), news, ids } => shown(b, &framing, &news, ids),
             link::Event::Shown { note: link::Note::Scene(shot), news, ids } => zoom::scene::shown(shot, news, ids),
         }
@@ -2905,8 +2909,6 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     }
     let small = w < 980.0;
     let stage = hole(el().key("body-stage").w_full().h_full(), BG);
-    #[cfg(target_arch = "wasm32")]
-    let stage = first::layer(stage);
     let stage = stage
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
             let b = &mut s.body;

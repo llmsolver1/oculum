@@ -50,6 +50,9 @@ const PROVEN: f64 = 20_000.;
 #[derive(Clone, Copy, Debug)]
 pub struct Chooser {
     pub adapter: Adapter,
+    /// The reader asked for live pictures of this view from a GPU that is only simulated. It
+    /// draws where the browser puts pages together, so by itself it is never used.
+    pub allowed: bool,
     /// Since when the live source is late, and since when it is not.
     late: Option<f64>,
     good: Option<f64>,
@@ -61,7 +64,7 @@ pub struct Chooser {
 }
 impl Default for Chooser {
     fn default() -> Self {
-        Self { adapter: Adapter::Unknown, late: None, good: None, until: 0., pause: RETRY, trial: false }
+        Self { adapter: Adapter::Unknown, allowed: false, late: None, good: None, until: 0., pause: RETRY, trial: false }
     }
 }
 impl Chooser {
@@ -95,7 +98,7 @@ impl Chooser {
     pub fn choose(&self, film: bool, now: f64) -> Kind {
         let live = match self.adapter {
             Adapter::None => false,
-            Adapter::Software => !film,
+            Adapter::Software => !film && self.allowed,
             Adapter::Unknown | Adapter::Hardware => now >= self.until || !film,
         };
         if live { Kind::Live } else { Kind::Film }
@@ -219,7 +222,8 @@ mod tests {
             assert_eq!(c.choose(true, 0.), Kind::Film);
         }
         let soft = Chooser { adapter: Adapter::Software, ..Default::default() };
-        assert_eq!(soft.choose(false, 0.), Kind::Live, "slow pictures are better than none");
+        assert_eq!(soft.choose(false, 0.), Kind::Film, "it would stop the interface");
+        assert_eq!(Chooser { allowed: true, ..soft }.choose(false, 0.), Kind::Live, "unless the reader wants that");
         assert_eq!(Chooser::default().choose(true, 0.), Kind::Live);
     }
 

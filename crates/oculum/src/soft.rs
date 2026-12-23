@@ -177,41 +177,9 @@ pub fn photo(picture: Texture, values: [f32; 12]) -> impl Fn(V2) -> Rgb {
         } else {
             plus([0.054, 0.041, 0.052], [0.115, 0.055, 0.033], (-3.1 * r2).exp())
         };
-        contrast(rgb, at, [a, b, c, d])
+        oculum_soft::legible(rgb, (at[0], at[1]), [a, b, c, d])
     }
 }
-/// Darkens bright parts under text: `atlas_contrast` in `legibility.wgsl`.
-fn contrast(rgb: Rgb, uv: V2, [w, h, from, to]: [f32; 4]) -> Rgb {
-    if w <= 0. {
-        return rgb;
-    }
-    let (x, y) = (uv[0] * w, uv[1] * h);
-    let margin = (w * 0.168).clamp(103., 260.);
-    let header = if w < 760. {
-        1. - smoothstep(64., 130., y)
-    } else {
-        let sides = 1. - smoothstep(320., 460., x) * (1. - smoothstep(w - 520., w - 400., x));
-        let deep = 1. - smoothstep(64., (h * 0.33).clamp(105., 245.), y);
-        (deep * sides).max(1. - smoothstep(40., 72., y))
-    };
-    let left = if from > 0. { 1. - smoothstep(from + 5., from + margin, x) } else { 0. };
-    let right = if to < w { smoothstep(to - margin, to - 5., x) } else { 0. };
-    let lower = if w < 760. {
-        smoothstep(h - 165., h - 119., y)
-    } else {
-        let controls = smoothstep(w - 352., w - 223., x) * smoothstep(h - 232., h - 119., y);
-        controls.max(smoothstep(h - 80., h - 56., y))
-    };
-    let mask = 1. - (1. - left) * (1. - right) * (1. - header) * (1. - lower);
-    if mask <= 0. {
-        return rgb;
-    }
-    let linear = rgb.map(|v| v.max(0.).powf(2.2));
-    let light = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
-    let gain = (1. + light / 0.046).powf(-1. / 2.2);
-    times(rgb, 1. + (gain - 1.) * mask)
-}
-
 /// Vessel, cortex and field effects of a case film: `simulation.wgsl`. `values` are the
 /// shader's five: aspect, progress, mechanism, chapter, marker.
 pub fn simulation(night: Texture, [aspect, t, mechanism, chapter, marker]: [f32; 5]) -> impl Fn(V2) -> Rgb {

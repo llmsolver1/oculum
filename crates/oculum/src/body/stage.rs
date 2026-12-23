@@ -1,6 +1,7 @@
 //! The stage in the render worker: both picture sources, the choice between them, and the
 //! clock of the display.
 use super::{
+    cpu, gpu,
     jobs::Id,
     live, reel,
     source::{Adapter, Director, Kind, PictureSource},
@@ -52,6 +53,8 @@ pub(super) fn show(show: Show) {
 pub(super) fn hide() {
     STAGE.with_borrow_mut(|s| s.show = None);
     live::hide();
+    cpu::hide();
+    gpu::allow(false);
 }
 pub(super) fn retry() {
     live::retry();
@@ -83,22 +86,29 @@ fn choose(new: bool) {
             r.has(&show)
         });
         let film = film.unwrap_or(Some(false));
+        let slow = show.slow && !cpu::draws(&show);
+        s.director.chooser.allowed = slow;
+        gpu::allow(slow);
         let (chosen, changed) = s.director.choose(film, now);
         if changed {
             crate::perf::mark("stage-source", if chosen == Kind::Live { 0. } else { 1. });
         }
         if new || changed {
             live::with(|l| l.show(&show, chosen == Kind::Live, now));
+            if cpu::draws(&show) { cpu::show(&show) } else { cpu::hide() }
             reel::with(|r| r.show(&show, chosen == Kind::Film, now));
         }
-        // Without WebGPU and without a film there is nothing to show.
-        let nothing = s.director.chooser.adapter == Adapter::None && film == Some(false) && s.told != show.id;
+        // Without a GPU and without a film there is nothing to show.
+        let adapter = s.director.chooser.adapter;
+        let nothing = chosen == Kind::Film && film == Some(false) && s.told != show.id;
         nothing.then(|| {
             s.told = show.id;
-            show.id
+            (show.id, adapter)
         })
     });
-    if let Some(id) = failed {
+    if let Some((id, Adapter::Software)) = failed {
+        tell(&FromWorker::Slow { id }, &[]);
+    } else if let Some((id, _)) = failed {
         let message = "This 3D view needs a browser with WebGPU.".into();
         tell(&FromWorker::Failed { id, message, fatal: false }, &[]);
     }

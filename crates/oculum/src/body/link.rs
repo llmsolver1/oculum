@@ -44,6 +44,8 @@ pub(super) enum Event {
     Shown { note: Note, news: News, ids: Option<Vec<u16>> },
     /// The open view cannot be drawn.
     Failed(String),
+    /// It needs a GPU, and there is only a simulated one.
+    Slow,
     /// Pixels of a rail preview (RGBA), or `None` when it could not be drawn.
     Thumb(u32, Option<(Vec<u8>, [u32; 2])>),
 }
@@ -552,6 +554,12 @@ fn receive(data: &JsValue) {
             });
             if again {
                 return;
+            }
+        }
+        FromWorker::Slow { id } => {
+            if open_subject(id) {
+                WAITS.set(None);
+                EVENTS.with_borrow_mut(|e| e.push(Event::Slow));
             }
         }
         FromWorker::Failed { id, message, fatal } => {

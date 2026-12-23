@@ -1882,6 +1882,7 @@ dependencies = [
  "oculum-optics",
  "oculum-physiology",
  "oculum-scene",
+ "oculum-soft",
  "oculum-stage",
  "oculum-vision",
  "rune",
@@ -2015,6 +2016,17 @@ dependencies = [
 [[package]]
 name = "oculum-serve"
 version = "0.1.0"
+
+[[package]]
+name = "oculum-soft"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "oculum-mesh",
+ "oculum-scene",
+ "png",
+ "serde_json",
+]
 
 [[package]]
 name = "oculum-stage"

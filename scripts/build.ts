@@ -88,8 +88,10 @@ async function program(stage: string) {
     const profile = `profile.${opt.profile}`;
     args.push('--profile', opt.profile!, '--config', `${profile}.inherits="dev"`, '--config', `${profile}.debug=0`,
       '--config', `${profile}.package."*".opt-level=1`);
-    for (const name of members()) args.push('--config', `${profile}.package."${name}".opt-level=1`);
+    for (const name of members()) if (name !== 'oculum-soft') args.push('--config', `${profile}.package."${name}".opt-level=1`);
   }
+  // This crate draws pictures pixel by pixel. For size it would be several times slower.
+  args.push('--config', `profile.${release ? 'release' : opt.profile}.package."oculum-soft".opt-level=3`);
   const wasm = join(next, 'app.wasm');
   await cargo(args, env, join(target, 'wasm32-unknown-unknown', release ? 'release' : opt.profile!, 'oculum_web.wasm'), wasm);
   say('compiled');

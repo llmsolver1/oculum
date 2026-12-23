@@ -77,13 +77,6 @@ pub fn hand_over_survey(port: &Worker) {
     });
 }
 
-/// The CPU preview that stands in until the GPU renderer has a frame (`index.html`, `first.js`).
-pub struct FirstFrame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
 /// Asks for a preview frame. Only the latest request counts. `false`: there is no preview.
 pub fn first_draw(width: u32, height: u32, view: [f32; 8], layers: u32) -> bool {
     let Some(first) = get(&js_sys::global(), "__oculumFirst") else { return false };
@@ -91,16 +84,12 @@ pub fn first_draw(width: u32, height: u32, view: [f32; 8], layers: u32) -> bool 
     call(&first, "draw", &[&width.into(), &height.into(), &view, &layers.into()]).is_some_and(|v| v.is_truthy())
 }
 
-pub fn first_take() -> Option<FirstFrame> {
+/// A new frame of the preview is on its canvas behind the app.
+pub fn first_take() -> Option<()> {
     let first = get(&js_sys::global(), "__oculumFirst")?;
     let latest = get(&first, "latest")?;
     let _ = Reflect::set(&first, &"latest".into(), &JsValue::NULL);
-    let number = |key| get(&latest, key).and_then(|v| v.as_f64()).unwrap_or(0.);
-    Some(FirstFrame {
-        width: number("w") as u32,
-        height: number("h") as u32,
-        rgba: Uint8Array::new(&get(&get(&latest, "pixels")?, "buffer")?).to_vec(),
-    })
+    latest.is_truthy().then_some(())
 }
 
 /// The GPU renderer has taken over: end the preview worker and free its memory.
@@ -382,6 +371,37 @@ pub fn next_frame(f: &Function) {
 pub async fn frame() {
     let promise = Promise::new(&mut |resolve, _| next_frame(&resolve));
     let _ = JsFuture::from(promise).await;
+}
+thread_local! {
+    /// A channel to ourselves, and who waits for its messages.
+    static BREATH: Option<(web_sys::MessageChannel, js_sys::Array)> = {
+        let waiting = js_sys::Array::new();
+        web_sys::MessageChannel::new().ok().map(|channel| {
+            let queue = waiting.clone();
+            let turn = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+                if let Ok(resolve) = queue.shift().dyn_into::<Function>() {
+                    let _ = resolve.call0(&JsValue::NULL);
+                }
+            });
+            channel.port1().set_onmessage(Some(turn.as_ref().unchecked_ref()));
+            turn.forget();
+            (channel, waiting)
+        })
+    };
+}
+/// Lets messages and display frames through. `sleep(0)` would take at least 4 ms each time.
+pub async fn breathe() {
+    let promise = BREATH.with(|b| {
+        let (channel, waiting) = b.as_ref()?;
+        Some(Promise::new(&mut |resolve, _| {
+            waiting.push(&resolve);
+            let _ = channel.port2().post_message(&JsValue::NULL);
+        }))
+    });
+    match promise {
+        Some(promise) => drop(JsFuture::from(promise).await),
+        None => sleep(0).await,
+    }
 }
 /// Resolves after `ms` milliseconds.
 pub async fn sleep(ms: i32) {
