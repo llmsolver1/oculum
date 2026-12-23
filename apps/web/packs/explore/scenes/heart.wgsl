@@ -14,17 +14,17 @@ fn beat() -> f32 { return U(43u); }
 
 // ---------------------------------------------------------------- the four chambers
 // Seen from the front, so the patient's right is at -x. One unit is 84.6 mm: the reference shapes
-// below then hold 130, 150, 72 and 65 ml. The apex and the roof of the atria stay in place, the
+// below then hold 130, 150, 80 and 94 ml. The apex and the roof of the atria stay in place, the
 // valve plane moves between them.
 const HEART_MM: f32 = 84.6;
 const LV_AT = vec3f(0.30, -0.32, -0.02);
 const LV_R = vec3f(0.29, 0.60, 0.29);
 const RV_AT = vec3f(-0.30, -0.18, 0.0);
 const RV_R = vec3f(0.30, 0.55, 0.38);
-const LA_AT = vec3f(0.50, 0.62, -0.12);
-const LA_R = vec3f(0.36, 0.25, 0.32);
-const RA_AT = vec3f(-0.50, 0.52, -0.04);
-const RA_R = vec3f(0.32, 0.28, 0.29);
+const LA_AT = vec3f(0.50, 0.63, -0.12);
+const LA_R = vec3f(0.373, 0.259, 0.331);
+const RA_AT = vec3f(-0.50, 0.557, -0.04);
+const RA_R = vec3f(0.362, 0.317, 0.328);
 // Valve centres at the start of a beat.
 const MITRAL = vec3f(0.36, 0.24, -0.05);
 const TRICUSPID = vec3f(-0.42, 0.22, -0.04);

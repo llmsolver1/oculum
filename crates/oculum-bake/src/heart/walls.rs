@@ -105,6 +105,36 @@ pub fn run(scene: &Scene, script: &Script, r: &mut Report) {
         r.within(&format!("lining of the {key}: covered by the wall of the {other} (most at {when:.2} of the beat), cm²"), worst, 0., 1.);
     }
 
+    // ---- blood stays inside its chamber
+    let walls = ["ventricles", "left-atrium", "right-atrium"];
+    for part in scene.parts.iter().filter(|p| p.key.starts_with("blood-")) {
+        let (worst, when) = moments.iter().enumerate().step_by(2).map(|(i, p)| {
+            let blood = body(scene, &[part.key.clone()], p);
+            let solid = walls.map(|w| body(scene, &whole(w), p));
+            let points: Vec<V3> = blood.v.iter().copied().step_by(blood.v.len() / 700 + 1).collect();
+            let hit = points.par_iter().filter(|&&q| solid.iter().any(|w| w.holds(q))).count();
+            (100. * hit as f32 / points.len() as f32, i as f32 / N as f32)
+        }).fold((0., 0.), |a: (f32, f32), b| if b.0 > a.0 { b } else { a });
+        r.within(&format!("{}: share of its surface inside a wall (most at {when:.2} of the beat), %", part.key), worst, 0., 4.);
+    }
+
+    // ---- nor does it reach through a closed valve
+    // All valves are shut at the start of the beat, and those of the inlets until half way through.
+    for (flaps, upper, lower, last) in [
+        ("tricuspid-", "blood-right-atrium", "blood-right-ventricle", 7), ("mitral-", "blood-left-atrium", "blood-left-ventricle", 7),
+        ("pulmonary-", "blood-right-ventricle", "blood-right-artery", 0), ("aortic-", "blood-left-ventricle", "blood-left-aorta", 0),
+    ] {
+        // The cords of an inlet valve do run through the blood of the ventricle.
+        let own = if last > 0 { vec![upper] } else { vec![upper, lower] };
+        let keys: Vec<String> = scene.parts.iter().map(|p| p.key.clone()).filter(|k| k.starts_with(flaps)).filter(|k| k != "pulmonary-artery").collect();
+        let worst = moments[..=last].iter().step_by(2).map(|p| {
+            let (flap, blood) = (body(scene, &keys, p), own.iter().map(|k| body(scene, &[k.to_string()], p)).collect::<Vec<_>>());
+            let points: Vec<V3> = flap.v.iter().copied().step_by(flap.v.len() / 900 + 1).collect();
+            100. * points.par_iter().filter(|&&q| blood.iter().any(|b| b.holds(q))).count() as f32 / points.len() as f32
+        }).fold(0., f32::max);
+        r.within(&format!("{flaps}*: share of the closed valve inside the blood, %"), worst, 0., 3.);
+    }
+
     // ---- the floor of the right atrium bends, it does not break
     let cava = body(scene, &["inferior-vena-cava".into()], &still);
     let top = cava.v.iter().map(|p| p.y).fold(f32::MIN, f32::max);

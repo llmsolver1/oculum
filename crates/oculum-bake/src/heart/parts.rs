@@ -538,7 +538,7 @@ impl Heart {
         let fat = Solid::new(fat.b, move |p| fat.at(p).max(before(p) + 0.08));
         out.push(Recipe::new(&name("epicardial-fat"), "epicardial-fat", fat, muscle_tie()).fine(0.9, 0.07).bends(6.).from(BP3D).split("cut", "epicardial-fat", move |p| whole.at(p) < -0.3));
         out.push(Recipe::new(&name("coronary-arteries"), "artery", opened(arteries), muscle_tie()).fine(0.45, 0.04).bends(5.).from(BP3D));
-        out.push(Recipe::new(&name("coronary-veins"), "vein", opened(veins), muscle_tie()).fine(0.5, 0.05).bends(5.).from(BP3D));
+        out.push(Recipe::new(&name("coronary-veins"), "vein", { let v = opened(veins); Solid::new(v.b, move |p| v.at(p).max(before(p) + 0.12)) }, muscle_tie()).fine(0.5, 0.05).bends(5.).from(BP3D));
         out
     }
 }

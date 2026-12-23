@@ -57,8 +57,8 @@ fn volumes_match_a_resting_adult() {
     let near = |(low, high): (f64, f64), l: f64, h: f64| assert!((low - l).abs() < 1.0 && (high - h).abs() < 1.0, "{low}..{high}, expected {l}..{h}");
     near(chamber(Chamber::LeftVentricle), 60.0, 130.0);
     near(chamber(Chamber::RightVentricle), 80.0, 150.0);
-    near(chamber(Chamber::LeftAtrium), 28.0, 72.0);
-    near(chamber(Chamber::RightAtrium), 32.0, 65.0);
+    near(chamber(Chamber::LeftAtrium), 32.0, 80.0);
+    near(chamber(Chamber::RightAtrium), 46.0, 94.0);
     // Cardiac output 5.25 l/min at 75 bpm.
     assert!((rest.stroke_ml * rest.rate_bpm / 1000.0 - 5.25).abs() < 0.01);
     // Ejection fractions: left 50–73%, right 41–65% (CAHHM, men).
@@ -102,6 +102,26 @@ fn volume_changes_only_by_flow_and_both_sides_pump_the_same() {
                 assert!((total - cycle.stroke_ml).abs() < 0.02 * cycle.stroke_ml, "{side:?} {total}");
             }
         }
+    }
+}
+
+/// 68 ± 8 % of the stroke volume enters the atria during ventricular systole, whatever the rate
+/// (doi:10.1111/cpf.12020). It was 36 % on the right and 50 % on the left.
+#[test]
+fn most_blood_returns_while_the_ventricles_contract() {
+    for cycle in rates() {
+        let t = cycle.timing();
+        for side in HeartSide::ALL {
+            let share = |from: f64, to: f64| (cycle.at(to).returned(side) - cycle.at(from).returned(side)) / cycle.stroke_ml;
+            let systole = share(0.0, t.relaxation);
+            assert!((0.60..=0.76).contains(&systole), "{side:?} at {} bpm: {systole}", cycle.rate_bpm);
+        }
+    }
+    // Atria within the normal range of men: emptying of the left 43–75 %, of the right 29–69 %.
+    let rest = CardiacCycle::RESTING;
+    for (atrium, low, high) in [(Chamber::LeftAtrium, 0.43, 0.75), (Chamber::RightAtrium, 0.29, 0.69)] {
+        let (small, large) = range(beat(rest).map(|(_, s)| s.volume(atrium)));
+        assert!((low..=high).contains(&(1.0 - small / large)), "{atrium:?}");
     }
 }
 
@@ -172,8 +192,8 @@ fn the_wall_moves_as_measured() {
     let rest = CardiacCycle::RESTING;
     for (side, chamber, atrium, full, largest, descent, thick) in [
         // Septal 15 ± 4 and lateral 18 ± 4 mm; tricuspid annulus 23 ± 3.5 mm.
-        (HeartSide::Left, Chamber::LeftVentricle, Chamber::LeftAtrium, 130.0, 72.0, 11.0..=22.0, 8.0),
-        (HeartSide::Right, Chamber::RightVentricle, Chamber::RightAtrium, 150.0, 65.0, 19.5..=26.5, 3.0),
+        (HeartSide::Left, Chamber::LeftVentricle, Chamber::LeftAtrium, 130.0, 80.0, 11.0..=22.0, 8.0),
+        (HeartSide::Right, Chamber::RightVentricle, Chamber::RightAtrium, 150.0, 94.0, 19.5..=26.5, 3.0),
     ] {
         for (t, s) in beat(rest) {
             let w = s.wall(side);
