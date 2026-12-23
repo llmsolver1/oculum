@@ -6,7 +6,9 @@
 #![forbid(unsafe_code)]
 
 pub mod cost;
+pub mod detail;
 pub mod film;
+pub mod flight;
 pub mod guide;
 pub mod jobs;
 pub mod phases;

@@ -75,10 +75,12 @@ impl Mat4 {
 /// Parts at the front and at the back of the subject may move against each other by this much
 /// (in half stages). It is what a turn by about 15° does. A picture knows nothing about the sides
 /// it does not show, so beyond that it would only be torn apart.
-const PARALLAX: f32 = 0.4;
+pub const PARALLAX: f32 = 0.4;
 /// The same for a device that needs seconds for a picture: its pictures are coarse, and what is
 /// out of shape stays for long. About 4°.
-const PARALLAX_COARSE: f32 = 0.1;
+pub const PARALLAX_COARSE: f32 = 0.1;
+/// The same for a picture that is replaced within a tenth of a second or so.
+pub const PARALLAX_BRIEF: f32 = 0.9;
 
 /// A camera, where on the screen it looks, and the depths between which its subject lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,8 +101,7 @@ impl Eye {
     }
     /// The change from the picture of `self` to the camera `now`, or as much of it as a picture
     /// can bear. `None` when nothing on the screen would move by more than a small part of a pixel.
-    pub fn to(&self, now: &Self, [w, h]: [f32; 2], coarse: bool) -> Option<Mat4> {
-        let limit = if coarse { PARALLAX_COARSE } else { PARALLAX };
+    pub fn to(&self, now: &Self, [w, h]: [f32; 2], limit: f32) -> Option<Mat4> {
         let back = self.matrix.inverse()?;
         let at = |share: f32| self.matrix.mix(&now.matrix, share).mul(&back);
         let mut change = at(1.);
@@ -237,7 +238,7 @@ mod tests {
         let organs = [[0.02, 1.3, 0.05], [-0.1, 1.0, -0.06], [0.3, 1.6, 0.1]];
         let a = body([0., 1.1, 0., 0.6, 0.3, 0.1, 0.05, 0.], 1.5);
         let b = body([0.03, 1.2, 0.01, 0.4, 0.2, 0.2, 0., -0.1], 1.5);
-        let change = a.to(&b, [900., 600.], false).unwrap();
+        let change = a.to(&b, [900., 600.], PARALLAX).unwrap();
         for p in organs {
             let [x, y, z] = screen(&a, p);
             let c = change.apply([x, y, z, 1.]);
@@ -246,9 +247,9 @@ mod tests {
         }
         // Larger is nearer to the viewer, who looks along -z.
         assert!(screen(&body([0., 1., 0., 1., 0., 0., 0., 0.], 1.), [0., 1., 0.2])[2] > screen(&body([0., 1., 0., 1., 0., 0., 0., 0.], 1.), [0., 1., -0.2])[2]);
-        assert!(a.to(&a, [900., 600.], false).is_none());
+        assert!(a.to(&a, [900., 600.], PARALLAX).is_none());
         let hardly = body([0., 1.1, 0., 0.6, 0.30001, 0.1, 0.05, 0.], 1.5);
-        assert!(a.to(&hardly, [900., 600.], false).is_none(), "less than a tenth of a pixel");
+        assert!(a.to(&hardly, [900., 600.], PARALLAX).is_none(), "less than a tenth of a pixel");
     }
 
     fn uniforms(yaw: f32, dist: f32, pan: [f32; 2]) -> Params {
@@ -288,7 +289,7 @@ mod tests {
             assert!((at[2] - MARCH_NEAR / (t * dot(rd, fw))).abs() < 1e-6);
         }
         let b = march(&uniforms(0.55, 4., [0.; 2]));
-        let change = m.to(&b, [900., 620.], false).unwrap();
+        let change = m.to(&b, [900., 620.], PARALLAX).unwrap();
         let point = [0.2, -0.3, 0.6];
         let [x, y, z] = screen(&m, point);
         let c = change.apply([x, y, z, 1.]);
@@ -299,7 +300,7 @@ mod tests {
     fn a_picture_is_turned_only_as_far_as_it_can_bear() {
         let stage = [900., 620.];
         let from = march(&uniforms(0., 5., [0.; 2]));
-        let turned = |yaw: f32| from.to(&march(&uniforms(yaw, 5., [0.; 2])), stage, false).unwrap();
+        let turned = |yaw: f32| from.to(&march(&uniforms(yaw, 5., [0.; 2])), stage, PARALLAX).unwrap();
         let shift = |m: &Mat4, z: f32| {
             let p = m.apply([from.middle[0], from.middle[1], z, 1.]);
             p[0] / p[3]
@@ -311,7 +312,7 @@ mod tests {
         let apart: Vec<f32> = [0.1, 0.2, 0.6, 1.2].iter().map(|&y| (shift(&turned(y), front) - shift(&turned(y), back)).abs()).collect();
         assert!(apart[0] < apart[1] && apart[2..].iter().all(|a| *a <= PARALLAX + 1e-3 && *a > PARALLAX * 0.5), "{apart:?}");
         // Moving and zooming have no limit: there is nothing hidden to see.
-        let far = from.to(&march(&uniforms(0., 1.8, [0.4, 0.3])), stage, false).unwrap();
+        let far = from.to(&march(&uniforms(0., 1.8, [0.4, 0.3])), stage, PARALLAX).unwrap();
         let b = march(&uniforms(0., 1.8, [0.4, 0.3]));
         let [x, y, z] = screen(&from, [0.1, 0., 0.]);
         let c = far.apply([x, y, z, 1.]);
