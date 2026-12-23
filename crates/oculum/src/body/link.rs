@@ -460,6 +460,10 @@ pub(super) fn watch() {
     }
 }
 
+/// The view `id` shows the subject that is open. It need not be the newest view of it.
+fn open_subject(id: Id) -> bool {
+    id >= SINCE.get() && SHOW.with_borrow(Option::is_some)
+}
 fn worked() {
     let mut recovery = RECOVERY.get();
     recovery.worked();
@@ -513,7 +517,7 @@ fn receive(data: &JsValue) {
             return;
         }
         FromWorker::Working { id, phase } => {
-            let open = CLIENT.with_borrow(|c| c.wanted().is_some_and(|(wanted, _)| wanted == id));
+            let open = open_subject(id);
             let Some((_, since)) = WAITS.get().filter(|_| open) else { return };
             WAITS.set(Some((phase, since)));
         }
@@ -535,7 +539,7 @@ fn receive(data: &JsValue) {
             if fatal {
                 return failed(&message);
             }
-            if CLIENT.with_borrow(|c| c.wanted().is_some_and(|(wanted, _)| wanted == id)) {
+            if open_subject(id) {
                 WAITS.set(None);
                 EVENTS.with_borrow_mut(|e| e.push(Event::Failed(message)));
             }

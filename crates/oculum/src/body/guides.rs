@@ -6,7 +6,7 @@ use super::{
     screen::Picture,
     tiles::{Load, Pieces},
     wire::*,
-    worker::{Did, Fault, STEP_MS, Slice, settle, wake, wake_in, wall},
+    worker::{Did, Fault, Slice, settle, step_ms, wake, wake_in, wall},
 };
 use oculum_scene::{
     Camera, Frame, Scene, Script,
@@ -185,7 +185,7 @@ impl Drawing {
     /// `base`: the picture to add one more sample to.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(dev: &Device, guide: u32, pose: &Pose, t: f64, size: [u32; 2], base: Option<Canvas>, handheld: bool, labels: bool, look: bool) -> Self {
-        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(STEP_MS));
+        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(step_ms()));
         let view = View {
             highlight: pose.highlight,
             quality: quality(handheld),
@@ -233,7 +233,7 @@ impl Drawing {
         let mut progress = job.progress();
         let next = job.pieces().map(|p| Load { pass: p.pass, triangles: p.triangles, pixels: p.pixels * p.samples.max(1) });
         let loads: Vec<Load> = next.take(64).collect();
-        let count = PIECES.with_borrow(|p| p.batch(loads.iter().copied(), STEP_MS));
+        let count = PIECES.with_borrow(|p| p.batch(loads.iter().copied(), step_ms()));
         for _ in 0..count {
             progress = job.step(dev, queue);
             if progress.finished() || progress.stopped {

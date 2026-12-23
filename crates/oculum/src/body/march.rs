@@ -1,11 +1,11 @@
 //! Ray-marched explore scenes in the render worker: one full-screen shader per chain, drawn in
-//! tiles that each take about [`STEP_MS`].
+//! tiles that each take about [`step_ms`].
 use super::{
     reproject::{self, MARCH_NEAR},
     screen::Painted,
     tiles::{Pace, Tiles},
     wire::*,
-    worker::{Clock, Fault, Readback, STEP_MS, Slice, compile, finish, sampled_pass, texture, wake},
+    worker::{Clock, Fault, Readback, Slice, compile, finish, sampled_pass, step_ms, texture, wake},
 };
 use std::{cell::RefCell, collections::HashMap};
 use wasm_bindgen_futures::spawn_local;
@@ -196,7 +196,7 @@ impl March {
         SHADERS.with_borrow_mut(|s| {
             let Some(s) = s.get_mut(&self.shader) else { return };
             if used {
-                s.pace.observe(w * h, ms, STEP_MS);
+                s.pace.observe(w * h, ms, step_ms());
             } else if let Pipe::Ready { used, .. } = &mut s.pipe {
                 *used = true;
             }

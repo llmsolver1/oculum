@@ -3,7 +3,7 @@
 //! use what it leaves.
 //!
 //! The GPU is shared with the page, so a worker alone does not keep the page fluid; short
-//! steps do. At most one is under way at any time, and it takes about [`STEP_MS`].
+//! steps do. At most one is under way at any time, and it takes about [`step_ms`].
 use super::{
     gpu, guides,
     jobs::{Id, Queue},
@@ -22,7 +22,9 @@ use web_sys::DedicatedWorkerGlobalScope;
 use wgpu::*;
 
 /// GPU time one submission should take.
-pub(super) const STEP_MS: f32 = 4.;
+pub(super) fn step_ms() -> f32 {
+    super::tiles::step_ms(gpu::software())
+}
 /// A step that takes longer than this means the device is gone. The first use of a pipeline
 /// can include compiling it, which takes a slow device much longer.
 const STUCK_MS: f64 = 20_000.;

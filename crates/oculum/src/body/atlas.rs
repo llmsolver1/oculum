@@ -3727,12 +3727,10 @@ mod tests {
     /// both in the heart-flow and knee TKA guides; the compact footer never hides them.
     #[test]
     fn guide_step_pills_jump_between_steps() {
-        for (chain, steps, label, index) in [
-            ("heart-flow", 7usize, "Step 4 of 7: Gas exchange in the lungs", 3usize),
-            ("knee-surgery", 16, "Step 16 of 16: Early recovery and follow-up", 15),
-        ] {
+        for (chain, steps, index) in [("heart-flow", 7usize, 3usize), ("knee-surgery", 16, 15)] {
             let mut rt = desktop();
             let c = zoom::chain_index(chain).unwrap_or_else(|| panic!("{chain} chain"));
+            let label = format!("Step {} of {steps}: {}", index + 1, zoom::chains()[c].levels[index].title);
             zoom::jump(&mut rt.state, c, 0);
             settle(&mut rt);
             let all: Vec<_> = rt.elements().into_iter()
@@ -3741,7 +3739,7 @@ mod tests {
             assert_eq!(all.len(), steps, "{chain}: every step pill present");
             assert!(all.iter().all(|e| e.visible[2] > 0.0 && e.visible[3] > 0.0), "{chain}: every pill has visible geometry");
             assert_eq!(rt.state.body.zoom.chain, c);
-            rt.click_by_role("button", label);
+            rt.click_by_role("button", &label);
             settle(&mut rt);
             assert_eq!(rt.state.body.zoom.level, index, "{chain}: jumped to {label}");
         }

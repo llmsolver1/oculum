@@ -1,5 +1,12 @@
 //! Cutting a picture into rectangles that each take a short, even time to draw.
 
+/// GPU time (ms) one submission should take. A GPU that is simulated in software draws only the
+/// stage, not the interface, so nothing waits for it; and there every piece is a pass over whole
+/// textures, so that small pieces cost far more than the picture.
+pub fn step_ms(software: bool) -> f32 {
+    if software { 60. } else { 4. }
+}
+
 /// Rectangles are aligned to this many pixels, except at the right and bottom edges.
 const CELL: u32 = 8;
 /// Bands of narrow tiles are at most this tall, so a tile stays roughly square.
@@ -170,7 +177,7 @@ impl Pieces {
             let slowest = self.rates.iter().flatten().filter(|r| r.2 == shades).map(|r| r.1).fold(0., f32::max);
             (slowest > 0.).then(|| self.way.room(budget) * 0.5 / slowest * 1e6)
         };
-        let [triangles, pixels] = Self::FIRST;
+        let [triangles, pixels] = Self::FIRST.map(|v| (v as f32 * (budget / 4.).max(1.)) as u32);
         [
             units(false).map_or(triangles, |u| (u / 3.).clamp(500., 2e6) as u32),
             units(true).map_or(pixels, |u| u.clamp(1_024., 8e6) as u32),

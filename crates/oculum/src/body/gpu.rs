@@ -8,7 +8,7 @@ use crate::body::{
     stage,
     tiles::{Load, Pieces},
     wire::*,
-    worker::{self, Clock, Fault, Readback, STEP_MS, Slice, compile, sampled_pass, texture, whole_pass},
+    worker::{self, Clock, Fault, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
 };
 use oculum_mesh::{self as mesh, HOME, Layout, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
 use std::{
@@ -347,7 +347,7 @@ impl Painting {
     pub(super) async fn step(&mut self, dev: &Device, queue: &Queue) -> Result<Slice, Fault> {
         let clock = Clock::get(dev);
         let mut enc = dev.create_command_encoder(&Default::default());
-        let count = PIECES.with_borrow(|p| p.batch(self.pieces.iter().map(Piece::load), STEP_MS)).min(self.pieces.len());
+        let count = PIECES.with_borrow(|p| p.batch(self.pieces.iter().map(Piece::load), step_ms())).min(self.pieces.len());
         let loads: Vec<Load> = self.pieces.iter().take(count).map(Piece::load).collect();
         GPU.with_borrow_mut(|gpu| {
             let Some(gpu) = gpu.as_mut() else { return };
@@ -1196,7 +1196,7 @@ impl Studio {
         .flat_map(f32::to_le_bytes)
         .collect();
         let targets = self.targets(inner, (width, height));
-        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(STEP_MS));
+        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(step_ms()));
         let mut pieces = std::collections::VecDeque::new();
         // Skip hidden meshes and join adjacent visible ranges, then cut them into pieces.
         let (mut draws, mut room) = (Vec::new(), triangles * 3);
