@@ -7,7 +7,7 @@ pub mod eye;
 pub mod raytrace;
 pub mod readout;
 
-pub use eye::{N_VITREOUS, Paraxial, SchematicEye, VERTEX_DISTANCE_MM};
+pub use eye::{N_VITREOUS, Paraxial, REFERENCE_AGE, SchematicEye, VERTEX_DISTANCE_MM};
 pub use raytrace::{
     RayError, RayPath, RaySurface, RayTraceResult, SurfaceGeometry, SurfaceName, TraceOptions, Vec2, trace_fan,
     trace_ray,
