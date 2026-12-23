@@ -69,15 +69,17 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
     }
     // ---- atria, and the heart as a whole: what the ventricles lose, the atria take in
     let largest = |chamber: Chamber| (0..60).map(|i| cycle.period_s() * f64::from(i) / 60.).max_by(|a, b| cycle.at(*a).volume(chamber).total_cmp(&cycle.at(*b).volume(chamber))).unwrap();
-    for (name, s, side, chamber) in [("left", &h.la, 0, Chamber::LeftAtrium), ("right", &h.ra, 1, Chamber::RightAtrium)] {
+    for (name, s, chamber) in [("left", &h.la, Chamber::LeftAtrium), ("right", &h.ra, Chamber::RightAtrium)] {
         let at = largest(chamber);
-        let grown = volume(s, &|p| rig.atrium(side, p), &pose(at)) / volume(s, &|p| rig.atrium(side, p), &full);
+        let grown = volume(s, &|p| rig.atrium(p), &pose(at)) / volume(s, &|p| rig.atrium(p), &full);
         let want = (cycle.at(at).volume(chamber) / cycle.at(0.).volume(chamber)) as f32;
         r.within(&format!("{name} atrium: largest against smallest volume"), grown, want * 0.88, want * 1.12);
     }
-    let all = |poses: &[Affine]| volume(&h.lv, &|p| rig.ventricle(p), poses) + volume(&h.rv, &|p| rig.ventricle(p), poses) + volume(&h.la, &|p| rig.atrium(0, p), poses) + volume(&h.ra, &|p| rig.atrium(1, p), poses);
-    let muscle = h.wall.volume(1.) / 1000.;
-    r.within("whole heart: smaller at the end of ejection, share", 1. - (all(&empty) + muscle) / (all(&full) + muscle), 0.02, 0.13);
+    let all = |poses: &[Affine]| volume(&h.lv, &|p| rig.ventricle(p), poses) + volume(&h.rv, &|p| rig.ventricle(p), poses) + volume(&h.la, &|p| rig.atrium(p), poses) + volume(&h.ra, &|p| rig.atrium(p), poses);
+    // With the muscle as it is moved. In life about 8 %.
+    let muscle = |poses: &[Affine]| volume(&h.wall, &|p| rig.ventricle(p), poses);
+    r.within("ventricular muscle: volume at the end of ejection against the start", muscle(&empty) / muscle(&full), 0.97, 1.03);
+    r.within("whole heart: smaller at the end of ejection, share", 1. - (all(&empty) + muscle(&empty)) / (all(&full) + muscle(&full)), 0.04, 0.12);
 
     // ---- wall
     let (c, axis, long) = rig.axis(0);
@@ -198,6 +200,8 @@ pub fn run(h: &Heart, rig: &Rig, scene: &Scene, script: &Script) -> Report {
         r.within(&format!("long-axis cut: distance from the {name}, mm"), super::parts::before_long_axis(p).abs(), 0., 4.);
     }
     r.within("twist undone when the mitral valve opens, share", 1. - cycle.at(t.filling).twist() as f32, 0.3, 0.45);
+
+    super::walls::run(scene, script, &mut r);
 
     // ---- nothing tears or jumps
     let lung = ["cell-", "oxygen-", "dioxide-", "alveolar", "capillary"];

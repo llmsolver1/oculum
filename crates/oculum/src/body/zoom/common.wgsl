@@ -19,9 +19,9 @@
 // 38 material IDs for annotation tracking (1 enables)
 // The body's clock, the same in every scene (oculum-physiology):
 // 39 heartbeat phase (0..1 from the closure of the inlet valves) | 40 breath (0 out, 1 in)
-// 41 inlet valves | 42 outlet valves (0 closed, 1 open) | 43 blood line, in cells
-// 44 shortening of heart muscle | left ventricle 45 radial, 46 long, 47 wall (mm) | right ventricle
-// 48, 49, 50 | left atrium 51 radial, 52 long | right atrium 53, 54
+// 41 inlet valves | 42 outlet valves (0 closed, 1 open) | 43 shortening of heart muscle
+// left ventricle 44 radial, 45 long, 46 wall (mm) | right ventricle 47, 48, 49
+// left atrium 50 radial, 51 long | right atrium 52, 53
 
 struct Mat { albedo: vec3f, wet: f32, sss: f32, glow: f32, bump: f32, freq: f32 }
 

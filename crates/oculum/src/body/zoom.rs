@@ -142,9 +142,6 @@ pub(super) struct LevelDef {
     pub follows_field: bool,
     #[serde(default)]
     pub choose_field: bool,
-    /// Phase of the heartbeat shown without motion: "filling" or "ejection".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub still: Option<String>,
     /// Height of the resting view in metres, for the scale bar. A guide has none.
     #[serde(default)]
     pub span_m: f32,
@@ -283,8 +280,6 @@ pub(crate) struct Level {
     pub site: Option<location::Site>,
     pub follows_field: bool,
     pub choose_field: bool,
-    /// Phase of the heartbeat shown without motion.
-    pub still: oculum_physiology::Phase,
     /// Height of the resting view in metres, for the scale bar.
     pub span: f32,
     /// All movement repeats after this many seconds.
@@ -350,7 +345,6 @@ impl Level {
     site: None,
     follows_field: false,
     choose_field: false,
-    still: oculum_physiology::Phase::SlowFilling,
     span: 1.0,
     parts: Vec::new(),
     cut: None,
@@ -457,7 +451,6 @@ fn resolve(reg: &'static oculum_content::Registry, def: &'static ChainDef, pack:
             site: def.sites.get(&lv.key).copied(),
             follows_field: lv.follows_field,
             choose_field:lv.choose_field,
-            still: physiology::still_phase(lv.still.as_deref())?,
             span: lv.span_m,
             parts: lv
                 .parts
@@ -1843,14 +1836,6 @@ mod tests {
         ids.sort_unstable();
         (ids, body.contains("default:"))
     }
-    /// The scenes that `sdf` hands to one shared function: `clamp(scene - 8, 0, 6)` are 8 to 14.
-    fn shared(wgsl: &str) -> Vec<i32> {
-        let body = &wgsl[wgsl.find("fn sdf(").unwrap()..];
-        let body = &body[..body.find("\n}").unwrap()];
-        let Some((_, rest)) = body.split_once("clamp(scene") else { return Vec::new() };
-        let args: Vec<i32> = rest.split(')').next().unwrap().replace(['-', ' '], "").split(',').map(|v| v.parse().unwrap_or(0)).collect();
-        (args[0] + args[1]..=args[0] + args[2]).collect()
-    }
 
     /// Every chain in the packs resolves: its shader's WGSL exists and knows every scene and
     /// material the levels name, and the diagram it links to exists.
@@ -1886,11 +1871,9 @@ mod tests {
                 "{}: scene numbering",
                 shader.key
             );
-            let shared = shared(wgsl);
-            let drawn: std::collections::BTreeSet<_> = scenes.iter().chain(&shared).collect();
             assert_eq!(
                 shader.scenes.len(),
-                drawn.len() + usize::from(default && shared.is_empty()),
+                scenes.len() + usize::from(default),
                 "{}: one name per sdf scene",
                 shader.key
             );
