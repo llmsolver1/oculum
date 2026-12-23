@@ -52,6 +52,9 @@ pub struct Job {
     pub colors: Vec<u32>,
     pub dimmed: Vec<usize>,
     pub vignette: f32,
+    /// Where text lies over the picture: width and height in points, end of the list, start of the
+    /// card. Bright parts are darkened there. Zero: nowhere.
+    pub contrast: [f32; 4],
     /// No background: the picture has transparent pixels.
     pub cutout: bool,
     /// Part of a pixel by which this sample is shifted, and which sample it is.
@@ -175,10 +178,11 @@ pub struct Painter {
     at: usize,
     row: usize,
     solid: Vec<Texel>,
-    /// Context around what is shown: always behind it. Colour and share.
-    ghost: Vec<(f32, [f32; 4])>,
+    /// Context around what is shown: always behind it, and only its nearest layer.
+    ghost: Vec<Texel>,
     points: Vec<Point>,
     pub rgba: Vec<u8>,
+    total: usize,
 }
 /// Triangles, and rows of pixels, between two looks at the clock.
 const TRIANGLES: usize = 2_500;
@@ -191,7 +195,8 @@ impl Painter {
         Self {
             camera: Camera::new(&job),
             solid: vec![EMPTY; n],
-            ghost: if ghosts { vec![(f32::NEG_INFINITY, [0.; 4]); n] } else { vec![] },
+            ghost: if ghosts { vec![EMPTY; n] } else { vec![] },
+            total: spans.iter().map(|s| s.indices.len() / 3).sum(),
             points: vec![],
             rgba: vec![0; n * 4],
             job,
@@ -202,7 +207,7 @@ impl Painter {
     }
     /// Triangles that were asked for.
     pub fn triangles(&self) -> usize {
-        self.spans.iter().map(|s| s.indices.len() / 3).sum()
+        self.total
     }
     /// Works until `late` says stop or the picture is finished. Returns the finished share.
     pub fn step<'a>(&mut self, pack: impl Fn(usize) -> Option<&'a Pack>, mut late: impl FnMut() -> bool) -> f32 {
@@ -279,6 +284,8 @@ impl Painter {
         let (y0, y1) = (side((a.y.min(b.y).min(c.y) - 0.5).ceil(), h), side((a.y.max(b.y).max(c.y) + 0.5).floor(), h));
         let k = det.recip();
         let flat = !front && paint.word & SECTION != 0 && self.camera.open;
+        // Around an open organ only the far side of the skin is drawn: the near one would veil all.
+        let behind = paint.ghost && self.job.mood[3] > 0. && paint.word & PAINT == SHELL;
         let clips = self.camera.cut.is_some() && a.cut.max(b.cut).max(c.cut) > 0.;
         for y in y0..y1 {
             let py = y as f32 + 0.5 - a.y;
@@ -308,9 +315,8 @@ impl Painter {
                 let z = of(a.z, b.z, c.z);
                 let at = y * w + x;
                 if paint.ghost {
-                    if z > self.ghost[at].0 && self.solid[at].id == 0 {
-                        let n = unit(std::array::from_fn(|i| of(a.n[i], b.n[i], c.n[i])));
-                        self.veil(at, z, if n[2] < 0. { n.map(|v| -v) } else { n }, paint.word & PAINT);
+                    if z > self.ghost[at].z && self.solid[at].id == 0 && (z <= 0. || !behind) {
+                        self.ghost[at] = Texel { z, id: paint.id, n: normal([a.n, b.n, c.n], [t, u, v]), pale: 0 };
                     }
                     continue;
                 }
@@ -323,24 +329,19 @@ impl Painter {
                         continue;
                     }
                 }
-                let n = if flat {
-                    FLAT
-                } else {
-                    let n = unit(std::array::from_fn(|i| of(a.n[i], b.n[i], c.n[i])));
-                    let s = if n[2] < 0. { -127. } else { 127. };
-                    n.map(|v| (v * s) as i8)
-                };
+                let n = if flat { FLAT } else { normal([a.n, b.n, c.n], [t, u, v]) };
                 let pale = (of(a.pale, b.pale, c.pale).clamp(0., 1.) * 255.) as u8;
                 self.solid[at] = Texel { z, id: paint.id, n, pale };
             }
         }
     }
     /// Context, as the shader draws ghosts.
-    fn veil(&mut self, at: usize, z: f32, n: V3, paint: u32) {
-        let (tint, skin, organ) = (rgb(paint), paint == SHELL, self.job.mood[3]);
-        if organ > 0. && skin && z > 0. {
-            return;
+    fn veil(&self, texel: Texel) -> [f32; 4] {
+        if texel.id == 0 {
+            return [0.; 4];
         }
+        let (n, paint) = (texel.n.map(|v| f32::from(v) / 127.), self.job.colors[texel.id as usize] & PAINT);
+        let (tint, skin, organ) = (rgb(paint), paint == SHELL, self.job.mood[3]);
         let key = dot(n, [-0.48, 0.68, 0.56]).max(0.);
         let edge = 1. - n[2];
         let (color, alpha) = if organ > 0. {
@@ -356,7 +357,7 @@ impl Painter {
             };
             (mix(tint, [0.79, 0.82, 0.85], if skin { 0.16 } else { 0.5 }).map(|v| v * light), alpha)
         };
-        self.ghost[at] = (z, [color[0], color[1], color[2], alpha]);
+        [color[0], color[1], color[2], alpha]
     }
     fn light(&mut self, rows: Range<usize>) {
         let [w, h] = self.job.size;
@@ -372,7 +373,7 @@ impl Painter {
                 let r2 = uv[0] * uv[0] + uv[1] * uv[1];
                 let texel = self.solid[at];
                 let (color, alpha) = if texel.id == 0 {
-                    let veil = self.ghost.get(at).map_or([0.; 4], |g| g.1);
+                    let veil = self.ghost.get(at).map_or([0.; 4], |g| self.veil(*g));
                     if self.job.cutout {
                         ([veil[0], veil[1], veil[2]], 0.)
                     } else {
@@ -394,9 +395,10 @@ impl Painter {
                     (lit.color(texel, open), 1.)
                 };
                 let shade = (1. - self.job.vignette * r2).max(0.7);
+                let color = legible(color.map(|v| v * shade), (uv[0] * 0.5 + 0.5, uv[1] * 0.5 + 0.5), self.job.contrast);
                 let out = &mut self.rgba[at * 4..at * 4 + 4];
                 for i in 0..3 {
-                    out[i] = (color[i] * shade * 255. + 0.5).clamp(0., 255.) as u8;
+                    out[i] = (color[i] * 255. + 0.5).clamp(0., 255.) as u8;
                 }
                 out[3] = (alpha * 255.) as u8;
             }
@@ -443,6 +445,41 @@ impl Painter {
         out
     }
 }
+/// The normal between three corners, towards the reader.
+fn normal(n: [V3; 3], k: V3) -> [i8; 3] {
+    let n: V3 = std::array::from_fn(|i| n[0][i] * k[0] + n[1][i] * k[1] + n[2][i] * k[2]);
+    let s = 127. / dot(n, n).sqrt().max(1e-9) * if n[2] < 0. { -1. } else { 1. };
+    n.map(|v| (v * s) as i8)
+}
+/// Darkens bright parts under text: `atlas_contrast` of `legibility.wgsl`.
+pub fn legible(rgb: V3, uv: (f32, f32), [w, h, from, to]: [f32; 4]) -> V3 {
+    if w <= 0. {
+        return rgb;
+    }
+    let (x, y) = (uv.0 * w, uv.1 * h);
+    let margin = (w * 0.168).clamp(103., 260.);
+    let header = if w < 760. {
+        1. - smoothstep(64., 130., y)
+    } else {
+        let sides = 1. - smoothstep(320., 460., x) * (1. - smoothstep(w - 520., w - 400., x));
+        let deep = 1. - smoothstep(64., (h * 0.33).clamp(105., 245.), y);
+        (deep * sides).max(1. - smoothstep(40., 72., y))
+    };
+    let left = if from > 0. { 1. - smoothstep(from + 5., from + margin, x) } else { 0. };
+    let right = if to < w { smoothstep(to - margin, to - 5., x) } else { 0. };
+    let lower = if w < 760. {
+        smoothstep(h - 165., h - 119., y)
+    } else {
+        (smoothstep(w - 352., w - 223., x) * smoothstep(h - 232., h - 119., y)).max(smoothstep(h - 80., h - 56., y))
+    };
+    let mask = 1. - (1. - left) * (1. - right) * (1. - header) * (1. - lower);
+    if mask <= 0. {
+        return rgb;
+    }
+    let l = rgb.map(|v| v.max(0.).powf(2.2));
+    let gain = (1. + (l[0] * 0.2126 + l[1] * 0.7152 + l[2] * 0.0722) / 0.046).powf(-1. / 2.2);
+    rgb.map(|v| v * (1. + (gain - 1.) * mask))
+}
 struct Paint {
     id: u32,
     word: u32,
@@ -453,7 +490,7 @@ struct Paint {
 const SPIRAL: [(f32, f32); 16] = {
     const A: f32 = 0.38268;
     const B: f32 = 0.92388;
-    const C: f32 = 0.70711;
+    const C: f32 = std::f32::consts::FRAC_1_SQRT_2;
     [
         (0., 1.), (A, B), (C, C), (B, A), (1., 0.), (B, -A), (C, -C), (A, -B),
         (0., -1.), (-A, -B), (-C, -C), (-B, -A), (-1., 0.), (-B, A), (-C, C), (-A, B),

@@ -31,6 +31,7 @@ fn main() {
     }
     let n = colors.len();
     colors.resize(2 * n, 1f32.to_bits());
+    let cpu = || std::fs::read_to_string("/proc/thread-self/schedstat").unwrap().split(' ').next().unwrap().parse::<f64>().unwrap() / 1e6;
     let began = Instant::now();
     let packs: Vec<Pack> = MODELS.iter().filter(|m| layers.contains(&(m.layer as u64)) && m.primary).map(|m| {
         let files: Vec<Vec<u8>> = m.files().iter().map(|f| unzip(f.mesh.path)).collect();
@@ -46,16 +47,16 @@ fn main() {
     let mut sum = vec![];
     for sample in 1..=4u32 {
         let shift = [[0., 0.], [0.25, -0.375], [-0.375, 0.125], [0.125, 0.375]][sample as usize - 1];
-        let job = Job { size, view, mood: [0.25, 0.08, 0.06, organ], slope: [0.; 3], colors: colors.clone(), dimmed: vec![], vignette: 0.1, cutout: false, shift, sample };
+        let job = Job { size, view, mood: [0.25, 0.08, 0.06, organ], slope: [0.; 3], colors: colors.clone(), dimmed: vec![], vignette: 0.1, contrast: [0.; 4], cutout: false, shift, sample };
         let spans = packs.iter().enumerate().flat_map(|(i, p)| p.layout.draws.iter().filter(|d| colors[d.0] != 0).map(move |d| Span { pack: i, part: d.0, indices: d.1.clone() })).collect();
         let mut painter = Painter::new(job, spans);
-        let (mut longest, began) = (0f32, Instant::now());
+        let (mut longest, began, used) = (0f32, Instant::now(), cpu());
         let mut slice = Instant::now();
         while painter.step(|i| packs.get(i), || slice.elapsed().as_secs_f32() > 0.012) < 1. {
             longest = longest.max(slice.elapsed().as_secs_f32());
             slice = Instant::now();
         }
-        println!("sample {sample}: {} triangles in {:?}, longest step {:.1} ms", painter.triangles(), began.elapsed(), longest * 1e3);
+        println!("sample {sample}: {} triangles in {:?}, {:.0} ms of computing, longest step {:.1} ms", painter.triangles(), began.elapsed(), cpu() - used, longest * 1e3);
         blend(&mut sum, &painter.rgba, sample);
     }
     let mut png = png::Encoder::new(std::fs::File::create(&a[0]).unwrap(), size[0] as u32, size[1] as u32);

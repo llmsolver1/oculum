@@ -29,7 +29,7 @@ rune = { workspace = true, features = ["cpu-boot", "web-browser", "web-video"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
-web-sys = { version = "0.3", features = ["AudioContext", "AudioDestinationNode", "AudioBuffer", "AudioBufferSourceNode", "Window", "Response", "Headers", "console", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent", "DedicatedWorkerGlobalScope", "CssStyleDeclaration", "Document", "Element", "HtmlCanvasElement", "Blob", "HtmlElement", "ImageBitmap", "ImageData", "Node", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ShadowRoot", "ShadowRootInit", "ShadowRootMode", "Storage", "WorkerGlobalScope"] }
+web-sys = { version = "0.3", features = ["AudioContext", "AudioDestinationNode", "AudioBuffer", "AudioBufferSourceNode", "Window", "Response", "Headers", "console", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "MessageChannel", "MessagePort", "ErrorEvent", "DedicatedWorkerGlobalScope", "CssStyleDeclaration", "Document", "Element", "HtmlCanvasElement", "Blob", "HtmlElement", "ImageBitmap", "ImageData", "Node", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ShadowRoot", "ShadowRootInit", "ShadowRootMode", "Storage", "WorkerGlobalScope"] }
 js-sys = "0.3"
 oculum-scene = { workspace = true, features = ["gpu"] }
 

@@ -373,6 +373,36 @@ pub async fn frame() {
     let _ = JsFuture::from(promise).await;
 }
 /// Resolves after `ms` milliseconds.
+thread_local! {
+    static BREATH: Option<(web_sys::MessageChannel, js_sys::Array)> = {
+        let waiting = js_sys::Array::new();
+        web_sys::MessageChannel::new().ok().map(|channel| {
+            let queue = waiting.clone();
+            let turn = Closure::<dyn FnMut()>::new(move || {
+                if let Ok(resolve) = queue.shift().dyn_into::<Function>() {
+                    let _ = resolve.call0(&JsValue::NULL);
+                }
+            });
+            channel.port1().set_onmessage(Some(turn.as_ref().unchecked_ref()));
+            turn.forget();
+            (channel, waiting)
+        })
+    };
+}
+/// Lets messages and display frames through. `sleep(0)` would take at least 4 ms each time.
+pub async fn breathe() {
+    let promise = BREATH.with(|b| {
+        let (channel, waiting) = b.as_ref()?;
+        Some(Promise::new(&mut |resolve, _| {
+            waiting.push(&resolve);
+            let _ = channel.port2().post_message(&JsValue::NULL);
+        }))
+    });
+    match promise {
+        Some(promise) => drop(JsFuture::from(promise).await),
+        None => sleep(0).await,
+    }
+}
 pub async fn sleep(ms: i32) {
     let promise = Promise::new(&mut |resolve, _| {
         let global = js_sys::global();

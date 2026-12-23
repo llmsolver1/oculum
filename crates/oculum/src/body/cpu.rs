@@ -177,13 +177,14 @@ pub(super) async fn step() -> Result<Did, (Id, String)> {
         finish();
     }
     // Messages and display frames come between two steps.
-    crate::web::sleep(0).await;
+    crate::web::breathe().await;
     Ok(Did::Worked(Phase::Preparing))
 }
 
 /// What to draw for a job. `None`: none of its models has arrived.
 fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Painter> {
-    let (colors, slope) = gpu::words(job);
+    let (mut colors, slope) = gpu::words(job);
+    clear_cornea(job, &mut colors);
     let mut view = job.view;
     view[14] = if fine { 1. } else { 0. };
     let spans: Vec<Span> = gpu::spans(job, &colors, fine);
@@ -199,11 +200,24 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
         colors,
         dimmed: { let mut d = job.dimmed.clone(); d.sort_unstable(); d },
         vignette: job.vignette,
+        contrast: job.contrast,
         cutout: job.cutout,
         shift,
         sample,
     };
     Some(Painter::new(job, spans))
+}
+/// The iris is seen through the cornea. The GPU renderer paints it on; here the cornea is left out.
+fn clear_cornea(job: &BodyJob, colors: &mut [u32]) {
+    let side = |i: usize| super::catalog().parts[i].bounds[0][0].signum();
+    if job.view[8] != 0. || job.view[11] != 0. {
+        return;
+    }
+    for &i in super::material::group("sensory:cornea") {
+        if super::material::group("sensory:iris").iter().any(|&iris| colors[iris + 1] & 0xff_ffff == 0x916337 && side(iris) == side(i)) {
+            colors[i + 1] = 0;
+        }
+    }
 }
 /// The spans of the packs that are here, by pack: for [`gpu::spans`].
 pub(super) fn draws_of(slot: usize, mut each: impl FnMut(usize, std::ops::Range<u32>)) {
@@ -282,18 +296,37 @@ pub(super) fn paint(to: &OffscreenCanvas, context: &OffscreenCanvasRenderingCont
 pub(super) async fn thumb(job: &BodyJob) -> Option<Vec<u8>> {
     gpu::hand_over();
     let size = [job.width as usize, job.height as usize].map(|v| v.min(quality::MAX_SIDE as usize));
-    let mut sum = vec![];
-    for sample in 1..=SAMPLES {
-        let mut painter = plan(job, size, true, sample)?;
-        loop {
-            let began = wall();
-            let share = CPU.with_borrow(|c| painter.step(|slot| c.packs.get(&slot), || wall() - began > STEP));
-            if share >= 1. {
-                break;
-            }
-            crate::web::sleep(0).await;
+    // Twice as large and then averaged: smooth edges for one pass over the triangles.
+    let mut painter = plan(job, size.map(|v| v * 2), false, 1)?;
+    loop {
+        // The view goes first: a list has many of these.
+        match step().await {
+            Ok(Did::Worked(_)) => continue,
+            Ok(_) => {}
+            Err((id, message)) => tell(&FromWorker::Failed { id, message, fatal: false }, &[]),
         }
-        blend(&mut sum, &painter.rgba, sample);
+        let began = wall();
+        let share = CPU.with_borrow(|c| painter.step(|slot| c.packs.get(&slot), || wall() - began > STEP));
+        if share >= 1. {
+            return Some(halve(&painter.rgba, size));
+        }
+        crate::web::breathe().await;
     }
-    Some(sum)
+}
+/// Averages four pixels each, by how opaque they are.
+fn halve(from: &[u8], [w, h]: [usize; 2]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y * 2 * w * 2 + x * 2) * 4;
+            let four = [at, at + 4, at + w * 8, at + w * 8 + 4].map(|i| &from[i..i + 4]);
+            let alpha: u32 = four.iter().map(|p| u32::from(p[3])).sum();
+            for i in 0..3 {
+                let sum: u32 = four.iter().map(|p| u32::from(p[i]) * u32::from(p[3])).sum();
+                out.push(sum.checked_div(alpha).unwrap_or(0) as u8);
+            }
+            out.push((alpha / 4) as u8);
+        }
+    }
+    out
 }

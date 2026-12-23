@@ -313,6 +313,8 @@ impl<'a> Sim<'a> {
     fn new(device: Device, script: &'a Script) -> Self {
         let mut director = Director::default();
         director.chooser.adapter = device.adapter;
+        // Without a film a simulated GPU draws only what the reader has asked for.
+        director.chooser.allowed = !device.film;
         Self {
             device,
             script,
