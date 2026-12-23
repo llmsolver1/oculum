@@ -2,7 +2,7 @@
 use super::canvas::{Canvas, Shot};
 use super::ids::IdMap;
 use super::pipelines::{Key, Post, Studio};
-use super::plan::{Draw, FAINT, HIDDEN, FLUID, Order, Piece, SOLID, Work, cover, group_ghosts, has_body, overlaps};
+use super::plan::{Draw, FAINT, HIDDEN, FLUID, Order, Piece, SOLID, Work, Shadows, cover, group_ghosts, has_body, join_tiles, overlaps};
 use super::pose::{Bounds, Mat4, fit_light, rows_of, view_projection};
 use super::readback::{Readback, TimeRead};
 use super::targets::{Shape, Targets};
@@ -29,6 +29,13 @@ pub struct ShadowKey {
     cuts: Vec<FrameCut>,
 }
 
+/// What the shadow map of the resting parts holds: parts, each with its pose and opacity.
+pub struct Resting {
+    scene: u64,
+    matrix: Mat4,
+    parts: Vec<(u32, u64)>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
     pub done: u32,
@@ -52,6 +59,9 @@ pub struct Job {
     work: VecDeque<(Work, Piece)>,
     total: u32,
     shadow: Option<ShadowKey>,
+    resting: Option<Resting>,
+    /// The targets are kept for the next picture.
+    keeps: bool,
     sliced: bool,
     quality: Quality,
     solid: Vec<Draw>,
@@ -64,6 +74,8 @@ pub struct Job {
     motes: Buffer,
     /// Pieces in the air.
     air: u32,
+    /// Rectangles that are new, if the rest is kept.
+    only: Option<Vec<[u32; 4]>>,
     ids: Option<IdRead>,
     /// Names of the passes recorded so far, for the clock.
     names: Vec<&'static str>,
@@ -144,7 +156,7 @@ pub fn begin(
         return None;
     }
     let q = view.quality;
-    let key = (scene.id, frame.clone(), View { refine: false, ids: false, time: 0., slice: None, ..view.clone() });
+    let key = (scene.id, frame.clone(), View { refine: false, ids: false, time: 0., slice: None, tiles: None, ..view.clone() });
     let shape = Shape::new(canvas.size(), &q);
     // A changed picture starts a new average.
     let sample = if view.refine { canvas.inner.next_sample(&key, shape.size) } else { 0 };
@@ -216,15 +228,27 @@ pub fn begin(
     let mut wanted = common_keys(&q, view.refine);
     wanted.extend(solid.iter().map(|d: &Draw| surface(d.kind, d.cut, false, &q)));
     wanted.extend(ghosts.iter().map(|d: &Draw| surface(d.kind, d.cut, true, &q)));
+    if view.tiles.is_some() {
+        wanted.extend([Key::Wipe { samples: 1, colors: true }, Key::Wipe { samples: q.samples, colors: false }]);
+    }
     if !core.pipes.want(dev, &wanted) {
         return None;
     }
+    // From here on the targets belong to this picture.
+    let held = targets.holds.replace(0);
+    let only = view.tiles.as_ref().filter(|t| t.after == held && held != 0).map(|t| {
+        let grid = shape.size.map(|v| v.div_ceil(t.side));
+        join_tiles(&t.stale, grid, t.side, shape.size)
+    });
 
     // The key light hangs over the viewer's left shoulder and turns with the camera.
-    let lamp = (right * -0.60 + up * 0.70 + back * 0.68).unit();
+    let lamp = view.lamp.map_or_else(|| super::reuse::Lamp::over(&camera), |l| l.toward);
     let half_height = tan[1] * distance;
     let focus = half_height * (1. + aspect * aspect).sqrt() * 1.15;
-    let light = fit_light(lamp, everything, (camera.target, focus), q.shadow as f32);
+    let light = match view.lamp {
+        Some(l) => fit_light(lamp, Bounds { min: l.min, max: l.max }, (l.centre, l.radius), q.shadow as f32),
+        None => fit_light(lamp, everything, (camera.target, focus), q.shadow as f32),
+    };
     for d in solid.iter_mut().chain(&mut ghosts) {
         let b = seen_bounds.iter().find(|(p, _)| *p == d.part).unwrap().1;
         let (c, r) = (b.centre(), b.radius());
@@ -309,13 +333,42 @@ pub fn begin(
         cuts: frame.cuts.clone(),
     };
     let drawn = targets.shadow_key.borrow().as_ref() == Some(&shadow);
+    // With a lamp that stays, parts that rest are drawn once.
+    let mut resting = None;
+    let mut rests: Vec<u32> = vec![];
+    let split = view.lamp.is_some() && !drawn;
+    let mut anew = false;
+    if split {
+        let now: Vec<(u32, u64)> = shadow.casters.iter().map(|&(p, opacity)| (p, scene.state(p as usize, frame, opacity))).collect();
+        let kept = targets.resting_key.borrow();
+        let holds = kept.as_ref().filter(|r| r.scene == scene.id && r.matrix == light.matrix && r.parts.iter().all(|p| now.contains(p)));
+        match holds {
+            Some(r) => rests = r.parts.iter().map(|p| p.0).collect(),
+            None => {
+                // What has not moved since the last picture.
+                let before = targets.casters.borrow();
+                let parts: Vec<_> = now.iter().filter(|p| before.is_empty() || before.contains(p)).copied().collect();
+                rests = parts.iter().map(|p| p.0).collect();
+                resting = Some(Resting { scene: scene.id, matrix: light.matrix, parts });
+                anew = true;
+            }
+        }
+        drop(kept);
+        *targets.casters.borrow_mut() = now;
+    }
+    let in_rest = |part: u32| rests.contains(&part);
     let order = Order {
         solid: &solid,
         ghosts: &ghosts,
         shape,
         quality: q,
         slice: view.slice,
-        shadow: !drawn,
+        shadow: match (drawn, split) {
+            (true, _) => Shadows::Ready,
+            (false, false) => Shadows::All,
+            (false, true) => Shadows::Split { resting: anew, rests: &in_rest },
+        },
+        only: only.as_deref(),
         ids: view.ids,
         refine: view.refine,
     };
@@ -334,6 +387,9 @@ pub fn begin(
         shot: Shot { key, centre: everything.centre(), radius: everything.radius() },
         sample,
         shadow: Some(shadow),
+        resting,
+        keeps: view.tiles.is_some(),
+        only,
         total: work.len() as u32,
         work,
         sliced: view.slice.is_some(),
@@ -387,6 +443,10 @@ impl Job {
         }
         self.progress()
     }
+    /// For [`super::Tiles::after`].
+    pub fn number(&self) -> u64 {
+        self.number
+    }
     pub fn progress(&self) -> Progress {
         Progress { done: self.total - self.work.len() as u32, total: self.total, stopped: false }
     }
@@ -432,18 +492,45 @@ impl Job {
                 stencil_ops: None,
             })
         };
+        // The rectangle around everything that is new.
+        let region = self.only.as_ref().map(|r| {
+            let l = r.iter().map(|r| r[0]).min().unwrap_or(0);
+            let u = r.iter().map(|r| r[1]).min().unwrap_or(0);
+            [l, u, r.iter().map(|r| r[0] + r[2]).max().unwrap_or(1) - l, r.iter().map(|r| r[1] + r[3]).max().unwrap_or(1) - u]
+        });
         let far = |first: bool, value: f32| if first { LoadOp::Clear(value) } else { LoadOp::Load };
         match work {
-            Work::Shadow { draws, first, last } => {
-                if *first {
-                    t.shadow_key.take();
-                }
-                if *last {
-                    *t.shadow_key.borrow_mut() = self.shadow.take();
+            Work::ShadowCopy => {
+                t.shadow_key.take();
+                t.copy_resting(dev, encoder);
+                // The clock counts passes; this has none.
+                let mark = encoder.begin_render_pass(&RenderPassDescriptor {
+                    label: Some("shadow copied"),
+                    depth_stencil_attachment: depth(&t.shadow, LoadOp::Load, StoreOp::Store),
+                    timestamp_writes: clock(),
+                    ..Default::default()
+                });
+                drop(mark);
+            }
+            Work::Shadow { draws, first, last, rest } => {
+                if *rest {
+                    if *first {
+                        t.resting_key.take();
+                    }
+                    if *last {
+                        *t.resting_key.borrow_mut() = self.resting.take();
+                    }
+                } else {
+                    if *first {
+                        t.shadow_key.take();
+                    }
+                    if *last {
+                        *t.shadow_key.borrow_mut() = self.shadow.take();
+                    }
                 }
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("shadow"),
-                    depth_stencil_attachment: depth(&t.shadow, far(*first, 1.), StoreOp::Store),
+                    depth_stencil_attachment: depth(if *rest { &t.resting(dev).1 } else { &t.shadow }, far(*first, 1.), StoreOp::Store),
                     timestamp_writes: clock(),
                     ..Default::default()
                 });
@@ -456,13 +543,22 @@ impl Job {
             Work::Normals { draws, first } => {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("normals"),
-                    color_attachments: &[color(&t.half_normal, load(*first, Color::BLACK), StoreOp::Store)],
-                    depth_stencil_attachment: depth(&t.half_depth, far(*first, 0.), StoreOp::Store),
+                    color_attachments: &[color(&t.half_normal, load(*first && region.is_none(), Color::BLACK), StoreOp::Store)],
+                    depth_stencil_attachment: depth(&t.half_depth, far(*first && region.is_none(), 0.), StoreOp::Store),
                     timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
                 let [w, h] = t.shape.size;
+                if let Some([x, y, rw, rh]) = region {
+                    let half = t.shape.size.map(|v| v.div_ceil(2));
+                    let (l, u) = (x / 2, y / 2);
+                    pass.set_scissor_rect(l, u, (x + rw).div_ceil(2).min(half[0]) - l, (y + rh).div_ceil(2).min(half[1]) - u);
+                    if *first {
+                        pass.set_pipeline(&self.pipe(Key::Wipe { samples: 1, colors: true }));
+                        pass.draw(0..3, 0..1);
+                    }
+                }
                 pass.set_viewport(0., 0., w as f32 * 0.5, h as f32 * 0.5, 0., 1.);
                 for d in draws {
                     pass.set_pipeline(&self.pipe(Key::Normals { holes: d.cut }));
@@ -472,18 +568,25 @@ impl Job {
             Work::Depth { draws, first } => {
                 let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                     label: Some("depth"),
-                    depth_stencil_attachment: depth(&t.depth, far(*first, 0.), StoreOp::Store),
+                    depth_stencil_attachment: depth(&t.depth, far(*first && region.is_none(), 0.), StoreOp::Store),
                     timestamp_writes: clock(),
                     ..Default::default()
                 });
                 self.mesh(&mut pass);
+                if let Some([x, y, w, h]) = region {
+                    pass.set_scissor_rect(x, y, w, h);
+                    if *first {
+                        pass.set_pipeline(&self.pipe(Key::Wipe { samples, colors: false }));
+                        pass.draw(0..3, 0..1);
+                    }
+                }
                 for d in draws {
                     pass.set_pipeline(&self.pipe(Key::Depth { cut: d.cut, samples, colors: 0 }));
                     Self::draw(&mut pass, d);
                 }
             }
-            Work::Main { tile, whole, first, last } => {
-                let keep = if *last { StoreOp::Discard } else { StoreOp::Store };
+            Work::Main { tiles, whole, first, last } => {
+                let keep = if *last && !self.keeps { StoreOp::Discard } else { StoreOp::Store };
                 let attach = |ms: &'_ Option<TextureView>, one: &'_ TextureView| -> (TextureView, Option<TextureView>) {
                     match ms {
                         Some(ms) => (ms.clone(), last.then(|| one.clone())),
@@ -513,8 +616,9 @@ impl Job {
                     timestamp_writes: clock(),
                     ..Default::default()
                 });
-                self.mesh(&mut pass);
                 pass.set_bind_group(1, &t.lit, &[]);
+                for tile in tiles {
+                self.mesh(&mut pass);
                 pass.set_scissor_rect(tile[0], tile[1], tile[2], tile[3]);
                 let here = |d: &&Draw| d.in_view && overlaps(d.rect, *tile);
                 let colors = 1 + counts.scatter as u32;
@@ -545,6 +649,7 @@ impl Job {
                         pass.set_pipeline(&self.pipe(surface(d.kind, d.cut, true, &self.quality)));
                         Self::draw(&mut pass, d);
                     }
+                }
                 }
             }
             Work::Screen { pass: which, tile, first } => {
@@ -591,6 +696,9 @@ impl Job {
                     full(Post::Present, &c.color_view, &t.finish, false, span(true, false));
                 }
                 full(Post::Distances, &c.depth_view, &t.occlusion, false, span(false, true));
+                if self.keeps {
+                    t.holds.set(self.number);
+                }
                 c.done(self.shot.clone(), self.sample);
             }
             Work::Bloom { shrink, level } => {

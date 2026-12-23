@@ -167,6 +167,9 @@ impl Pieces {
     /// Pieces of a picture on a device that is not known yet.
     const FIRST: [u32; 2] = [5_000, 3_000];
     const MOST: usize = 48;
+    /// Measured with the knee at 1920 x 1080: 12 tiles draw 1.2 million triangles in the main pass, 40
+    /// draw 2.7 and 510 draw 22.4.
+    pub const TILES: u32 = 12;
     /// Every so many submissions one has another size than it should, to learn from.
     const TRY: u32 = 8;
 
@@ -180,14 +183,24 @@ impl Pieces {
         }
     }
     /// Triangles and pixels of one piece, so that the slowest pass takes about half of `budget` ms.
-    pub fn limits(&self, budget: f32) -> [u32; 2] {
+    /// `picture`: pixels of a picture whose tiles each draw the meshes in them again, or 0. It is not
+    /// cut into more than [`Self::TILES`]: with many small ones nearly all time goes into triangles.
+    pub fn limits(&self, budget: f32, picture: u32) -> [u32; 2] {
+        let [triangles, pixels] = self.even(budget);
+        // On a device that is known to be very slow, the page still needs its turn now and then: twice
+        // as many tiles then, but never more.
+        let known = self.rates.iter().flatten().any(|r| r.2);
+        let least = if known { pixels.saturating_mul(8).max(picture.div_ceil(2 * Self::TILES)) } else { u32::MAX };
+        [triangles, pixels.max(picture.div_ceil(Self::TILES).min(least))]
+    }
+    fn even(&self, budget: f32) -> [u32; 2] {
         let units = |shades: bool| {
             let slowest = self.rates.iter().flatten().filter(|r| r.2 == shades).map(|r| r.1).fold(0., f32::max);
             (slowest > 0.).then(|| self.way.room(budget) * 0.5 / slowest * 1e6)
         };
         let [triangles, pixels] = Self::FIRST.map(|v| (v as f32 * (budget / 4.).max(1.)) as u32);
         [
-            units(false).map_or(triangles, |u| (u / 3.).clamp(500., 2e6) as u32),
+            units(false).map_or(triangles, |u| (u / 3.).clamp(Self::FIRST[0] as f32, 2e6) as u32),
             units(true).map_or(pixels, |u| u.clamp(1_024., 8e6) as u32),
         ]
     }
@@ -248,6 +261,23 @@ impl Pieces {
 mod tests {
     use super::*;
 
+    /// A slow first use once made pieces of 500 triangles and 8192 pixels, and one picture into 1698
+    /// pieces. Whatever is learned, there are never more than on an unknown device, or twice the tiles.
+    #[test]
+    fn a_slow_device_does_not_drown_in_pieces() {
+        for budget in [4., 60.] {
+            let mut pieces = Pieces::default();
+            for _ in 0..50 {
+                pieces.observe(&[Load { pass: "depth", triangles: 5_000, pixels: 0 }], 2_000.);
+                pieces.observe(&[Load { pass: "main", triangles: 0, pixels: 33_334 }], 5_000.);
+            }
+            for picture in [40_000, 400_000, 2_073_600, 8_294_400] {
+                let [triangles, pixels] = pieces.limits(budget, picture);
+                assert!(triangles >= 5_000 && picture.div_ceil(pixels) <= 24, "{budget}: {triangles}, {pixels} of {picture}");
+            }
+        }
+    }
+
     /// Pictures of meshes on devices of different speed, small and quick ones first: submissions
     /// stay short from the first large picture on, and a fast device does not need many.
     #[test]
@@ -260,7 +290,7 @@ mod tests {
                 l.triangles as f32 * triangles * 1e-6 + l.pixels as f32 * pixel * 1e-6
             };
             for (picture, size) in [12_000, 12_000, 12_000, 12_000, 1_000_000, 12_000, 2_000_000, 2_000_000, 2_000_000].into_iter().enumerate() {
-                let [t, p] = pieces.limits(4.);
+                let [t, p] = pieces.limits(4., 0);
                 let cut = |pass, all: u32, each: u32| (0..all.div_ceil(each)).map(move |i| (pass, each.min(all - i * each)));
                 let mut left: std::collections::VecDeque<Load> = cut("depth", 1_000_000, t)
                     .map(|(pass, triangles)| Load { pass, triangles, pixels: 0 })

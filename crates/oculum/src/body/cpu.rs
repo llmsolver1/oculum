@@ -274,7 +274,7 @@ fn finish() {
             parts.push(Uint16Array::from(ids.as_slice()).buffer().into());
             size
         });
-        tell(&FromWorker::Shown { id, news: News { t, ids, anchors: None, pixels, samples, gpu_ms: Some(ms) } }, &parts);
+        tell(&FromWorker::Shown { id, news: News { t, ids, anchors: None, pixels, sharp: true, samples, gpu_ms: Some(ms) } }, &parts);
     }
     stage::repaint();
 }

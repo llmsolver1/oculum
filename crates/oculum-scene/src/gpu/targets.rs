@@ -2,8 +2,8 @@
 use super::pipelines::{CONTACT, DEPTH, HDR, IDS, NORMAL, Pipelines};
 use super::stock::{Stock, linear};
 use super::Quality;
-use super::job::ShadowKey;
-use std::cell::RefCell;
+use super::job::{Resting, ShadowKey};
+use std::cell::{Cell, OnceCell, RefCell};
 use wgpu::*;
 
 pub const BLOOM: usize = 4;
@@ -43,6 +43,14 @@ pub struct Targets {
     pub color: TextureView,
     pub soft: TextureView,
     pub shadow: TextureView,
+    shadow_map: Texture,
+    /// The same for the parts that rest, and what it holds. Made when a lamp stays in place.
+    resting: OnceCell<(Texture, TextureView)>,
+    pub resting_key: RefCell<Option<Resting>>,
+    /// The casters of the last picture.
+    pub casters: RefCell<Vec<(u32, u64)>>,
+    /// Number of the job whose picture is still here whole, or 0.
+    pub holds: Cell<u64>,
     /// What the shadow map holds, so a still scene does not draw it again.
     pub shadow_key: RefCell<Option<ShadowKey>>,
     pub half_depth: TextureView,
@@ -89,6 +97,25 @@ fn post_group(dev: &Device, pipes: &Pipelines, images: [&TextureView; 4], depth:
 }
 
 impl Targets {
+    pub fn resting(&self, dev: &Device) -> &(Texture, TextureView) {
+        self.resting.get_or_init(|| {
+            let texture = dev.create_texture(&TextureDescriptor {
+                label: Some("resting shadow"),
+                size: self.shadow_map.size(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: DEPTH,
+                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            (texture, view)
+        })
+    }
+    pub fn copy_resting(&self, dev: &Device, encoder: &mut CommandEncoder) {
+        encoder.copy_texture_to_texture(self.resting(dev).0.as_image_copy(), self.shadow_map.as_image_copy(), self.shadow_map.size());
+    }
     /// Inputs of the last pass when it shows a running average.
     pub fn finish_average(&self, dev: &Device, pipes: &Pipelines, average: &TextureView) -> BindGroup {
         let b = &self.blank;
@@ -117,7 +144,8 @@ impl Targets {
         let when = |on: bool, size| if on { size } else { one };
         let color = view("color", size, 1, HDR);
         let soft = view("received light", when(shape.scatter, size), 1, HDR);
-        let shadow = view("shadow", [shape.shadow; 2], 1, DEPTH);
+        let shadow_map = make("shadow", [shape.shadow; 2], 1, DEPTH, TextureUsages::COPY_DST);
+        let shadow = shadow_map.create_view(&Default::default());
         let half_depth = view("half depth", half, 1, DEPTH);
         let half_normal = view("half normal", half, 1, NORMAL);
         let contact = ["contact a", "contact b"].map(|l| view(l, half, 1, CONTACT));
@@ -181,6 +209,11 @@ impl Targets {
             soft,
             shadow,
             shadow_key: Default::default(),
+            shadow_map,
+            resting: OnceCell::new(),
+            resting_key: Default::default(),
+            casters: Default::default(),
+            holds: Default::default(),
             blank,
             clamp,
             half_depth,

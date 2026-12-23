@@ -11,11 +11,11 @@ pub enum Level {
     High,
 }
 impl Level {
-    /// Time of a guide's picture against the one at `High`, as measured by `oculum-preview`.
+    /// Time of a guide's picture against the one at `High`: `oculum-preview passes` on a software
+    /// driver, knee `distal-femur`.
     pub fn cost(self) -> f32 {
         match self {
-            Self::Light => 0.6,
-            Self::Medium => 0.78,
+            Self::Light | Self::Medium => 0.9,
             Self::High => 1.,
         }
     }
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn the_device_finds_its_detail_and_keeps_it() {
         // ms at `High` for a full picture, and what suits.
-        for (high, wanted) in [(6., Level::High), (30., Level::High), (62., Level::Medium), (98., Level::Light), (400., Level::Light)] {
+        for (high, wanted) in [(6., Level::High), (30., Level::High), (58., Level::Medium), (98., Level::Light), (400., Level::Light)] {
             let mut auto = Auto::default();
             let (mut now, mut changes) = (0., 0);
             for i in 0..600 {

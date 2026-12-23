@@ -106,6 +106,9 @@ pub(super) struct Layer<'a> {
     pub change: Option<Mat4>,
     pub opacity: f32,
     pub brightness: f32,
+    /// Something lies behind it: how much larger the subject has become since. What had to be
+    /// stretched too far is left out.
+    pub over: Option<f32>,
 }
 
 impl Screen {
@@ -187,7 +190,7 @@ impl Screen {
         })
     }
 
-    fn bind(&self, dev: &Device, uniform: &[f32; 24], one: &TextureView, two: &TextureView, depth: &TextureView) -> BindGroup {
+    fn bind(&self, dev: &Device, uniform: &[f32; 28], one: &TextureView, two: &TextureView, depth: &TextureView) -> BindGroup {
         let bytes: Vec<u8> = uniform.iter().flat_map(|v| v.to_le_bytes()).collect();
         let buffer = dev.create_buffer_init(&util::BufferInitDescriptor { label: Some("Look"), contents: &bytes, usage: BufferUsages::UNIFORM });
         let view = |binding, v| BindGroupEntry { binding, resource: BindingResource::TextureView(v) };
@@ -224,7 +227,7 @@ impl Screen {
             Rc::new(picture)
         });
         let first = base.is_none_or(|b| !Rc::ptr_eq(b, &picture));
-        let bind = self.bind(dev, &look(None, [0., 1., 1., 0.], [1., 1., 0., 0.]), &painted.color, &painted.color, &painted.color);
+        let bind = self.bind(dev, &look(None, [0., 1., 1., 0.], [1., 1., 0., 0.], [0.; 4]), &painted.color, &painted.color, &painted.color);
         let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
             label: Some("Keep"),
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -286,7 +289,7 @@ impl Screen {
             let (two, share) = layer.blend.next.map_or((p, 0.), |(p, share)| (p, share));
             let cells = [size[0].div_ceil(CELL).clamp(8, 200), size[1].div_ceil(CELL).clamp(8, 200)];
             let grid = [cells[0] as f32, cells[1] as f32, p.near, if p.depth.is_some() { 1. } else { 0. }];
-            let uniform = look(layer.change, [share, layer.opacity, layer.brightness, 1.], grid);
+            let uniform = look(layer.change, [share, layer.opacity, layer.brightness, 1.], grid, [size[0] as f32, size[1] as f32, layer.over.unwrap_or(1.), f32::from(u8::from(layer.over.is_some() && layer.change.is_some()))]);
             let bind = self.bind(dev, &uniform, &p.view, &two.view, p.depth.as_ref().unwrap_or(&p.view));
             let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Stage"),
@@ -336,9 +339,9 @@ impl Screen {
     }
 }
 /// `Look` in `screen.wgsl`.
-fn look(change: Option<Mat4>, mixing: [f32; 4], grid: [f32; 4]) -> [f32; 24] {
-    let mut all = [0.; 24];
-    let values = change.unwrap_or(Mat4::ID).0.into_iter().flatten().chain(mixing).chain(grid);
+fn look(change: Option<Mat4>, mixing: [f32; 4], grid: [f32; 4], place: [f32; 4]) -> [f32; 28] {
+    let mut all = [0.; 28];
+    let values = change.unwrap_or(Mat4::ID).0.into_iter().flatten().chain(mixing).chain(grid).chain(place);
     all.iter_mut().zip(values).for_each(|(a, v)| *a = v);
     all
 }

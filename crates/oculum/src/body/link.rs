@@ -554,7 +554,10 @@ fn receive(data: &JsValue) {
             let plain = subject.is_some() && SUBJECT.get() == subject && WAITS.get().is_none();
             if let Some(subject) = subject {
                 SUBJECT.set(Some(subject));
-                WAITS.set(None);
+                // The note goes when the picture is sharp, not when there is any.
+                if news.sharp {
+                    WAITS.set(None);
+                }
             } else if SUBJECT.get().is_none() {
                 SUBJECT.set(Some(0));
             }

@@ -216,7 +216,7 @@ impl BodyJob {
     }
 }
 
-pub(crate) use oculum_stage::{detail::Detail, guide::Pose, report::Facts, reproject::Params};
+pub(crate) use oculum_stage::{detail::Detail, guide::Pose, report::{Facts, Past}, reproject::Params};
 
 /// Worker to page.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -287,6 +287,8 @@ pub(crate) struct News {
     pub anchors: Option<Vec<Seen>>,
     /// Pixels and samples per pixel, for diagnostics.
     pub pixels: f32,
+    /// It is as sharp as this view gets while it moves. The first one of a view need not be.
+    pub sharp: bool,
     pub samples: u32,
     /// GPU time, unless it included a first use of a pipeline.
     pub gpu_ms: Option<f32>,
