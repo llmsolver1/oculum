@@ -89,8 +89,9 @@ impl Implants {
             // Outline from the front: wide at the condyles, narrower at the top of the flange.
             let w = half_width - 7.5 * smooth((y - 6.) / 34.) - 1.5 * smooth((zp + 14. - z) / 16.);
             // Like the bone, it narrows towards the front, more so on the inner side.
-            let w = w - (if x > 0. { 9. } else { 5. }) * smooth((z - (za - 26.)) / 30.) * (1. - 0.6 * smooth((y - 6.) / 34.));
-            o = smax(o, x.abs() - w, 4.);
+            // The inner front corner is the narrowest: there the skin lies close to the bone.
+            let w = w - (if x > 0. { 14. } else { 5. }) * smooth((z - (za - 26.)) / 30.) * (1. - 0.6 * smooth((y - 6.) / 34.));
+            o = smax(o, x.abs() - w, if x > 0. { 4. + 3. * smooth((z - (za - 26.)) / 20.) } else { 4. });
             // Rounded top edge of the flange and of the posterior condyles.
             let top = if z > 0. { 41. - 0.012 * x * x } else { 24. };
             smax(o, y - top, 3.)
