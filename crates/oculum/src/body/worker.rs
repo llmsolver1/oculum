@@ -347,13 +347,13 @@ impl Clock {
             )
         })
     }
-    /// Timestamps for the first and the last pass of a submission.
-    pub(super) fn writes(&self, first: bool, last: bool) -> RenderPassTimestampWrites<'_> {
-        RenderPassTimestampWrites {
+    /// What pass `i` of the `count` in a submission notes.
+    pub(super) fn writes(&self, i: usize, count: usize) -> Option<RenderPassTimestampWrites<'_>> {
+        super::tiles::stamps(i, count).map(|[first, last]| RenderPassTimestampWrites {
             query_set: &self.set,
             beginning_of_pass_write_index: first.then_some(0),
             end_of_pass_write_index: last.then_some(1),
-        }
+        })
     }
 }
 

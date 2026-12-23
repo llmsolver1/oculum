@@ -179,7 +179,7 @@ impl March {
             let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Tile"),
                 color_attachments: &[attach(&views[0]), attach(&views[1])],
-                timestamp_writes: clock.as_ref().map(|c| c.writes(true, true)),
+                timestamp_writes: clock.as_ref().and_then(|c| c.writes(0, 1)),
                 ..Default::default()
             });
             pass.set_viewport(0., 0., self.size[0] as f32, self.size[1] as f32, 0., 1.);

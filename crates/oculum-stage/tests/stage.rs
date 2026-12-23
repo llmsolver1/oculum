@@ -19,7 +19,7 @@ use oculum_stage::{
     plan::{Clock, Draw, Next, Planner, View},
     reproject::{self, Eye, Mat4},
     source::{Adapter, Director, Kind},
-    tiles::{Load, Pieces, step_ms},
+    tiles::{Load, Pieces, stamps, step_ms},
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -229,8 +229,15 @@ struct Picture {
     guide: bool,
     pixels: f32,
     samples: u32,
+    /// Pieces that the GPU did not draw, here or in the picture this one adds to.
+    lost: usize,
+}
+/// WebGPU's rule for the times that passes note. It drops a submission that breaks it.
+fn accepted(count: usize) -> bool {
+    (0..count).all(|i| stamps(i, count).is_none_or(|times| times.contains(&true)))
 }
 struct Run {
+    lost: usize,
     draw: Draw,
     show: Show,
     /// Pieces that are left.
@@ -264,6 +271,8 @@ struct Seen {
     pixels: f32,
     samples: u32,
     full: f32,
+    /// Pieces that are missing in the live picture on the stage.
+    lost: usize,
 }
 
 struct Sim<'a> {
@@ -444,7 +453,7 @@ impl<'a> Sim<'a> {
             let cut = |all: u32, each: u32| (0..all.div_ceil(each)).map(move |i| each.min(all - i * each));
             let geometry = cut(TRIANGLES, triangles).map(|triangles| Load { pass: "geometry", triangles, pixels: 0 });
             let light = cut(draw.pixels as u32, pixels).map(|pixels| Load { pass: "light", triangles: 0, pixels });
-            self.run = Some(Run { draw, show, left: geometry.chain(light).collect(), spent: 0. });
+            self.run = Some(Run { lost: 0, draw, show, left: geometry.chain(light).collect(), spent: 0. });
         }
         let run = self.run.as_mut().unwrap();
         let count = self.pieces.batch(run.left.iter().copied(), self.device.step());
@@ -453,12 +462,16 @@ impl<'a> Sim<'a> {
         let work: f32 = done.iter().map(|l| triangles * l.triangles as f32 / TRIANGLES as f32 + pixels * l.pixels as f32 * 1e-6).sum();
         let ms = (self.device.fixed + self.device.piece * done.len() as f32 + work * (self.device.load)(self.now)) * noise(self.slices.len());
         self.pieces.observe(&done, ms);
+        if !accepted(done.len()) {
+            run.lost += done.len();
+        }
         let new = done.iter().any(|l| !std::mem::replace(&mut self.known[usize::from(l.pixels > 0)], true));
         self.slices.push((self.now, ms, new));
         run.spent += ms;
         self.now += f64::from(ms);
         if run.left.is_empty() {
-            let Run { draw, show, spent, .. } = self.run.take().unwrap();
+            let Run { draw, show, spent, lost, .. } = self.run.take().unwrap();
+            let lost = lost + self.planner.base(&draw).filter(|_| draw.sample > 1).map_or(0, |b| b.lost);
             let picture = Picture {
                 eye: self.eye(&show, draw.t),
                 t: draw.t,
@@ -466,6 +479,7 @@ impl<'a> Sim<'a> {
                 guide,
                 pixels: draw.pixels,
                 samples: draw.sample,
+                lost,
             };
             self.planner.done(draw, picture, Some(spent), self.now);
             if draw.urgent {
@@ -533,6 +547,7 @@ impl<'a> Sim<'a> {
             pixels: self.canvas.as_ref().map_or(0., |p| p.pixels),
             samples: self.canvas.as_ref().map_or(0, |p| p.samples),
             full: self.planner.view().map_or(0., |v| v.full),
+            lost: self.canvas.as_ref().filter(|_| shown.film < 1.).map_or(0, |p| p.lost),
         };
         let period = match show.scene {
             Scene::Guide(p) => Some(&self.script.steps[p.step as usize]).filter(|s| !s.once && s.seconds > 0.).map(|s| f64::from(s.seconds)),
@@ -802,6 +817,10 @@ fn check(device: &Device, script: &Script) -> Row {
     if empty > 0 {
         wrong.push(format!("{empty} empty frames after the first picture"));
     }
+    let lost = sim.seen.iter().filter(|s| s.lost > 0).count();
+    if let Some(s) = sim.seen.iter().find(|s| s.lost > 0) {
+        wrong.push(format!("{lost} frames show pictures with missing pieces, the first at {:.1} s ({}): the GPU refused submissions", s.at / 1000., mark(s.at)));
+    }
     // The guide's first picture of its own: the film's, or a live one.
     let opened = marks.iter().find(|m| m.what == "open").map_or(0., |m| m.from);
     let own = sim.seen.iter().find(|s| s.at > opened && s.own && s.subject >= 100).map_or(f64::INFINITY, |s| s.at - opened);
@@ -900,6 +919,7 @@ fn check(device: &Device, script: &Script) -> Row {
         ms(wait.1),
         if live { format!("{:.1} ms", longest.1) } else { "-".into() },
         empty.to_string(),
+        lost.to_string(),
         format!("{:.1} %", off.1),
         format!("{:.1} %", jump.1),
         if film.1 > 0. { format!("{:.0}°", film.1) } else { "-".into() },
@@ -916,7 +936,7 @@ fn main() -> ExitCode {
     let file = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let text = file.as_ref().map_or_else(|| SCRIPT.to_owned(), |f| std::fs::read_to_string(f).unwrap_or_else(|e| panic!("{f}: {e}")));
     let script = Script::parse(&text).expect("a script");
-    let head = ["device", "source", "guide opens", "new step", "input waits", "longest slice", "empty", "off place", "jump", "film side", "wobble", "full size", "finished", "clock", ""];
+    let head = ["device", "source", "guide opens", "new step", "input waits", "longest slice", "empty", "gaps", "off place", "jump", "film side", "wobble", "full size", "finished", "clock", ""];
     let rows: Vec<Row> = DEVICES.iter().map(|d| check(d, &script)).collect();
     let width: Vec<usize> = (0..head.len()).map(|i| rows.iter().map(|r| r.cells[i].chars().count()).max().unwrap().max(head[i].len())).collect();
     let line = |cells: &mut dyn Iterator<Item = &str>| cells.zip(&width).map(|(c, w)| format!("{c:<w$}")).collect::<Vec<_>>().join("  ");
