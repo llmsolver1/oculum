@@ -11,17 +11,13 @@
     window.__oculumStart = performance.now();
     // Start the downloads of the first view before the rest of the page is read. The survey has the
     // line to itself, so the body can be turned soon; the program is asked for just before the
-    // survey ends and is compiled while it arrives. Browsers that can unpack Brotli get the
-    // smaller copy.
+    // survey ends. A worker unpacks its Brotli copy and compiles it while it arrives (program.js).
     window.__oculumBoot = (() => {
       const get = (url, options) => fetch(url, { priority: 'high', ...options })
         .then(r => r.ok ? r : Promise.reject(Object.assign(new Error('HTTP ' + r.status + ' for ' + url), { status: r.status })));
       const boot = { build: '__BUILD_ID__', received: 0, total: Number('__WASM_BYTES__'), first: false };
-      let small = null;
-      try { if (Number('__WASM_BR_BYTES__')) small = new DecompressionStream('brotli'); } catch { small = null; }
-      if (small) boot.total = Number('__WASM_BR_BYTES__');
-      const count = () => new TransformStream({ transform(chunk, out) { boot.received += chunk.byteLength; out.enqueue(chunk); } });
-      const compile = stream => WebAssembly.compileStreaming(new Response(stream, { headers: { 'Content-Type': 'application/wasm' } }));
+      const small = Number('__WASM_BR_BYTES__');
+      if (small) boot.total = small;
       boot.program = 'app_bg.wasm' + (small ? '.br' : '');
       let next;
       boot.free = new Promise(resolve => { next = resolve; });
@@ -45,11 +41,23 @@
         }
       });
       boot.survey.catch(() => {}).then(next);
-      boot.module = boot.free.then(() => get('b/__BUILD_ID__/' + boot.program)).then(r => {
-        const counted = r.body.pipeThrough(count());
-        return compile(small ? counted.pipeThrough(small) : counted);
-      });
-      boot.plain = () => { boot.received = 0; boot.total = Number('__WASM_BYTES__'); return get('b/__BUILD_ID__/app_bg.wasm', { cache: 'reload' }).then(r => compile(r.body.pipeThrough(count()))); };
+      boot.module = boot.free.then(() => new Promise((resolve, reject) => {
+        const worker = new Worker('b/__BUILD_ID__/program.js', { name: 'OCULUM program' });
+        worker.onerror = e => { e.preventDefault(); reject(new Error(e.message || 'No worker')); };
+        worker.onmessage = ({ data }) => {
+          if (data.failed) reject(new Error(data.failed));
+          boot.received = data.received ?? boot.received;
+          if (data.module) resolve(data.module);
+        };
+        worker.postMessage({ file: boot.program, brotli: !!small });
+      }));
+      // Without the worker: the copy that every browser unpacks.
+      boot.plain = () => {
+        Object.assign(boot, { program: 'app_bg.wasm', received: 0, total: Number('__WASM_BYTES__') });
+        const count = new TransformStream({ transform(chunk, out) { boot.received += chunk.byteLength; out.enqueue(chunk); } });
+        return get('b/__BUILD_ID__/app_bg.wasm', { cache: 'reload' })
+          .then(r => WebAssembly.compileStreaming(new Response(r.body.pipeThrough(count), { headers: { 'Content-Type': 'application/wasm' } })));
+      };
       boot.module.catch(() => {});
       return boot;
     })();
@@ -541,7 +549,9 @@
         const base = new URL('.', location.href).href, mine = base + 'b/' + BUILD + '/';
         const names = performance.getEntriesByType('resource').map(e => e.name.split('?')[0])
           .map(url => url.startsWith(mine) ? url.slice(mine.length) : /^(anatomy|packs)\//.test(url.slice(base.length)) ? url.slice(base.length) : null);
-        for (const name of new Set(['index.html', ...names.filter(n => n && n !== 'files.json')])) {
+        // The program came through a worker, which this list leaves out.
+        const more = ['program.js', start.program, ...(start.program.endsWith('.br') ? ['unpack.wasm'] : [])];
+        for (const name of new Set(['index.html', ...names.filter(n => n && n !== 'files.json'), ...more])) {
           await fetch('offline-step?asset=' + encodeURIComponent(name), { priority: 'low' }).catch(() => {});
         }
       }, 1500);
