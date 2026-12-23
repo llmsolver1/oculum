@@ -39,6 +39,13 @@ pub const JOINTS: &[(&str, Option<&str>)] = &[
     ("bowl", None),
     ("mallet", None),
     ("hand", None),
+    // Tendons and ligaments follow from the poses of the leg and the patella, see `Rig::follow`.
+    ("quad", None),
+    ("quad-twist", None),
+    ("tendon-twist", None),
+    ("mcl", None),
+    ("lcl", None),
+    ("punch", None),
 ];
 pub fn joint(name: &str) -> u8 {
     JOINTS.iter().position(|j| j.0 == name).unwrap_or_else(|| panic!("joint {name}")) as u8
@@ -87,6 +94,17 @@ pub struct Rig {
     plan: [super::plan::Frame; 3],
     /// Centre of the posterior curve of the component, in the femoral frame.
     metal_centre: V3,
+    /// Axis of the cam bar in the femoral frame.
+    cam: [f32; 2],
+    /// How far the femur has rolled back, and what keeps the dishes in contact, every 5°.
+    rolled: Vec<[f32; 2]>,
+    /// Patellar tendon: where it holds on the tibia and on the lower pole. Quadriceps tendon: at the
+    /// upper pole.
+    pub tubercle: V3,
+    pub pole: V3,
+    upper: V3,
+    /// Collateral ligaments, leg end first: medial, lateral.
+    pub sides: [[V3; 2]; 2],
 }
 
 impl Rig {
@@ -113,7 +131,18 @@ impl Rig {
         // Brings the scanned leg (slightly bent) in line with the thigh.
         let turn = p.tibia.y.cross(p.femur.y);
         let align = Rigid::about(mid, Quat::axis_deg(turn, turn.len().clamp(-1., 1.).asin().to_degrees()), V3::ZERO);
-        Rig {
+        let ends = |n: &str| { let s = &t.bands[n].s; [s[0].at, s[s.len() - 1].at] };
+        // The tendon's course goes on over the front of the patella; its free part ends at the pole.
+        let low = b.patella.b.min.y + 3.;
+        let pole = t.bands["patellar-tendon"].s.iter().map(|s| s.at).min_by(|a, b| (a.y - low).abs().total_cmp(&(b.y - low).abs())).unwrap();
+        let upper = t.bands["quadriceps-tendon"].s[0].at;
+        let mut rig = Rig {
+            cam: i.cam,
+            rolled: vec![[0.; 2]; 25],
+            tubercle: ends("patellar-tendon")[0],
+            pole,
+            upper,
+            sides: [ends("mcl"), ends("lcl")],
             leg,
             axis: [mid, along],
             align,
@@ -129,7 +158,68 @@ impl Rig {
             contact_z: i.contact_z,
             plan: [p.femur, p.tibia, p.patella],
             metal_centre: v3(0., ROUND - FEMORAL_METAL - CEMENT, p.posterior - FEMORAL_METAL - CEMENT + ROUND),
+        };
+        rig.roll();
+        rig
+    }
+    /// Finds how far the femur rolls back: not at all until the cam reaches the back of the post, then
+    /// just as far as the cam needs. The condyles stay on their dishes all the way.
+    fn roll(&mut self) {
+        let t = self.plan[1];
+        let dishes: Vec<V3> = self.insert_points.iter().copied().filter(|&q| t.local(q).x.abs() > 10.5).collect();
+        let post: Vec<V3> = self.insert_points.iter().copied().filter(|&q| { let l = t.local(q); l.x.abs() < 9. && l.y > 12.5 }).collect();
+        let mut least = 0f32;
+        for i in 0..self.rolled.len() {
+            let flex = i as f32 * 5.;
+            let seated = |back: f32| -> (f32, f32) {
+                let mut down = 0.;
+                for _ in 0..12 {
+                    let pose = self.implanted(flex, back, down);
+                    let near = dishes.iter().map(|&q| self.femur_metal.at(pose.apply(q))).fold(f32::MAX, f32::min);
+                    if (0.05 - near).abs() < 0.02 {
+                        break;
+                    }
+                    down += (0.05 - near).clamp(-4., 4.);
+                }
+                let pose = self.implanted(flex, back, down);
+                let f = self.plan[0];
+                let cam = post.iter().map(|&q| { let l = f.local(pose.apply(q)); (l.y - self.cam[0]).hypot(l.z - self.cam[1]) - 4.5 }).fold(f32::MAX, f32::min);
+                (down, cam)
+            };
+            let mut back = least;
+            while back < 14. && seated(back).1 < 0.05 {
+                back += 0.25;
+            }
+            least = back;
+            self.rolled[i] = [back, seated(back).0];
         }
+    }
+    fn implanted(&self, flex: f32, back: f32, down: f32) -> Rigid {
+        let pose = self.leg_spaced(flex, self.gap).then_inner(Rigid { p: self.plan[1].z * back, ..Rigid::ID });
+        Rigid { p: pose.p - pose.q.rotate(self.plan[1].y) * down, ..pose }
+    }
+    /// Flexion at which the cam meets the post.
+    pub fn cam_meets(&self) -> f32 {
+        self.rolled.iter().position(|r| r[0] > 0.1).map_or(180., |i| i as f32 * 5.)
+    }
+    /// Joints that follow from the leg and the patella: tendons keep their length and turn over in two
+    /// halves, collateral ligaments run straight between the places where they hold.
+    pub fn follow(&self, leg: Rigid, patella: Rigid) -> [(&'static str, Rigid); 5] {
+        let half = |a: Rigid, b: Rigid, at: V3| {
+            let q = a.q.slerp(b.q, 0.5);
+            Rigid { q, p: a.apply(at).lerp(b.apply(at), 0.5) - q.rotate(at) }
+        };
+        // Forwards it gives less: there it lies under the skin.
+        let pull = patella.apply(self.upper) - self.upper;
+        let front = self.plan[0].z;
+        let quad = Rigid { p: pull - front * pull.dot(front).max(0.), ..Rigid::ID };
+        let across = |[a, b]: [V3; 2]| {
+            let (was, now) = (b - a, b - leg.apply(a));
+            let axis = was.cross(now);
+            let q = if axis.len() < 1e-4 { Quat::ID } else { Quat::axis_deg(axis.unit(), was.unit().dot(now.unit()).clamp(-1., 1.).acos().to_degrees()) };
+            Rigid { q, p: (leg.apply(a) + b) * 0.5 - q.rotate((a + b) * 0.5) }
+        };
+        [("quad", quad), ("quad-twist", half(quad, patella, self.upper + V3::Y * 32.)), ("tendon-twist", half(leg, patella, self.tubercle.lerp(self.pole, 0.5))), ("mcl", across(self.sides[0])), ("lcl", across(self.sides[1]))]
     }
     /// Moves `pose` along `away` until the closest of `points` is `clearance` from `other`.
     fn settle(pose: Rigid, points: &[V3], other: &Solid, away: V3, clearance: f32) -> Rigid {
@@ -163,13 +253,18 @@ impl Rig {
         let seat = Rigid { p: f.world(v3(0., -gap, z)), ..f.rigid() }.then_inner(t.rigid().inverse());
         Rigid::about(f.world(self.metal_centre), Quat::axis_deg(f.x, flex), V3::ZERO).then_inner(seat)
     }
-    /// The replaced knee. From about 55° the cam meets the back of the post and the femur rolls
-    /// back on the tibia.
+    /// The replaced knee: the condyles roll on their dishes, and once the cam has met the back of the
+    /// post, the femur rolls back.
     pub fn leg_implanted(&self, flex: f32) -> Rigid {
-        let back = 5.6 * smooth((flex - 45.) / 45.);
-        let pose = self.leg_spaced(flex, self.gap).then_inner(Rigid { p: self.plan[1].z * back, ..Rigid::ID });
-        let down = -pose.q.rotate(self.plan[1].y);
-        Rig::settle(pose, &self.insert_points, &self.femur_metal, down, 0.05)
+        let x = (flex / 5.).clamp(0., self.rolled.len() as f32 - 1.001);
+        let (a, b, u) = (self.rolled[x as usize], self.rolled[x as usize + 1], x.fract());
+        self.implanted(flex, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u)
+    }
+    /// Distance of the metal to the two dishes of the insert (the greater one) and to its post.
+    pub fn contact(&self, leg: &Rigid) -> (f32, f32) {
+        let t = self.plan[1];
+        let near = |which: &dyn Fn(V3) -> bool| self.insert_points.iter().filter(|&&q| which(t.local(q))).map(|&q| self.femur_metal.at(leg.apply(q))).fold(f32::MAX, f32::min);
+        (near(&|q| q.x > 12.).max(near(&|q| q.x < -12.)), near(&|q| q.x.abs() < 9. && q.y > 12.5))
     }
     /// The patella in its groove. `resurfaced` uses the metal femur.
     pub fn patella_tracking(&self, flex: f32, resurfaced: bool) -> Rigid {
@@ -184,8 +279,9 @@ impl Rig {
         let (points, other) = if resurfaced { (&self.button_points, &self.femur_metal) } else { (&self.patella_points, &self.femur_native) };
         Rig::settle(pose, points, other, away, 0.15)
     }
-    /// Turned over beside the lateral condyle, joint surface facing the surgeon.
-    pub fn patella_everted(&self, flex: f32, turn: f32) -> Rigid {
+    /// Turned over beside the lateral condyle, joint surface facing the surgeon. Its tendon does not
+    /// give, so it goes towards the tubercle of `leg` instead.
+    pub fn patella_everted(&self, flex: f32, turn: f32, leg: &Rigid) -> Rigid {
         let n = self.patella_tracking(flex, false);
         let c = n.apply(self.patella_centre);
         let long = n.q.rotate(self.plan[2].y);
@@ -194,8 +290,23 @@ impl Rig {
         // In a bent knee it lies beside the condyle; in a straight one, in front of it.
         let side = smooth((flex - 20.) / 45.);
         let mut r = flip.then_inner(n);
-        r.p = r.p + out * (10. + 24. * side) + front * 2.;
-        Rig::settle(r, &self.patella_points, &self.femur_native, (out * (0.12 + side) + front * (1.2 - side)).unit(), 4.)
+        let on = (turn / 60.).clamp(0., 1.);
+        r.p = r.p + (out * (10. + 24. * side) + front * 2.) * on;
+        let away = (out * (0.12 + side) + front * (1.2 - side)).unit();
+        r = Rig::settle(r, &self.patella_points, &self.femur_native, away, 0.15 + 3.85 * on);
+        let rest = (self.pole - self.tubercle).len();
+        for _ in 0..12 {
+            let (from, to) = (r.apply(self.pole), leg.apply(self.tubercle));
+            let over = (from - to).len() - rest * 1.02;
+            if over < 0.2 {
+                break;
+            }
+            r.p = r.p + (to - from).unit() * over;
+            // Only outwards: it must not sink into the condyle on its way.
+            let near = self.patella_points.iter().map(|&q| self.femur_native.at(r.apply(q))).fold(f32::MAX, f32::min);
+            r.p = r.p + away * (0.15 + 3.85 * on - near).max(0.);
+        }
+        r
     }
     /// Follows the front of the bent knee: half way between thigh and leg, and gliding with the
     /// patella where it lies under the skin.
@@ -250,10 +361,20 @@ impl Rig {
             1.
         }
     }
+    /// Tubercle, tendon, patella, quadriceps tendon and its muscle: each piece goes with its own joint
+    /// and hands over to the next. The muscle takes up what the tendon does not give.
     pub fn extensor(&self, p: V3) -> Tie {
-        let k = Rig::patella_share(p);
-        let w = self.leg_share(p).max(smooth((4. - p.y) / 20.));
-        ([joint("femur"), joint("tibia"), joint("patella"), 0], [(1. - w) * (1. - k), w * (1. - k), k, 0.])
+        const CHAIN: [(f32, f32, &str); 6] = [(-999., -50., "tibia"), (-28., -18., "tendon-twist"), (3., 44., "patella"), (70., 78., "quad-twist"), (112., 160., "quad"), (300., 999., "femur")];
+        let i = CHAIN.iter().rposition(|c| p.y >= c.0).unwrap_or(0);
+        let next = CHAIN.get(i + 1);
+        let w = next.map_or(0., |n| smooth(((p.y - CHAIN[i].1) / (n.0 - CHAIN[i].1)).clamp(0., 1.)));
+        ([joint(CHAIN[i].2), joint(next.map_or("femur", |n| n.2)), 0, 0], [1. - w, w, 0., 0.])
+    }
+    /// A collateral ligament, from the leg (`t` = 0) to the thigh: lies on the bones at both ends and
+    /// runs straight between them.
+    pub fn collateral(name: &str, t: f32, from: f32) -> Tie {
+        let (a, b) = (1. - smooth((t - from) / 0.22), smooth((t - 0.86) / 0.12));
+        ([joint("femur"), joint("tibia"), joint(name), 0], [b, a, 1. - a - b, 0.])
     }
     /// Capsule and retinaculum outside the arthrotomy: go with the patella near it.
     pub fn capsule_lateral(&self, p: V3) -> Tie {

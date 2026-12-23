@@ -722,7 +722,7 @@ impl Ladder {
         } else if level+1 == self.level {
             if let Some((_,saved,offset)) = self.trail.iter().find(|(i,..)|*i==level) {
                 dest = *saved;
-                pan=*offset;
+                pan = *offset;
             }
         } else {
             self.trail.clear();

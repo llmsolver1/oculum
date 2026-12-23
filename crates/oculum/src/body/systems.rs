@@ -353,7 +353,7 @@ mod tests {
             rt.click_by_role_in("tree-level-2", "button", "Overview");
             walk_buttons(&mut rt, items, 2, &mut counts);
         }
-        assert_eq!(counts, [193, 38, 4]);
+        assert_eq!(counts, [192, 38, 4]);
     }
 
     fn walk(items: &'static [MenuItemDef], visit: &mut impl FnMut(&'static str, &'static SceneDef)) {

@@ -9,11 +9,11 @@ fn detail(r: Rest, m: Material) -> Look {
   let fibre = fibres(r, r.t, f, 60., 2.3);
   let fine = fibres(r, r.t, f * .4, 60., 7.7);
   let crimp = fibres(r, r.b, f * 4., 5., 3.1);
-  let s0 = seen(f * 7., r.px);
-  let s1 = seen(f * 2.6, r.px);
-  let s2 = seen(f * .8, r.px);
-  let s3 = seen(f * .35, r.px);
-  let s4 = seen(f * 2.4, r.px);
+  let s0 = seen(f * 7., r.fx);
+  let s1 = seen(f * 2.6, r.fx);
+  let s2 = seen(f * .8, r.fx);
+  let s3 = seen(f * .35, r.fx);
+  let s4 = seen(f * 2.4, across(r.b, 5.));
   let gap = gaps(strand, .35, .85) * s1;
   let wide = gaps(band, .30, .85) * s0;
   look.albedo = m.albedo * (1. + .05 * broad.x + .13 * band.x * s0 + .17 * strand.x * s1 + .16 * fibre.x * s2 + .11 * fine.x * s3 + .03 * crimp.x * s4);

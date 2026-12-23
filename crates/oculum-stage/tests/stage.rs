@@ -19,7 +19,7 @@ use oculum_stage::{
     plan::{Clock, Draw, Next, Planner, View},
     reproject::{self, Eye, Mat4},
     source::{Adapter, Director, Kind},
-    tiles::{Load, Pieces},
+    tiles::{Load, Pieces, step_ms},
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -33,7 +33,6 @@ const FRAME: f64 = 1000. / 60.;
 /// Triangles of a scene.
 const TRIANGLES: u32 = 600_000;
 /// GPU time one submission should take, as in the worker.
-const STEP_MS: f32 = 4.;
 /// Time a change of step takes, as on the page.
 const CHANGE: f64 = 900.;
 
@@ -46,6 +45,12 @@ struct Device {
     handheld: bool,
     /// ms for all triangles of a picture, and for one megapixel.
     gpu: [f32; 2],
+    /// ms that a submission takes even if there is nothing in it.
+    fixed: f32,
+    /// And the same for each piece in it.
+    piece: f32,
+    /// There are pictures of the guide made ahead of time.
+    film: bool,
     /// How much slower the GPU is at a time.
     load: fn(f64) -> f32,
     /// Time until the models are here and the shaders compiled.
@@ -54,6 +59,11 @@ struct Device {
     sharp: [f64; 2],
     /// The source it should end with.
     ends: Kind,
+}
+impl Device {
+    fn step(&self) -> f32 {
+        step_ms(self.adapter == Adapter::Software)
+    }
 }
 /// No GPU takes the same time twice: a fifth more or less, and now and then twice as long.
 fn noise(n: usize) -> f32 {
@@ -78,18 +88,20 @@ fn broken(t: f64) -> f32 {
 fn hot(t: f64) -> f32 {
     1. + (t / 40_000.).clamp(0., 1.) as f32 * 1.2
 }
-const DEVICES: [Device; 10] = {
-    let d = Device { name: "", adapter: Adapter::Hardware, handheld: false, gpu: [0.3, 2.], load: steady, prepare: 700., sharp: [0.; 2], ends: Kind::Live };
+const DEVICES: [Device; 12] = {
+    let d = Device { name: "", adapter: Adapter::Hardware, handheld: false, gpu: [0.3, 2.], fixed: 0.2, piece: 0.02, film: true, load: steady, prepare: 700., sharp: [0.; 2], ends: Kind::Live };
     [
         Device { name: "desktop card", sharp: [120., 300.], ..d },
         Device { name: "laptop", gpu: [1., 12.], prepare: 1_200., sharp: [250., 700.], ..d },
         Device { name: "laptop, GPU shared", gpu: [1., 12.], load: shared, prepare: 1_200., sharp: [1_200., 4_500.], ..d },
+        Device { name: "laptop, slow answers", gpu: [1., 12.], fixed: 8., prepare: 1_200., sharp: [600., 2_000.], ..d },
         Device { name: "phone", handheld: true, gpu: [2., 45.], prepare: 2_500., sharp: [500., 2_000.], ..d },
         Device { name: "phone, getting hot", handheld: true, gpu: [2., 45.], load: hot, prepare: 2_500., sharp: [900., 4_000.], ..d },
         Device { name: "old phone", handheld: true, gpu: [5., 250.], prepare: 5_000., sharp: [1_500., 9_000.], ..d },
         Device { name: "GPU breaks down", gpu: [1., 12.], load: broken, prepare: 1_200., sharp: [2_500., f64::INFINITY], ..d },
         Device { name: "software, unnoticed", gpu: [40., 2_500.], prepare: 6_000., sharp: [700., 700.], ends: Kind::Film, ..d },
         Device { name: "software GPU", adapter: Adapter::Software, gpu: [40., 2_500.], prepare: 6_000., sharp: [700., 700.], ends: Kind::Film, ..d },
+        Device { name: "software, no film", adapter: Adapter::Software, gpu: [40., 2_500.], fixed: 2., piece: 8., film: false, prepare: 6_000., sharp: [f64::INFINITY; 2], ..d },
         Device { name: "no GPU", adapter: Adapter::None, sharp: [700., 700.], ends: Kind::Film, ..d },
     ]
 };
@@ -361,6 +373,9 @@ impl<'a> Sim<'a> {
     /// Pictures of a view made ahead of time. The atlas has none.
     fn look(&self, show: &Show) -> Option<Look> {
         let Scene::Guide(pose) = show.scene else { return None };
+        if !self.device.film {
+            return None;
+        }
         let key = |i: usize| self.script.steps.get(i).map(|s| s.key.clone());
         let i = pose.step as usize;
         Some(Look {
@@ -425,18 +440,18 @@ impl<'a> Sim<'a> {
         if self.run.is_none() {
             let Next::Draw(draw) = self.planner.next(self.now) else { return false };
             // As in the worker: cut into pieces when a picture begins.
-            let [triangles, pixels] = self.pieces.limits(STEP_MS);
+            let [triangles, pixels] = self.pieces.limits(self.device.step());
             let cut = |all: u32, each: u32| (0..all.div_ceil(each)).map(move |i| each.min(all - i * each));
             let geometry = cut(TRIANGLES, triangles).map(|triangles| Load { pass: "geometry", triangles, pixels: 0 });
             let light = cut(draw.pixels as u32, pixels).map(|pixels| Load { pass: "light", triangles: 0, pixels });
             self.run = Some(Run { draw, show, left: geometry.chain(light).collect(), spent: 0. });
         }
         let run = self.run.as_mut().unwrap();
-        let count = self.pieces.batch(run.left.iter().copied(), STEP_MS);
+        let count = self.pieces.batch(run.left.iter().copied(), self.device.step());
         let done: Vec<Load> = run.left.drain(..count).collect();
         let [triangles, pixels] = self.device.gpu;
         let work: f32 = done.iter().map(|l| triangles * l.triangles as f32 / TRIANGLES as f32 + pixels * l.pixels as f32 * 1e-6).sum();
-        let ms = (0.2 + work * (self.device.load)(self.now)) * noise(self.slices.len());
+        let ms = (self.device.fixed + self.device.piece * done.len() as f32 + work * (self.device.load)(self.now)) * noise(self.slices.len());
         self.pieces.observe(&done, ms);
         let new = done.iter().any(|l| !std::mem::replace(&mut self.known[usize::from(l.pixels > 0)], true));
         self.slices.push((self.now, ms, new));
@@ -644,6 +659,7 @@ struct Mark {
     what: &'static str,
     from: f64,
     to: f64,
+    subject: u64,
 }
 fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<String>) {
     let of = |test: &dyn Fn(&oculum_scene::Step) -> bool| script.steps.iter().position(test);
@@ -725,7 +741,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
             Input::Step(_) => CHANGE,
             _ => 0.,
         };
-        marks.push(Mark { what, from: from + moved, to: sim.now });
+        marks.push(Mark { what, from: from + moved, to: sim.now, subject: page.subject() });
         // Script time: a run plays from its start, ends exactly, and begins again.
         if let Some(step) = page.step {
             let s = &script.steps[step];
@@ -735,7 +751,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
                 "replay" => Some(wait / 1000.),
                 _ => None,
             };
-            if let Some(expected) = expected.filter(|e| (t - e).abs() > 0.1) {
+            if let Some(expected) = expected.filter(|e| (t - e).abs() > if device.film { 0.1 } else { 0.2 }) {
                 wrong.push(format!("{what}: the step stands at {t:.2} s instead of {expected:.2} s"));
             }
         }
@@ -771,12 +787,14 @@ fn check(device: &Device, script: &Script) -> Row {
     let shock = |at: f64| shocks.iter().any(|s| (0. ..1_200.).contains(&(at - s)));
 
     let wait = sim.waits.iter().filter(|w| !shock(w.0)).copied().fold((0., 0.), |a, w| if w.1 > a.1 { w } else { a });
-    if wait.1 > FRAME + 2.5 * f64::from(STEP_MS) {
+    let slice = 2.5 * device.step().max(3. * device.fixed);
+    if wait.1 > FRAME + f64::from(slice) {
         wrong.push(format!("input waited {:.0} ms for a frame at {:.1} s ({})", wait.1, wait.0 / 1000., mark(wait.0)));
     }
     // The first submission of a pass finds out how fast the device is.
     let longest = sim.slices.iter().filter(|s| !s.2 && !shock(s.0)).fold((0., 0.), |a, s| if s.1 > a.1 { (s.0, s.1) } else { a });
-    if longest.1 > 2.5 * STEP_MS {
+    // One that turns out to be too slow for live pictures has to find that out.
+    if longest.1 > if live { slice } else { 2. * slice } {
         wrong.push(format!("a submission of {:.1} ms at {:.1} s ({})", longest.1, longest.0 / 1000., mark(longest.0)));
     }
     let first = sim.seen.iter().find(|s| !s.empty).map_or(f64::INFINITY, |s| s.at);
@@ -787,8 +805,20 @@ fn check(device: &Device, script: &Script) -> Row {
     // The guide's first picture of its own: the film's, or a live one.
     let opened = marks.iter().find(|m| m.what == "open").map_or(0., |m| m.from);
     let own = sim.seen.iter().find(|s| s.at > opened && s.own && s.subject >= 100).map_or(f64::INFINITY, |s| s.at - opened);
-    if own > 700. {
+    if own > if device.film { 700. } else { device.prepare + 2_000. } {
         wrong.push(format!("the guide opened after {own:.0} ms"));
+    }
+    // And that of every other step, once the guide has been loaded.
+    let loaded = if device.film { 0. } else { opened + device.prepare };
+    let next = |m: &Mark| {
+        let asked = (m.from - CHANGE).max(loaded);
+        let own = sim.seen.iter().find(|s| s.at > asked && s.subject == m.subject && s.own);
+        (m.what, own.map_or(f64::INFINITY, |s| s.at - asked))
+    };
+    let steps = ["step", "next", "back", "next again", "long step"];
+    let next = marks.iter().filter(|m| steps.contains(&m.what) && m.to > loaded + 1_500.).map(next).fold(("", 0.), |a, b| if b.1 > a.1 { b } else { a });
+    if next.1 > if device.film { 300. } else { 1_500. } {
+        wrong.push(format!("a new step had no picture of its own for {:.0} ms ({})", next.1, next.0));
     }
     let seen = |m: &Mark| {
         let (from, to) = (m.from, m.to);
@@ -798,12 +828,13 @@ fn check(device: &Device, script: &Script) -> Row {
     // A picture moved to the camera of now is exactly in place, unless it is so old that it cannot
     // bear the whole way. That happens only while a device is far too slow for live pictures.
     let off = worst(&|s| if s.film < 0.5 { s.off } else { 0. });
-    let hopeless = !live || shocks.iter().any(|t| (device.load)(*t) > 40.);
-    if off.1 > if hopeless { 12. } else { 0.2 } {
+    let still = !device.film; // It shows the still of a step instead of its motion.
+    let hopeless = !live || still || shocks.iter().any(|t| (device.load)(*t) > 40.);
+    if off.1 > if still { 25. } else if hopeless { 12. } else { 0.2 } {
         wrong.push(format!("the subject was {:.1} % of the height from its place at {:.1} s ({})", off.1, off.0 / 1000., mark(off.0)));
     }
     let jump = worst(&|s| if s.film == 0. { s.jump } else { 0. });
-    if jump.1 > 10. {
+    if jump.1 > if still { 25. } else { 10. } {
         wrong.push(format!("the subject jumped by {:.1} % of the height at {:.1} s ({})", jump.1, jump.0 / 1000., mark(jump.0)));
     }
     // Between two steps the sides of the new one are still on their way.
@@ -841,7 +872,7 @@ fn check(device: &Device, script: &Script) -> Row {
         }
     }
     let late = sim.seen.iter().filter(|s| s.own && s.at > opened + 6_000. && !shock(s.at)).map(|s| (s.at, s.late)).fold((0., 0.), |a, b| if b.1 > a.1 { b } else { a });
-    if late.1 > 0.35 {
+    if late.1 > 0.35 && !still {
         wrong.push(format!("the moment shown was {:.2} s from the script's at {:.1} s ({})", late.1, late.0 / 1000., mark(late.0)));
     }
     let changes: Vec<_> = sim.seen.windows(2).filter(|w| w[0].chosen != w[1].chosen).map(|w| (w[1].at, w[1].chosen)).collect();
@@ -865,6 +896,7 @@ fn check(device: &Device, script: &Script) -> Row {
         device.name.to_owned(),
         if changes.is_empty() { format!("{:?}", device.ends) } else { format!("{:?}, {} changes", device.ends, changes.len()) },
         ms(own),
+        ms(next.1),
         ms(wait.1),
         if live { format!("{:.1} ms", longest.1) } else { "-".into() },
         empty.to_string(),
@@ -884,7 +916,7 @@ fn main() -> ExitCode {
     let file = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let text = file.as_ref().map_or_else(|| SCRIPT.to_owned(), |f| std::fs::read_to_string(f).unwrap_or_else(|e| panic!("{f}: {e}")));
     let script = Script::parse(&text).expect("a script");
-    let head = ["device", "source", "guide opens", "input waits", "longest slice", "empty", "off place", "jump", "film side", "wobble", "full size", "finished", "clock", ""];
+    let head = ["device", "source", "guide opens", "new step", "input waits", "longest slice", "empty", "off place", "jump", "film side", "wobble", "full size", "finished", "clock", ""];
     let rows: Vec<Row> = DEVICES.iter().map(|d| check(d, &script)).collect();
     let width: Vec<usize> = (0..head.len()).map(|i| rows.iter().map(|r| r.cells[i].chars().count()).max().unwrap().max(head[i].len())).collect();
     let line = |cells: &mut dyn Iterator<Item = &str>| cells.zip(&width).map(|(c, w)| format!("{c:<w$}")).collect::<Vec<_>>().join("  ");

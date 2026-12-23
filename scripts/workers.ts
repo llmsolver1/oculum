@@ -185,10 +185,10 @@ function simulate(setup: Setup) {
       const parts: unknown[] = []; let ids = null, anchors: any = null;
       if (kind === 'Body' && show.scene.Body.ids) { ids = show.scene.Body.ids; parts.push(new Uint16Array(ids[0] * ids[1]).fill(1).buffer); }
       if (kind === 'March') anchors = [];
-      if (kind === 'Guide' && show.labels) {
+      if (kind === 'Guide') {
         // The step's labels as upright bands, from left to right.
         const n = this.guides.get(show.scene.Guide.guide).steps[show.scene.Guide.pose.step].labels.length;
-        anchors = Array.from({ length: n }, (_, i) => ({ id: i + 1, at: [0.3 + (0.4 * (i + 0.5)) / n, 0.5], point: [0, 0, 0], area: 900 }));
+        if (show.labels) anchors = Array.from({ length: n }, (_, i) => ({ id: i + 1, at: [0.3 + (0.4 * (i + 0.5)) / n, 0.5], point: [0, 0, 0], area: 900 }));
         const cells = new Uint16Array(160 * 100);
         for (let i = 0; i < cells.length; i++) { const x = ((i % 160) + 0.5) / 160; if (x > 0.3 && x < 0.7) cells[i] = 1 + Math.floor(((x - 0.3) / 0.4) * n); }
         ids = [160, 100]; parts.push(cells.buffer);
@@ -492,7 +492,8 @@ for (const [name, fail, newWorkers] of [
   const next = await s.until('a picture after the failure', async () => (await s.drawn(injected.at, 'March'))[0], 25_000) as Entry;
   await sleep(300); await s.record(false);
   const dark = s.frames.filter(f => Math.max(...mean(f, STAGE)) < 24);
-  check(dark.length === 0, `${dark.length} of ${s.frames.length} frames show an empty stage: ${dark.map(f => Math.round(f.at - s.epoch - injected.at))} ms after the failure`);
+  for (const [i, f] of dark.entries()) await Bun.write(`${opt.out}/${name}-empty-${i}.png`, encode(f.w, f.h, (x, y) => [...f.px.subarray((y * f.w + x) * f.bpp, (y * f.w + x) * f.bpp + 3)]));
+  check(dark.length === 0, `${dark.length} of ${s.frames.length} frames (number ${dark.map(f => s.frames.indexOf(f))}) show an empty stage: ${dark.map(f => Math.round(f.at - s.epoch - injected.at))} ms after the failure`);
   const workers = await s.page.evaluate(() => (globalThis as any).__workers);
   check(workers === 1 + newWorkers, `${workers} workers`);
   const ms = next.at - injected.at;
@@ -571,8 +572,9 @@ await guided('guide-once', { sceneMs: 8 }, async s => {
   check(step.once, 'closure should play once');
   const from = await s.now();
   await goStep(s, 'closure'); await sleep(step.seconds * 1000 + 2500);
-  const all = (await s.drawn(from, 'Guide')).filter(e => !pose(e).from && pose(e).step === at('closure') && e.show.clock.playing);
-  check(all.length > 20 && all[0].t! < 0.6, `starts at ${all[0]?.t} s`);
+  // It plays from the first picture of the change on.
+  const all = (await s.drawn(from, 'Guide')).filter(e => pose(e).step === at('closure') && e.show.clock.playing);
+  check(all.length > 20 && all[0].t! < 0.3, `starts at ${all[0]?.t} s`);
   const before = all.filter(e => e.t! < step.seconds), wall = (before.at(-1)!.at - before[0].at) / 1000, scene = before.at(-1)!.t! - before[0].t!;
   check(Math.abs(wall - scene) < 0.2, `${scene} s of the step in ${wall} s`);
   check(all.at(-1)!.t === step.seconds && all.at(-1)!.samples === 4, `ends at ${all.at(-1)!.t} s with ${all.at(-1)!.samples} samples`);

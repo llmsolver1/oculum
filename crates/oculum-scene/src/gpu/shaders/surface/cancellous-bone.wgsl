@@ -59,7 +59,7 @@ fn detail(r: Rest, m: Material) -> Look {
   // Walls of the net are blood-stained, the rim is clean.
   let net = mix(m.albedo, vec3f(.74, .43, .31), saturate(.42 + .35 * tone.x + .25 * broad.x));
   var face = mix(net, ivory, rim);
-  face *= 1. + .05 * speck.x + .04 * saw.x * seen(.34, r.px);
+  face *= 1. + .05 * speck.x + .04 * saw.x * seen(.34, r.fx);
   // Down the cell the pink wall turns to dark marrow; some cells hold more fat, some more blood.
   let wall = mix(vec3f(.62, .27, .19), vec3f(.70, .42, .27), saturate(big.tone * 1.4 - .4));
   let marrow = mix(m.accent, vec3f(.36, .085, .05), smoothstep(.55, .95, big.tone)) * (1. + .3 * speck.x);
@@ -71,7 +71,7 @@ fn detail(r: Rest, m: Material) -> Look {
 
   // Rounded wall tops and hollow cells turn the light; the rim is flat.
   let lip = (1. - smoothstep(0., .05, abs(hole + .008))) * bone;
-  look.slope = -slope * (lip * .55 + (1. - bone) * .75) * detailed * (1. - rim) + saw.yzw * .016 * seen(.34, r.px) * bone;
+  look.slope = -slope * (lip * .55 + (1. - bone) * .75) * detailed * (1. - rim) + saw.yzw * .016 * seen(.34, r.fx) * bone;
   look.cavity = mix(1., mix(mix(.88, .30, saturate(fall * 1.5)), 1., bone), detailed);
   look.wet = mix(.85, m.wet * saturate(.75 + .5 * tone.x), bone);
   look.rough = mix(.30, m.roughness, bone);

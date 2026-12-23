@@ -29,6 +29,9 @@ fn nearest(points: &[V3], other: &Solid, place: impl Fn(V3) -> V3) -> f32 {
 fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -> Vec<(String, f32, V3)> {
     let index = script.steps.iter().position(|s| s.key == step).unwrap();
     let frame = script.frame(scene, index, t, None);
+    // Only what the camera can see: at the back of a bent knee the skin folds onto itself.
+    let view = script.steps[index].camera_at(t);
+    let view = (view.eye - view.target).unit();
     let place = |v: &Vertex, dir: bool| -> V3 {
         (0..4).fold(V3::ZERO, |s, i| {
             let j = &frame.joints[v.joints[i] as usize];
@@ -48,6 +51,9 @@ fn shows_through(k: &Knee, scene: &Scene, script: &Script, step: &str, t: f32) -
             // Only the outside of the skin, not the edges of the incision.
             for v in v.iter().filter(|v| k.tissue.skin.at(v.pos) > -0.5 && k.tissue.skin.grad(v.pos, 1.).unit().dot(v.normal) > 0.8) {
                 let p = place(v, false);
+                if place(v, true).unit().dot(view) < 0.2 {
+                    continue;
+                }
                 grid.entry(cell(p)).or_default().push((p, place(v, true).unit()));
             }
         } else {
@@ -115,9 +121,14 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script, skin: &Solid) -> Report {
             r.within(&format!("{} lies under the skin", part.key), worst, -999., -1.2);
         }
     }
-    for (key, worst, at) in shows_through(k, scene, script, "closure", 16.6) {
-        if worst > -0.3 {
-            r.within(&format!("{key} hidden by the closed skin at {:.0} {:.0} {:.0}", at.x, at.y, at.z), worst, -99., -0.3);
+    for (step, t) in [("closure", 16.6), ("approach", 0.), ("approach", 3.)] {
+        for (key, worst, at) in shows_through(k, scene, script, step, t) {
+            // The knife stands on the skin; seen from a metre away, half a millimetre does not show.
+            // Fat has the weights of the skin above it and cannot leave it.
+            let limit = if step == "closure" { -0.3 } else { 0.3 };
+            if worst > limit && !["knife", "retractor", "fat-m", "fat-l"].iter().any(|n| key.starts_with(n)) {
+                r.within(&format!("{step} at {t} s: {key} hidden by the closed skin at {:.0} {:.0} {:.0}", at.x, at.y, at.z), worst, -99., limit);
+            }
         }
     }
     r.within("tissues checked against the skin", scene.parts.len() as f32, 60., 400.);
@@ -183,6 +194,96 @@ pub fn run(k: &Knee, scene: &Scene, script: &Script, skin: &Solid) -> Report {
         r.within(&format!("{}: fastest part ({part} at {t:.2} s), mm per frame", step.key), d, 0., 9.);
         r.within(&format!("{}: jump where the movement repeats ({late}), mm", step.key), seam, 0., 9.);
     }
+    // ---- tools against what must not be touched
+    let blades = [("distal-femur", "saw-distal-blade"), ("femoral-prep", "saw-four-blade"), ("tibial-cut", "saw-tibia-blade")];
+    let vessels = ["popliteal-artery", "popliteal-vein", "tibial-nerve"];
+    for (step, blade) in blades {
+        let index = script.steps.iter().position(|s| s.key == step).unwrap();
+        let points = s[blade].dual(1.5).v;
+        let (mut vessel, mut bone) = ((f32::MAX, 0.), (f32::MAX, 0.));
+        for n in 0..(script.steps[index].seconds * 8.) as usize {
+            let t = n as f32 / 8.;
+            let frame = script.frame(scene, index, t, None);
+            let at = |j: &str| frame.joints[super::rig::joint(j) as usize];
+            let (saw, leg) = (at("saw"), at("tibia"));
+            let moved: Vec<V3> = points.iter().map(|&p| saw.apply(p)).collect();
+            for key in vessels {
+                let part = &scene.parts[scene.part(key).expect("a vessel")];
+                for i in (0..part.vertices).step_by(3) {
+                    let v = scene.vertex(part, i);
+                    let q = (0..4).fold(V3::ZERO, |s, i| s + frame.joints[v.joints[i] as usize].apply(v.pos) * v.weights[i]);
+                    // Only where the blade can be.
+                    if (q - moved[0]).len() > 170. {
+                        continue;
+                    }
+                    let d = moved.iter().map(|m| (*m - q).len()).fold(f32::MAX, f32::min);
+                    if d < vessel.0 {
+                        vessel = (d, t);
+                    }
+                }
+            }
+            if step != "tibial-cut" {
+                let d = moved.iter().map(|&m| bones.tibia.at(leg.undo(m))).fold(f32::MAX, f32::min);
+                if d < bone.0 {
+                    bone = (d, t);
+                }
+            }
+        }
+        r.within(&format!("{step}: blade to the nearest vessel or nerve at {:.1} s, mm", vessel.1), vessel.0, 3., 999.);
+        if step != "tibial-cut" {
+            r.within(&format!("{step}: blade to the uncut tibia at {:.1} s, mm", bone.1), bone.0, 0.5, 999.);
+        }
+    }
+    let after = script.steps.iter().position(|s| s.key == "tibial-cut").unwrap();
+    for (index, step) in script.steps.iter().enumerate() {
+        for name in ["retractor-medial", "retractor-lateral", "retractor-posterior"] {
+            let i = scene.part(name).expect("a retractor");
+            let mut worst = [(f32::MAX, 0f32); 3];
+            for n in 0..=(step.seconds * 2.) as usize {
+                let t = n as f32 / 2.;
+                let frame = script.frame(scene, index, t, None);
+                if frame.opacity[i] <= 0. {
+                    continue;
+                }
+                let at = |j: &str| frame.joints[super::rig::joint(j) as usize];
+                let own = at(name);
+                for v in s[name].dual(2.).v {
+                    let q = own.apply(v);
+                    for (k, d) in [bones.femur.at(at("femur").undo(q)), bones.tibia.at(at("tibia").undo(q)), bones.patella.at(at("patella").undo(q))].into_iter().enumerate() {
+                        // The notch is empty once the box is cut, and the cut ends are gone.
+                        let cut = k == 0 && index >= after && im.box_cut.at(at("femur").undo(q)) < 1. || k == 0 && { let l = at("femur").undo(q); [p.distal_femur, p.posterior_femur, p.posterior_chamfer].iter().any(|c| c.at(l) > 0.) && index >= after };
+                        if !cut && d < worst[k].0 {
+                            worst[k] = (d, t);
+                        }
+                    }
+                }
+            }
+            for (k, bone) in ["femur", "tibia", "patella"].iter().enumerate() {
+                if worst[k].0 < 0. {
+                    r.within(&format!("{}: {name} inside the {bone} at {:.1} s, mm", step.key, worst[k].1), worst[k].0, -0.9, 0.);
+                }
+            }
+        }
+        // The patellar tendon does not give.
+        let mut most = (0f32, 0f32);
+        for n in 0..=(step.seconds * 5.) as usize {
+            let frame = script.frame(scene, index, n as f32 / 5., None);
+            let at = |j: &str| frame.joints[super::rig::joint(j) as usize];
+            let long = (at("patella").apply(rig.pole) - at("tibia").apply(rig.tubercle)).len() / (rig.pole - rig.tubercle).len();
+            if long > most.0 {
+                most = (long, n as f32 / 5.);
+            }
+        }
+        if script.frame(scene, index, step.still, None).opacity[scene.part("extensor").expect("a tendon")] > 0. {
+            r.within(&format!("{}: patellar tendon against its rest length at {:.1} s", step.key, most.1), most.0, 0.8, 1.06);
+        }
+    }
+    for flex in [0., 30., 60., 90., 110.] {
+        let (dish, post) = rig.contact(&rig.leg_implanted(flex));
+        r.within(&format!("condyles on their dishes at {flex}°, mm"), dish, -0.15, 0.4);
+        r.within(&format!("post free of the metal at {flex}°, mm"), post, -0.35, 9.);
+    }
+    r.within("flexion at which the cam reaches the post, degrees", rig.cam_meets(), 50., 95.);
     let insert = im.insert.dual(1.3).v;
     let carts: Vec<V3> = ["tibia-medial", "tibia-lateral"].iter().flat_map(|c| k.tissue.cartilage[c].solid.dual(1.6).v).collect();
     let femur = bones.femur.clone().or(k.tissue.cartilage["femur"].solid.clone());

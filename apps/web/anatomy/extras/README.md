@@ -17,7 +17,8 @@ code licence. Files and SHA-256 digests: [../detail/sources.json](../detail/sour
   overlap and differ between people and between textbooks.
 * **Female pelvis.** Kristen Browne, Heidi Schlehlein and others, HuBMAP CCF 3D Reference Object Library,
   Visible Human Female v1.1; source anatomy: Visible Human Project, U.S. National Library of Medicine.
-  Moved onto our pelvis bone to bone, at its true size. External genitalia and perineal muscles are not
+  Moved onto our pelvis bone to bone, at its true size. Ureters and inferior mesenteric vessels end at the
+  pelvic brim. External genitalia and perineal muscles are not
   shown: no open model of them was found.
 * **Ear.** The cochlea and labyrinth are left out, because their original is not free for commercial use.
   The right cochlear nerve mirrors the left one for the same reason.

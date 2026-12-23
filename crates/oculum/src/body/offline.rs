@@ -47,9 +47,15 @@ fn action(c: &downloads::Copy) -> &'static str {
     }
 }
 
+thread_local! {
+    /// The state the card showed last.
+    static SHOWN: std::cell::Cell<Option<CopyState>> = const { std::cell::Cell::new(None) };
+}
+
 /// Message, progress and button.
 pub(crate) fn card(w: f32) -> El {
     let c = downloads::copy();
+    SHOWN.set(Some(c.state));
     let running = c.state == CopyState::Running;
     let mut card = col().w(w).gap(12.).child(lead(message(&c)));
     if running || matches!(c.state, CopyState::Incomplete | CopyState::Full) {
@@ -67,10 +73,14 @@ pub(crate) fn card(w: f32) -> El {
     ))
 }
 
-/// True while the numbers on the card change.
+/// The card shows something that is no longer true, or soon will not be.
 pub(crate) fn changing() -> bool {
-    let c = downloads::copy();
-    c.state == CopyState::Running || (c.possible && c.progress.of_bytes == 0)
+    stale(&downloads::copy(), SHOWN.get())
+}
+
+/// The last file ends the run between two looks, so the state on the card counts too.
+fn stale(c: &downloads::Copy, shown: Option<CopyState>) -> bool {
+    c.state == CopyState::Running || (c.possible && c.progress.of_bytes == 0) || shown != Some(c.state)
 }
 
 pub(super) fn panel(w: f32, h: f32, cx: &mut Cx<AppState>) -> El {
@@ -103,5 +113,10 @@ mod tests {
         assert_eq!(text(&at(CopyState::Incomplete, false, true)).1, "Continue");
         assert!(text(&at(CopyState::Full, false, true)).0.contains("no room"));
         assert!(text(&at(CopyState::None, false, false)).0.contains("cannot keep"));
+        // The end of a run is drawn once more, and then the card rests.
+        for end in [CopyState::Done, CopyState::Incomplete, CopyState::Full] {
+            assert!(stale(&at(end, false, true), Some(CopyState::Running)));
+            assert!(!stale(&at(end, false, true), Some(end)));
+        }
     }
 }

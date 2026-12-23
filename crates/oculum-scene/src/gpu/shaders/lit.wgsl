@@ -63,12 +63,14 @@ struct Rest {
   b: vec3f,            // across the fibres
   view: vec3f,         // towards the eye
   px: f32,             // size of a pixel on the surface in mm
+  fx: f32,             // the same across the fibres only, for patterns made by `fibres`
   axis: vec3f,         // the way most fibres of the part run, or 0
   open: f32,
   thick: f32,          // mm
   curve: f32,
   wear: f32,
   flow: f32,           // mm the pattern has travelled along `t`
+  pace: f32,           // and travels in a second
 };
 // What it decides.
 struct Look {
@@ -84,6 +86,7 @@ struct Look {
   glow: f32,           // unlit brightness
   emit: vec3f,         // light added to a lit surface
   veil: f32,           // opacity of a clear body; 0 for all others
+  calm: f32,           // 1: reflects only the small bright lamps, not the large soft ones
   sheen: vec3f,
 };
 
@@ -112,6 +115,18 @@ fn blobs(p: vec3f, px: f32) -> vec4f {
   let s = textureSampleLevel(blob_map, wrap, SPIN * p / 8., level(px));
   return vec4f(s.xyz, s.w * 2. - 1.);
 }
+// Steps of the rest position to the next pixel, right and down.
+var<private> step_x: vec3f;
+var<private> step_y: vec3f;
+// Size of a pixel in mm as fibres along `t` see it. On a wall seen at a flat angle a pixel is short
+// one way and very long the other. Along the fibres that is harmless, across them it skips whole
+// fibres, and the average of the two would let them turn into stripes.
+fn across(t: vec3f, long: f32) -> f32 {
+  let k = 1. - 1. / long;
+  let a = step_x - t * dot(step_x, t) * k;
+  let b = step_y - t * dot(step_y, t) * k;
+  return max(sqrt(dot(a, a) + dot(b, b)), 1e-4);
+}
 // Noise drawn out along `t` into fibres up to `long` features long. Plain stretched coordinates
 // shear wherever `t` turns, because they depend on the distance to the origin. Here each point
 // slides back along its own fibre by a sawtooth, so the position across the fibre stays exact; two
@@ -123,7 +138,7 @@ fn blobs(p: vec3f, px: f32) -> vec4f {
 // 50 mm for the long bundles of a muscle, where streaks that cross a little look natural.
 fn fibres(r: Rest, t: vec3f, feature: f32, long: f32, seed: f32) -> vec4f {
   let q = r.p / feature + seed;
-  let px = r.px / feature;
+  let px = across(t, long) / feature;
   let tooth = min(long * 1.6, max(14., select(22., 48., long > 70.) / feature));
   let turned = dot(t, r.axis);
   let aligned = abs(turned) > .45;
@@ -156,7 +171,7 @@ fn line(v: vec4f, width: f32, px: f32) -> f32 {
 // The floor of the valleys in `fibres`: long gaps that taper at both ends.
 fn gaps(v: vec4f, from_: f32, to: f32) -> f32 { return smoothstep(from_, to, -v.x); }
 fn from_material(m: Material) -> Look {
-  return Look(m.albedo, m.roughness, m.metal, m.wet, vec3f(0.), .45, m.scatter, 1., 0., 0., vec3f(0.), 0., vec3f(0.));
+  return Look(m.albedo, m.roughness, m.metal, m.wet, vec3f(0.), .45, m.scatter, 1., 0., 0., vec3f(0.), 0., 0., vec3f(0.));
 }
 // Blood on a surface.
 fn stain(look: ptr<function, Look>, amount: f32) {
@@ -174,6 +189,9 @@ fn studio_dir(d: vec3f) -> vec3f {
 fn reflection(d: vec3f, rough: f32) -> vec3f {
   return textureSampleLevel(studio, smooth_clamp, studio_dir(d), rough * STUDIO_LEVELS).rgb * frame.env_z.w;
 }
+// The large soft boxes lie as flat pale plates on a broad liquid surface. What is left of the
+// studio then are its narrow, bright lamps.
+fn calmed(c: vec3f, calm: f32) -> vec3f { return c * mix(1., smoothstep(1.6, 6.5, luma(c)), calm); }
 fn ambient(d: vec3f) -> vec3f {
   return textureSampleLevel(glow, smooth_clamp, studio_dir(d), 0.).rgb * frame.env_z.w;
 }
@@ -357,6 +375,8 @@ fn light(in: Varying, front: bool) -> Lit {
   chance = dither(in.at.xy + 41.);
   let dx = dpdx(in.rest.xyz);
   let dy = dpdy(in.rest.xyz);
+  step_x = dx;
+  step_y = dy;
   let la = length(dx);
   let lb = length(dy);
   let px = max(sqrt(la * lb), max(la, lb) * .4);
@@ -369,8 +389,8 @@ fn light(in: Varying, front: bool) -> Lit {
   let world_px = max(sqrt(length(wx) * length(wy)), max(length(wx), length(wy)) * .4);
   let held = holder(in, unpack4xU8(part.top));
   let rest = Rest(in.rest.xyz, held.p, back(held.turn, t0), back(held.turn, b0), max(world_px, 1e-4),
-    part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4),
-    vec3f(part.axis_x, part.axis_y, part.axis_z), baked.x, baked.y * 20., baked.z, baked.w, part.flow);
+    part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4), across(rt, 30.),
+    vec3f(part.axis_x, part.axis_y, part.axis_z), baked.x, baked.y * 20., baked.z, baked.w, part.flow, part.pace);
   var look = detail(rest, m);
   // Faint context is smooth glass: fine relief on it would only be noise over what is inside.
   // A part that dissolves keeps its own colour, or it would turn pale on the way.
@@ -395,7 +415,7 @@ fn light(in: Varying, front: bool) -> Lit {
   let rough = sqrt(sqrt(saturate(square(look.rough * look.rough) + spread)));
   let cdx = dpdx(nc);
   let cdy = dpdy(nc);
-  let film_rough = sqrt(sqrt(square(square(mix(.30, .085, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
+  let film_rough = sqrt(sqrt(square(square(mix(.30, .085 + .02 * look.calm, look.wet))) + min(.5 * (dot(cdx, cdx) + dot(cdy, cdy)), .18)));
   // Only here: browsers reject derivatives after a branch that depends on the pixel.
   if (look.glow > 0.) { return Lit(look.albedo * look.glow, vec3f(0.), 0., false, 0., 0.); }
 
@@ -441,7 +461,7 @@ fn light(in: Varying, front: bool) -> Lit {
     bent = normalize(mix(n, normalize(across_grain), look.aniso * .5 * saturate(5. * rough)));
   }
   let open_spec = reach_of(ao, ndv, rough) * below * below;
-  let mirror = mix(around, reflection(reflect(-v, bent), rough), open_spec);
+  let mirror = mix(around * (1. - .7 * look.calm), calmed(reflection(reflect(-v, bent), rough), look.calm), open_spec);
   var shine = mirror * (f0 * share.x + share.y) * energy;
   if (look.aniso > 0.) {
     // The lamp is wide enough that no flat piece of metal turns into one white sheet.
@@ -454,11 +474,13 @@ fn light(in: Varying, front: bool) -> Lit {
   if (look.wet > 0.) {
     let cv = clamp(dot(nc, v), .02, 1.);
     // Tissue is never smooth enough to mirror at a flat angle the way water does.
-    let flat_share = select(.45, .9, look.film > .95);
+    let flat_share = mix(select(.45, .9, look.film > .95), .30, look.calm);
     let fresnel = (.04 + flat_share * pow(1. - cv, 5.)) * look.wet;
     let film_open = reach_of(ao, cv, film_rough) * square(saturate(1. + dot(reflect(-v, nc), n0) * 1.6));
     let film_share = studio_share(film_rough, cv);
-    var sky = reflection(reflect(-v, nc), film_rough);
+    // The small lamps are flat discs and would lie on calm liquid like white chips. Blurred, they
+    // are soft glints beside the crisp one of the main lamp.
+    var sky = calmed(reflection(reflect(-v, nc), max(film_rough, .21 * look.calm)), look.calm);
     // The lamps are far brighter than the room; the film is where that shows.
     sky *= 1. + .9 * smoothstep(.2, 3., luma(sky));
     sky = mix(around, sky, film_open);

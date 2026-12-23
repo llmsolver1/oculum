@@ -3827,8 +3827,8 @@ ZA-X-18-21	Fundus of uterus	hra VH_F_fundus_of_uterus
 ZA-X-18-22	Glans of clitoris	retired	not in an open source: made by the previous supplier
 ZA-X-18-23	Left hip bone	hra VH_F_ilium_compact_bone_L + VH_F_ischium_compact_bone_L + VH_F_pubis_compact_bone_L	ilium, ischium and pubis
 ZA-X-18-24	Right hip bone	hra VH_F_ilium_compact_bone_R + VH_F_ischium_compact_bone_R + VH_F_pubis_compact_bone_R	ilium, ischium and pubis
-ZA-X-18-25	Inferior mesenteric artery	hra VH_F_inferior_mesenteric_artery	
-ZA-X-18-26	Inferior mesenteric vein	hra VH_F_inferior_mesenteric_vein	
+ZA-X-18-25	Inferior mesenteric artery	hra VH_F_inferior_mesenteric_artery; below 0.997	the pelvic part: the original goes on to the kidney or the aorta, above this view
+ZA-X-18-26	Inferior mesenteric vein	hra VH_F_inferior_mesenteric_vein; below 0.997	the pelvic part: the original goes on to the kidney or the aorta, above this view
 ZA-X-18-27	Left inferior rectal vein	hra VH_F_inferior_rectal_vein_L	
 ZA-X-18-28	Right inferior rectal vein	hra VH_F_inferior_rectal_vein_R	
 ZA-X-18-29	Left infundibulum of uterine tube	hra VH_F_uterine_tube_infundibulum_L	
@@ -3872,8 +3872,8 @@ ZA-X-18-66	Superior anorectal artery	hra VH_F_superior_rectal_artery
 ZA-X-18-67	Superior rectal vein	hra VH_F_superior_rectal_vein	
 ZA-X-18-68	Left suspensory ligament of ovary	hra VH_F_suspensory_ligament_of_ovary_L	
 ZA-X-18-69	Right suspensory ligament of ovary	hra VH_F_suspensory_ligament_of_ovary_R	
-ZA-X-18-70	Left ureter	hra VH_F_left_ureter	
-ZA-X-18-71	Right ureter	hra VH_F_right_ureter	
+ZA-X-18-70	Left ureter	hra VH_F_left_ureter; below 0.997	the pelvic part: the original goes on to the kidney or the aorta, above this view
+ZA-X-18-71	Right ureter	hra VH_F_right_ureter; below 0.997	the pelvic part: the original goes on to the kidney or the aorta, above this view
 ZA-X-18-72	Urinary bladder	hra VH_F_urinary_bladder	
 ZA-X-18-73	Left uterine artery	hra VH_F_left_uterine_artery	
 ZA-X-18-74	Right uterine artery	hra VH_F_right_uterine_artery	

@@ -218,7 +218,7 @@ static CURRENT: Mutex<Option<&'static Registry>> = Mutex::new(None);
 /// The current registry: the embedded packs plus everything [`install`]ed since.
 pub fn registry() -> &'static Registry {
     let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
-    *current.get_or_insert_with(|| Box::leak(Box::new(Registry::embedded())))
+    current.get_or_insert_with(|| Box::leak(Box::new(Registry::embedded())))
 }
 
 /// Adds a pack (for example one fetched after boot) and publishes a new registry version.

@@ -2051,8 +2051,8 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         stage
     } else if let Some(view) = photo {
         // A photograph is one texture and is drawn by the page itself.
-        match view.shader(z,w,h,area) {
-            Ok(Some(shader)) => stage.child(crate::eye::raster_layer(shader, w, h, f32::MAX)),
+        match view.picture(z,cx,w,h,area) {
+            Ok(Some(picture)) => stage.child(picture),
             Ok(None) => {
                 cx.wake_at_unix(cx.unix_ms()+50);
                 stage.child(notice("Loading photograph…"))
@@ -3344,7 +3344,7 @@ mod tests {
                 assert!(entries.iter().any(|(t, ids)| t == name && ids.iter().all(|&id| catalog().parts[id].pack() == 41)));
             }
             let organs:Vec<_>=entries.iter().filter(|(t,_)|!matches!(t.as_str(),"Pelvic cavity"|"Mammary gland"|"Mammary ducts")).collect();
-            assert_eq!(organs.len(), if variant==0 {11}else{10});
+            assert_eq!(organs.len(), if variant==0 {11}else{8});
             assert!(organs.iter().all(|(_, g)| !g.is_empty() && g.iter().all(|&i| catalog().parts[i].layer == layer)));
         }
     }
@@ -3727,12 +3727,10 @@ mod tests {
     /// both in the heart-flow and knee TKA guides; the compact footer never hides them.
     #[test]
     fn guide_step_pills_jump_between_steps() {
-        for (chain, steps, label, index) in [
-            ("heart-flow", 7usize, "Step 4 of 7: Gas exchange in the lungs", 3usize),
-            ("knee-surgery", 16, "Step 16 of 16: Early recovery and follow-up", 15),
-        ] {
+        for (chain, steps, index) in [("heart-flow", 7usize, 3usize), ("knee-surgery", 16, 15)] {
             let mut rt = desktop();
             let c = zoom::chain_index(chain).unwrap_or_else(|| panic!("{chain} chain"));
+            let label = format!("Step {} of {steps}: {}", index + 1, zoom::chains()[c].levels[index].title);
             zoom::jump(&mut rt.state, c, 0);
             settle(&mut rt);
             let all: Vec<_> = rt.elements().into_iter()
@@ -3741,7 +3739,7 @@ mod tests {
             assert_eq!(all.len(), steps, "{chain}: every step pill present");
             assert!(all.iter().all(|e| e.visible[2] > 0.0 && e.visible[3] > 0.0), "{chain}: every pill has visible geometry");
             assert_eq!(rt.state.body.zoom.chain, c);
-            rt.click_by_role("button", label);
+            rt.click_by_role("button", &label);
             settle(&mut rt);
             assert_eq!(rt.state.body.zoom.level, index, "{chain}: jumped to {label}");
         }

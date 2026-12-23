@@ -39,6 +39,7 @@ struct Part {
   axis_y: f32,
   axis_z: f32,
   glass: f32,          // 1 see-through context, 0 solid or dissolving
+  pace: f32,           // mm its pattern travels in a second
 };
 struct Material {
   albedo: vec3f,

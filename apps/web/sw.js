@@ -108,7 +108,11 @@ async function tidy() {
   tidied = open.every(build => build === BUILD);
 }
 
-const item = (path, sha, build, bytes = 0) => ({ path, sha, bytes, key: key(path, sha), url: address(path, build).href });
+// Data has the same address as in the page: the browser cache may have it already.
+const item = (path, sha, build, bytes = 0) => {
+  const version = /^(anatomy|packs)\//.test(path) ? `?v=${encodeURIComponent(sha)}` : '';
+  return { path, sha, bytes, key: key(path, sha), url: address(path, build).href + version };
+};
 
 // A connection can drop repeatedly just before the end of a large file. The last try asks for
 // 1 MiB at a time, so a drop costs one piece.
