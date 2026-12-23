@@ -367,6 +367,11 @@ pub fn next_frame(f: &Function) {
         call(&global, "setTimeout", &[f.as_ref(), &16.into()]);
     }
 }
+/// Resolves with the next display frame. There is none while the tab is hidden.
+pub async fn frame() {
+    let promise = Promise::new(&mut |resolve, _| next_frame(&resolve));
+    let _ = JsFuture::from(promise).await;
+}
 /// Resolves after `ms` milliseconds.
 pub async fn sleep(ms: i32) {
     let promise = Promise::new(&mut |resolve, _| {
