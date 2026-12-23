@@ -218,6 +218,10 @@ fn frame(b: &mut Body, task: Task, solo: bool, highlight: bool) {
     } else {
         lesson.ids.clone()
     };
+    // A lesson on organs of one sex brings that body with it.
+    if let Some(sex) = ids.iter().find_map(|&i| catalog().parts[i].sex) {
+        b.variant = sex.index();
+    }
     b.isolate(ids);
     b.selected = highlight.then(|| task.mesh());
     b.phone = phone::Sheet::Quiz;

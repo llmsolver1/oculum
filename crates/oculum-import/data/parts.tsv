@@ -3820,7 +3820,6 @@ ZA-X-18-14	Left crus of clitoris	retired	not in an open source: made by the prev
 ZA-X-18-15	Right crus of clitoris	retired	not in an open source: made by the previous supplier
 ZA-X-18-16	External anal sphincter	object External anal sphincter.l + External anal sphincter.r	both halves
 ZA-X-18-17	External urethral orifice	retired	not in an open source: made by the previous supplier
-ZA-X-18-18	Female urethra	retired	not in an open source: made by the previous supplier
 ZA-X-18-19	Left fimbriae of uterine tube	hra VH_F_fibria_of_uterine_tube_L	
 ZA-X-18-20	Right fimbriae of uterine tube	hra VH_F_fibria_of_uterine_tube_R	
 ZA-X-18-21	Fundus of uterus	hra VH_F_fundus_of_uterus	
@@ -3860,8 +3859,8 @@ ZA-X-18-54	Perineal body	retired	not in an open source: made by the previous sup
 ZA-X-18-55	Prepuce of clitoris	retired	not in an open source: made by the previous supplier
 ZA-X-18-56	Recto-uterine pouch	retired	not in an open source: made by the previous supplier
 ZA-X-18-57	Rectum	hra VH_F_rectum	
-ZA-X-18-58	Left round ligament of uterus	hra VH_F_left_round_ligament_of_uterus	
-ZA-X-18-59	Right round ligament of uterus	hra VH_F_right_round_ligament_of_uterus	
+ZA-X-18-58	Left round ligament of uterus	hra VH_F_right_round_ligament_of_uterus	the original's names of the two sides are swapped
+ZA-X-18-59	Right round ligament of uterus	hra VH_F_left_round_ligament_of_uterus	the original's names of the two sides are swapped
 ZA-X-18-60	Sacrum	hra VH_F_sacrum	
 ZA-X-18-61	Sigmoid arteries	hra VH_F_sigmoid_artery	
 ZA-X-18-62	Sigmoid colon	hra VH_F_sigmoid_colon	
@@ -3899,3 +3898,23 @@ ZA-X-19-38	Left vestibulocochlear nerve (VIII)	object Vestibulocochlear nerve (V
 ZA-X-19-39	Right vestibulocochlear nerve (VIII)	object Vestibulocochlear nerve (VIII).r	
 ZA-X-20-2	Left renal pelvis	bp3d FJ3144; above 1.073	the collecting system at the top of the ureter; the original's kidney carries a non-commercial licence
 ZA-X-20-3	Right renal pelvis	bp3d FJ3146; above 1.057	the collecting system at the top of the ureter; the original's kidney carries a non-commercial licence
+ZA-X-20-4	Left ureter, abdominal part	bp3d FJ3144; above 1.01; and tube 0.0291 1.012 0.0163 0.0021, 0.0305 1.006 0.0166 0.0018, 0.0345 0.999 0.0172 0.0014, 0.037 0.9955 0.0179 0.0011	in the female body: from the kidney to the pelvic brim, the last 15 mm lead on to the pelvic part from HuBMAP
+ZA-X-20-5	Right ureter, abdominal part	bp3d FJ3146; above 1.01; and tube -0.0329 1.012 0.0132 0.0021, -0.0338 1.006 0.0156 0.0018, -0.0372 0.999 0.0186 0.0014, -0.0394 0.9955 0.02 0.0011	in the female body: from the kidney to the pelvic brim, the last 15 mm lead on to the pelvic part from HuBMAP
+ZA-X-21-0	Skin	female FJ2810 over FJ3132 + FJ3133 + FJ3134 + FJ3138 + FJ3142 + FJ3136 + FJ3141 + FJ3135 + FJ3140	the original is a man: for the female body the skin over the penis and scrotum is pulled smooth between mons, thighs and perineum
+ZA-X-16-62	Left dermatome L1	skin female Left dermatome L1	the same area on the female skin
+ZA-X-16-63	Right dermatome L1	skin female Right dermatome L1	the same area on the female skin
+ZA-X-16-64	Left dermatome L2	skin female Left dermatome L2	the same area on the female skin
+ZA-X-16-65	Right dermatome L2	skin female Right dermatome L2	the same area on the female skin
+ZA-X-16-66	Left dermatome S3	skin female Left dermatome S3	the same area on the female skin
+ZA-X-16-67	Right dermatome S3	skin female Right dermatome S3	the same area on the female skin
+ZA-X-17-72	Left cutaneous territory of ilio-inguinal nerve	skin female Left cutaneous territory of ilio-inguinal nerve	the same area on the female skin
+ZA-X-17-73	Right cutaneous territory of ilio-inguinal nerve	skin female Right cutaneous territory of ilio-inguinal nerve	the same area on the female skin
+ZA-X-17-74	Left cutaneous territory of pudendal nerve	skin female Left cutaneous territory of pudendal nerve	the same area on the female skin
+ZA-X-17-75	Right cutaneous territory of pudendal nerve	skin female Right cutaneous territory of pudendal nerve	the same area on the female skin
+ZA-X-18-18	Female urethra	tube 0.0034 0.8275 0.0363 0.0022; 0.0034 0.821 0.0361 0.0029; 0.0033 0.812 0.036 0.0031; 0.0033 0.803 0.0362 0.0031; 0.0032 0.795 0.0369 0.0029; 0.0032 0.788 0.038 0.0025	no source has it: modelled from its textbook course, 4 cm from the bladder neck to just in front of the vaginal opening
+ZA-X-22-0	Left superficial external pudendal artery	object Superficial external pudendal artery.l; above 0.805	in the female body: the same course down to the labia majora, without the way into the scrotum
+ZA-X-22-1	Right superficial external pudendal artery	object Superficial external pudendal artery.r; above 0.805	in the female body: the same course down to the labia majora, without the way into the scrotum
+ZA-X-23-0	Left external pudendal veins	object External pudendal veins.l; above 0.805	in the female body: the same course down to the labia majora, without the way into the scrotum
+ZA-X-23-1	Right external pudendal veins	object External pudendal veins.r; above 0.805	in the female body: the same course down to the labia majora, without the way into the scrotum
+ZA-X-24-0	Left genital branch of genitofemoral nerve	object Genital branch of genitofemoral nerve.l; above 0.805	in the female body: the same course down to the labia majora, without the way into the scrotum
+ZA-X-24-1	Right genital branch of genitofemoral nerve	object Genital branch of genitofemoral nerve.r; above 0.805	in the female body: the same course down to the labia majora, without the way into the scrotum

@@ -31,12 +31,15 @@ pub(super) fn ready() -> bool {
     !OVER.get() && FRAME.get()
 }
 
+/// `oculum_first::FEMALE`: which of the two bodies to draw.
+const FEMALE: u32 = 1 << 31;
+
 /// Ask for the current view. Called with the stage size.
 pub(super) fn draw(b: &Body, w: f32, h: f32, scale: f32, moving: bool, visible: &[usize]) {
     if OVER.get() || link::painted() || w < 1. || h < 1. {
         return;
     }
-    let mut layers = 0u32;
+    let mut layers = if b.variant == 1 { FEMALE } else { 0 };
     for &i in visible {
         layers |= 1 << super::catalog().parts[i].layer;
     }

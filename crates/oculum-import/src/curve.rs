@@ -103,6 +103,41 @@ fn sample(curve: &Rec, resolution: usize, depth: f64) -> Vec<Line> {
 }
 
 impl Line {
+    /// The pieces above a height.
+    pub fn above(&self, y: f64) -> Vec<Line> {
+        let mut out: Vec<Vec<Point>> = vec![vec![]];
+        let mut points = self.points.clone();
+        if self.cyclic {
+            points.extend(self.points.first());
+        }
+        for (i, p) in points.iter().enumerate() {
+            if let Some(b) = i.checked_sub(1).map(|k| &points[k])
+                && (b.at[1] - y) * (p.at[1] - y) < 0.0
+            {
+                let t = (y - b.at[1]) / (p.at[1] - b.at[1]);
+                let edge = Point {
+                    at: lerp(b.at, p.at, t),
+                    radius: b.radius + (p.radius - b.radius) * t,
+                };
+                out.last_mut().unwrap().push(edge);
+                if p.at[1] > y {
+                    out.push(vec![edge]);
+                }
+            }
+            if p.at[1] >= y {
+                out.last_mut().unwrap().push(*p);
+            }
+        }
+        out.retain(|p| p.len() > 1);
+        out.into_iter()
+            .map(|points| Line {
+                points,
+                cyclic: false,
+                mat: self.mat,
+            })
+            .collect()
+    }
+
     pub fn transform(&mut self, m: &M4) {
         // Vessels use uniform scale, so the mean scale is the radius scale.
         let s = m.det().abs().cbrt();

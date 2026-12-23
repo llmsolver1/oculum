@@ -44,20 +44,20 @@ fn rule(p: &Part) -> Option<usize> {
 }
 
 /// A primary part with the same name, when `index` is a copy from another source.
-fn primary(index: usize) -> usize {
+fn primary(index: usize, variant: u8) -> usize {
     let parts = &catalog().parts;
     if parts[index].primary() {
         return index;
     }
     parts
         .iter()
-        .position(|p| p.primary() && p.name.eq_ignore_ascii_case(&parts[index].name))
+        .position(|p| p.primary() && p.fits(variant) && p.name.eq_ignore_ascii_case(&parts[index].name))
         .unwrap_or(index)
 }
 
 /// The parts to open for a pick, the part among them that was meant, and the organ's title.
-pub(super) fn open(index: usize) -> (Vec<usize>, usize, String) {
-    let meant = primary(index);
+pub(super) fn open(index: usize, variant: u8) -> (Vec<usize>, usize, String) {
+    let meant = primary(index, variant);
     let table = &organs().0;
     match table[meant] {
         Some(k) => (
@@ -106,7 +106,7 @@ mod tests {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut single = 0;
         for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.primary()) {
-            let (group, meant, title) = open(i);
+            let (group, meant, title) = open(i, u8::from(!parts[i].fits(0)));
             assert_eq!(meant, i);
             assert!(group.contains(&i), "{}", p.name);
             if organs().0[i].is_none() {
@@ -114,7 +114,7 @@ mod tests {
                 single += 1;
                 continue;
             }
-            assert!(group.iter().all(|&j| parts[j].primary() && open(j).2 == title), "{}", p.name);
+            assert!(group.iter().all(|&j| parts[j].primary() && open(j, 0).2 == title), "{}", p.name);
             found.entry(format!("{title} {}", p.layer)).or_default().insert(sideless(&p.name));
         }
         assert!(single > 1500, "bones, muscles, vessels and nerves open alone: {single}");
@@ -166,7 +166,7 @@ mod tests {
     #[test]
     fn a_copy_from_another_source_opens_the_atlas_part() {
         let copy = catalog().parts.iter().position(|p| !p.primary() && p.name == "Left lens").unwrap();
-        let (group, meant, title) = open(copy);
+        let (group, meant, title) = open(copy, 0);
         assert_eq!(title, "Eye");
         assert!(meant != copy && group.contains(&meant));
     }

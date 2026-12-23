@@ -25,7 +25,17 @@ pub const LAYERS: [&str; 16] = [
 pub fn layer_name(layer: usize) -> &'static str {
     LAYERS.get(layer).unwrap_or_else(|| &EXTRAS[layer - 16])
 }
-pub const EXTRAS: [&str; 5] = ["dermatomes", "territories", "female", "ear", "pelvis"];
+pub const EXTRAS: [&str; 9] = [
+    "dermatomes",
+    "territories",
+    "female",
+    "ear",
+    "pelvis",
+    "female-skin",
+    "female-arteries",
+    "female-veins",
+    "female-nerves",
+];
 
 /// Names compare without case, side suffix, brackets around the whole name or copy numbers.
 fn plain(s: &str) -> String {

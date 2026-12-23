@@ -277,7 +277,7 @@ fn grid(x: f64) -> f64 {
 /// Where a part's shape comes from, as the catalogue names it.
 pub fn origin(recipe: &str) -> &'static str {
     match recipe.split(' ').next() {
-        Some("bp3d" | "skin") => "BodyParts3D",
+        Some("bp3d" | "skin" | "female") => "BodyParts3D",
         Some("hra") => "HuBMAP HRA",
         // Modelled here, because no open source has them.
         Some("strip" | "drape" | "tube") => "OCULUM",

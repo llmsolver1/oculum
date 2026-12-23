@@ -80,6 +80,9 @@ pub(crate) use link::set_waker;
 #[cfg(test)]
 #[path = "body/tests/navigation.rs"]
 mod navigation_tests;
+#[cfg(test)]
+#[path = "body/tests/sexes.rs"]
+mod sex_tests;
 
 const LAYER_COUNT: usize = 19;
 // These views retain indexing for the mesh loader, classic study tools and atlas rails.
@@ -102,13 +105,28 @@ pub struct Part {
     bounds: [[f32; 3]; 2],
     pub vertex_count: usize,
     pub index_count: usize,
+    /// Set when the other body does not have it (`sex` in the model manifest).
+    #[serde(default)]
+    sex: Option<content::Variant>,
 }
 impl Part {
+    /// Whether the male (0) or female (1) body has this part.
+    pub(crate) fn fits(&self, variant: u8) -> bool {
+        self.sex.is_none_or(|v| v.index() == variant)
+    }
+    /// A muscle's origin or insertion on the bone.
+    pub fn attachment(&self) -> bool {
+        self.layer == 14 && self.detailed() && (self.name.starts_with("Origin") || self.name.starts_with("Insertion"))
+    }
     pub fn detailed(&self) -> bool {
         oculum_mesh::model(self.pack).is_some_and(|m| m.detail)
     }
     pub fn pack(&self) -> usize {
         self.pack
+    }
+    /// A close-up specimen of the `regional` pack, shown by itself.
+    pub(crate) fn specimen(&self) -> bool {
+        (37..42).contains(&self.pack)
     }
     fn primary(&self) -> bool {
         oculum_mesh::model(self.pack).is_some_and(|m| m.primary)
@@ -795,12 +813,21 @@ impl Body {
         self.pan = [0.0; 2];
         self.cut = 0.0;
     }
-    fn isolate(&mut self, group: Vec<usize>) {
+    /// Keep what one body has. A group that only the other body has brings that body with it.
+    fn one_body(&mut self, group: &mut Vec<usize>) {
+        let fits = |v: u8| move |i: &usize| catalog().parts[*i].fits(v);
+        if !group.iter().any(fits(self.variant)) && group.iter().any(fits(1 - self.variant)) {
+            self.variant = 1 - self.variant;
+        }
+        group.retain(fits(self.variant));
+    }
+    fn isolate(&mut self, mut group: Vec<usize>) {
         self.previous = None;
         self.phone = phone::Sheet::None;
         if group.is_empty() {
             return;
         }
+        self.one_body(&mut group);
         self.tree.original = group.clone();
         self.tree.scene = None;
         self.focus(&group);
@@ -861,13 +888,13 @@ impl Body {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, p)| {
-                    (p.primary() && mask & (1 << p.layer) != 0 && !self.hidden.contains(&i))
+                    (p.primary() && p.fits(self.variant) && mask & (1 << p.layer) != 0 && !self.hidden.contains(&i))
                         .then_some(i)
                 })
                 .collect();
             if let Some(view) = self.system_view() {
                 ids.extend(view.additions().filter(|&i| {
-                    self.atlas_hidden_layers & (1 << catalog().parts[i].layer) == 0
+                    catalog().parts[i].fits(self.variant) && self.atlas_hidden_layers & (1 << catalog().parts[i].layer) == 0
                         && !self.hidden.contains(&i)
                 }));
                 for id in view.hide.iter().filter_map(|id| part_index(id)) {
@@ -904,6 +931,7 @@ impl Body {
         if self.previous.is_none() {
             add::extend(self, &mut ids);
         }
+        ids.retain(|&i| catalog().parts[i].fits(self.variant));
         ids
     }
     fn restore(&mut self) {
@@ -1104,8 +1132,8 @@ pub fn key(b: &mut Body, k: &Key, tx: &mut Tx) -> bool {
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Base colour of a part in the anatomy studio (low 24 bits RGB), shared by the main frame
 /// and rail thumbnails. `shell`: the overview's cool translucent body shell replaces skin.
-fn part_color(p: &Part, variant: u8, shell: bool) -> u32 {
-    if p.pack() >= 37 && let Some(rgb) = part_index(&p.id).and_then(material::swatch) {
+fn part_color(p: &Part, shell: bool) -> u32 {
+    if p.specimen() && let Some(rgb) = part_index(&p.id).and_then(material::swatch) {
         return rgb;
     }
     if p.pack() == 25 {
@@ -1115,20 +1143,18 @@ fn part_color(p: &Part, variant: u8, shell: bool) -> u32 {
     if shell && p.layer == 14 {
         return 0x5b7c95;
     }
-    // Female reference pelvic organs use the warm rose palette of the female layer.
-    if variant == 1 && p.layer == 18 {
-        return 0xcf7f92;
-    }
     let name = p.name.to_ascii_lowercase();
     match p.layer {
         0 | 2
-            if name.contains("cartilage") || name.contains("disc") || name.contains("disk") =>
+            if ["cartilage", "disc", "disk", "meniscus", "labrum", "cricoid"].iter().any(|k| name.contains(k))
+                && !name.contains("ligament") =>
         {
             0xb9cbd5
         }
         0 if name.contains("tooth") || name.contains("molar") || name.contains("incisor") => {
             0xffefd1
         }
+        2 if name.contains("fat pad") => 0xf0cb74,
         1 if [
             "tendon",
             "aponeurosis",
@@ -1144,8 +1170,8 @@ fn part_color(p: &Part, variant: u8, shell: bool) -> u32 {
         {
             0xe7d8c5
         }
-        14 if p.detailed() && name.starts_with("origin") => 0xf33932,
-        14 if p.detailed() => 0x397fea,
+        14 if p.attachment() && name.starts_with("origin") => 0xf33932,
+        14 if p.attachment() => 0x397fea,
         6 if name.ends_with(" lens") => 0xdbdeca,
         6 if name.contains("ventricle") => 0x87b7cd,
         6 if name.contains("nerve") => 0xf2c85b,
@@ -1181,9 +1207,25 @@ fn part_color(p: &Part, variant: u8, shell: bool) -> u32 {
                 .fold(0usize, |x, c| x.wrapping_mul(31).wrapping_add(c as usize));
             palette[index % palette.len()]
         }
-        18 if name.contains("ligament") || name.contains("fascia") => 0xeddace,
-        18 if name.contains("ovary") => 0xf2cda1,
-        18 if name.contains("bladder") => 0xe3aa83,
+        // The female pelvis is one model of many tissues: each as in its own system.
+        18 => {
+            let is = |terms: &[&str]| terms.iter().any(|t| name.contains(t));
+            match () {
+                () if is(&["hip bone", "sacrum", "coccyx"]) => LAYERS[0].2,
+                () if is(&["levator", "sphincter"]) => 0xc75f4e,
+                () if is(&["artery", "arteries"]) => LAYERS[3].2,
+                () if is(&["vein"]) => LAYERS[4].2,
+                () if is(&["ligament", "pouch"]) => 0xeddace,
+                () if is(&["ovary"]) => 0xf2cda1,
+                () if is(&["uterine tube"]) => 0xe0938a,
+                () if is(&["uterus"]) => 0xbb5a60,
+                () if is(&["vagina"]) => 0xcf7480,
+                () if is(&["bladder"]) => 0xd69582,
+                () if is(&["ureter", "urethra"]) => 0xe7bd9e,
+                () if is(&["colon", "rectum"]) => 0xc3856a,
+                () => LAYERS[18].2,
+            }
+        }
         _ => LAYERS[p.layer].2,
     }
 }
@@ -1276,10 +1318,10 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     }
     let surround = if organ && (b.system_shell() || lungs) && preview.is_none() {
         catalog().parts.iter().enumerate()
-            .filter_map(|(i,p)| (p.primary() && p.layer == 14 && b.atlas_hidden_layers & (1<<14)==0 && !b.hidden.contains(&i)).then_some(i))
+            .filter_map(|(i,p)| (p.primary() && p.fits(b.variant) && p.layer == 14 && b.atlas_hidden_layers & (1<<14)==0 && !b.hidden.contains(&i)).then_some(i))
             .collect()
     } else if organ && b.plane == 0 && preview.is_none() {
-        let mut context = b.only.as_deref().map(organ_context).unwrap_or_default();
+        let mut context = b.only.as_deref().map(|g| organ_context(g, b.variant)).unwrap_or_default();
         context.retain(|&i| !b.hidden.contains(&i) && b.atlas_hidden_layers & (1 << catalog().parts[i].layer) == 0);
         context
     } else { Vec::new() };
@@ -1368,7 +1410,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let mut colors = vec![0; stride * 2];
     let mut dimmed = Vec::new();
     let shell = b.overview && b.only.is_none() && preview.is_none();
-    let paint = |p: &Part| part_color(p, b.variant, shell);
+    let paint = |p: &Part| part_color(p, shell);
     if context {
         for (i, p) in catalog().parts.iter().enumerate() {
             if p.layer == 0 && p.detailed() && !b.hidden.contains(&i) {
@@ -2069,7 +2111,7 @@ fn explore(s: &AppState) -> El {
         }
         let mut results = vec![];
         for (i, p) in catalog().parts.iter().enumerate() {
-            if p.pack() == 25 {
+            if p.pack() == 25 || !p.fits(b.variant) {
                 continue;
             }
             let name = p.name.to_lowercase();
@@ -2079,7 +2121,7 @@ fn explore(s: &AppState) -> El {
         }
         for (i, c) in catalog().concepts.iter().enumerate() {
             let name = c.name.to_lowercase();
-            if !c.elements.is_empty() && (name.contains(&q) || c.id.to_lowercase() == q) {
+            if c.elements.iter().any(|&i| catalog().parts[i].fits(b.variant)) && (name.contains(&q) || c.id.to_lowercase() == q) {
                 results.push((name != q, name.len(), true, i));
             }
         }
@@ -2532,7 +2574,7 @@ fn details(b: &Body, i: usize) -> El {
     let p = &catalog().parts[i];
     let layer = if p.pack() == 25 {
         detail_layer("mr-eye").unwrap_or(LAYERS[p.layer])
-    } else if p.detailed() && p.layer == 14 {
+    } else if p.attachment() {
         detail_layer("attachments").unwrap_or(LAYERS[p.layer])
     } else {
         LAYERS[p.layer]
@@ -2675,7 +2717,7 @@ fn details(b: &Body, i: usize) -> El {
     let mut groups: Vec<_> = catalog()
         .concepts
         .iter()
-        .filter(|c| c.elements.len() > 1 && c.elements.contains(&i))
+        .filter(|c| c.elements.len() > 1 && c.elements.contains(&i) && c.elements.iter().any(|&e| catalog().parts[e].fits(b.variant)))
         .collect();
     groups.sort_by_key(|c| c.elements.len());
     if !groups.is_empty() {
@@ -3494,8 +3536,7 @@ pub(crate) fn atlas_set_variant(s: &mut AppState, variant: u8) {
     }
     s.body.set_variant(v);
     // Reset the scene cache key so the female/male layer set renders immediately.
-    let layer = if v == 1 { 13 } else { 18 };
-    let elsewhere = |i: usize| catalog().parts.get(i).is_some_and(|p| p.layer == layer);
+    let elsewhere = |i: usize| catalog().parts.get(i).is_some_and(|p| !p.fits(v));
     let b = &mut s.body;
     let ladder = b.zoom.active;
     let group = match b.zoom.saved.as_mut().filter(|_| ladder) {
@@ -3555,9 +3596,9 @@ impl AtlasOrigin {
 
 /// Context drawn faintly around an open organ: the body outline and the organs nearby.
 /// Sorted, for lookups while colouring.
-fn organ_context(group: &[usize]) -> Vec<usize> {
+fn organ_context(group: &[usize], variant: u8) -> Vec<usize> {
     let parts = &catalog().parts;
-    if material::eye(group).is_some() || group.iter().any(|&i| parts[i].pack() >= 37) {
+    if material::eye(group).is_some() || group.iter().any(|&i| parts[i].specimen()) {
         return Vec::new();
     }
     if group.is_empty() || group.iter().any(|&i| matches!(parts[i].layer, 0 | 1 | 2 | 14)) {
@@ -3584,6 +3625,7 @@ fn organ_context(group: &[usize]) -> Vec<usize> {
         .enumerate()
         .filter(|&(i, p)| {
             p.primary()
+                && p.fits(variant)
                 && !group.contains(&i)
                 && (p.layer == 14 || (matches!(p.layer, 5 | 7 | 8 | 9 | 10) && near(p)))
         })
@@ -3615,7 +3657,7 @@ fn organ_mood(group: &[usize]) -> [f32; 4] {
         12 | 6 => [0.13, 0.09, 0.075],
         _ => [0.13, 0.085, 0.07],
     };
-    let specimen = group.iter().any(|&i| catalog().parts[i].pack() >= 37);
+    let specimen = group.iter().any(|&i| catalog().parts[i].specimen());
     let strength = if !specimen && matches!(layer, 0 | 1 | 2 | 14) { 0.6 } else { 1.0 };
     [tint[0], tint[1], tint[2], strength]
 }
@@ -3644,9 +3686,11 @@ fn with_heart_vessels(mut group: Vec<usize>) -> Vec<usize> {
 fn atlas_enter(s: &mut AppState, origin: &AtlasOrigin, group: Vec<usize>, selected: Option<usize>, title: String) {
     show_body(s);
     s.ui.atlas_sections = 0;
-    let group = with_heart_vessels(group);
+    let mut group = with_heart_vessels(group);
     let b = &mut s.body;
     b.variant = origin.variant;
+    b.one_body(&mut group);
+    let selected = selected.filter(|&i| catalog().parts[i].fits(b.variant)).or(group.first().copied());
     b.overview = true;
     b.atlas_system = None;
     b.atlas_parent = origin.parent;
@@ -3694,10 +3738,10 @@ pub(crate) fn atlas_open_part(s: &mut AppState, index: usize, title: Option<Stri
         return;
     };
     let origin = AtlasOrigin::capture(&s.body);
-    let (group, selected, organ) = if part.pack() >= 37 {
+    let (group, selected, organ) = if part.specimen() {
         (vec![index], index, capitalized(&part.name))
     } else {
-        organs::open(index)
+        organs::open(index, s.body.variant)
     };
     let title = match title {
         Some(t) => t,
@@ -3904,7 +3948,7 @@ fn search_index() -> &'static SearchIndex {
 
 thread_local! {
     /// The last search: the sheet re-renders every frame while it is open.
-    static LAST_SEARCH: std::cell::RefCell<Option<(String, usize, Vec<(usize, String, String)>)>> =
+    static LAST_SEARCH: std::cell::RefCell<Option<(String, (usize, u8), Vec<(usize, String, String)>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -3914,22 +3958,22 @@ pub(crate) fn open_guide(s: &mut AppState, chain: usize, level: usize) {
     zoom::open_at(s, chain, level);
 }
 
-pub(crate) fn search_catalog(query: &str, limit: usize) -> Vec<(usize, String, String)> {
+pub(crate) fn search_catalog(query: &str, limit: usize, variant: u8) -> Vec<(usize, String, String)> {
     let q = query.trim().to_ascii_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
     if let Some(hit) = LAST_SEARCH.with_borrow(|last| {
-        last.as_ref().filter(|(lq, ll, _)| *lq == q && *ll == limit).map(|(_, _, r)| r.clone())
+        last.as_ref().filter(|(lq, ll, _)| *lq == q && *ll == (limit, variant)).map(|(_, _, r)| r.clone())
     }) {
         return hit;
     }
-    let result = search_catalog_uncached(&q, limit);
-    LAST_SEARCH.set(Some((q, limit, result.clone())));
+    let result = search_catalog_uncached(&q, limit, variant);
+    LAST_SEARCH.set(Some((q, (limit, variant), result.clone())));
     result
 }
 
-fn search_catalog_uncached(q: &str, limit: usize) -> Vec<(usize, String, String)> {
+fn search_catalog_uncached(q: &str, limit: usize, variant: u8) -> Vec<(usize, String, String)> {
     let q = q.to_string();
     let index = search_index();
     // Concepts give reference-style organ names (Heart, Lungs, Brain, Liver…).
@@ -3946,10 +3990,13 @@ fn search_catalog_uncached(q: &str, limit: usize) -> Vec<(usize, String, String)
             .map(|p| atlas_layer_system(p.layer).to_string())
             .unwrap_or_else(|| tables().rail.unknown_system.to_string())
     };
-    for (name, idx, k) in &index.concepts {
+    for (name, _, k) in &index.concepts {
         if name.len() > 48 || generic.iter().any(|g| name == *g) {
             continue;
         }
+        let Some(idx) = catalog().concepts[*k].elements.iter().find(|&&i| catalog().parts.get(i).is_some_and(|p| p.fits(variant))) else {
+            continue;
+        };
         if name.contains(&q) {
             let rank = if *name == q { 0 } else if name.starts_with(&q) { 1 } else { 3 };
             ranked.push((rank, *idx, title_case(&catalog().concepts[*k].name), layer_system(*idx)));
@@ -3957,7 +4004,7 @@ fn search_catalog_uncached(q: &str, limit: usize) -> Vec<(usize, String, String)
     }
     // Direct part matches (detail/FMA/extras), including small structures without concepts.
     for (i, (p, (name, id, concept))) in catalog().parts.iter().zip(&index.parts).enumerate() {
-        if p.pack() == 25 {
+        if p.pack() == 25 || !p.fits(variant) {
             continue;
         }
         if name.contains(&q) || *id == q || *concept == q {
@@ -4097,6 +4144,27 @@ pub(crate) fn atlas_moment(b: &Body) -> AtlasMoment {
     }
 }
 
+/// The parts of a saved view. Views saved before the two bodies had parts of their own can name the
+/// other one's: then the part of the same name.
+fn saved_parts(ids: &[String], variant: u8) -> Vec<usize> {
+    let parts = &catalog().parts;
+    let own = |i: usize| {
+        let name = &parts[i].name;
+        let same = |p: &Part| {
+            p.primary() && p.fits(variant)
+                && (p.name.eq_ignore_ascii_case(name) || p.name.eq_ignore_ascii_case(&format!("female {name}")))
+        };
+        if parts[i].fits(variant) { i } else { parts.iter().position(same).unwrap_or(i) }
+    };
+    let mut out = Vec::new();
+    for i in ids.iter().filter_map(|id| part_index(id)).map(own) {
+        if !out.contains(&i) {
+            out.push(i);
+        }
+    }
+    out
+}
+
 /// Return to a saved atlas view; the camera flies there from wherever it is.
 pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
     let section = |b: &mut Body| {
@@ -4119,7 +4187,9 @@ pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
             }
             b.hidden = ids(hidden);
         }
-        b.only = Some(ids(&m.group)).filter(|g| !g.is_empty());
+        let mut group = ids(&m.group);
+        b.one_body(&mut group);
+        b.only = Some(group).filter(|g| !g.is_empty());
         b.selected = m.selected.as_deref().and_then(part_index);
         if let Some([x, y, z, half, yaw, pitch, px, py]) = m.pose.filter(|p| p.iter().all(|v| v.is_finite())) {
             b.pivot = [x, y, z];
@@ -4132,7 +4202,7 @@ pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
     }
     let from = s.body.pose();
     let variant = m.variant.min(1);
-    let group: Vec<usize> = m.group.iter().filter_map(|id| part_index(id)).collect();
+    let group = saved_parts(&m.group, variant);
     if group.is_empty() {
         match m.system.as_deref().and_then(atlas_system_index) {
             Some(i) => atlas_open_system(s, i),
@@ -4140,7 +4210,7 @@ pub(crate) fn atlas_restore(s: &mut AppState, m: &AtlasMoment) {
         }
         atlas_set_variant(s, variant);
     } else {
-        let selected = m.selected.as_deref().and_then(part_index).filter(|i| group.contains(i));
+        let selected = saved_parts(m.selected.as_slice(), variant).first().copied().filter(|i| group.contains(i));
         let title = m
             .title
             .clone()

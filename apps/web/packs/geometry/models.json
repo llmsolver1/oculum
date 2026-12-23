@@ -3,8 +3,8 @@
   "order": 0,
   "composites": [
     {"slot":61,"file":"respiratory-context.mesh","bytes":1617036,"sha256":"734abeae32ebee1a18b6db2879642d803068f842c89d8b05bb3383e53198e43f","inflated":"b476a5b5f7043070c280bb9ef56bf42a8cd2f693f8ac28496561cb954a54e3f8"},
-    {"slot":62,"file":"survey-home.mesh","bytes":1445544,"sha256":"6d277491267501d25f7d9441ed132f8a4f7f2d5f4bfc02d7ded1e0014120acb8","inflated":"f3560ea3a346e60523c74142e04d3bdd19a79f627ba2ddfa7809a53020b229c6"},
-    {"slot":63,"file":"survey-systems.mesh","bytes":1516502,"sha256":"b03f6b8184fb454392a1ddfeb63dc363767d74e8e2af1cdc74a4bc2b0e43ed4c","inflated":"bed8dbfb0d70204201b0b9ad5b9e8bceb1bb9417f39d70080c8579d97eee40a6"}
+    {"slot":62,"file":"survey-home.mesh","bytes":1532882,"sha256":"6f824d044f9b1b505d24f63ba55a3be391be9de372100c523d77286d68758c0e","inflated":"71fc3e9e93420c282ca085212cfe6799be01ea901b26ad31ed9857fa36109919"},
+    {"slot":63,"file":"survey-systems.mesh","bytes":1527784,"sha256":"20f42abb0d3ce2e99b5ffa687419c296f6fdae564aad5003272ac1fa96ab5bb0","inflated":"a6823acf11665bdbe597dfe81aac40b2d9f70b24e1d53e24ec0c7c5c3a4960e6"}
   ],
   "sources": [
     {
@@ -178,12 +178,17 @@
       "credit": "extras/README.md",
       "detail": true,
       "models": [
-        {"slot":32,"layer":16,"file":"extras/dermatomes.mesh","primary":true,"bytes":646958,"sha256":"e340921d721977c12cca7243c9247bfa43ac719c34426098d42d933fe81eb15e","inflated":"6159c7c3f200bf742658fe455a16f7a54ee2d3c3d16ad042f2b1b73b43d7dd4f"},
-        {"slot":33,"layer":17,"file":"extras/territories.mesh","primary":true,"bytes":672060,"sha256":"e9ca6d070374b28288e25bfd33a2dde4eb83fd4ecbe62067b4c6494fcc348313","inflated":"7364bbf7ba8dbb896db0b6fc5845a80faad123cfe67bda0351b28850f8e95ee1"},
-        {"slot":34,"layer":18,"file":"extras/female.mesh","primary":true,"bytes":1398044,"sha256":"f3c2482b59eb48204fd42562acf5451be079fe3f180340d39974a9196a0773b8","inflated":"a2efee0c2e3652eb6d49e002fcac62505378f5eb6dba72cf01bb5f886b06be00"},
+        {"slot":32,"layer":16,"file":"extras/dermatomes.mesh","primary":true,"bytes":692068,"sha256":"36be1de284519cf985953c8a0543fb1704967322c7564e1a9bc5fdd731b12bb9","inflated":"d9713e871d14c348e17c596de885b3c487652f0eab6f27623e4d9a504e8bb553"},
+        {"slot":33,"layer":17,"file":"extras/territories.mesh","primary":true,"bytes":696138,"sha256":"aaa47ec58cd10cca4182c7be3a7ffa25b23fa53190de73c987613a189b6bdebb","inflated":"04721ed3701ea019a46af7054fd09fe31063c49705b304fc0f9c2e033214b196"},
+        {"slot":34,"layer":18,"file":"extras/female.mesh","primary":true,"bytes":1409344,"sha256":"057f8be4243a9c95c85d005645b183bb86a067c2898f8f624f44896802399ec6","inflated":"d99b09ef96b5e5da4aa9164c17c26be5b089080fcd236fa248bb110293fee70f"},
         {"slot":35,"layer":19,"visible_as":12,"file":"extras/ear.mesh","primary":true,"bytes":88030,"sha256":"f3923cc7aae9597180de6625d383c389783b0b9ea9fd9ac36ea8f0d394bc97d0","inflated":"9cd21a37ec06978a0d221329e2e92a44046dc9682e7cdff5299e96523e72ab81"},
-        {"slot":36,"layer":20,"visible_as":9,"file":"extras/pelvis.mesh","primary":true,"bytes":70173,"sha256":"e9c9a9810c5ac788c8da489a4cd60a43dc3f53ffd04ca3e48a5a5c46dd8838a2","inflated":"392a8205c30b2d6391b0eea1e54a900eae72111bbf3df28b0fa67db4a36493bb"}
+        {"slot":36,"layer":20,"visible_as":9,"file":"extras/pelvis.mesh","primary":true,"bytes":121095,"sha256":"9b0b67e51bbbccac889422839a443b2a9993fb4b2e29784ee0cdd58a25deca25","inflated":"dd768239f2fcf0519159d2c8f96eea4c27b9fec8567e07376590a4d56ee2d1e6"},
+        {"slot":15,"layer":21,"visible_as":14,"file":"extras/female-skin.mesh","primary":true,"bytes":450043,"sha256":"98b0bc163ce17bdbb98b67fba97519b805a3826ed5657bd6a39fbef7d0c53dae","inflated":"3d0246268dd5beda6f62cd9e1428c82e0705942aeae6edc245e07585d42dab09"},
+        {"slot":42,"layer":22,"visible_as":3,"file":"extras/female-arteries.mesh","primary":true,"bytes":38694,"sha256":"556977a88bd29ad495248ff567d45ebfce7a8afc97e275d601b849a0fd594f3c","inflated":"3474fd755cf8803679a0607e9e53c95b105eebd382e00e44e3492f258303e46e"},
+        {"slot":43,"layer":23,"visible_as":4,"file":"extras/female-veins.mesh","primary":true,"bytes":36199,"sha256":"2751885356fd2a6b98de10eb10415653f8241d926b3b2db6cb4cacf19a0c2cc4","inflated":"8e8be2e9dcf9f72b00d3eac59dda7aada3755a2cf9c57c50abb4267f20a6d934"},
+        {"slot":44,"layer":24,"visible_as":15,"file":"extras/female-nerves.mesh","primary":true,"bytes":11399,"sha256":"6be029c3099510caad45da280fe6198997581d0dece63461f6c7aa5ec73da27b","inflated":"82ff78779f29e2068c2ef7c8a3a3b608c71a0bd08c65ab638b5b5c4e5deddabe"}
       ]
     }
-  ]
+  ],
+  "sex": {"male":{"layers":[13],"parts":["FJ2810","FJ2815","FJ3144","FJ3146","FJ3148","FJ3149","FJ2056","FJ2208","FJ3426","FJ3496","FJ3497","FJ3532","FJ3533","FJ3592","FJ3593","FJ3617","FJ3618","FJ3637","ZA-3-91","ZA-3-92","ZA-3-112","ZA-3-113","ZA-3-216","ZA-3-349","ZA-3-371","ZA-3-372","ZA-4-35","ZA-4-54","ZA-4-55","ZA-4-121","ZA-4-182","ZA-4-194","ZA-15-69","ZA-15-70","ZA-X-16-14","ZA-X-16-15","ZA-X-16-16","ZA-X-16-17","ZA-X-16-28","ZA-X-16-29","ZA-X-17-18","ZA-X-17-19","ZA-X-17-54","ZA-X-17-55"]},"female":{"layers":[18],"parts":["ZA-X-21-0","ZA-X-20-4","ZA-X-20-5","ZA-X-22-0","ZA-X-22-1","ZA-X-23-0","ZA-X-23-1","ZA-X-24-0","ZA-X-24-1","ZA-X-16-62","ZA-X-16-63","ZA-X-16-64","ZA-X-16-65","ZA-X-16-66","ZA-X-16-67","ZA-X-17-72","ZA-X-17-73","ZA-X-17-74","ZA-X-17-75"]}}
 }

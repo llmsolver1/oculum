@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     path::{Component, Path, PathBuf},
 };
@@ -17,6 +17,17 @@ struct Manifest {
     /// Files with their own part table (OCS1): the surveys and the respiratory bundle.
     #[serde(default)]
     composites: Vec<Composite>,
+    /// What only one of the two bodies has.
+    #[serde(default)]
+    sex: BTreeMap<String, Only>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Only {
+    #[serde(default)]
+    layers: Vec<usize>,
+    parts: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +121,9 @@ struct Part {
     region: Option<String>,
     #[serde(default)]
     pack: usize,
+    /// `male` or `female`, when the other body does not have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sex: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -187,7 +201,9 @@ fn main() {
     let mut files = String::new();
     let mut composites = String::new();
     let mut file_count = 0;
+    let mut only = vec![];
     for (dir, manifest) in manifests {
+        only.extend(manifest.sex);
         let builtin = manifest.order == 0;
         let root = if builtin { web.join("anatomy") } else { dir };
         let prefix = root
@@ -307,6 +323,22 @@ fn main() {
                 p.layer = model.visible_as.unwrap_or(p.layer);
             }
             catalog.parts.extend(parts);
+        }
+    }
+    for (sex, own) in &only {
+        assert!(sex == "male" || sex == "female", "unknown sex {sex}");
+        for id in &own.parts {
+            let p = catalog.parts.iter_mut().find(|p| p.id == *id);
+            let p = p.unwrap_or_else(|| panic!("no part {id} for the {sex} body"));
+            assert!(p.sex.replace(sex.clone()).is_none(), "{id} is listed twice");
+        }
+    }
+    // A part listed by itself is an exception to its layer.
+    for (sex, own) in &only {
+        for p in &mut catalog.parts {
+            if own.layers.contains(&p.layer) && p.sex.is_none() {
+                p.sex = Some(sex.clone());
+            }
         }
     }
     let defs = format!(
