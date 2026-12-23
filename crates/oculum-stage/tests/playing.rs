@@ -317,5 +317,5 @@ fn a_falling_clock_does_not_shrink_pictures_for_ever() {
     };
     let (early, late) = (size(10_000.), size(114_000.));
     println!("turning for two minutes: {:.0} kpx at first, {:.0} at the end", early / 1e3, late / 1e3);
-    assert!(late > early * 0.85, "{early} became {late}");
+    assert!(late > early * 0.85 && late > 300_000., "{early} became {late}");
 }

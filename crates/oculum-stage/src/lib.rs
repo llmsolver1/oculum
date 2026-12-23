@@ -13,6 +13,7 @@ pub mod guide;
 pub mod jobs;
 pub mod phases;
 pub mod plan;
+pub mod report;
 pub mod reproject;
 pub mod source;
 pub mod tiles;

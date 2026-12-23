@@ -1,0 +1,139 @@
+//! The performance report: what a reader can send us from a device that we do not have. Plain text;
+//! it leaves the device only if the reader pastes it somewhere.
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+
+/// Short tests that run when the report is asked for. Times in ms, the middle of some runs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tests {
+    /// A submission with nothing in it: the way to the GPU and back.
+    pub way: f32,
+    /// One picture of the open guide at the size of the stage, and at half of its pixels.
+    pub whole: f32,
+    pub half: f32,
+    /// The same without the pattern of the tissue.
+    pub plain: Option<f32>,
+    /// The same after a second without work, and after a second of nothing but work.
+    pub cold: f32,
+    pub warm: f32,
+    /// CPU time to plan it and to write its commands.
+    pub cpu: f32,
+    /// GB/s when copying textures.
+    pub copy: f32,
+    /// ms of each pass of the whole picture.
+    pub passes: Vec<(String, f32)>,
+}
+
+/// What the renderer knows about the device and its own work.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Facts {
+    pub adapter: String,
+    pub features: String,
+    pub limits: String,
+    pub scene: String,
+    pub stage: [u32; 2],
+    pub points: [u32; 2],
+    pub detail: f32,
+    pub auto: bool,
+    pub level: String,
+    /// Expected ms that do not depend on the size, and for a megapixel.
+    pub line: Option<[f32; 2]>,
+    /// The last picture: thousand pixels, samples.
+    pub picture: [f32; 2],
+    /// While something moved lately: pictures a second, thousand pixels, share of time at work.
+    pub playing: Option<[f32; 3]>,
+    pub tests: Option<Tests>,
+}
+
+/// What limits the device, in words, from the tests.
+pub fn limit(t: &Tests) -> String {
+    let share = |part: f32| (part / t.whole.max(0.01) * 100.).clamp(0., 100.);
+    // Two sizes give the part that does not depend on pixels.
+    let pixels = 2. * (t.whole - t.half).max(0.);
+    let fixed = share(t.whole - pixels);
+    let mut out = if t.cpu > t.whole {
+        "the CPU: planning a picture takes longer than drawing it".to_owned()
+    } else if fixed > 55. {
+        format!("triangles: {fixed:.0} % of the time does not depend on the number of pixels")
+    } else {
+        match t.plain.map(|plain| share(t.whole - plain)) {
+            Some(pattern) if pattern > 35. => format!("shading: the pattern of the tissue alone takes {pattern:.0} %"),
+            _ if t.copy > 0. && t.copy < 20. => format!("pixels, probably memory: it copies only {:.0} GB/s", t.copy),
+            _ => format!("pixels: {:.0} % of the time grows with their number", 100. - fixed),
+        }
+    };
+    if t.cold > 1.4 * t.warm {
+        let _ = write!(out, ". After a rest it is {:.1} times slower: its clock falls", t.cold / t.warm.max(0.01));
+    }
+    out
+}
+
+impl Facts {
+    /// `page`: lines that only the page knows, such as the browser.
+    pub fn text(&self, page: &[(&str, String)]) -> String {
+        let mut out = String::from("OCULUM performance report\n");
+        let mut line = |name: &str, value: String| {
+            if !value.is_empty() {
+                let _ = writeln!(out, "{name}: {value}");
+            }
+        };
+        for (name, value) in page {
+            line(name, value.clone());
+        }
+        line("Adapter", self.adapter.clone());
+        line("Features", self.features.clone());
+        line("Limits", self.limits.clone());
+        line("View", self.scene.clone());
+        line("Stage", format!("{} x {} pixels for {} x {} points", self.stage[0], self.stage[1], self.points[0], self.points[1]));
+        line("Detail", format!("{:.2} ({}), {}", self.detail, if self.auto { "Auto" } else { "chosen" }, self.level));
+        if let Some([fixed, slope]) = self.line {
+            line("Expected time", format!("{fixed:.1} ms and {slope:.1} ms for a megapixel"));
+        }
+        line("Last picture", format!("{:.0} thousand pixels, {:.0} samples", self.picture[0], self.picture[1]));
+        if let Some([rate, size, usage]) = self.playing {
+            line("While moving", format!("{rate:.0} pictures a second, {size:.0} thousand pixels, GPU at work {:.0} %", usage * 100.));
+        }
+        match &self.tests {
+            None => line("Tests", "not run: open a guide with a 3D model, then copy the report again".into()),
+            Some(t) => {
+                line("One picture", format!("{:.1} ms, at half the pixels {:.1} ms", t.whole, t.half));
+                if let Some(plain) = t.plain {
+                    line("Without the pattern", format!("{plain:.1} ms"));
+                }
+                line("After a rest and after work", format!("{:.1} ms, {:.1} ms", t.cold, t.warm));
+                line("Planning on the CPU", format!("{:.1} ms", t.cpu));
+                line("Empty submission", format!("{:.2} ms", t.way));
+                line("Copying", format!("{:.1} GB/s", t.copy));
+                line("Passes", t.passes.iter().map(|(name, ms)| format!("{name} {ms:.1}")).collect::<Vec<_>>().join(", "));
+                line("Limited by", limit(t));
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_names_what_limits_the_device() {
+        let t = Tests { whole: 60., half: 34., plain: Some(50.), warm: 60., cold: 62., cpu: 2., copy: 30., ..Default::default() };
+        assert!(limit(&t).starts_with("pixels: 87 %"), "{}", limit(&t));
+        assert!(limit(&Tests { half: 55., ..t.clone() }).starts_with("triangles: 83 %"));
+        assert!(limit(&Tests { plain: Some(30.), ..t.clone() }).starts_with("shading"));
+        assert!(limit(&Tests { copy: 9., ..t.clone() }).contains("9 GB/s"));
+        assert!(limit(&Tests { cpu: 90., ..t.clone() }).starts_with("the CPU"));
+        assert!(limit(&Tests { cold: 150., ..t }).ends_with("After a rest it is 2.5 times slower: its clock falls"));
+    }
+
+    #[test]
+    fn the_text_has_a_line_for_everything_that_is_known() {
+        let facts = Facts { adapter: "intel gen-9".into(), stage: [1920, 1080], points: [1920, 1080], detail: 0.3, auto: true, level: "medium".into(), ..Default::default() };
+        let text = facts.text(&[("App", "b1234".into()), ("Browser", String::new())]);
+        assert!(text.contains("App: b1234\n") && text.contains("Adapter: intel gen-9\n") && !text.contains("Browser"));
+        assert!(text.contains("Detail: 0.30 (Auto), medium") && text.contains("Tests: not run"));
+        let facts = Facts { tests: Some(Tests { whole: 10., half: 5.5, passes: vec![("main".into(), 7.2)], ..Default::default() }), ..facts };
+        assert!(facts.text(&[]).contains("Passes: main 7.2\nLimited by: pixels"));
+    }
+}

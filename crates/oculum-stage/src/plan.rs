@@ -34,7 +34,7 @@ const FRAME: f64 = 15.5;
 pub const REST: f64 = 250.;
 const PAUSE: f64 = 120.;
 /// Share of the GPU's time for a motion that plays. The rest is for the page and the browser.
-const SHARE: f32 = 0.88;
+pub(crate) const SHARE: f32 = 0.88;
 /// The same while the interface moves.
 const SHARE_BUSY: f32 = 0.6;
 /// Fewer samples than this do not make a picture better, only different.
@@ -113,6 +113,8 @@ pub struct Draw {
     pub sample: u32,
     /// Somebody waits for it. Otherwise it only improves what is there.
     pub urgent: bool,
+    /// It is replaced within moments: a hand moves the view.
+    pub brief: bool,
     /// One moment of a period: only movement that repeats may be drawn.
     pub looped: bool,
     home: Home,
@@ -162,7 +164,8 @@ pub struct Planner<T> {
     /// The subject and the end of the last hand movement that the size of moving pictures is for.
     sized: Option<(u64, f64)>,
     /// Times of the motion, in order, between which nothing in the picture changes.
-    quiet: Vec<[f64; 2]>,
+    /// `None`: nobody has said yet.
+    quiet: Option<Vec<[f64; 2]>>,
     /// Samples that the still view gets, once that is decided, and since when it is at rest.
     goal: Option<u32>,
     rested_at: f64,
@@ -204,7 +207,7 @@ impl<T: Clone> Default for Planner<T> {
 }
 impl<T: Clone> Planner<T> {
     pub fn new() -> Self {
-        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: vec![], goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, live: (0., 0.), is_live: false, gentle: false, late: false, rested: false }
+        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, live: (0., 0.), is_live: false, gentle: false, late: false, rested: false }
     }
     pub fn view(&self) -> Option<&View> {
         self.view.as_ref()
@@ -231,7 +234,7 @@ impl<T: Clone> Planner<T> {
             }
         }
         if old.is_none_or(|o| o.subject != view.subject) {
-            self.quiet.clear();
+            self.quiet = None;
         }
         self.freeze();
         let v = &view;
@@ -246,9 +249,12 @@ impl<T: Clone> Planner<T> {
         running.is_some_and(|draw| !self.wants(draw, now))
     }
     /// Between these times of its motion nothing in the open view changes. It is told once for
-    /// each subject, after [`Self::show`].
+    /// each subject, when [`Self::asks_for_pauses`].
     pub fn quiet(&mut self, spans: Vec<[f64; 2]>) {
-        self.quiet = spans;
+        self.quiet = Some(spans);
+    }
+    pub fn asks_for_pauses(&self) -> bool {
+        self.view.is_some() && self.quiet.is_none()
     }
     /// The time of the picture that a view shows as long as nothing in it moves, and how many
     /// seconds that will last.
@@ -262,7 +268,7 @@ impl<T: Clone> Planner<T> {
             return None;
         }
         let t = v.cycle.map_or(t, |c| t.rem_euclid(f64::from(c.period).max(1e-3)));
-        self.quiet.iter().find(|s| (s[0]..s[1]).contains(&t)).map(|s| (s[0], s[1] - t))
+        self.quiet.iter().flatten().find(|s| (s[0]..s[1]).contains(&t)).map(|s| (s[0], s[1] - t))
     }
     /// Stops the clock of a view that the device cannot show moving.
     fn freeze(&mut self) {
@@ -320,6 +326,29 @@ impl<T: Clone> Planner<T> {
             (v.busy, v.hand) = (false, false);
         }
     }
+    /// Expected ms of a picture of the open view: of its full size, and of the size that plays.
+    pub fn expects(&self) -> Option<[f32; 2]> {
+        let v = self.view.as_ref()?;
+        let cost = self.costs.get(&v.kind).filter(|c| !c.fit.learning())?;
+        Some([v.full, v.full.min(cost.play.size())].map(|pixels| cost.fit.predict(pixels).unwrap_or(0.)))
+    }
+    /// How many samples of so many ms the finished picture of the open view will have.
+    pub fn affords(&self, ms: f32) -> u32 {
+        self.view.as_ref().map_or(1, |v| match (v.finish / ms.max(0.1)) as u32 {
+            n if n < FEW => 1,
+            n => n.min(v.samples),
+        })
+    }
+    /// Expected ms that no picture of the open view goes below, and for a megapixel.
+    pub fn line(&self) -> Option<[f32; 2]> {
+        let fit = &self.costs.get(&self.view.as_ref()?.kind)?.fit;
+        let fixed = fit.fixed();
+        fit.predict(1e6).map(|ms| [fixed, ms - fixed])
+    }
+    /// Share of the time in which the GPU was at work lately.
+    pub fn usage(&self, now: f64) -> f32 {
+        self.view.as_ref().and_then(|v| self.costs.get(&v.kind)).map_or(0., |c| c.heat.usage(now))
+    }
     /// The samples that the picture on its way will have when it is finished.
     pub fn samples(&self) -> u32 {
         let most = self.view.map_or(0, |v| v.samples);
@@ -367,7 +396,7 @@ impl<T: Clone> Planner<T> {
         };
         let ahead = |pixels: f32| now + f64::from(fit.predict(pixels).unwrap_or(0.).min(400.));
         let draw = |pixels, t, sample, urgent, home| {
-            Next::Draw(Draw { key: v.key, kind: v.kind, pixels, t, sample, urgent, looped: matches!(home, Home::Cycle(_)), home })
+            Next::Draw(Draw { key: v.key, kind: v.kind, pixels, t, sample, urgent, brief: hurry && urgent, looped: matches!(home, Home::Cycle(_)), home })
         };
 
         if live {

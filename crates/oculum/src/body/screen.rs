@@ -41,6 +41,10 @@ impl Picture {
     pub(super) fn of_canvas(canvas: Canvas, view: TextureView, depth: TextureView, camera: Eye, near: f32) -> Self {
         Self { size: canvas.size(), own: Own::Canvas(canvas), view, camera, depth: Some(depth), near, space: None, subject: 0, joins: false }
     }
+    /// A guide's picture that averages several samples.
+    pub(super) fn refined(&self) -> bool {
+        matches!(&self.own, Own::Canvas(canvas) if canvas.samples() > 1)
+    }
     pub(super) fn canvas(&self) -> Option<Canvas> {
         match &self.own {
             Own::Canvas(canvas) => Some(canvas.clone()),

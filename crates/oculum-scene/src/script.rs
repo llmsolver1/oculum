@@ -521,6 +521,40 @@ impl Script {
             })
             .collect()
     }
+    /// Times of a step, in order, between which nothing in the picture changes. Pauses shorter than
+    /// `least` seconds are left out.
+    pub fn pauses(&self, step: usize, least: f32) -> Vec<[f32; 2]> {
+        let s = &self.steps[step.min(self.steps.len() - 1)];
+        // Every stretch of time in which something moves.
+        let mut moves: Vec<[f32; 2]> = vec![];
+        for track in &s.motion {
+            moves.extend(track.keys.windows(2).filter(|k| track.at(k[0].t) != track.at(k[1].t)).map(|k| [k[0].t, k[1].t]));
+        }
+        let mut numbers = |keys: &[[f32; 2]], around: f32| {
+            moves.extend(keys.windows(2).filter(|k| k[0][1] != k[1][1]).map(|k| [k[0][0] - around, k[1][0] + around]));
+        };
+        s.cuts.iter().for_each(|c| numbers(&c.progress, 0.));
+        s.fades.iter().for_each(|f| numbers(&f.keys, 0.));
+        // The speed of a stream is taken over a tenth of a second.
+        s.flow.iter().for_each(|f| numbers(&f.keys, 0.05));
+        moves.extend(s.shots.windows(2).filter(|k| Shot { t: k[1].t, ..k[0] } != k[1]).map(|k| [k[0].t, k[1].t]));
+        for spray in &s.sprays {
+            let until = spray.to + spray.kind.life();
+            moves.push([spray.from, until]);
+            if !s.once && until > s.seconds {
+                moves.push([0., until - s.seconds]);
+            }
+        }
+        moves.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let (mut out, mut free) = (vec![], 0f32);
+        for [from, to] in moves.into_iter().chain([[s.seconds; 2]]) {
+            if from.min(s.seconds) - free >= least {
+                out.push([free, from.min(s.seconds)]);
+            }
+            free = free.max(to);
+        }
+        out
+    }
     /// Time inside the loop.
     pub fn local_time(&self, step: usize, t: f32) -> f32 {
         let s = &self.steps[step];
@@ -667,6 +701,24 @@ mod tests {
         assert!(s.problems(&scene).iter().any(|p| p.contains("multiple of 20 mm")));
         s.steps[1].once = true;
         assert_eq!(s.problems(&scene), Vec::<String>::new(), "a run does not restart");
+    }
+    #[test]
+    fn pauses_are_where_nothing_moves() {
+        let (mut s, scene) = (script(), tetrahedron());
+        let step = &mut s.steps[1];
+        step.seconds = 10.;
+        step.cuts[0].progress = vec![[0., 0.], [5., 0.], [6., 10.]];
+        step.motion[0].keys = vec![Key::default(), Key { t: 2., turn: Some([1., 0., 0., 90.]), ..Default::default() }, Key { t: 7., turn: Some([1., 0., 0., 90.]), ..Default::default() }, Key { t: 7.2, ..Default::default() }];
+        assert_eq!(s.pauses(1, 0.3), [[2., 5.], [6., 7.], [7.2, 10.]]);
+        assert_eq!(s.pauses(1, 2.), [[2., 5.], [7.2, 10.]]);
+        for [from, to] in s.pauses(1, 0.3) {
+            let at = |u: f32| s.frame(&scene, 1, from + (to - from) * u, None);
+            assert_eq!((at(0.3).joints, at(0.3).cuts), (at(0.9).joints, at(0.9).cuts));
+        }
+        let shot = |t, x| Shot { t, eye: v3(x, 0., 500.), target: V3::ZERO, fov: 24., up: V3::Y };
+        s.steps[1].shots = vec![shot(0., 0.), shot(3., 0.), shot(4., 50.)];
+        assert_eq!(s.pauses(1, 0.3)[0], [2., 3.], "the camera moves");
+        assert_eq!(s.pauses(0, 0.3), Vec::<[f32; 2]>::new(), "a still has no time");
     }
     #[test]
     fn the_camera_glides_through_its_shots() {

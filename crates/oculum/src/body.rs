@@ -13,6 +13,7 @@ mod add;
 mod archive;
 mod atlas;
 mod compare;
+mod detail;
 mod content;
 #[cfg(test)]
 mod controls;
@@ -71,7 +72,7 @@ mod voxels;
 mod wheel;
 mod wire;
 #[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
-use oculum_stage::{film, jobs, phases, plan, reproject, source, tiles};
+use oculum_stage::{film, flight, jobs, phases, plan, reproject, source, tiles};
 #[cfg(target_arch = "wasm32")]
 mod worker;
 #[cfg(target_arch = "wasm32")]
@@ -1483,8 +1484,12 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         wire::Show {
             id: 0,
             scene: wire::Scene::Body(Box::new(job)),
-            size: quality::stage_size([w, h], cx.env().scale, handheld),
+            size: quality::stage_size([w, h], cx.env().scale, handheld, detail::current()),
             handheld,
+            points: [w as u32, h as u32],
+            detail: detail::current(),
+            auto: detail::chosen().is_none(),
+            hand: moving && b.flight.is_none(),
             clock: plan::Clock {
                 t: b.anim_t,
                 at: crate::web::wall(),
@@ -1495,7 +1500,7 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
             // What a device shows that is too slow for the breathing.
             still: Some(0.),
             slow: false,
-            busy: quality::busy(),
+            busy: quality::busy(moving),
             labels: true,
             calm: zoom::calm(),
             subject,

@@ -251,7 +251,7 @@ pub fn begin(
         four(up, 0.),
         four(back, 1.),
         [light.half, light.range, q.shadow as f32, texel],
-        [ao_radius, size[1] * 0.25 / tan[1], 1.35, 0.],
+        [ao_radius, size[1] * 0.25 / tan[1], 1.35, if view.brief { 0.45 } else { 1. }],
         [view.background[0][0], view.background[0][1], view.background[0][2], 0.012],
         [view.background[1][0], view.background[1][1], view.background[1][2], VIGNETTE],
         [sample as f32, 0., 1. / sample.max(1) as f32, if q.bloom { 0.055 } else { 0. }],

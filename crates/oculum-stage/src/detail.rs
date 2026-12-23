@@ -114,6 +114,10 @@ impl Auto {
     const BEST: Detail = Detail::HIGH;
 }
 
+/// Pictures a second of a motion whose pictures take `ms`.
+pub fn rate(ms: f32) -> f32 {
+    (1_000. * crate::plan::SHARE / ms.max(1.)).min(60.)
+}
 /// "Sharp in 0.4 s, 28 pictures a second": what a reader gets for the detail. `ms`: one picture
 /// at full size. `samples`: how many the finished one has.
 pub fn promise(ms: f32, samples: u32, rate: f32) -> String {
