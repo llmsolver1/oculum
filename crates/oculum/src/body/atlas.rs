@@ -90,7 +90,7 @@ fn scrim([w, h, left, right]: [f32; 4]) -> El {
     if right < w {
         edge((w - right).round(), margin * 0.6, &|at, size| [w - at - size, 0., size, h]);
     }
-    edge(56., (h * 0.2).clamp(60., 150.), &|at, size| [0., at, w, size]);
+    edge(40., 40., &|at, size| [0., at, w, size]);
     canvas(shape).absolute(0., 0.).size(w, h)
 }
 

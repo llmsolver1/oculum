@@ -238,6 +238,10 @@ impl<T: Clone> Planner<T> {
     pub fn late(&self) -> bool {
         self.late
     }
+    /// The device is too slow for motion, and shows a still.
+    pub fn frozen(&self) -> bool {
+        self.view.as_ref().and_then(|v| self.costs.get(&v.kind)).is_some_and(|c| c.frozen)
+    }
     /// The interface has come to rest.
     pub fn calm(&mut self) {
         if let Some(v) = &mut self.view {

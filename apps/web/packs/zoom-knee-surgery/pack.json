@@ -271,11 +271,6 @@
               "material": "saw-blade",
               "name": "@knee-guide.tibial-cut.saw-blade.name",
               "note": "@knee-guide.tibial-cut.saw-blade.note"
-            },
-            {
-              "material": "artery",
-              "name": "@knee-guide.tibial-cut.artery.name",
-              "note": "@knee-guide.tibial-cut.artery.note"
             }
           ]
         },

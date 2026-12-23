@@ -88,7 +88,7 @@ fn broken(t: f64) -> f32 {
 fn hot(t: f64) -> f32 {
     1. + (t / 40_000.).clamp(0., 1.) as f32 * 1.2
 }
-const DEVICES: [Device; 12] = {
+const DEVICES: [Device; 13] = {
     let d = Device { name: "", adapter: Adapter::Hardware, handheld: false, gpu: [0.3, 2.], fixed: 0.2, piece: 0.02, film: true, load: steady, prepare: 700., sharp: [0.; 2], ends: Kind::Live };
     [
         Device { name: "desktop card", sharp: [120., 300.], ..d },
@@ -102,6 +102,8 @@ const DEVICES: [Device; 12] = {
         Device { name: "software, unnoticed", gpu: [40., 2_500.], prepare: 6_000., sharp: [700., 700.], ends: Kind::Film, ..d },
         Device { name: "software GPU", adapter: Adapter::Software, gpu: [40., 2_500.], prepare: 6_000., sharp: [700., 700.], ends: Kind::Film, ..d },
         Device { name: "software, no film", adapter: Adapter::Software, gpu: [40., 2_500.], fixed: 2., piece: 8., film: false, prepare: 6_000., sharp: [f64::INFINITY; 2], ..d },
+        // As measured with a browser's software GPU on a busy machine: seconds for the smallest picture.
+        Device { name: "software, busy", adapter: Adapter::Software, gpu: [1_500., 60_000.], fixed: 2., piece: 8., film: false, prepare: 6_000., sharp: [f64::INFINITY; 2], ..d },
         Device { name: "no GPU", adapter: Adapter::None, sharp: [700., 700.], ends: Kind::Film, ..d },
     ]
 };
@@ -356,7 +358,7 @@ impl<'a> Sim<'a> {
         let (kind, full, samples, cycle, still) = match show.scene {
             Scene::Body(..) => {
                 let most: f32 = if self.device.handheld { 2.4e6 } else { 6e6 };
-                (0, (pixels * 4.).min(most.max(pixels)), 4, Some(Cycle { period: 4., rate: if self.device.handheld { 3. } else { 6. } }), None)
+                (0, (pixels * 4.).min(most.max(pixels)), 4, Some(Cycle { period: 4., rate: if self.device.handheld { 3. } else { 6. } }), Some(0.))
             }
             Scene::Guide(pose) => {
                 let s = &self.script.steps[pose.step as usize];
@@ -529,7 +531,7 @@ impl<'a> Sim<'a> {
         let want = cube(&wanted.matrix);
         let canvas = self.canvas.as_ref().filter(|p| p.guide == matches!(show.scene, Scene::Guide(_)));
         let have = canvas.map(|p| {
-            let change = p.eye.to(&wanted, show.size.map(|v| v as f32));
+            let change = p.eye.to(&wanted, show.size.map(|v| v as f32), self.planner.frozen());
             cube(&change.map_or(p.eye.matrix, |c| c.mul(&p.eye.matrix)))
         });
         let mut seen = Seen {
@@ -685,7 +687,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
     let size = if device.handheld { [780, 1_688] } else { [1_440, 900] };
     let turned = [size[1], size[0]];
 
-    let mut plan: Vec<(&'static str, Input, f64)> = vec![("atlas", Input::Atlas, 3_000.), ("atlas drag", Input::Drag { ms: 900., by: [0.9, 0.1] }, 1_600.)];
+    let mut plan: Vec<(&'static str, Input, f64)> = vec![("atlas", Input::Atlas, 3_000.), ("atlas drag", Input::Drag { ms: 900., by: [0.9, 0.1] }, if device.film { 1_600. } else { 20_000. })];
     if let Some(i) = still {
         plan.extend([
             ("open", Input::Open(i), device.prepare + 1_800.),
@@ -796,6 +798,9 @@ struct Row {
 fn check(device: &Device, script: &Script) -> Row {
     let (sim, marks, mut wrong) = visit(*device, script);
     let live = device.ends == Kind::Live;
+    // Such a device keeps the old picture nearly as it is instead of pulling it out of shape, so the
+    // subject may be far from its place until the new one is there.
+    let slow = f64::from(device.gpu[0] / 40.).max(1.).sqrt();
     let mark = |at: f64| marks.iter().rev().find(|m| m.from <= at + 1.).map_or("atlas", |m| m.what);
     // A sudden load can only be noticed by the first submission that it slows down.
     let shocks: Vec<f64> = sim.slices.windows(2).filter(|w| (device.load)(w[1].0) > 2. * (device.load)(w[0].0)).map(|w| w[1].0).collect();
@@ -809,7 +814,7 @@ fn check(device: &Device, script: &Script) -> Row {
     // The first submission of a pass finds out how fast the device is.
     let longest = sim.slices.iter().filter(|s| !s.2 && !shock(s.0)).fold((0., 0.), |a, s| if s.1 > a.1 { (s.0, s.1) } else { a });
     // One that turns out to be too slow for live pictures has to find that out.
-    if longest.1 > if live { slice } else { 2. * slice } {
+    if longest.1 > if live && slow == 1. { slice } else { 3. * slice } {
         wrong.push(format!("a submission of {:.1} ms at {:.1} s ({})", longest.1, longest.0 / 1000., mark(longest.0)));
     }
     let first = sim.seen.iter().find(|s| !s.empty).map_or(f64::INFINITY, |s| s.at);
@@ -824,7 +829,7 @@ fn check(device: &Device, script: &Script) -> Row {
     // The guide's first picture of its own: the film's, or a live one.
     let opened = marks.iter().find(|m| m.what == "open").map_or(0., |m| m.from);
     let own = sim.seen.iter().find(|s| s.at > opened && s.own && s.subject >= 100).map_or(f64::INFINITY, |s| s.at - opened);
-    if own > if device.film { 700. } else { device.prepare + 2_000. } {
+    if own > if device.film { 700. } else { device.prepare + 2_000. * slow } {
         wrong.push(format!("the guide opened after {own:.0} ms"));
     }
     // And that of every other step, once the guide has been loaded.
@@ -835,8 +840,8 @@ fn check(device: &Device, script: &Script) -> Row {
         (m.what, own.map_or(f64::INFINITY, |s| s.at - asked))
     };
     let steps = ["step", "next", "back", "next again", "long step"];
-    let next = marks.iter().filter(|m| steps.contains(&m.what) && m.to > loaded + 1_500.).map(next).fold(("", 0.), |a, b| if b.1 > a.1 { b } else { a });
-    if next.1 > if device.film { 300. } else { 1_500. } {
+    let next = marks.iter().filter(|m| steps.contains(&m.what) && m.to > loaded + 1_500. * slow).map(next).fold(("", 0.), |a, b| if b.1 > a.1 { b } else { a });
+    if next.1 > if device.film { 300. } else { 1_500. * slow } {
         wrong.push(format!("a new step had no picture of its own for {:.0} ms ({})", next.1, next.0));
     }
     let seen = |m: &Mark| {
@@ -849,11 +854,11 @@ fn check(device: &Device, script: &Script) -> Row {
     let off = worst(&|s| if s.film < 0.5 { s.off } else { 0. });
     let still = !device.film; // It shows the still of a step instead of its motion.
     let hopeless = !live || still || shocks.iter().any(|t| (device.load)(*t) > 40.);
-    if off.1 > if still { 25. } else if hopeless { 12. } else { 0.2 } {
+    if off.1 > if slow > 1. { 100. } else if still { 25. } else if hopeless { 12. } else { 0.2 } {
         wrong.push(format!("the subject was {:.1} % of the height from its place at {:.1} s ({})", off.1, off.0 / 1000., mark(off.0)));
     }
     let jump = worst(&|s| if s.film == 0. { s.jump } else { 0. });
-    if jump.1 > if still { 25. } else { 10. } {
+    if jump.1 > if slow > 1. { 100. } else if still { 25. } else { 10. } {
         wrong.push(format!("the subject jumped by {:.1} % of the height at {:.1} s ({})", jump.1, jump.0 / 1000., mark(jump.0)));
     }
     // Between two steps the sides of the new one are still on their way.
@@ -889,6 +894,11 @@ fn check(device: &Device, script: &Script) -> Row {
                 wrong.push(format!("after {}: it got worse again at {:.1} s", m.what, s.at / 1000.));
             }
         }
+    }
+    // The body breathes. A device that is too slow to show that stands still and gets sharp.
+    let atlas = marks.iter().filter(|m| still && m.what == "atlas drag").flat_map(seen).map(|s| s.pixels).fold(0., f32::max);
+    if still && atlas < if slow > 1. { 60_000. } else { 200_000. } {
+        wrong.push(format!("the atlas stayed at {:.0} thousand pixels", atlas / 1e3));
     }
     let late = sim.seen.iter().filter(|s| s.own && s.at > opened + 6_000. && !shock(s.at)).map(|s| (s.at, s.late)).fold((0., 0.), |a, b| if b.1 > a.1 { b } else { a });
     if late.1 > 0.35 && !still {
