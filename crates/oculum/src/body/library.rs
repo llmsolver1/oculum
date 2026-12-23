@@ -24,6 +24,15 @@ enum Entry {
 }
 
 impl Entry {
+    /// Whether the male (0) or female (1) body has any of it.
+    fn fits(self, variant: u8) -> bool {
+        let parts = &catalog().parts;
+        match self {
+            Self::Concept(i) => catalog().concepts[i].elements.iter().any(|&p| parts[p].fits(variant)),
+            Self::Model(i) => parts[i].fits(variant),
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Concept(i) => &catalog().concepts[i].name,
@@ -42,7 +51,7 @@ impl Entry {
                 let p = &catalog().parts[i];
                 let layer = if p.pack() == 25 {
                     "Orbit"
-                } else if p.detailed() && p.layer == 14 {
+                } else if p.attachment() {
                     "Attachment"
                 } else {
                     LAYERS[p.layer].1
@@ -305,7 +314,7 @@ fn pane(key: String) -> El {
         .radius(14.)
 }
 
-fn browse(lib: &Library, wide: bool) -> El {
+fn browse(lib: &Library, wide: bool, variant: u8) -> El {
     let q = lib.query.text.trim().to_lowercase();
     let idx = index();
     let mut content = pane(format!("library-list-{q}-{:?}-{}", lib.initial, lib.page));
@@ -351,7 +360,8 @@ fn browse(lib: &Library, wide: bool) -> El {
             return content;
         }
     }
-    let entries = idx.search(&q, lib.initial);
+    let mut entries = idx.search(&q, lib.initial);
+    entries.retain(|e| e.fits(variant));
     if entries.is_empty() {
         return content
             .child(section_title("No matches"))
@@ -459,7 +469,7 @@ fn details(entry: Entry, page: usize) -> El {
                 }));
             } else {
                 content = content.child(lead(study_note(&p.name).unwrap_or(
-                    if p.detailed() && p.layer == 14 {
+                    if p.attachment() {
                         "This footprint marks a muscle attachment on bone."
                     } else {
                         LAYERS[p.layer].3
@@ -494,7 +504,7 @@ fn details(entry: Entry, page: usize) -> El {
     }
     if !parents.is_empty() {
         content = content.child(eyebrow("CONTAINING GROUPS"));
-        for &e in parents {
+        for &e in parents.iter().filter(|e| e.fits(variant)) {
             content = content.child(link(e, false));
         }
     }
@@ -502,11 +512,11 @@ fn details(entry: Entry, page: usize) -> El {
         let children = &idx.links[i].narrower;
         if !children.is_empty() {
             content = content.child(eyebrow("NARROWER GROUPS"));
-            for &e in children {
+            for &e in children.iter().filter(|e| e.fits(variant)) {
                 content = content.child(link(e, false));
             }
         }
-        let entries = models.iter().copied().map(Entry::Model).collect::<Vec<_>>();
+        let entries = models.iter().copied().map(Entry::Model).filter(|e| e.fits(variant)).collect::<Vec<_>>();
         content = content
             .child(eyebrow(format!("MODELS · {}", entries.len())))
             .child(pages(&entries, page, true, None));
@@ -571,7 +581,7 @@ pub(super) fn view(s: &AppState, w: f32, h: f32) -> El {
         }));
     let mut body = row().grow(1.).min_h(0.).w_full().gap(12.);
     if wide || selected.is_none() {
-        body = body.child(scrollable("library-browse".into(), browse(lib, wide)));
+        body = body.child(scrollable("library-browse".into(), browse(lib, wide, s.body.variant)));
     }
     if let Some((entry, page)) = selected {
         body = body.child(scrollable("library-entry".into(), details(entry, page)));

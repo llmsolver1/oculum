@@ -105,8 +105,8 @@ fn reduce(item: &Item, error: f64) -> Small {
     full.clean();
     // The skin covers most of the picture: finer, and without its inner side, which would show
     // through where the two come closer than the error.
-    let skin = item.part.id == "FJ2810";
-    if skin {
+    let skin = item.part.name == "Skin";
+    if item.part.id == "FJ2810" {
         full = crate::check::outer(&full);
         full.clean();
     }

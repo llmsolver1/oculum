@@ -27,6 +27,16 @@ const SKIN: &str =
 /// What the originals lack, by check and part, with the reason. Everything else is a failure.
 const KNOWN: &[(&str, &str, &str)] = &[
     (
+        "inside the female skin",
+        "round ligament of uterus",
+        "HuBMAP's ligaments run further forward than this body's groin",
+    ),
+    (
+        "inside the female skin",
+        "External anal sphincter",
+        "Z-Anatomy's lies lower than the perineum of the BodyParts3D skin",
+    ),
+    (
         "mirror",
         "vagus nerve",
         "the right one goes on as the posterior vagal trunk, the left one ends at the lung root",
@@ -556,12 +566,35 @@ fn continuity(body: &Body, out: &mut Report) {
     }
 }
 
-fn inside(body: &Body, out: &mut Report) {
+fn inside(body: &Body, out: &mut Report) -> Result<()> {
+    let find = |id: &str| body.items.iter().find(|i| i.part.id == id);
+    let female = tree(&find("ZA-X-21-0").ok_or("no female skin")?.geometry);
+    // Without the bones: the published pelvis is wider than this body.
+    let bone = |n: &str| n.ends_with("hip bone") || n == "Sacrum" || n == "Coccyx";
+    let pelvis: Vec<&Item> = (body.items.iter())
+        .filter(|i| i.part.id.starts_with("ZA-X-18-") && !bone(&i.part.name))
+        .collect();
+    enclosed(
+        &female,
+        &pelvis,
+        "Female pelvic organs lie inside the female skin (2 mm)",
+        out,
+    );
     let deep: Vec<&Item> = body
         .detail()
         .filter(|i| [0, 3, 5, 6, 7, 8, 10].contains(&i.part.layer))
         .collect();
-    let (skin, ways) = (&body.skin, ways());
+    enclosed(
+        &body.skin,
+        &deep,
+        "Bones and organs lie inside the skin (2 mm)",
+        out,
+    );
+    Ok(())
+}
+
+fn enclosed(skin: &Bvh, deep: &[&Item], title: &'static str, out: &mut Report) {
+    let ways = ways();
     let bad = deep
         .par_iter()
         .filter_map(|i| {
@@ -589,11 +622,7 @@ fn inside(body: &Body, out: &mut Report) {
             })
         })
         .collect();
-    out.say(
-        "Bones and organs lie inside the skin (2 mm)",
-        deep.len(),
-        bad,
-    );
+    out.say(title, deep.len(), bad);
 }
 
 /// Known sizes of this body, in mm.
@@ -633,7 +662,7 @@ pub fn run(web: &Path) -> Result<()> {
     contacts(&body, &mut out)?;
     attachments(&body, &mut out);
     continuity(&body, &mut out);
-    inside(&body, &mut out);
+    inside(&body, &mut out)?;
     if out.failures.is_empty() {
         println!("all checks passed");
         Ok(())

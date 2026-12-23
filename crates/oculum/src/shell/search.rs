@@ -126,7 +126,7 @@ pub fn search(s: &AppState, query: &str) -> Vec<SearchHit> {
         }
     }
     // Body structures (catalog: BodyParts3D, Z-Anatomy detail, MR-Eye, extras).
-    for (idx, name, subtitle) in crate::body::search_catalog(&q, 14) {
+    for (idx, name, subtitle) in crate::body::search_catalog(&q, 14, s.body.variant) {
         // Same ranking as every other source: exact, prefix, substring.
         let rank = score(&name, "", &q).unwrap_or((2, name.len()));
         ranked.push((rank, SearchHit { title: name, subtitle, hit: Hit::BodyPart(idx) }));

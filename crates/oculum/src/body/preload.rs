@@ -110,7 +110,7 @@ impl Plan {
             if !lobes.is_empty() && lobes.iter().all(|i| group.contains(i)) {
                 plan.meshes(1 << RESPIRATORY_CONTEXT);
             } else {
-                neighbours |= mesh_mask(&organ_context(&group), false);
+                neighbours |= mesh_mask(&organ_context(&group, variant), false);
             }
         }
         plan.need = Need::System;

@@ -97,7 +97,7 @@ fn spread(t: &Tri, fan: &[Vec<u32>], tree: &Bvh, seeds: &[V3]) -> Vec<f64> {
 
 /// The outside of the skin. The source is a shell whose inner surface joins the outer one at the
 /// mouth and the eyelids, so only a line of sight tells them apart.
-fn outside(skin: &Tri) -> Tri {
+pub fn outside(skin: &Tri) -> Tri {
     let tree = Bvh::new(&skin.pos, &skin.tris);
     let rays = crate::heart::hemisphere(40);
     let sees: Vec<bool> = skin

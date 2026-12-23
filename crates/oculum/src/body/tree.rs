@@ -345,7 +345,7 @@ fn scoped(b: &Body, layer: usize, scope: usize) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(i, p)| {
-            if !p.primary() || p.layer != layer {
+            if !p.primary() || p.layer != layer || !p.fits(b.variant) {
                 return None;
             }
             let show = match scope {

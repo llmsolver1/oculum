@@ -57,7 +57,14 @@ struct Entries(Vec<(&'static Entry, Vec<usize>)>);
 fn studies() -> &'static Entries {
     oculum_content::derive(|_| Entries(catalogue::<Entry>().iter()
         .filter(|e| e.view.is_some() || e.summary.is_some() || e.jump.is_some() || e.next.is_some())
-        .map(|e| (e, e.resolve())).collect()))
+        .flat_map(|e| {
+            // A study opens with the parts of one body.
+            let ids = e.resolve();
+            let mut rows = vec![(e, of_body(0, ids.clone())), (e, of_body(1, ids))];
+            rows.dedup_by(|a, b| a.1 == b.1);
+            rows.retain(|r| !r.1.is_empty() || e.jump.is_some());
+            rows
+        }).collect()))
 }
 pub(in crate::body) fn study(ids: &[usize]) -> Option<&'static Entry> {
     studies().0.iter().find(|(_, group)| group.as_slice() == ids).map(|(entry, _)| *entry)
@@ -79,7 +86,7 @@ pub(super) fn extend(
         if rows.iter().any(|(label, _)| label == title) {
             continue;
         }
-        let ids = entry.resolve();
+        let ids = of_body(variant, entry.resolve());
         if !ids.is_empty() {
             rows.insert(entry.at.min(rows.len()), (title.to_owned(), ids));
         }
@@ -129,7 +136,7 @@ fn nearby(b: &Body, system: usize) -> Vec<(&'static str, &'static [usize])> {
                 && Some(&**label) != b.atlas_title.as_deref()
                 && ids.as_slice() != group
                 && !ids.iter().all(|i| group.contains(i))
-                && !(ATLAS_SYSTEMS[system].key == "integumentary" && group.iter().any(|&i| catalog().parts[i].pack() >= 37)
+                && !(ATLAS_SYSTEMS[system].key == "integumentary" && group.iter().any(|&i| catalog().parts[i].specimen())
                     && distance(ids) > 0.19 * 0.19)
         })
         .map(|(name, ids)| (name.as_str(), ids.as_slice(), distance(ids)))

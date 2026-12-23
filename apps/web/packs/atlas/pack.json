@@ -661,22 +661,22 @@
         },
         {
           "title": "@atlas.system.urinary.entry.left-ureter",
-          "layers": ["urinary"],
+          "layers": ["urinary", "female"],
           "require": ["left ureter"]
         },
         {
           "title": "@atlas.system.urinary.entry.right-ureter",
-          "layers": ["urinary"],
+          "layers": ["urinary", "female"],
           "require": ["right ureter"]
         },
         {
           "title": "@atlas.system.urinary.entry.urinary-bladder",
-          "layers": ["urinary"],
+          "layers": ["urinary", "female"],
           "require": ["urinary bladder"]
         },
         {
           "title": "@atlas.system.urinary.entry.urethra",
-          "layers": ["urinary"],
+          "layers": ["urinary", "female"],
           "require": ["urethra"]
         }
       ]
@@ -1111,7 +1111,7 @@
     {
       "key": "urinary-bladder",
       "title": "@atlas.label.urinary-bladder.title",
-      "layers": ["urinary"],
+      "layers": ["urinary", "female"],
       "require": ["urinary bladder"],
       "y": [0.4, 1.3]
     }
@@ -1427,7 +1427,7 @@
     {"key": "small-intestine", "layers": ["digestive"], "words": ["duodenum", "jejunum", "ileum"], "title": "@atlas.title.small-intestine"},
     {"key": "large-intestine", "layers": ["digestive"], "words": ["caecum", "vermiform appendix", "colon", "taenia", "rectum", "anal canal"], "title": "@atlas.title.large-intestine"},
     {"key": "kidneys", "layers": ["urinary"], "words": ["kidney", "renal pelvis"], "title": "@atlas.title.kidneys"},
-    {"key": "ureters", "layers": ["urinary"], "words": ["ureter"], "title": "@atlas.title.ureters"},
+    {"key": "ureters", "layers": ["urinary", "female"], "words": ["ureter"], "title": "@atlas.title.ureters"},
     {"key": "pituitary-gland", "layers": ["endocrine"], "words": ["adenohypophysis", "neurohypophysis"], "title": "@atlas.title.pituitary-gland"},
     {"key": "thymus", "layers": ["lymphatic"], "words": ["thymus"], "title": "@atlas.title.thymus"},
     {"key": "tonsils", "layers": ["lymphatic"], "words": ["palatine tonsil"], "title": "@atlas.title.tonsils"},

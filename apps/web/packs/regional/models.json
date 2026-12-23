@@ -37,5 +37,6 @@
         {"slot":41,"layer":13,"file":"mammary.mesh","bytes":2088203,"sha256":"0e6cec1c1071609fd545955b6c67fcfb4d8d7a7ddd2df8555a9c0d50e092edf4","inflated":"a5720854e6cbfb6b69eb4b3c77fc1e4a8fdaedc8fff1eeea7959ac6d5982e4d2"}
       ]
     }
-  ]
+  ],
+  "sex": {"female":{"parts":["REG-mammary_lobes","REG-main_lactiferous_ducts","REG-main_lactiferous_sinuses","REG-suspensory_ligaments"]}}
 }
