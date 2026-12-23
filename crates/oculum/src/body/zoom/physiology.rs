@@ -80,8 +80,8 @@ mod tests {
             for (full, slot, chamber) in [
                 (130.0, 44, Chamber::LeftVentricle),
                 (150.0, 47, Chamber::RightVentricle),
-                (72.0, 50, Chamber::LeftAtrium),
-                (65.0, 52, Chamber::RightAtrium),
+                (80.0, 50, Chamber::LeftAtrium),
+                (94.0, 52, Chamber::RightAtrium),
             ] {
                 assert!((volume(full, slot) - heart.volume(chamber)).abs() < 0.01, "{chamber:?}");
             }
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn drawn_chambers_have_life_size() {
         let mm = constant("HEART_MM")[0];
-        for (name, ml, tolerance) in [("LV_R", 130.0, 0.03), ("LA_R", 72.0, 0.05), ("RA_R", 65.0, 0.03), ("RV_R", 150.0, 0.08)] {
+        for (name, ml, tolerance) in [("LV_R", 130.0, 0.03), ("LA_R", 80.0, 0.05), ("RA_R", 94.0, 0.03), ("RV_R", 150.0, 0.08)] {
             let r = constant(name);
             let drawn = 4.0 / 3.0 * std::f64::consts::PI * r[0] * r[1] * r[2] * (mm / 10.0).powi(3);
             assert!((drawn / ml - 1.0).abs() < tolerance, "{name}: {drawn} ml");

@@ -389,9 +389,9 @@ impl Knee {
         };
         let line = |lift: f32, r: f32| Solid::wire((0..=36).map(|i| on_skin(INCISION[0] + (INCISION[1] - INCISION[0]) * i as f32 / 36., 0., lift)).collect(), r);
         let tie = |r: &Arc<Rig>| { let r = r.clone(); move |q: V3| r.cover(q, true) };
-        out.push(Recipe::new("wound-line", "muscle", line(-0.35, 0.75), tie(rig)).fine(0.4, 0.03).bends(5.));
+        out.push(Recipe::new("wound-line", "muscle", line(-0.05, 0.75), tie(rig)).fine(0.4, 0.03).bends(5.));
         let r2 = rig.clone();
-        out.push(Recipe::new("scar", "scar", line(-0.75, 1.15), move |q| r2.cover(q, true)).fine(0.45, 0.03).bends(5.));
+        out.push(Recipe::new("scar", "scar", line(-0.45, 1.15), move |q| r2.cover(q, true)).fine(0.45, 0.03).bends(5.));
         let r2 = rig.clone();
         out.push(Recipe::new("ink", "ink", line(-0.3, 0.55), move |q| r2.cover(q, true)).fine(0.35, 0.03).bends(5.));
         // A single stitch across a line: two limbs that dive into the tissue, a knot beside it.

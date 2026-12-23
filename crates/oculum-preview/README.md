@@ -34,8 +34,10 @@ oculum-preview shaders DIR                                      every shader mod
 ```
 oculum-preview film SCENE.osc SCRIPT.json OUTDIR
     [--steps a,b] [--size 960x720] [--fps 12] [--samples 2] [--orbit-samples 3]
-    [--quality 65] [--threads 2] [--lock FILE] [--limit N]
+    [--quality 65] [--threads 2] [--lock FILE] [--limit N] [--few]
 ```
+`--few` draws 18 views around a step instead of 48: every 30° at its height, and three each from above and
+below at the front.
 For every step it draws the motion from the step's own camera, and an orbit of 48 views at the
 step's `still` time: every 15° at the step's height, every 30° from 25° higher and 20° lower.
 
