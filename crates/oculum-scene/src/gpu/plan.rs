@@ -489,7 +489,8 @@ mod tests {
         assert_eq!(sum("shadow"), [2_000, 0], "only what moves");
         assert_eq!(sum("depth"), [2_000, 0], "only what is there");
         assert_eq!(sum("main")[1], 64 * 64 + 64 * 128);
-        assert!(sum("occlusion")[1] < 6_000);
+        // Half size, and eight pixels around each rectangle.
+        assert_eq!(sum("occlusion")[1], 48 * 48 + 48 * 80);
     }
     #[test]
     fn see_through_parts_of_one_kind_form_one_layer() {

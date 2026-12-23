@@ -113,8 +113,9 @@ pub(super) fn forget_device() {
 pub(super) fn quality(handheld: bool, level: Level) -> Quality {
     match level {
         _ if gpu::software() => Quality::PHONE,
-        // Always at full size: what looks soft is no saving.
-        Level::Light => Quality { scale: 1., ..Quality::LIGHT },
+        // `Quality::LIGHT` without its smaller size costs more than `DESKTOP`: its surface shaders do
+        // the work of the diffusion pass. And what looks soft is no saving.
+        Level::Light => Quality::PHONE,
         Level::Medium if handheld => Quality::PHONE,
         Level::Medium => Quality { shadow: Quality::DESKTOP.shadow, ..Quality::PHONE },
         Level::High => Quality::DESKTOP,
