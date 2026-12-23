@@ -492,7 +492,8 @@ for (const [name, fail, newWorkers] of [
   const next = await s.until('a picture after the failure', async () => (await s.drawn(injected.at, 'March'))[0], 25_000) as Entry;
   await sleep(300); await s.record(false);
   const dark = s.frames.filter(f => Math.max(...mean(f, STAGE)) < 24);
-  check(dark.length === 0, `${dark.length} of ${s.frames.length} frames show an empty stage: ${dark.map(f => Math.round(f.at - s.epoch - injected.at))} ms after the failure`);
+  for (const [i, f] of dark.entries()) await Bun.write(`${opt.out}/${name}-empty-${i}.png`, encode(f.w, f.h, (x, y) => [...f.px.subarray((y * f.w + x) * f.bpp, (y * f.w + x) * f.bpp + 3)]));
+  check(dark.length === 0, `${dark.length} of ${s.frames.length} frames (number ${dark.map(f => s.frames.indexOf(f))}) show an empty stage: ${dark.map(f => Math.round(f.at - s.epoch - injected.at))} ms after the failure`);
   const workers = await s.page.evaluate(() => (globalThis as any).__workers);
   check(workers === 1 + newWorkers, `${workers} workers`);
   const ms = next.at - injected.at;
