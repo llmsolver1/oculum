@@ -3995,7 +3995,20 @@ pub struct AtlasMoment {
     pub clock: f64,
 }
 
-fn atlas_system_index(key: &str) -> Option<usize> {
+/// The tables every view of the body needs, one at a time. `false`: there are no more.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn prepare(step: u32) -> bool {
+    match step {
+        0 => drop(oculum_content::registry()),
+        1 => _ = catalog(),
+        2 => _ = ATLAS_SYSTEMS.iter().count(),
+        3 => material::prepare(),
+        _ => return false,
+    }
+    true
+}
+
+pub(crate) fn atlas_system_index(key: &str) -> Option<usize> {
     ATLAS_SYSTEMS.iter().position(|sys| sys.key == key)
 }
 

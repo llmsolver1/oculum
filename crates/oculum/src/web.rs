@@ -35,6 +35,14 @@ fn boot(key: &str) -> Option<JsValue> {
     get(&get(&js_sys::global(), "__oculumBoot")?, key)
 }
 
+/// What the reader pressed on the page before the app could answer (`index.html`). Once.
+pub fn wish() -> Option<String> {
+    let start = get(&js_sys::global(), "__oculumBoot")?;
+    let wish = get(&start, "wish")?.as_string()?;
+    let _ = Reflect::set(&start, &"wish".into(), &JsValue::NULL);
+    Some(wish)
+}
+
 /// The name of this build. Its program files are in `b/<build>/`.
 pub fn build() -> Option<String> {
     boot("build")?.as_string()
@@ -42,6 +50,9 @@ pub fn build() -> Option<String> {
 
 /// Starts a module worker from this build's program files, never from a newer one.
 pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
+    if crate::warm::on() {
+        return Err("rehearsal".into());
+    }
     let options = WorkerOptions::new();
     options.set_type(WorkerType::Module);
     options.set_name(name);
