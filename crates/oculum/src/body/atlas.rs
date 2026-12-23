@@ -7,7 +7,9 @@ use super::*;
 pub(super) mod related;
 mod location;
 pub(super) mod annotations;
+mod board;
 mod detail_control;
+mod signs;
 use crate::shell::icons::{
     ARROW_RIGHT, BACK, BRAIN_ORGAN, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, CONNECTIVE_ORGAN, EYE_ORGAN,
     FULLSCREEN, GLAND_ORGAN, HEART_ORGAN, HELP, KIDNEY_ORGAN, LAYERS as ICON_LAYERS,
@@ -2311,7 +2313,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(bar);
     }
     let drawn = photo.is_none();
-    root = annotations::overlay(root,s,w,h,photo,offset,transition);
+    root = annotations::overlay(root, s, w, h, transition);
     if drawn {
         root = detail_control::overlay(root, s, w, h);
     }
@@ -2753,7 +2755,7 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
         }
     }
     stack = stack.child(zoom_controls(s, w, h, compact));
-    stack = annotations::overlay(stack, s, w, h, None, 0.0, s.body.flight.is_some());
+    stack = annotations::overlay(stack, s, w, h, s.body.flight.is_some());
     stack = detail_control::overlay(stack, s, w, h);
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {

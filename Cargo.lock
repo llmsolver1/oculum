@@ -1874,6 +1874,7 @@ dependencies = [
 name = "oculum"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "js-sys",
  "oculum-content",
  "oculum-core",

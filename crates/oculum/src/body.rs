@@ -205,6 +205,10 @@ pub struct Body {
     /// Structure ids of the delivered frame (part index + 1, 0 none) on a grid of `size`.
     ids: Vec<u16>,
     size: [u32; 2],
+    /// A point on the surface of each of them, and how often there were new ones.
+    spots: Vec<wire::Seen>,
+    spots_news: u64,
+    spots_view: u64,
     /// Logical stage size (points) covered by the displayed frame.
     stage: [f32; 2],
     /// Wheel/pinch zoom renders the fast, unsupersampled frame until this time (unix ms).
@@ -315,6 +319,9 @@ impl Body {
             presented_geometry: 0,
             presented_camera: None,
             size: [0, 0],
+            spots: vec![],
+            spots_news: 0,
+            spots_view: 0,
             stage: [0., 0.],
             moving_until: 0,
             error: None,
@@ -1554,6 +1561,12 @@ fn shown(b: &mut Body, framing: &Framing, news: &wire::News, ids: Option<Vec<u16
     b.presented_geometry = framing.geometry;
     b.presented_camera = Some(framing.camera);
     b.stage = framing.stage;
+    // The renderer without a GPU knows no depths yet: then the points are estimated.
+    let same = b.spots_view == framing.view_key;
+    let before = if same { std::mem::take(&mut b.spots) } else { vec![] };
+    b.spots = news.anchors.clone().unwrap_or_else(|| atlas::annotations::estimate(&ids, size, framing.camera, framing.stage, &before));
+    b.spots_view = framing.view_key;
+    b.spots_news += 1;
     (b.ids, b.size) = (ids, size);
     #[cfg(feature = "review")]
     if framing.view_key == b.view_key() {
@@ -1591,7 +1604,7 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
         return micro::advance(b, t, tx) | received;
     }
     if b.zoom.active {
-        let changed = zoom::advance(b, t, tx,reading) | idle_changed;
+        let changed = zoom::advance(b, t, tx,reading) | idle_changed | atlas::annotations::advance(tx);
         if !zoom::uses_mesh(&b.zoom) {
             let flying = fly_on(b, t, tx);
             b.last_frame = t;
@@ -1607,6 +1620,7 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
         b.anim_t += dt;
         tx.wake_after(std::time::Duration::from_millis(500));
     }
+    idle_changed |= atlas::annotations::advance(tx);
     let mut changed = b.muscle.advance(t, tx) || idle_changed;
     #[cfg(all(feature = "review", target_arch = "wasm32"))]
     {
@@ -2858,7 +2872,9 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         if zoom::uses_mesh(&b.zoom) {
             render(s, cx, w, h);
         }
-        return atlas::ladder(s, cx, w, h);
+        let view = atlas::ladder(s, cx, w, h);
+        atlas::annotations::wake(cx);
+        return view;
     }
     if b.offline {
         return workspace(offline::panel(w, h, cx));
@@ -3057,7 +3073,12 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         if let Some(wait) = atlas::intro_tick(cx.unix_ms()) {
             cx.wake_at_unix(cx.unix_ms() + wait);
         }
-        return if s.ui.clean { root } else { atlas::render(s, w, h, root) };
+        if s.ui.clean {
+            return root;
+        }
+        let view = atlas::render(s, w, h, root);
+        atlas::annotations::wake(cx);
+        return view;
     }
     if b.landmarks && b.flight.is_none() {
         root = root.child(if b.selected.is_some_and(landmarks::available) {
