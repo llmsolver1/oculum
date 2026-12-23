@@ -183,8 +183,7 @@ pub(super) async fn step() -> Result<Did, (Id, String)> {
 
 /// What to draw for a job. `None`: none of its models has arrived.
 fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Painter> {
-    let (mut colors, slope) = gpu::words(job);
-    clear_cornea(job, &mut colors);
+    let (colors, slope) = gpu::words(job);
     let mut view = job.view;
     view[14] = if fine { 1. } else { 0. };
     let spans: Vec<Span> = gpu::spans(job, &colors, fine);
@@ -201,23 +200,28 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
         dimmed: { let mut d = job.dimmed.clone(); d.sort_unstable(); d },
         vignette: job.vignette,
         contrast: job.contrast,
+        irises: irises(job),
         cutout: job.cutout,
         shift,
         sample,
     };
     Some(Painter::new(job, spans))
 }
-/// The iris is seen through the cornea. The GPU renderer paints it on; here the cornea is left out.
-fn clear_cornea(job: &BodyJob, colors: &mut [u32]) {
-    let side = |i: usize| super::catalog().parts[i].bounds[0][0].signum();
+/// Corneas of an intact eye, through which the iris is seen, as in `gpu::Studio::plan`.
+fn irises(job: &BodyJob) -> Vec<(usize, [f32; 4])> {
     if job.view[8] != 0. || job.view[11] != 0. {
-        return;
+        return vec![];
     }
-    for &i in super::material::group("sensory:cornea") {
-        if super::material::group("sensory:iris").iter().any(|&iris| colors[iris + 1] & 0xff_ffff == 0x916337 && side(iris) == side(i)) {
-            colors[i + 1] = 0;
-        }
-    }
+    let parts = &super::catalog().parts;
+    let side = |i: usize| parts[i].bounds[0][0].signum();
+    let seen = |i: usize| super::material::group("sensory:iris").iter().any(|&iris| job.colors[iris + 1] == 0x916337 && side(iris) == side(i));
+    let corneas = super::material::group("sensory:cornea").iter().filter(|&&i| job.colors[i + 1] == 0x9caeb3 && seen(i));
+    corneas
+        .map(|&i| {
+            let [lo, hi] = parts[i].bounds;
+            (i + 1, [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, 1. / (hi[0] - lo[0]).max(1e-6), 1. / (hi[1] - lo[1]).max(1e-6)])
+        })
+        .collect()
 }
 /// The spans of the packs that are here, by pack: for [`gpu::spans`].
 pub(super) fn draws_of(slot: usize, mut each: impl FnMut(usize, std::ops::Range<u32>)) {
@@ -252,7 +256,6 @@ fn finish() {
         context.put_image_data(&data, 0., 0.).ok()?;
         c.shown = Some(Shown { canvas, show: show.clone() });
         c.fresh = true;
-        crate::perf::mark(if fine { "cpu-fine-ms" } else { "cpu-quick-ms" }, ms);
         // The page wants the first picture of a view, and the grid for taps of a sharp one.
         let first = c.told != show.id;
         let grid = match &show.scene {
@@ -261,16 +264,16 @@ fn finish() {
         };
         (first || grid.is_some()).then(|| {
             c.told = show.id;
-            (show.id, grid, (w * h) as f32, sample, show.clock.time(wall()))
+            (show.id, grid, (w * h) as f32, sample, show.clock.time(wall()), ms as f32)
         })
     });
-    if let Some((id, grid, pixels, samples, t)) = news {
+    if let Some((id, grid, pixels, samples, t, ms)) = news {
         let mut parts: Vec<JsValue> = vec![];
         let ids = grid.map(|(ids, size)| {
             parts.push(Uint16Array::from(ids.as_slice()).buffer().into());
             size
         });
-        tell(&FromWorker::Shown { id, news: News { t, ids, anchors: None, pixels, samples, gpu_ms: None } }, &parts);
+        tell(&FromWorker::Shown { id, news: News { t, ids, anchors: None, pixels, samples, gpu_ms: Some(ms) } }, &parts);
     }
     stage::repaint();
 }

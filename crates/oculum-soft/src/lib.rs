@@ -53,6 +53,8 @@ pub struct Job {
     /// A word per part, then as many opacities.
     pub colors: Vec<u32>,
     pub dimmed: Vec<usize>,
+    /// Corneas with an iris to see through them: their middle and one over their width and height.
+    pub irises: Vec<(usize, [f32; 4])>,
     pub vignette: f32,
     /// Where text lies over the picture: width and height in points, end of the list, start of the
     /// card. Bright parts are darkened there. Zero: nowhere.
@@ -137,6 +139,11 @@ impl Camera {
             flat,
             grow: if axis == 0 { GROWTH / (h / (2. * v[3].max(1e-6))) } else { 0. },
         }
+    }
+    /// Where a pixel lies in the body.
+    fn place(&self, [x, y]: [usize; 2], z: f32) -> V3 {
+        let d = [(x as f32 + 0.5 - self.at[0]) / self.scale, (self.at[1] - y as f32 - 0.5) / self.scale, z];
+        std::array::from_fn(|i| self.centre[i] + (0..3).map(|k| self.rows[k][i] * d[k]).sum::<f32>())
     }
     fn point(&self, bytes: &[u8], grow: bool) -> Point {
         let f = |i: usize| f32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
@@ -394,7 +401,12 @@ impl Painter {
                     }
                 } else {
                     let open = self.crease(x, y, texel, metres);
-                    (lit.color(texel, open), 1.)
+                    let iris = self.job.irises.iter().find(|(id, _)| *id == texel.id as usize);
+                    let color = match iris {
+                        Some((_, frame)) => globe(self.camera.place([x, y], texel.z), *frame, texel.n.map(|v| f32::from(v) / 127.), open),
+                        None => lit.color(texel, open),
+                    };
+                    (color, 1.)
                 };
                 let shade = (1. - self.job.vignette * r2).max(0.7);
                 let color = legible(color.map(|v| v * shade), (uv[0] * 0.5 + 0.5, uv[1] * 0.5 + 0.5), self.job.contrast);
@@ -452,6 +464,22 @@ fn normal(n: [V3; 3], k: V3) -> [i8; 3] {
     let n: V3 = std::array::from_fn(|i| n[0][i] * k[0] + n[1][i] * k[1] + n[2][i] * k[2]);
     let s = 127. / dot(n, n).sqrt().max(1e-9) * if n[2] < 0. { -1. } else { 1. };
     n.map(|v| (v * s) as i8)
+}
+/// An iris under its cornea: `globe` of the shader with a simpler pattern.
+fn globe(p: V3, frame: [f32; 4], n: V3, open: f32) -> V3 {
+    let (x, y) = (2. * (p[0] - frame[0]) * frame[2], 2. * (p[1] - frame[1]) * frame[3]);
+    let (r, turn) = ((x * x + y * y).sqrt(), y.atan2(x));
+    let span = (r - 0.32) / 0.55;
+    let rays = 0.5 * (turn * 61. + 3. * (turn * 7.).sin()).sin() + 0.3 * (turn * 97. + 2. * (span * 5.).sin()).sin();
+    let ring = 1. - smoothstep(0.03, 0.11, (span - 0.38).abs());
+    let pigment = (0.45 + 0.28 * rays + 0.12 * ring).clamp(0., 1.);
+    let amber = mix([0.104, 0.046, 0.025], [0.73, 0.405, 0.159], pigment);
+    let iris = amber.map(|v| v * (0.49 + 0.51 * smoothstep(0., 0.13, span)) * (1. - 0.79 * smoothstep(0.69, 0.865, r)));
+    let eye = mix([0.014, 0.009, 0.012], iris, smoothstep(0.308, 0.33, r));
+    let white = mix(eye, [0.755, 0.681, 0.625], smoothstep(0.851, 0.975, r));
+    let shine = dot(n, unit([-0.27, 0.29, 1.])).clamp(0., 1.).powf(375.) + 0.62 * dot(n, unit([0.33, 0.23, 1.])).clamp(0., 1.).powf(1070.);
+    let film = smoothstep(-0.27, 0.52, y);
+    std::array::from_fn(|i| (white[i] * (0.87 - 0.29 * y) + [0.064, 0.083, 0.117][i] * film) * open + [0.95, 0.96, 1.][i] * shine)
 }
 /// Darkens bright parts under text: `atlas_contrast` of `legibility.wgsl`.
 pub fn legible(rgb: V3, uv: (f32, f32), [w, h, from, to]: [f32; 4]) -> V3 {
