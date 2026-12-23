@@ -193,7 +193,7 @@ fn matches(b: &Body, slot: usize) -> Vec<usize> {
     });
     let mut found = Vec::new();
     for (i, name) in entries {
-        if name.contains(&term) && !other.is_some_and(|p| p.1.eq_ignore_ascii_case(name)) {
+        if name.contains(&term) && parts[*i].fits(b.variant) && !other.is_some_and(|p| p.1.eq_ignore_ascii_case(name)) {
             let wrong_side = split(&parts[*i].name).0.is_some_and(|s| s != side);
             found.push((!name.starts_with(&term), name.len(), name, wrong_side, *i));
         }

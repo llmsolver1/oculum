@@ -101,10 +101,10 @@ fn make(b: &Body) -> Choice {
     }
     let surround = if organ && (b.system_shell() || lungs) && preview.is_none() {
         catalog().parts.iter().enumerate()
-            .filter_map(|(i,p)| (p.primary() && p.layer == 14 && b.atlas_hidden_layers & (1<<14)==0 && !b.hidden.contains(&i)).then_some(i))
+            .filter_map(|(i,p)| (p.primary() && p.fits(b.variant) && p.layer == 14 && b.atlas_hidden_layers & (1<<14)==0 && !b.hidden.contains(&i)).then_some(i))
             .collect()
     } else if organ && b.plane == 0 && preview.is_none() {
-        let mut context = b.only.as_deref().map(organ_context).unwrap_or_default();
+        let mut context = b.only.as_deref().map(|g| organ_context(g, b.variant)).unwrap_or_default();
         context.retain(|&i| !b.hidden.contains(&i) && b.atlas_hidden_layers & (1 << catalog().parts[i].layer) == 0);
         context
     } else { Vec::new() };
@@ -129,7 +129,7 @@ fn make(b: &Body) -> Choice {
     let mut colors = vec![0; stride * 2];
     let mut dimmed = Vec::new();
     let shell = b.overview && b.only.is_none() && preview.is_none();
-    let paint = |p: &Part| part_color(p, b.variant, shell);
+    let paint = |p: &Part| part_color(p, shell);
     if context {
         crate::work::add(crate::work::Kind::Parts, catalog().parts.len());
         for (i, p) in catalog().parts.iter().enumerate() {

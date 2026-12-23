@@ -345,7 +345,7 @@ fn scoped(b: &Body, layer: usize, scope: usize) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(i, p)| {
-            if !p.primary() || p.layer != layer {
+            if !p.primary() || p.layer != layer || !p.fits(b.variant) {
                 return None;
             }
             let show = match scope {
@@ -866,12 +866,13 @@ fn category(p: &Part) -> &'static str {
         _ => AREAS[area(p)],
     }
 }
-fn groups(layer: usize) -> &'static [Group] {
-    static GROUPS: OnceLock<[Vec<Group>; LAYER_COUNT]> = OnceLock::new();
-    &GROUPS.get_or_init(|| {
+/// The regions of a layer in the male (0) or female (1) body.
+fn groups(layer: usize, variant: u8) -> &'static [Group] {
+    static GROUPS: [OnceLock<[Vec<Group>; LAYER_COUNT]>; 2] = [OnceLock::new(), OnceLock::new()];
+    &GROUPS[usize::from(variant.min(1))].get_or_init(|| {
         let mut groups: [Vec<Group>; LAYER_COUNT] = Default::default();
         for (i, p) in catalog().parts.iter().enumerate() {
-            if !p.primary() || p.layer == 0 {
+            if !p.primary() || p.layer == 0 || !p.fits(variant) {
                 continue;
             }
             let name = category(p);
@@ -1157,7 +1158,7 @@ pub fn layers(b: &Body) -> El {
                 .w_full()
                 .pl(12.)
                 .border_sides([0., 0., 0., 1.], BORDER_HI);
-            for group in groups(layer) {
+            for group in groups(layer, b.variant) {
                 let count = group
                     .ids
                     .iter()
@@ -1302,7 +1303,7 @@ mod tests {
         disclose(&mut b, 1);
         let mixed = b.visible();
         assert!(b.tree.open[1] && mixed.len() > 26);
-        let head = &groups(1)[0];
+        let head = &groups(1, 0)[0];
         toggle_group(&mut b, 1, head);
         let partial = b.visible();
         assert_eq!(mixed.len() - partial.len(), head.ids.len());
@@ -1317,14 +1318,17 @@ mod tests {
 
     #[test]
     fn regional_badges_partition_the_catalog() {
-        let b = Body::new();
-        for layer in ORDER.into_iter().skip(1) {
-            let mut ids: Vec<_> = groups(layer)
-                .iter()
-                .flat_map(|g| g.ids.iter().copied())
-                .collect();
-            ids.sort_unstable();
-            assert_eq!(ids, scoped(&b, layer, 2), "{}", LAYERS[layer].1);
+        let mut b = Body::new();
+        for v in [1, 0] {
+            b.variant = v;
+            for layer in ORDER.into_iter().skip(1) {
+                let mut ids: Vec<_> = groups(layer, v)
+                    .iter()
+                    .flat_map(|g| g.ids.iter().copied())
+                    .collect();
+                ids.sort_unstable();
+                assert_eq!(ids, scoped(&b, layer, 2), "{v} {}", LAYERS[layer].1);
+            }
         }
         for (name, count) in [
             ("Hand", 54),

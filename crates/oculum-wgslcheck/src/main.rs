@@ -35,6 +35,8 @@ fn modules() -> Vec<(String, String)> {
 
     // Element shaders, drawn by Rune.
     let (eye, preview, cells) = (app("eye/model.wgsl"), app("eye/preview.wgsl"), app("cells/model.wgsl"));
+    let front = app("eye/front.wgsl");
+    let [eye, preview] = [eye, preview].map(|part| format!("{front}\n{part}"));
     let legibility = app("body/legibility.wgsl");
     add("eye model", &[PRELUDE, &eye]);
     add("eye preview", &[PRELUDE, &preview]);

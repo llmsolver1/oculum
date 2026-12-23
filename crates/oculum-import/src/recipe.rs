@@ -15,7 +15,8 @@
 //!     band pulled tight over those objects from one place to another, laid on along a direction.
 //!   - `tube <x> <y> <z> <radius>; ...`: a vessel through these points, between two known ones. `/` starts
 //!     another one.
-//! - `skin <name>`: an area of the dermatome or nerve territory map.
+//! - `skin [female ]<name>`: an area of the dermatome or nerve territory map.
+//! - `female <skin> over <id> + ...`: the BodyParts3D skin with a female outline, see `female.rs`.
 //! - `contact <bone>; <muscle>[; only x|y|z <from> <to>]`: the bone surface a muscle touches. The
 //!   muscle is an object, `bp3d <id>` or `part <id>`: another line of the table.
 //! - steps: `tag muscle|tendon` (keep those faces), `all tendon` (paint everything), `above|below <y>`, `over|under <a> <b> <c> <d>` (plane
@@ -24,16 +25,20 @@
 //!   that object), `lift <object> + ...` (raise a vessel that dips into those walls), `reach
 //!   [each] <object>` (lead the nearest end, or the nearer end of each line, on to that object).
 //!   `fill` closes the widest open rim with a dome.
-//!   `and drape ...` adds a band, with commas between its arguments: the end of a tendon.
+//!   `and drape ...` or `and tube ...` adds one, with commas between its arguments: the end of a
+//!   tendon, or the way on to the next part of a vessel.
 //!   Units are metres in the app's frame.
 use crate::{
-    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, field, geom::*, hra, poly, skin,
-    tri::Tri,
+    atlas::*, blend::Result, bp3d::Archive, bvh::Bvh, curve, female, field, geom::*, hra, poly,
+    skin, tri::Tri,
 };
 use rayon::prelude::*;
 use std::sync::{Mutex, OnceLock};
 
 pub const TENDON: u8 = 1;
+/// The original skin, and what its male part covers.
+const FEMALE: &str =
+    "FJ2810 over FJ3132 + FJ3133 + FJ3134 + FJ3138 + FJ3142 + FJ3136 + FJ3141 + FJ3135 + FJ3140";
 /// Faces more than this apart form a real edge. Just below a right angle: the borders of thick
 /// sheets stay sharp, but the coarse facets of a bone do not count.
 pub const CREASE: f64 = 1.5;
@@ -109,7 +114,8 @@ pub struct Library<'a> {
     objects: HashMap<&'a str, &'a Object<'a>>,
     bp3d: &'a Archive,
     hra: hra::Atlas,
-    maps: OnceLock<std::result::Result<skin::Maps, String>>,
+    /// Of the male and the female skin.
+    maps: [OnceLock<std::result::Result<skin::Maps, String>>; 2],
     /// From BodyParts3D to our pose, by region.
     places: Mutex<HashMap<String, M4>>,
     /// Recipes by part id.
@@ -132,6 +138,44 @@ fn numbers<const N: usize>(s: Option<&str>) -> Result<[f64; N]> {
     Ok(v.try_into().map_err(|_| format!("expected {N} numbers"))?)
 }
 
+/// The curve through `x y z radius` points.
+fn tube(points: &[&str]) -> Result<curve::Line> {
+    let points = points
+        .iter()
+        .map(|s| {
+            let [x, y, z, radius] = numbers(Some(s))?;
+            Ok(curve::Point {
+                at: [x, y, z],
+                radius,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if points.len() < 2 {
+        return Err("a tube needs two points".into());
+    }
+    let line = curve::Line {
+        points,
+        cyclic: false,
+        mat: 0,
+    };
+    Ok(line.smooth(8))
+}
+
+fn tubes(lines: &[curve::Line]) -> Tri {
+    let fine = curve::Detail {
+        error: 0.000_02,
+        min_sides: 8,
+        max_sides: 32,
+    };
+    let mut p = poly::Poly::default();
+    for l in lines {
+        let mut l = l.clone();
+        l.simplify(fine.error);
+        p.append(l.tube(fine));
+    }
+    to_tri(&p, |_| 0)
+}
+
 fn number(s: Option<&str>) -> Result<f64> {
     Ok(s.ok_or("missing number")?.parse()?)
 }
@@ -147,7 +191,7 @@ impl<'a> Library<'a> {
             objects: objects.iter().map(|o| (o.name.as_str(), o)).collect(),
             bp3d,
             hra,
-            maps: OnceLock::new(),
+            maps: [OnceLock::new(), OnceLock::new()],
             places: Mutex::default(),
             parts,
         };
@@ -244,6 +288,11 @@ impl<'a> Library<'a> {
         Ok(t)
     }
 
+    fn female(&self, recipe: &str) -> Result<Tri> {
+        let (skin, organs) = recipe.split_once(" over ").ok_or("over which organs?")?;
+        female::outline(&skin::outside(&self.bones(skin)?), &self.bones(organs)?)
+    }
+
     pub fn make(&self, recipe: &str) -> Result<Made> {
         let mut steps = recipe.split("; ");
         let first = steps.next().unwrap_or_default();
@@ -266,11 +315,25 @@ impl<'a> Library<'a> {
             }
             "bp3d" => self.bones(name)?,
             "skin" => {
-                let maps = self.maps.get_or_init(|| {
-                    let skin = self.bones("FJ2810").map_err(|e| e.to_string())?;
+                let (body, name) = match name.strip_prefix("female ") {
+                    Some(n) => (1, n),
+                    None => (0, name),
+                };
+                let maps = self.maps[body].get_or_init(|| {
+                    let skin = match body {
+                        1 => self.female(FEMALE),
+                        _ => self.bones("FJ2810"),
+                    };
+                    let skin = skin.map_err(|e| e.to_string())?;
                     skin::Maps::new(&skin).map_err(|e| e.to_string())
                 });
                 maps.as_ref().map_err(Clone::clone)?.area(name)?
+            }
+            "female" => {
+                if name != FEMALE {
+                    return Err(format!("the female skin is `female {FEMALE}`").into());
+                }
+                self.female(name)?
             }
             "hra" => {
                 let mut t = Tri::default();
@@ -303,25 +366,7 @@ impl<'a> Library<'a> {
             "tube" => {
                 let all: Vec<&str> = std::iter::once(name).chain(steps.by_ref()).collect();
                 for one in all.split(|s| *s == "/") {
-                    let points = one
-                        .iter()
-                        .map(|s| {
-                            let [x, y, z, radius] = numbers(Some(s))?;
-                            Ok(curve::Point {
-                                at: [x, y, z],
-                                radius,
-                            })
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    if points.len() < 2 {
-                        return Err("a tube needs two points".into());
-                    }
-                    let line = curve::Line {
-                        points,
-                        cyclic: false,
-                        mat: 0,
-                    };
-                    lines.push(line.smooth(8));
+                    lines.push(tube(one)?);
                 }
                 Tri::default()
             }
@@ -338,7 +383,7 @@ impl<'a> Library<'a> {
         for step in steps {
             let mut w = step.split(' ');
             let op = w.next().unwrap_or_default();
-            if !lines.is_empty() && !matches!(op, "span" | "lift" | "mirror" | "reach") {
+            if !lines.is_empty() && !matches!(op, "span" | "lift" | "mirror" | "reach" | "above") {
                 return Err(format!("{op} does not work on a curve").into());
             }
             match op {
@@ -351,11 +396,17 @@ impl<'a> Library<'a> {
                 }
                 "all" => mesh.tag.fill(TENDON),
                 "and" => {
-                    let args = step
-                        .strip_prefix("and drape ")
-                        .ok_or("only a band can be added")?;
+                    let (kind, args) = step[4..].split_once(' ').ok_or("add what?")?;
                     let args: Vec<&str> = args.split(", ").collect();
-                    mesh.append(&self.band(args[0], &args[1..])?);
+                    mesh.append(&match kind {
+                        "drape" => self.band(args[0], &args[1..])?,
+                        "tube" => tubes(&[tube(&args)?]),
+                        _ => return Err("only a band or a tube can be added".into()),
+                    });
+                }
+                "above" if !lines.is_empty() => {
+                    let y = number(w.next())?;
+                    lines = lines.iter().flat_map(|l| l.above(y)).collect();
                 }
                 "above" => mesh = cut(&mesh, [0.0, 1.0, 0.0], number(w.next())?),
                 "below" => mesh = cut(&mesh, [0.0, -1.0, 0.0], -number(w.next())?),
@@ -405,18 +456,7 @@ impl<'a> Library<'a> {
             }
         }
         if !lines.is_empty() {
-            let fine = curve::Detail {
-                error: 0.000_02,
-                min_sides: 8,
-                max_sides: 32,
-            };
-            let mut p = poly::Poly::default();
-            for l in &lines {
-                let mut l = l.clone();
-                l.simplify(fine.error);
-                p.append(l.tube(fine));
-            }
-            mesh = to_tri(&p, |_| 0);
+            mesh = tubes(&lines);
         }
         if mesh.tris.is_empty() {
             return Err("empty result".into());

@@ -239,7 +239,7 @@ mod tests {
         for needle in [
             "Anatomy data: sources",
             "Detailed anatomy",
-            "Skin maps, female pelvis",
+            "Skin maps, female body",
             "Regional anatomy archive",
             "Regional specimens",
             "Bundled interface fonts",

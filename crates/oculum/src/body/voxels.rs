@@ -144,6 +144,8 @@ struct Block {
 #[derive(Default)]
 pub(super) struct Voxels {
     pub active: bool,
+    /// The blocks are the male body's. The female one shows them without his organs.
+    variant: u8,
     model: usize,
     viewer: Rc<OnceCell<Option<Viewer>>>,
 }
@@ -153,6 +155,7 @@ impl Voxels {
         self.active = true;
         self.model = model;
         self.viewer = Rc::default();
+        let variant = self.variant;
         let path = format!("anatomy/voxels/{}.vox", MODELS[model].1);
         #[cfg(target_arch = "wasm32")]
         {
@@ -161,7 +164,7 @@ impl Voxels {
             wasm_bindgen_futures::spawn_local(async move {
                 let bytes = crate::downloads::open(&path, crate::downloads::Kind::Raw).await.ok().map(|f| f.bytes);
                 if let Some(slot) = slot.upgrade() {
-                    let _ = slot.set(bytes.and_then(|data| Viewer::decode(model, data)));
+                    let _ = slot.set(bytes.and_then(|data| Viewer::decode(model, variant, data)));
                 }
             });
         }
@@ -171,7 +174,7 @@ impl Voxels {
             let bytes = std::fs::read(path).ok();
             let _ = self
                 .viewer
-                .set(bytes.and_then(|data| Viewer::decode(model, data)));
+                .set(bytes.and_then(|data| Viewer::decode(model, variant, data)));
         }
     }
 
@@ -184,6 +187,7 @@ impl Voxels {
 #[derive(Default)]
 struct Viewer {
     model: usize,
+    variant: u8,
     data: Vec<u8>,
     available: u32,
     enabled: u32,
@@ -205,11 +209,12 @@ struct Viewer {
 pub(super) fn open(s: &mut AppState) {
     s.body.interrupt();
     s.body.hover = None;
+    s.body.voxels.variant = s.body.variant;
     s.body.voxels.load(0);
 }
 
 impl Viewer {
-    fn decode(model: usize, data: Vec<u8>) -> Option<Self> {
+    fn decode(model: usize, variant: u8, data: Vec<u8>) -> Option<Self> {
         // Validate once before the interactive rebuilds use unchecked file offsets.
         let header = data.get(..4)?;
         if header.contains(&0) || data.len() == 4 {
@@ -235,6 +240,7 @@ impl Viewer {
         }
         let mut viewer = Self {
             model,
+            variant,
             data,
             ..Default::default()
         };
@@ -243,10 +249,11 @@ impl Viewer {
     }
 
     fn restore(&mut self) {
-        let model = self.model;
+        let (model, variant) = (self.model, self.variant);
         *self = Self {
             data: std::mem::take(&mut self.data),
             model,
+            variant,
             brush: 4,
             enabled: u32::MAX,
             ..Default::default()
@@ -283,6 +290,9 @@ impl Viewer {
             let count = u32::from_le_bytes(data[2..6].try_into().unwrap()) as usize;
             let (runs, rest) = data[6..].split_at(4 * count);
             data = rest;
+            if !catalog().parts[id as usize - 1].fits(self.variant) {
+                continue;
+            }
             let g = group(self.model, id);
             groups[id as usize] = g;
             self.available |= 1 << g;

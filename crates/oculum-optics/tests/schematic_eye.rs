@@ -192,3 +192,15 @@ fn accommodation_amplitude_falls_to_zero_with_age() {
     assert_eq!(reading_add(30.0, 40.0), 0.0);
     assert_eq!(reading_add(70.0, 40.0), 2.5);
 }
+
+/// Navarro's own term gave 0.03 mm of thickening for each dioptre.
+#[test]
+fn the_lens_thickens_as_measured_and_the_relaxed_eye_stays_as_published() {
+    let [rest, near] = [0.0, 9.5].map(|d| SchematicEye::new(24.0, d).surfaces());
+    let thickness = |s: &[RaySurface; 4]| s[3].z - s[2].z;
+    // 13 in-vivo studies, table 4 of doi:10.1364/BOE.9.001272.
+    let rate = (thickness(&near) - thickness(&rest)) / 9.5;
+    assert!((0.04..0.08).contains(&rate), "{rate} mm/D");
+    assert_eq!((rest[2].z, thickness(&rest)), (0.55 + 3.05, 4.0));
+    assert_eq!(SchematicEye::new(24.0, 3.0), SchematicEye::at_age(24.0, 3.0, REFERENCE_AGE));
+}

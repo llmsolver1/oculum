@@ -6,13 +6,15 @@ pub(crate) mod tiles;
 pub(crate) mod view;
 
 use oculum_core::structures;
+use oculum_optics::FrontEye;
+use oculum_optics::front::{IRIS_ROOT, PARS_PLANA, PROCESS_REACH_MM, SCHWALBE_LINE, SCLERAL_SPUR};
 use oculum_vision::{AuraMode, OVERLAY_WORDS, ScenarioFrame, ScenarioFrameOptions, ScenarioId, Side, frame_for_scenario};
 use rune::{ElementShader, ShaderUniforms};
 
 use crate::state::{AppState, CameraPreset, SlicePlane, pupil_radius_for_light};
 
-pub const EYE_WGSL: &str = include_str!("eye/model.wgsl");
-pub const PREVIEW_WGSL: &str = include_str!("eye/preview.wgsl");
+pub const EYE_WGSL: &str = concat!(include_str!("eye/front.wgsl"), "\n", include_str!("eye/model.wgsl"));
+pub const PREVIEW_WGSL: &str = concat!(include_str!("eye/front.wgsl"), "\n", include_str!("eye/preview.wgsl"));
 const RESAMPLE_WGSL: &str = include_str!("eye/resample.wgsl");
 
 /// Bound the number of rays independently of layout size. The enclosing
@@ -326,8 +328,8 @@ pub fn params(state: &AppState, aspect: f32, draft_kind: u8) -> [f32; PARAMS] {
         cortex.map_or(0.0, |c| if c.mode == AuraMode::Tia { 1.0 } else { 0.0 }),
         // 28: affected hemisphere, 1 left and -1 right.
         cortex.map_or(1.0, |c| if c.hemisphere == Side::Left { 1.0 } else { -1.0 }),
-        // 29: visibility bits for structures 28+ (short ciliary nerves).
-        (extra & 0x3fff) as f32,
+        // 29: visibility bits for structures 28 to 43.
+        (extra & 0xffff) as f32,
         // 30: render style (0 realistic, 1 engraving, 2 textbook).
         state.style.code(),
         // 31..33: 3D slicer (mode, plane, world offset) — same plane as the 2D section.
@@ -449,11 +451,59 @@ pub fn project_point_m(cfg: &CamCfg, aspect: f32, p: [f32; 3], w: f32, h: f32, m
     Some((u * w, vv * h))
 }
 
+/// The front of the eye as the shader draws it in this state.
+pub fn front_eye(state: &AppState) -> FrontEye {
+    FrontEye::of_view(f64::from(state.accommodation), f64::from(pupil_radius_for_light(state.light)))
+}
+
+/// Points (distance from the axis, z) for the labels of the parts at the front.
+struct FrontLabels {
+    iris: [f32; 2],
+    margin_z: f32,
+    lens: [f32; 2],
+    process: [f32; 2],
+    ciliary: [f32; 2],
+    muscle: [f32; 2],
+    fibre: [f32; 2],
+    meshwork: [f32; 2],
+    canal: [f32; 2],
+}
+
+fn front_labels(front: &FrontEye) -> FrontLabels {
+    let to = |p: [f64; 2]| p.map(|v| v as f32);
+    let iris = &front.iris;
+    let middle = 0.5 * (iris.pupil_radius + IRIS_ROOT[0]);
+    let ring = front.ring();
+    let mix = |t: f64| [0, 1].map(|i| SCLERAL_SPUR[i] + t * (SCHWALBE_LINE[i] - SCLERAL_SPUR[i]));
+    FrontLabels {
+        iris: to([middle, iris.front_z(middle) - 0.5 * iris.thickness(middle)]),
+        margin_z: (iris.margin_z + 0.1) as f32,
+        lens: to([0.5 * front.lens.equator_radius, front.lens.equator_z()]),
+        process: to([ring[0] - 0.6 * PROCESS_REACH_MM, ring[1]]),
+        ciliary: to([ring[0] + 0.45, ring[1] + 0.12]),
+        muscle: to([6.75, 8.35]),
+        fibre: to(front.fibres[0].middle),
+        meshwork: to(mix(0.65).map(|v| v + 0.06)),
+        canal: to(mix(0.47).map(|v| v + 0.155)),
+    }
+}
+
+/// Ora serrata and the middle of the pars plana.
+const ORA: [f32; 2] = [10.15, 4.45];
+const PLANA: [f32; 2] = [0.5 * (PARS_PLANA[0][0] + PARS_PLANA[1][0]) as f32 + 0.15, 0.5 * (PARS_PLANA[0][1] + PARS_PLANA[1][1]) as f32 + 0.15];
+const SPUR: [f32; 2] = [SCLERAL_SPUR[0] as f32 + 0.06, SCLERAL_SPUR[1] as f32 + 0.02];
+
 fn tag_points(p: [f32; 3], ex: f32) -> [f32; 3] {
     [p[0], p[1], p[2] + ex * 8.5]
 }
 
-pub fn anchor_for(id: &str, explode: f32) -> Option<[f32; 3]> {
+pub fn anchor_for(id: &str, explode: f32, front: &FrontEye) -> Option<[f32; 3]> {
+    let l = front_labels(front);
+    // At an angle (degrees) about the axis; the cut-away opens the quarter from 0 to 90.
+    let around = |[r, z]: [f32; 2], degrees: f32| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [r * cos, r * sin, z]
+    };
     // Some anchors follow the exploded anterior segment so labels stay attached to their geometry.
     let p = match id {
         "sclera" => [-8.3, 6.3, 2.0],
@@ -461,11 +511,18 @@ pub fn anchor_for(id: &str, explode: f32) -> Option<[f32; 3]> {
         "tear-film" => tag_points([2.0, 4.0, 12.4], explode * 2.1),
         "limbus" => [4.2, 4.2, 10.0],
         "anterior-chamber" => [2.8, 2.6, 10.7],
-        "iris" => tag_points([3.0, 1.6, 9.2], explode),
-        "pupil" => tag_points([0.0, -0.2, 9.3], explode),
-        "lens" => tag_points([0.0, 0.0, 6.45], explode * 0.54),
-        "ciliary-body" => tag_points([4.2, 3.6, 8.15], explode * 0.26),
-        "zonules" => tag_points([3.5, 3.0, 7.2], explode * 0.38),
+        "iris" => tag_points(around(l.iris, 28.0), explode),
+        "pupil" => tag_points([0.0, -0.2, l.margin_z], explode),
+        "lens" => tag_points([0.0, 0.0, l.lens[1]], explode * 0.54),
+        "ciliary-body" => tag_points(around(l.ciliary, 96.0), explode * 0.26),
+        "ciliary-processes" => tag_points(around(l.process, 120.0), explode * 0.26),
+        "ciliary-muscle" => tag_points(around(l.muscle, 95.0), explode * 0.26),
+        "pars-plana" => tag_points(around(PLANA, 96.0), explode * 0.26),
+        "zonules" => tag_points(around(l.fibre, 97.0), explode * 0.38),
+        "scleral-spur" => around(SPUR, 95.0),
+        "trabecular-meshwork" => around(l.meshwork, 95.0),
+        "schlemms-canal" => around(l.canal, 95.0),
+        "ora-serrata" => around(ORA, 93.0),
         "aqueous" => [1.5, 2.2, 10.4],
         "vitreous" => [0.0, 1.5, 0.0],
         "retina" => [5.2, -4.5, -8.3],
@@ -521,7 +578,8 @@ fn nerve_axis(z: f32) -> [f32; 2] {
 
 /// Anchor (world point) for a structure in the current 2D slice, or None when the plane does
 /// not cut it. Works for every plane and offset (MRI-style scrolling).
-pub fn section_anchor(id: &str, cfg: &CamCfg) -> Option<[f32; 3]> {
+pub fn section_anchor(id: &str, cfg: &CamCfg, front: &FrontEye) -> Option<[f32; 3]> {
+    let l = front_labels(front);
     let coronal = cfg.pitch > 0.5;
     let d = cfg.target[1];
     // Axial / sagittal: in-plane axis e, normal n (shader convention), point(a, z).
@@ -543,6 +601,11 @@ pub fn section_anchor(id: &str, cfg: &CamCfg) -> Option<[f32; 3]> {
         Some(ring((r * r - d * d).sqrt(), ang))
     };
     let deg = |v: f32| v.to_radians();
+    // A part that runs around the axis, cut on the temporal (1) or nasal (-1) side.
+    let side = |[r, z]: [f32; 2], s: f32| (d.abs() < r - 0.4).then(|| pt(s * (r * r - d * d).sqrt(), z));
+    let near = |[r, z]: [f32; 2], half: f32, ang: f32| ((d - z).abs() < half).then(|| ring(r, deg(ang)));
+    let lens_r = front.lens.equator_radius as f32;
+    let cornea_z = |r: f32| (front.cornea_z(f64::from(r), true) as f32, front.cornea_z(f64::from(r), false) as f32);
     if coronal {
         return match id {
             "sclera" => shell_ring(11.62, 9.6, deg(40.0)),
@@ -550,15 +613,23 @@ pub fn section_anchor(id: &str, cfg: &CamCfg) -> Option<[f32; 3]> {
             "rpe" => shell_ring(11.11, 7.4, deg(205.0)),
             "retina" => shell_ring(11.02, 7.4, deg(320.0)),
             "vitreous" => (d < 5.0 && d > -10.0).then(|| ring(2.5, deg(250.0))),
-            "lens" => ((d - 6.45).abs() < 1.7).then(|| {
-                let k = (d - 6.45) / 1.82;
-                ring(4.65 * (1.0 - k * k).max(0.0).sqrt() * 0.55, deg(120.0))
-            }),
-            "ciliary-body" => ((d - 8.15).abs() < 0.6).then(|| ring(5.42, deg(300.0))),
-            "zonules" => ((d - 7.2).abs() < 0.8).then(|| ring(5.0, deg(250.0))),
-            "iris" => ((d - 9.2).abs() < 0.3).then(|| ring(4.6, deg(200.0))),
-            "pupil" => ((d - 9.2).abs() < 0.3).then(|| ring(0.0, 0.0)),
-            "cornea" => (d > 9.7 && d < 12.7).then(|| ring((7.8f32 * 7.8 - (d - 5.03) * (d - 5.03)).max(0.0).sqrt(), deg(60.0))),
+            "lens" => {
+                let inside = |r: f64| (front.lens.surface_z(r, false)..front.lens.surface_z(r, true)).contains(&f64::from(d));
+                let r = (0..40).map(|i| f64::from(i) * 0.1).take_while(|&r| inside(r)).last()?;
+                Some(ring(r as f32 * 0.55, deg(120.0)))
+            }
+            "ciliary-body" => near(l.ciliary, 0.25, 300.0),
+            "ciliary-processes" => near(l.process, 0.12, 330.0),
+            "ciliary-muscle" => near(l.muscle, 0.4, 20.0),
+            "pars-plana" => near(PLANA, 0.15, 340.0),
+            "ora-serrata" => near(ORA, 0.2, 20.0),
+            "scleral-spur" => near(SPUR, 0.06, 40.0),
+            "trabecular-meshwork" => near(l.meshwork, 0.12, 60.0),
+            "schlemms-canal" => near(l.canal, 0.08, 80.0),
+            "zonules" => near(l.fibre, 0.1, 250.0),
+            "iris" => near(l.iris, 0.18, 200.0),
+            "pupil" => ((d - l.margin_z).abs() < 0.1).then(|| ring(0.0, 0.0)),
+            "cornea" => (d > 9.7).then(|| (0..62).map(|i| i as f32 * 0.1).find(|&r| cornea_z(r).1 < d && d < cornea_z(r).0)).flatten().map(|r| ring(r, deg(60.0))),
             "aqueous" | "anterior-chamber" => (d > 9.4 && d < 11.8).then(|| ring(1.4, deg(300.0))),
             "limbus" => ((d - 10.08).abs() < 0.3).then(|| ring(5.9, deg(150.0))),
             "extraocular-muscles" => (d > -26.0 && d < 9.0).then(|| {
@@ -584,14 +655,21 @@ pub fn section_anchor(id: &str, cfg: &CamCfg) -> Option<[f32; 3]> {
         "macula" => (d.abs() < 1.8).then(|| pt(1.6, -10.85)),
         "fovea" => (d.abs() < 0.7).then(|| pt(0.0, -11.0)),
         "vitreous" => (d.abs() < 9.0).then(|| pt(2.5, -1.0)),
-        "lens" => (d.abs() < 4.0).then(|| pt(-0.5 * (4.65f32 * 4.65 - d * d).max(0.0).sqrt(), 6.6)),
-        "pupil" => (d.abs() < 1.0).then(|| pt(0.0, 9.1)),
-        "iris" => (d.abs() < 5.0).then(|| pt(-(4.6f32 * 4.6 - d * d).max(0.0).sqrt(), 9.3)),
-        "ciliary-body" => (d.abs() < 5.2).then(|| pt((5.42f32 * 5.42 - d * d).max(0.0).sqrt(), 8.15)),
-        "zonules" => (d.abs() < 4.8).then(|| pt(-(5.0f32 * 5.0 - d * d).max(0.0).sqrt(), 7.25)),
+        "lens" => (d.abs() < lens_r - 0.4).then(|| pt(-0.5 * (lens_r * lens_r - d * d).sqrt(), l.lens[1])),
+        "pupil" => (d.abs() < 1.0).then(|| pt(0.0, l.margin_z)),
+        "iris" => side(l.iris, -1.0),
+        "ciliary-body" => side(l.ciliary, 1.0),
+        "ciliary-processes" => side(l.process, -1.0),
+        "ciliary-muscle" => side(l.muscle, -1.0),
+        "pars-plana" => side(PLANA, -1.0),
+        "ora-serrata" => side(ORA, 1.0),
+        "scleral-spur" => side(SPUR, 1.0),
+        "trabecular-meshwork" => side(l.meshwork, -1.0),
+        "schlemms-canal" => side(l.canal, 1.0),
+        "zonules" => side(l.fibre, -1.0),
         "limbus" => (d.abs() < 5.7).then(|| pt((5.9f32 * 5.9 - d * d).max(0.0).sqrt(), 10.08)),
-        "cornea" => (3.5f32 * 3.5 + d * d < 7.8 * 7.8).then(|| pt(3.5, 5.03 + (7.8f32 * 7.8 - 3.5 * 3.5 - d * d).sqrt())),
-        "tear-film" => (1.6f32 * 1.6 + d * d < 7.8 * 7.8).then(|| pt(1.6, 5.03 + (7.8f32 * 7.8 - 1.6 * 1.6 - d * d).sqrt() + 0.1)),
+        "cornea" => (d.abs() < 4.5).then(|| pt(3.5, cornea_z(3.5f32.hypot(d)).0)),
+        "tear-film" => (d.abs() < 5.0).then(|| pt(1.6, cornea_z(1.6f32.hypot(d)).0 + 0.1)),
         "anterior-chamber" => (d.abs() < 3.5).then(|| pt(-1.6, 10.6)),
         "aqueous" => (d.abs() < 3.5).then(|| pt(2.4, 10.3)),
         "extraocular-muscles" => (d.abs() < 4.0).then(|| pt((12.42f32 * 12.42 - d * d).sqrt(), -0.4)),
@@ -627,17 +705,17 @@ pub fn fundus_anchor(id: &str) -> Option<[f32; 3]> {
 }
 
 /// Anchor for labels / picking in the current view (3D anchor or 2D slice anchor).
-pub fn view_anchor(id: &str, cfg: &CamCfg, explode: f32) -> Option<[f32; 3]> {
+pub fn view_anchor(id: &str, cfg: &CamCfg, explode: f32, front: &FrontEye) -> Option<[f32; 3]> {
     if (cfg.view_mode - 1.0).abs() < 0.5 {
         return fundus_anchor(id);
     }
     if cfg.view_mode > 2.5 {
-        section_anchor(id, cfg)
+        section_anchor(id, cfg, front)
     } else if (cfg.view_mode - 2.0).abs() < 0.5 && id == "optic-nerve" {
         // Pathway view: label the nerve where it leaves the optic canal.
         Some([-16.0, 3.4, -35.0])
     } else {
-        anchor_for(id, explode)
+        anchor_for(id, explode, front)
     }
 }
 
@@ -652,6 +730,13 @@ pub fn section_color(id: &str) -> Option<u32> {
         "lens" => 0xbdd1f0,
         "ciliary-body" => 0x8c3833,
         "zonules" => 0x9ea3b3,
+        "scleral-spur" => 0xfcf7e6,
+        "trabecular-meshwork" => 0xcc9e5c,
+        "schlemms-canal" => 0x3d85c7,
+        "ciliary-muscle" => 0xd1574f,
+        "ciliary-processes" => 0xf5a88f,
+        "ora-serrata" => 0xe69e33,
+        "pars-plana" => 0xe09980,
         "anterior-chamber" | "aqueous" => 0xc7e3f7,
         "vitreous" => 0xdbebf2,
         "retina" => 0xed856b,
@@ -673,7 +758,7 @@ pub fn orbit_only(id: &str) -> bool {
     matches!(id, "orbital-bones" | "lacrimal-gland" | "levator-palpebrae" | "ophthalmic-veins")
 }
 
-fn pick_anchor(state: &AppState, cfg: &CamCfg, id: &str) -> Option<[f32; 3]> {
+fn pick_anchor(state: &AppState, cfg: &CamCfg, front: &FrontEye, id: &str) -> Option<[f32; 3]> {
     if orbit_only(id) && state.camera != CameraPreset::Orbit {
         return None;
     }
@@ -681,11 +766,11 @@ fn pick_anchor(state: &AppState, cfg: &CamCfg, id: &str) -> Option<[f32; 3]> {
     let fundus = (cfg.view_mode - 1.0).abs() < 0.5;
     let pathway = (cfg.view_mode - 2.0).abs() < 0.5;
     if state.slicer_3d && !section && !fundus {
-        if let Some(a) = section_anchor(id, &section_cfg_for(state)) {
+        if let Some(a) = section_anchor(id, &section_cfg_for(state), front) {
             return Some(a);
         }
     }
-    let a = view_anchor(id, cfg, state.explode)?;
+    let a = view_anchor(id, cfg, state.explode, front)?;
     if section || fundus || pathway {
         return Some(a);
     }
@@ -714,12 +799,13 @@ fn id_static(id: &str) -> Option<&'static str> {
 /// Pick the visible structure whose projected anchor is closest to the click.
 pub fn pick_structure(state: &AppState, aspect: f32, w: f32, h: f32, x: f32, y: f32) -> Option<&'static str> {
     let cfg = camera_cfg_for(state);
+    let front = front_eye(state);
     let mut best: Option<(&'static str, f32)> = None;
     for st in structures() {
         if !st.pickable || !state.structure_visible(st.id) {
             continue;
         }
-        let Some(anchor) = pick_anchor(state, &cfg, st.id) else { continue };
+        let Some(anchor) = pick_anchor(state, &cfg, &front, st.id) else { continue };
         let Some((px, py)) = project_point(&cfg, aspect, anchor, w, h) else { continue };
         let px = if fundus_mirrored(state) { w - px } else { px };
         let d = (px - x).hypot(py - y);

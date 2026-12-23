@@ -24,6 +24,9 @@ pub struct View {
     pub layers: u32,
 }
 
+/// The bit of `View::layers` for the female body.
+pub const FEMALE: u32 = 1 << 31;
+
 impl View {
     /// The first view of the atlas on a wide or a phone screen.
     pub fn home(phone: bool) -> Self {
@@ -33,7 +36,7 @@ impl View {
             yaw: 0.,
             pitch: 0.,
             pan: [0., if phone { -0.04 } else { 0. }],
-            layers: u32::MAX,
+            layers: !FEMALE,
         }
     }
 }
@@ -163,7 +166,12 @@ impl Scene {
                 away: c < 0.,
             };
         }
-        for &([i, j, k], layer) in &self.triangles {
+        let other = if layers & FEMALE == 0 { 64 } else { 32 };
+        for &([i, j, k], kind) in &self.triangles {
+            if kind & other != 0 {
+                continue;
+            }
+            let layer = kind & 31;
             // Kinds above 15 are organs coloured apart from the rest of the digestive layer.
             if layer != 14 && layers & (1 << if layer > 15 { 8 } else { layer }) == 0 {
                 continue;

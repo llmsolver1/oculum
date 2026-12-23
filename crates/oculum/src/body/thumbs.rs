@@ -111,7 +111,7 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<(u32, wire::BodyJob)> {
     let mask = super::mesh_mask(group, false);
     for &i in group {
         let p = &parts[i];
-        colors[i + 1] = part_color(p, b.variant, false);
+        colors[i + 1] = part_color(p, false);
         colors[stride + i + 1] = 1f32.to_bits();
     }
     #[rustfmt::skip]

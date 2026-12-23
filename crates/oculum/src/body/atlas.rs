@@ -177,6 +177,12 @@ fn select_parts(query: &PartQuery) -> Vec<usize> {
         .collect()
 }
 
+/// Those of `parts` that the male (0) or female (1) body has.
+fn of_body(variant: u8, mut parts: Vec<usize>) -> Vec<usize> {
+    parts.retain(|&i| catalog().parts[i].fits(variant));
+    parts
+}
+
 fn bounds_center(parts: &[usize]) -> Option<[f32; 3]> {
     if parts.is_empty() {
         return None;
@@ -210,9 +216,7 @@ fn beautify(name: &str) -> String {
 struct LabelSpec {
     title: &'static str,
     left: bool,
-    rep: Option<usize>,
     group: Vec<usize>,
-    anchor: Option<[f32; 3]>,
 }
 
 fn labels_cache() -> &'static Vec<LabelSpec> {
@@ -220,13 +224,10 @@ fn labels_cache() -> &'static Vec<LabelSpec> {
         catalogue::<LabelDef>()
             .iter()
             .map(|d| {
-                let group = select_parts(&d.parts);
                 LabelSpec {
                     title: reg.text(&d.title),
                     left: d.left,
-                    rep: group.first().copied(),
-                    anchor: bounds_center(&group),
-                    group,
+                    group: select_parts(&d.parts),
                 }
             })
             .collect()
@@ -265,6 +266,7 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
     let center_x = w * 0.5;
     struct Placed<'a> {
         spec: &'a LabelSpec,
+        group: Vec<usize>,
         px: f32,
         py: f32,
         x: f32,
@@ -273,7 +275,8 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
     }
     let mut placed: Vec<Placed> = Vec::new();
     for spec in labels_cache() {
-        let Some(anchor) = spec.anchor else { continue };
+        let group = of_body(s.body.variant, spec.group.clone());
+        let Some(anchor) = bounds_center(&group) else { continue };
         let (px, py) = project(s, anchor, w, h);
         if !px.is_finite() || !py.is_finite() || px < -40.0 || px > w + 40.0 || py < 40.0 || py > h - 16.0 {
             continue;
@@ -291,7 +294,7 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
         } else {
             (center_x + 92.0).min(w - est_w - side_inset(w) - 8.0)
         };
-        placed.push(Placed { spec, px, py, x, y: py - 16.0, width: est_w });
+        placed.push(Placed { spec, group, px, py, x, y: py - 16.0, width: est_w });
     }
     // Keep labels near their markers without overlaps; labels that cannot fit are left out.
     let row_h = if compact { 30.0 } else { 31.0 };
@@ -307,8 +310,8 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
     let mut out = Vec::new();
     for p in placed {
         let title = p.spec.title;
-        let group = p.spec.group.clone();
-        let rep = p.spec.rep;
+        let group = p.group;
+        let rep = group.first().copied();
         let dot = el()
             .absolute(p.px - 2.0, p.py - 2.0)
             .w(4.0)
@@ -355,7 +358,7 @@ fn entries_for(key: &str, variant: u8) -> Vec<(String, Vec<usize>)> {
         .iter()
         .filter(|e| e.variant.is_none_or(|v| v.index() == variant))
     {
-        let group = select_parts(&spec.parts);
+        let group = of_body(variant, select_parts(&spec.parts));
         let title = tr(&spec.title);
         if !group.is_empty() && !out.iter().any(|(t, _)| t == title) {
             out.push((title.to_string(), group));
@@ -365,7 +368,7 @@ fn entries_for(key: &str, variant: u8) -> Vec<(String, Vec<usize>)> {
     if !sys.curated_only && out.len() < 6 {
         let mut seen: Vec<String> = out.iter().map(|(t, _)| t.to_ascii_lowercase()).collect();
         for (i, p) in catalog().parts.iter().enumerate() {
-            if !p.primary() {
+            if !p.primary() || !p.fits(variant) {
                 continue;
             }
             let bit = 1 << p.layer;
@@ -3427,7 +3430,7 @@ mod tests {
     #[test]
     fn rail_selectors_are_checked_before_empty_rows_are_removed() {
         assert_eq!(labels_cache().len(), 10);
-        assert!(labels_cache().iter().all(|l| l.rep.is_some() && l.anchor.is_some()));
+        assert!(labels_cache().iter().all(|l| [0, 1].iter().all(|&v| !of_body(v, l.group.clone()).is_empty())));
         assert_eq!(ATLAS_SYSTEMS.iter().map(|s| s.entries.len()).sum::<usize>(), 117);
         let mut missing = Vec::new();
         for system in ATLAS_SYSTEMS.iter() {
@@ -3442,7 +3445,8 @@ mod tests {
         for (variant, layer) in [(0, 13), (1, 18)] {
             let entries = system_entries(variant, reproductive);
             for name in ["Mammary gland", "Mammary ducts"] {
-                assert!(entries.iter().any(|(t, ids)| t == name && ids.iter().all(|&id| catalog().parts[id].pack() == 41)));
+                // The published gland is a woman's.
+                assert_eq!(entries.iter().any(|(t, ids)| t == name && ids.iter().all(|&id| catalog().parts[id].pack() == 41)), variant == 1);
             }
             let organs:Vec<_>=entries.iter().filter(|(t,_)|!matches!(t.as_str(),"Pelvic cavity"|"Mammary gland"|"Mammary ducts")).collect();
             assert_eq!(organs.len(), if variant==0 {11}else{8});
@@ -3540,7 +3544,7 @@ mod tests {
             ("Left optic chiasm","eye"),("Left calcaneal tendon","tendon")
         ] {
             let p=catalog().parts.iter().find(|p|p.name==name && p.primary()).unwrap_or_else(||panic!("{name}"));
-            let title=organs::open(catalog().parts.iter().position(|q|q.id==p.id).unwrap()).2;
+            let title=organs::open(catalog().parts.iter().position(|q|q.id==p.id).unwrap(), 0).2;
             let Some((Explore::Ladder(i),_))=explore_target(&title,&p.name,p.layer,1) else {panic!("{name}");};
             assert_eq!(super::super::zoom::chains()[i].key,expected,"{name}");
         }

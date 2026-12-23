@@ -100,6 +100,7 @@ pub(super) fn show(show: &Rc<Show>) {
     CPU.with_borrow_mut(|c| {
         let same = c.show.as_ref().is_some_and(|old| {
             old.size == show.size
+                && old.subject == show.subject
                 && matches!((&old.scene, &show.scene), (Scene::Body(a), Scene::Body(b)) if a == b)
         });
         c.show = Some(show.clone());

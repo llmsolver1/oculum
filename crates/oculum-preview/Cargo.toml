@@ -17,3 +17,6 @@ flate2 = "1"
 ravif = { version = "0.12", default-features = false, features = ["threading"] }
 rgb = "0.8"
 imgref = "1"
+
+[dev-dependencies]
+oculum-optics.workspace = true

@@ -159,7 +159,7 @@ fn evaluate_sector(sec: &SectorDefect, x: f64, y: f64) -> DefectEval {
     let dist = dx.hypot(dy);
     let span = sec.span_deg();
     let delta = wrap_deg(dy.atan2(dx).to_degrees() - sec.start_deg);
-    let radial_margin = sec.radius - dist;
+    let radial_margin = if sec.inner_radius > 0.0 { (sec.radius - dist).min(dist - sec.inner_radius) } else { sec.radius - dist };
     let angular_margin = if span >= 360.0 {
         f64::INFINITY
     } else if delta <= span {
@@ -758,6 +758,7 @@ mod tests {
             apex: Vec2::new(15.87, -6.5),
             start_deg: 0.7,
             end_deg: 90.0,
+            inner_radius: 0.0,
             radius: 40.0,
             depth: 905.0,
             feather: 1.0,

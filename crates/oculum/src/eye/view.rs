@@ -22,7 +22,8 @@ fn focus_preset_for(id: &str) -> CameraPreset {
         "retina" | "macula" | "fovea" | "optic-disc" | "retinal-arteries"
         | "retinal-veins" => CameraPreset::Fundus,
         "central-retinal-vessels" | "posterior-ciliary-arteries" | "vortex-veins" => CameraPreset::OpticNerve,
-        "vitreous" | "rpe" | "choroid" | "ciliary-body" | "zonules" | "aqueous" | "anterior-chamber" => CameraPreset::Section,
+        "vitreous" | "rpe" | "choroid" | "ciliary-body" | "zonules" | "aqueous" | "anterior-chamber" | "scleral-spur"
+        | "trabecular-meshwork" | "schlemms-canal" | "ciliary-muscle" | "ciliary-processes" | "ora-serrata" | "pars-plana" => CameraPreset::Section,
         "visual-pathway" | "v1" | "optic-chiasm" | "optic-tract" | "lgn" | "optic-radiation" => CameraPreset::Pathway,
         "optic-nerve" | "short-ciliary-nerves" => CameraPreset::OpticNerve,
         "extraocular-muscles" | "orbital-bones" | "lacrimal-gland" | "levator-palpebrae" | "ophthalmic-veins" => CameraPreset::Orbit,
@@ -593,7 +594,7 @@ fn structure_card(s: &AppState) -> El {
                     .child(bullet("Cutaway slider — carves the globe to expose lens, ciliary body, vitreous cavity, retina and optic nerve.", ACCENT))
                     .child(bullet("Explode slider — separates cornea, iris, lens, ciliary body and zonules along the optical axis.", ACCENT))
                     .child(bullet("Fundus camera — looks from inside the vitreous at disc, macula, fovea and arcuate vessels.", ACCENT))
-                    .child(bullet("Light slider — constricts the pupil; accommodation thickens the lens.", ACCENT))
+                    .child(bullet("Light slider — constricts the pupil; accommodation narrows the ciliary ring, slackens the fibres and rounds the lens.", ACCENT))
                     .child(bullet("Ray-traced toggle — heavier real-time reflections and soft shadows; turn off any time with R.", ACCENT)),
             )
             .child(note(
@@ -1048,16 +1049,24 @@ pub(crate) fn eye_localizer(w: f32, h: f32, cx: f32, cy: f32, sc: f32, top: bool
     sh = sh.stroke(ring_pts(cx, cy, 10.7 * sc, 10.7 * sc, -2.2, 2.2, 48), 1.0, Color::srgb(0xe99a86));
     sh = sh.fill(ring_pts(cx, cy, 10.4 * sc, 10.4 * sc, 0.0, 2.0 * PI, 48), Color::srgb(0xf8f6f0));
     // Cornea (clear dome, anterior = left) and anterior chamber.
-    let cc = cx - 5.03 * sc;
-    sh = sh.fill(ring_pts(cx - (5.03 - 0.0) * sc, cy, 7.8 * sc, 7.8 * sc, PI - 0.78, PI + 0.78, 20), Color::srgb(0xd6ecf7));
-    sh = sh.stroke(ring_pts(cc, cy, 7.8 * sc, 7.8 * sc, PI - 0.80, PI + 0.80, 20), 1.1, Color::srgb(0x4a7fa0));
+    let front = oculum_optics::FrontEye::of_view(0.0, 1.6);
+    let profile = |z: &dyn Fn(f64) -> f64, r: f64| -> Vec<[f32; 2]> {
+        (-12..=12)
+            .map(|i| r * (f64::from(i) * PI as f64 / 24.0).sin())
+            .map(|y| [cx - z(y.abs()) as f32 * sc, cy + y as f32 * sc])
+            .collect()
+    };
+    let cornea = profile(&|r| front.cornea_z(r, true), 5.9);
+    sh = sh.fill(cornea.clone(), Color::srgb(0xd6ecf7)).stroke(cornea, 1.1, Color::srgb(0x4a7fa0));
     // Iris (brown bars) and lens (biconvex).
-    let ix = cx - 9.1 * sc;
-    sh = sh
-        .line([ix, cy - 5.7 * sc], [ix, cy - 1.6 * sc], 1.8, LineCap::Butt, Color::srgb(0x7a4a24))
-        .line([ix, cy + 1.6 * sc], [ix, cy + 5.7 * sc], 1.8, LineCap::Butt, Color::srgb(0x7a4a24));
-    sh = sh.fill(ring_pts(cx - 6.45 * sc, cy, 1.9 * sc, 4.6 * sc, 0.0, 2.0 * PI, 32), Color::srgb(0xb9d3ee));
-    sh = sh.stroke(ring_pts(cx - 6.45 * sc, cy, 1.9 * sc, 4.6 * sc, 0.0, 2.0 * PI, 32), 0.8, Color::srgb(0x4a6f9a));
+    let mut lens = profile(&|r| front.lens.surface_z(r, true), front.lens.equator_radius);
+    lens.extend(profile(&|r| front.lens.surface_z(r, false), front.lens.equator_radius).into_iter().rev());
+    sh = sh.fill(lens.clone(), Color::srgb(0xb9d3ee)).stroke(lens, 0.8, Color::srgb(0x4a6f9a));
+    let [inner, outer] = [front.iris.pupil_radius, oculum_optics::front::IRIS_ROOT[0]];
+    for sgn in [-1.0_f32, 1.0] {
+        let at = |r: f64| [cx - (front.iris.back_z(r) + 0.2) as f32 * sc, cy + sgn * r as f32 * sc];
+        sh = sh.line(at(inner), at(outer), 1.8, LineCap::Butt, Color::srgb(0x7a4a24));
+    }
     // Ciliary body.
     for sgn in [-1.0_f32, 1.0] {
         sh = sh.fill(ring_pts(cx - 8.0 * sc, cy + sgn * 5.6 * sc, 0.9 * sc, 0.7 * sc, 0.0, 2.0 * PI, 12), Color::srgb(0x8c3833));
@@ -1212,6 +1221,7 @@ fn labels_overlay(s: &AppState, w: f32, h: f32, aspect: f32) -> El {
     let section = cfg.view_mode > 2.5;
     // Plane description of the 3D slicer in section terms (for anchors on the cut face).
     let slicer_cfg = crate::eye::section_cfg_for(s);
+    let front = crate::eye::front_eye(s);
     let cam_dir = [
         cfg.yaw.sin() * cfg.pitch.cos(),
         cfg.pitch.sin(),
@@ -1253,8 +1263,8 @@ fn labels_overlay(s: &AppState, w: f32, h: f32, aspect: f32) -> El {
             continue;
         }
         // With the 3D slicer on, prefer an anchor on the cut face (same as the 2D section).
-        let cap_anchor = if s.slicer_3d && !section { section_anchor(st.id, &slicer_cfg) } else { None };
-        let Some(anchor) = cap_anchor.or_else(|| view_anchor(st.id, &cfg, s.explode)) else { continue };
+        let cap_anchor = if s.slicer_3d && !section { section_anchor(st.id, &slicer_cfg, &front) } else { None };
+        let Some(anchor) = cap_anchor.or_else(|| view_anchor(st.id, &cfg, s.explode, &front)) else { continue };
         if s.slicer_3d && !section && cap_anchor.is_none() {
             let c = match s.slice_plane {
                 crate::state::SlicePlane::Axial => anchor[1],
@@ -1272,7 +1282,8 @@ fn labels_overlay(s: &AppState, w: f32, h: f32, aspect: f32) -> El {
         let deep = matches!(
             st.id,
             "ciliary-body" | "zonules" | "vitreous" | "retina" | "macula" | "fovea" | "rpe" | "choroid" | "optic-disc"
-                | "retinal-arteries" | "retinal-veins" | "aqueous" | "anterior-chamber"
+                | "retinal-arteries" | "retinal-veins" | "aqueous" | "anterior-chamber" | "scleral-spur"
+                | "trabecular-meshwork" | "schlemms-canal" | "ciliary-muscle" | "ciliary-processes" | "ora-serrata" | "pars-plana"
         );
         let revealed = s.cutaway > 0.1 || s.explode > 0.1 || !s.structure_visible("sclera") || s.isolate_active();
         if deep && !section && !fundus && !pathway_view && cap_anchor.is_none() && !revealed && !always {
@@ -1306,6 +1317,8 @@ fn labels_overlay(s: &AppState, w: f32, h: f32, aspect: f32) -> El {
             "limbus" => "Limbus",
             "lens" => "Lens",
             "zonules" => "Zonules",
+            "trabecular-meshwork" => "Meshwork",
+            "ciliary-processes" => "Processes",
             "vitreous" => "Vitreous",
             "aqueous" => "Aqueous",
             "fovea" => "Fovea",

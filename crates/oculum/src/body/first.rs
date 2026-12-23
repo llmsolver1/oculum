@@ -31,11 +31,15 @@ pub(super) fn ready() -> bool {
     !OVER.get() && FRAME.get()
 }
 
+/// `oculum_first::FEMALE`: which of the two bodies to draw.
+const FEMALE: u32 = 1 << 31;
+
 /// Ask for the current view. Called with the stage size.
 pub(super) fn draw(b: &Body, w: f32, h: f32, scale: f32, moving: bool, layers: u32) {
     if OVER.get() || link::painted() || w < 1. || h < 1. {
         return;
     }
+    let layers = layers | if b.variant == 1 { FEMALE } else { 0 };
     let density = scale.clamp(1., 2.).min((PIXELS[usize::from(moving)] / (w * h)).sqrt()).min(2048. / w.max(h));
     let request = Request { size: [(w * density) as u32, (h * density) as u32], view: b.camera(w, h), layers };
     if ASKED.get() != Some(request) {
