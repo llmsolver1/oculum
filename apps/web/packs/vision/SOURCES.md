@@ -5,6 +5,8 @@ Sources of the numbers behind the Optics Lab, the Vision Lab and the marks on th
 ## Optics
 
 - Schematic eye: Navarro R, Santamaría J, Bescós J. Accommodation-dependent model of the human eye with aspherics. *J Opt Soc Am A.* 1985;2:1273. doi:10.1364/JOSAA.2.001273. Relaxed values as tabulated for Escudero-Sanz I, Navarro R. 1999, doi:10.1364/JOSAA.16.001881; accommodation terms as in US patent 6979084 (figure 8) and Atchison DA, Charman WN. 2024, doi:10.1111/opo.13406.
+- Changes to that eye: thickening of the lens and chamber depth with accommodation, Martinez-Enriquez et al. 2017, doi:10.1364/BOE.8.000918, and the studies in table 4 of Khan et al. 2018, doi:10.1364/BOE.9.001272. Yearly changes: Dubbelman et al., as tabulated in PMC6318498.
+- Front of the eye in 3D: lens volume and width, Martinez-Enriquez et al. 2017; ciliary ring, Khan et al. 2018 and Richdale et al. 2013, doi:10.1167/iovs.12-10619; the remaining sizes are listed in `crates/oculum-optics/src/front.rs`.
 - Size of the blur disc and estimated acuity (MAR = 1 + D²): Strasburger H, Bach M, Heinrich SP. *i-Perception.* 2018;9. doi:10.1177/2041669518765850, quoting Blendowske R. 2015, doi:10.1097/OPX.0000000000000592. The scaling with pupil size is ours.
 - Threshold for myopia, −0.50 D: Flitcroft DI, et al. *Invest Ophthalmol Vis Sci.* 2019;60:M20. doi:10.1167/iovs.18-25957
 - Accommodation by age: Hofstetter's formulas, as quoted in doi:10.22599/bioj.303

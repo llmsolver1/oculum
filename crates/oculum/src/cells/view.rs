@@ -457,13 +457,14 @@ fn eye_context(_s: &AppState) -> El {
     let mut sh = crate::eye::view::eye_localizer(146.0, h, cx, cy, sc, false);
     // Light ray through the pupil and lens to the fovea.
     let gold = Color::srgb(0xf2b233);
+    let lens_x = cx - oculum_optics::FrontEye::of_view(0.0, 1.6).lens.apex_z as f32 * sc;
     sh = sh.stroke(
-        vec![[2.0, cy - 2.6 * sc], [cx - 6.45 * sc, cy - 1.0 * sc], [cx + 10.6 * sc, cy]],
+        vec![[2.0, cy - 2.6 * sc], [lens_x, cy - 2.2 * sc], [cx + 10.6 * sc, cy]],
         1.2,
         gold,
     );
     sh = sh.stroke(
-        vec![[2.0, cy + 2.6 * sc], [cx - 6.45 * sc, cy + 1.0 * sc], [cx + 10.6 * sc, cy]],
+        vec![[2.0, cy + 2.6 * sc], [lens_x, cy + 2.2 * sc], [cx + 10.6 * sc, cy]],
         1.2,
         gold,
     );

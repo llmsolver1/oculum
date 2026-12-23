@@ -190,7 +190,7 @@ fn optics_stage(s: &AppState, m: &Metrics) -> El {
         .child(card1)
         .child(card2)
         .child(note(
-            "Schematic eye after Navarro 1985. A relaxed eye that focuses on the retina is emmetropic, in front of it myopic, behind it hyperopic. Real lenses have a graded refractive index, and real eyes have further aberrations. Acuity follows Blendowske 2015 (MAR = 1 + D² for natural pupils), scaled here by pupil size.",
+            "Schematic eye after Navarro 1985; the lens thickens with accommodation as measured in living eyes. A relaxed eye that focuses on the retina is emmetropic, in front of it myopic, behind it hyperopic. Real lenses have a graded refractive index, and real eyes have further aberrations. Acuity follows Blendowske 2015 (MAR = 1 + D² for natural pupils), scaled here by pupil size.",
             MUTED,
         ).padding(2.0));
     let workspace = col()

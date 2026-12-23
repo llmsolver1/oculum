@@ -1,4 +1,4 @@
-//! The 6 anatomical systems and 37 eye / orbit / visual-pathway structures shown in the atlas.
+//! The 6 anatomical systems and 44 eye / orbit / visual-pathway structures shown in the atlas.
 
 use oculum_content::{Content, Text, catalogue};
 use serde::{Deserialize, Serialize};
@@ -128,7 +128,7 @@ pub struct AnatomySystem {
 
 pub const SYSTEM_IDS: [&str; 6] = ["fibrous", "vascular", "uvea", "optical", "neural", "muscles"];
 
-pub const STRUCTURE_IDS: [&str; 37] = [
+pub const STRUCTURE_IDS: [&str; 44] = [
     "sclera",
     "cornea",
     "tear-film",
@@ -166,6 +166,13 @@ pub const STRUCTURE_IDS: [&str; 37] = [
     "optic-tract",
     "lgn",
     "optic-radiation",
+    "scleral-spur",
+    "trabecular-meshwork",
+    "schlemms-canal",
+    "ciliary-muscle",
+    "ciliary-processes",
+    "ora-serrata",
+    "pars-plana",
 ];
 
 /// Complete atlas record for one anatomical structure.
