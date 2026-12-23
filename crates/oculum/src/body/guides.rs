@@ -6,13 +6,17 @@ use super::{
     screen::Picture,
     tiles::{Load, Pieces},
     wire::*,
-    worker::{Did, Fault, Slice, settle, step_ms, wake, wake_in, wall},
+    worker::{Did, Fault, Flight, Slice, settle, step_ms, wake, wake_in, wall},
 };
 use oculum_scene::{
     Camera, Frame, Scene, Script,
     gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, Spot, View},
 };
-use oculum_stage::guide::{NEAR, eye};
+use oculum_stage::{
+    detail::Level,
+    guide::{NEAR, eye},
+    report::Tests,
+};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -41,6 +45,8 @@ struct Guide {
     model: Model,
     /// On the current device.
     gpu: Option<Rc<RefCell<SceneGpu>>>,
+    /// The level whose shaders are ready.
+    level: Option<Level>,
 }
 
 /// Where the labels of the last searched picture are, fixed to the joints that carry them.
@@ -75,6 +81,11 @@ pub(super) struct Drawing {
     /// Search the picture for labels. Otherwise the known ones follow their joints.
     look: bool,
     timed: bool,
+    flight: Flight<Vec<Load>>,
+    /// CPU time spent on planning and writing commands, in ms.
+    cpu: f64,
+    /// GPU time of the finished picture, and of each of its passes, as the GPU noted it.
+    times: Option<(f32, Vec<(&'static str, f32)>)>,
 }
 
 pub(super) fn add(key: u32, url: String, script: &str) {
@@ -84,6 +95,7 @@ pub(super) fn add(key: u32, url: String, script: &str) {
             script: Script::parse(script).map(Rc::new),
             model: Model::Missing,
             gpu: None,
+            level: None,
         });
     });
 }
@@ -95,19 +107,42 @@ pub(super) fn forget_device() {
     RENDERER.set(None);
     SPARES.take();
     USED.set(false);
-    GUIDES.with_borrow_mut(|g| g.values_mut().for_each(|g| g.gpu = None));
+    GUIDES.with_borrow_mut(|g| g.values_mut().for_each(|g| (g.gpu, g.level) = (None, None)));
 }
 
-fn quality(handheld: bool) -> Quality {
-    if handheld || gpu::software() { Quality::PHONE } else { Quality::DESKTOP }
+pub(super) fn quality(handheld: bool, level: Level) -> Quality {
+    match level {
+        _ if gpu::software() => Quality::PHONE,
+        // Always at full size: what looks soft is no saving.
+        Level::Light => Quality { scale: 1., ..Quality::LIGHT },
+        Level::Medium if handheld => Quality::PHONE,
+        Level::Medium => Quality { shadow: Quality::DESKTOP.shadow, ..Quality::PHONE },
+        Level::High => Quality::DESKTOP,
+    }
+}
+/// Times of the open step between which nothing in its picture changes.
+pub(super) fn pauses(key: u32, step: u32) -> Vec<[f64; 2]> {
+    let script = GUIDES.with_borrow(|g| g.get(&key).and_then(|g| g.script.clone().ok()));
+    script.map_or(vec![], |s| s.pauses(step as usize, 0.3)).into_iter().map(|p| p.map(f64::from)).collect()
+}
+/// Compiles the shaders of another level beside the pictures of the present one. True when they
+/// are ready, or when there is nothing to compile them for.
+pub(super) fn prepare(dev: &Device, queue: &Queue, key: u32, handheld: bool, level: Level) -> bool {
+    let scene = GUIDES.with_borrow(|g| match g.get(&key).map(|g| &g.model) {
+        Some(Model::Here(scene)) => Some(scene.clone()),
+        _ => None,
+    });
+    let (Some(scene), Some(renderer)) = (scene, RENDERER.with_borrow(Clone::clone)) else { return true };
+    renderer.poll(dev, queue);
+    renderer.error().is_some() || renderer.prepare(dev, &scene, &quality(handheld, level))
 }
 
 /// Gets everything a picture of this guide needs, one piece at a time. `None`: it is all here.
-pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool) -> Result<Option<Did>, Fault> {
+pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool, level: Level) -> Result<Option<Did>, Fault> {
     let scene = match GUIDES.with_borrow_mut(|guides| {
         // One scene at a time: they are large.
         for (_, other) in guides.iter_mut().filter(|(k, _)| **k != key) {
-            (other.model, other.gpu) = (Model::Missing, None);
+            (other.model, other.gpu, other.level) = (Model::Missing, None, None);
         }
         let Some(guide) = guides.get_mut(&key) else {
             return Err(Fault::View("This guide is unknown to the renderer.".into()));
@@ -140,13 +175,16 @@ pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool)
     let gpu = GUIDES.with_borrow_mut(|g| {
         let slot = &mut g.get_mut(&key).expect("checked above").gpu;
         // This also starts compiling the shaders the scene needs.
-        slot.get_or_insert_with(|| Rc::new(RefCell::new(renderer.upload(dev, queue, &scene, &quality(handheld))))).clone()
+        slot.get_or_insert_with(|| Rc::new(RefCell::new(renderer.upload(dev, queue, &scene, &quality(handheld, level))))).clone()
     });
     if !gpu.borrow().ready() {
         let started = wall();
         gpu.borrow_mut().feed(queue, &scene, FEED);
         settle(queue, started).await?;
         return Ok(Some(Did::Worked(Phase::Preparing)));
+    }
+    if GUIDES.with_borrow(|g| g.get(&key).is_some_and(|g| g.level == Some(level))) {
+        return Ok(None);
     }
     if !renderer.ready() {
         let before = renderer.remaining();
@@ -157,6 +195,10 @@ pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool)
         }
         return Ok(Some(compiling()));
     }
+    if !renderer.prepare(dev, &scene, &quality(handheld, level)) {
+        return Ok(Some(compiling()));
+    }
+    GUIDES.with_borrow_mut(|g| g.get_mut(&key).expect("checked above").level = Some(level));
     Ok(None)
 }
 /// The renderer has no signal for a finished pipeline, so look again soon.
@@ -184,11 +226,12 @@ pub(super) fn give_back(canvas: Canvas) {
 impl Drawing {
     /// `base`: the picture to add one more sample to.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(dev: &Device, guide: u32, pose: &Pose, t: f64, size: [u32; 2], base: Option<Canvas>, handheld: bool, labels: bool, look: bool) -> Self {
+    pub(super) fn new(dev: &Device, guide: u32, pose: &Pose, t: f64, size: [u32; 2], base: Option<Canvas>, quality: Quality, brief: bool, labels: bool, look: bool) -> Self {
         let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(step_ms()));
         let view = View {
             highlight: pose.highlight,
-            quality: quality(handheld),
+            quality,
+            brief,
             refine: base.is_some(),
             ids: look,
             slice: Some(Cut { triangles, pixels }),
@@ -198,7 +241,7 @@ impl Drawing {
             let spare = SPARES.with_borrow_mut(|s| s.iter().position(|c| c.size() == size).map(|i| s.remove(i)));
             spare.unwrap_or_else(|| Canvas::new(dev, size[0], size[1]))
         });
-        Self { guide, pose: *pose, t, view, frame: None, job: None, canvas, map: None, labels, look, timed: USED.get() }
+        Self { guide, pose: *pose, t, view, frame: None, job: None, canvas, map: None, labels, look, timed: USED.get(), flight: Flight::default(), cpu: 0., times: None }
     }
     fn aspect(&self) -> f32 {
         let [w, h] = self.canvas.size();
@@ -215,6 +258,7 @@ impl Drawing {
             .ok_or_else(lost)?;
         let renderer = RENDERER.with_borrow(Clone::clone).ok_or_else(lost)?;
         let pose = &self.pose;
+        let started = wall();
         let frame = self.frame.get_or_insert_with(|| script.frame(&scene, pose.step as usize, self.t as f32, pose.from()));
         if self.job.is_none() {
             self.view.camera = self.pose.camera(frame.camera);
@@ -229,28 +273,45 @@ impl Drawing {
             }
         }
         let job = self.job.as_mut().unwrap();
-        let started = wall();
-        let mut progress = job.progress();
-        let next = job.pieces().map(|p| Load { pass: p.pass, triangles: p.triangles, pixels: p.pixels * p.samples.max(1) });
-        let loads: Vec<Load> = next.take(64).collect();
-        let count = PIECES.with_borrow(|p| p.batch(loads.iter().copied(), step_ms()));
-        for _ in 0..count {
-            progress = job.step(dev, queue);
-            if progress.finished() || progress.stopped {
+        while self.flight.has_room() && !job.progress().finished() {
+            let sent = wall();
+            let next = job.pieces().map(|p| Load { pass: p.pass, triangles: p.triangles, pixels: p.pixels * p.samples.max(1) });
+            let mut loads: Vec<Load> = next.take(64).collect();
+            loads.truncate(PIECES.with_borrow(|p| p.batch(loads.iter().copied(), step_ms())));
+            for _ in 0..loads.len() {
+                if job.step(dev, queue).stopped {
+                    // Another picture was begun on the same renderer: start over.
+                    (self.job, self.flight) = (None, Flight::default());
+                    return Ok(Slice::More(0., 0.));
+                }
+            }
+            self.flight.sent(queue, sent, loads);
+        }
+        self.cpu += wall() - started;
+        let Some((ms, loads)) = self.flight.land().await? else { return Ok(Slice::Done(0.)) };
+        if self.timed {
+            PIECES.with_borrow_mut(|p| p.observe(&loads, ms));
+        }
+        let progress = job.progress();
+        if !progress.finished() || !self.flight.is_empty() {
+            return Ok(Slice::More(ms, progress.done as f32 / progress.total.max(1) as f32));
+        }
+        // What the GPU noted for each pass leaves out waiting. It is here within a moment.
+        if let Some(read) = job.take_times() {
+            for _ in 0..20 {
+                match read.get() {
+                    Some(Ok(times)) if times.len() == progress.total as usize => {
+                        let all = times.iter().map(|t| t.1).sum::<f32>();
+                        self.times = (all > 0. && all.is_finite()).then_some((all, times));
+                    }
+                    None => {
+                        crate::web::sleep(0).await;
+                        continue;
+                    }
+                    _ => {}
+                }
                 break;
             }
-        }
-        let ms = settle(queue, started).await?;
-        if self.timed {
-            PIECES.with_borrow_mut(|p| p.observe(&loads[..count.min(loads.len())], ms));
-        }
-        if progress.stopped {
-            // Another picture was begun on the same renderer: start over.
-            self.job = None;
-            return Ok(Slice::More(ms, 0.));
-        }
-        if !progress.finished() {
-            return Ok(Slice::More(ms, progress.done as f32 / progress.total.max(1) as f32));
         }
         if let Some(read) = job.take_ids() {
             // The copy was asked for before the wait above, so it is nearly always here.
@@ -295,6 +356,10 @@ impl Drawing {
     pub(super) fn timed(&self) -> bool {
         self.timed
     }
+    /// The whole picture's GPU time, if the device notes times.
+    pub(super) fn gpu_ms(&self) -> Option<f32> {
+        self.times.as_ref().map(|t| t.0)
+    }
     /// Where the labelled structures are now, and after a new search what is under each point.
     #[allow(clippy::type_complexity)]
     pub(super) fn labels(&mut self) -> (Option<Vec<Seen>>, Option<(Vec<u16>, [u32; 2])>) {
@@ -320,6 +385,69 @@ impl Drawing {
         });
         (anchors, grid)
     }
+}
+
+/* ------------------------------------ measuring ---------------------------------- */
+
+/// GPU time of a picture, of each of its passes, and the CPU time to plan and write it.
+type Cost = (f32, Vec<(&'static str, f32)>, f32);
+/// Draws one picture as the stage does, aside from it.
+async fn picture(dev: &Device, queue: &Queue, key: u32, pose: &Pose, t: f64, size: [u32; 2], quality: Quality) -> Result<Cost, Fault> {
+    let mut drawing = Drawing::new(dev, key, pose, t, size, None, quality, false, false, false);
+    let mut all = 0.;
+    loop {
+        match drawing.step(dev, queue).await? {
+            Slice::Wait(_) => crate::web::sleep(12).await,
+            Slice::More(ms, _) => all += ms,
+            Slice::Done(ms) => {
+                all += ms;
+                break;
+            }
+        }
+    }
+    give_back(drawing.canvas.clone());
+    let (gpu, passes) = drawing.times.take().unwrap_or((all, vec![]));
+    Ok((gpu, passes, drawing.cpu as f32))
+}
+/// The middle one of `count` runs.
+#[allow(clippy::too_many_arguments)]
+async fn middle(dev: &Device, queue: &Queue, key: u32, pose: &Pose, t: f64, size: [u32; 2], quality: Quality, count: usize) -> Result<Cost, Fault> {
+    let mut runs = vec![];
+    for _ in 0..count {
+        runs.push(picture(dev, queue, key, pose, t, size, quality).await?);
+    }
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(runs.swap_remove(count / 2))
+}
+/// The tests of the performance report, with the open guide. They take some seconds.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn measure(dev: &Device, queue: &Queue, key: u32, pose: &Pose, t: f64, size: [u32; 2], handheld: bool, level: Level) -> Result<Tests, Fault> {
+    let quality = quality(handheld, level);
+    let run = |size, quality, count| middle(dev, queue, key, pose, t, size, quality, count);
+    let _ = run(size, quality, 1).await?;
+    let (whole, passes, cpu) = run(size, quality, 5).await?;
+    let half = size.map(|v| ((v as f32 * 0.5f32.sqrt()).round() as u32).max(1));
+    let (half, ..) = run(half, quality, 5).await?;
+    crate::web::sleep(1_000).await;
+    let (cold, ..) = run(size, quality, 1).await?;
+    let until = wall() + 1_000.;
+    let mut warm = whole;
+    while wall() < until {
+        warm = run(size, quality, 1).await?.0;
+    }
+    // Its shaders are compiled only for this.
+    let mut plain = quality;
+    plain.counts.pattern = false;
+    let _ = run(size, plain, 1).await?;
+    let (plain, ..) = run(size, plain, 5).await?;
+    let mut sums: Vec<(String, f32)> = vec![];
+    for (name, ms) in passes {
+        match sums.iter_mut().find(|s| s.0 == name) {
+            Some(sum) => sum.1 += ms,
+            None => sums.push((name.into(), ms)),
+        }
+    }
+    Ok(Tests { whole, half, plain: Some(plain), cold, warm, cpu, passes: sums, ..Default::default() })
 }
 
 /* ----------------------------------- loading ----------------------------------- */

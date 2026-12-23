@@ -75,6 +75,8 @@ pub struct View {
     /// Adds one more sample to the canvas's running average instead of drawing a quick picture.
     /// The average starts over by itself when anything in the picture has changed.
     pub refine: bool,
+    /// It is replaced within moments, while a hand turns the view: coarser shadows.
+    pub brief: bool,
     /// Also make the id picture for labels and picking.
     pub ids: bool,
     /// Split the work into pieces of this size; `None` does it all in one step.
@@ -91,6 +93,7 @@ impl Default for View {
             quality: Quality::DESKTOP,
             time: 0.,
             refine: false,
+            brief: false,
             ids: false,
             slice: None,
         }
@@ -169,6 +172,11 @@ impl Renderer {
         let kinds: Vec<u32> = scene.materials.iter().map(|m| m.surface as u32).collect();
         self.core.pipes.want(dev, &job::keys(&kinds, quality));
         SceneGpu::new(dev, queue, &self.core.pipes, scene)
+    }
+    /// Starts compiling what a scene needs at another `quality`. True when all of it is ready.
+    pub fn prepare(&self, dev: &Device, scene: &Scene, quality: &Quality) -> bool {
+        let kinds: Vec<u32> = scene.materials.iter().map(|m| m.surface as u32).collect();
+        self.core.pipes.want(dev, &job::keys(&kinds, quality))
     }
     /// Plans one picture into `canvas`. `None` until the scene is uploaded and its shaders are
     /// compiled; call [`Renderer::poll`] and try again. A new job ends the one before it. The

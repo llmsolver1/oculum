@@ -202,6 +202,8 @@ fn spiral(i: i32, count: i32, turn: f32) -> vec2f {
 // `open`: share of the lamp that reaches the point. `depth`: mm of material in between.
 // `gap`: mean distance in mm to what blocks it, 0 when nothing does.
 struct Shade { open: f32, depth: f32, gap: f32 };
+// A picture that is replaced within moments reads the shadow map less often.
+fn taps(all: i32) -> i32 { return max(i32(f32(all) * frame.ao.w), 1); }
 fn shade(world: vec3f, n: vec3f, ndl: f32, noise: f32) -> Shade {
   let texel = frame.shadow.w;
   let base = frame.shadow_proj * vec4f(world, 1.);
@@ -217,29 +219,31 @@ fn shade(world: vec3f, n: vec3f, ndl: f32, noise: f32) -> Shade {
   let plane = across / max(ndl, .25) / frame.shadow.y;
   // Wider in wide views, where a narrow edge would be a hard line.
   let search = clamp(frame.ao.x * .55, texel * SHADOW_SOFT * 1.5, 12.);
+  let blockers = taps(BLOCKER_TAPS);
   var nearer = 0.;
   var count = 0.;
   var through = 0.;
-  for (var i = 0; i < BLOCKER_TAPS; i++) {
-    let o = spiral(i, BLOCKER_TAPS, turn) * search;
+  for (var i = 0; i < blockers; i++) {
+    let o = spiral(i, blockers, turn) * search;
     let q = vec2i((uv + o * to_uv) * frame.shadow.z);
     let d = textureLoad(shadow_map, clamp(q, vec2i(0), vec2i(i32(frame.shadow.z) - 1)), 0);
     through += max(base.z - d, 0.);
     let gap = (lifted.z + dot(o, plane) - d) * frame.shadow.y;
     if (gap > texel * 1.5) { nearer += gap; count += 1.; }
   }
-  let depth = through / f32(BLOCKER_TAPS) * frame.shadow.y;
+  let depth = through / f32(blockers) * frame.shadow.y;
   let gap = nearer / max(count, 1.);
   if (ndl <= 0.) { return Shade(0., depth, gap); }
   if (count == 0.) { return Shade(1., depth, 0.); }
   let radius = clamp(gap * LAMP_SIZE, texel * SHADOW_SOFT, search);
+  let reads = taps(SHADOW_TAPS);
   var sum = 0.;
-  for (var i = 0; i < SHADOW_TAPS; i++) {
-    let o = spiral(i, SHADOW_TAPS, turn + 1.1) * radius;
+  for (var i = 0; i < reads; i++) {
+    let o = spiral(i, reads, turn + 1.1) * radius;
     let level_ = lifted.z + dot(o, plane) - texel * .8 / frame.shadow.y;
     sum += textureSampleCompareLevel(shadow_map, shadow_test, uv + o * to_uv, level_);
   }
-  return Shade(sum / f32(SHADOW_TAPS), depth, gap);
+  return Shade(sum / f32(reads), depth, gap);
 }
 // Light on tissue, per colour. Where a surface turns away from the lamp its own body blocks the
 // light, and the angle already accounts for that. The shadow map would darken it a second time,
@@ -391,7 +395,8 @@ fn light(in: Varying, front: bool) -> Lit {
   let rest = Rest(in.rest.xyz, held.p, back(held.turn, t0), back(held.turn, b0), max(world_px, 1e-4),
     part.lo + part.size * .5, rn, rt, rb, rt * local.x + rb * local.y + rn * local.z, max(px, 1e-4), across(rt, 30.),
     vec3f(part.axis_x, part.axis_y, part.axis_z), baked.x, baked.y * 20., baked.z, baked.w, part.flow, part.pace);
-  var look = detail(rest, m);
+  var look = from_material(m);
+  if (PATTERN) { look = detail(rest, m); }
   // Faint context is smooth glass: fine relief on it would only be noise over what is inside.
   // A part that dissolves keeps its own colour, or it would turn pale on the way.
   let body = mix(1., smoothstep(.45, 1., part.opacity), part.glass);

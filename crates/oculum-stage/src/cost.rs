@@ -171,6 +171,10 @@ pub struct Steady {
 /// the GPU, or has stopped doing so.
 const WRONG: f64 = 4_000.;
 impl Steady {
+    /// The size of the last picture, or as large as it gets.
+    pub fn size(&self) -> f32 {
+        if self.pixels > 0. { self.pixels } else { f32::INFINITY }
+    }
     /// Pixels for the next picture: `full`, or what takes at most `limit` ms, but never fewer
     /// than `least`. `fresh`: a step begins, or a hand has just let go.
     pub fn pixels(&mut self, fit: &Fit, full: f32, least: f32, limit: f32, fresh: bool, now: f64) -> f32 {

@@ -5,23 +5,20 @@
 // Only the browser build renders; native builds compile this for the tests.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
-/// The reference atlas caps its pixel ratio at 2 ("high" quality).
-const MAX_DENSITY: f32 = 2.0;
-/// Pixels of the stage: past this a sharper picture is not visible at arm's length.
-const PIXELS: f32 = 3_200_000.;
-const PIXELS_HANDHELD: f32 = 1_600_000.;
+use super::wire::Detail;
+
 /// Shaded megapixels of the best single picture of the atlas.
 const BUDGET_MP: f32 = 6.0;
 const BUDGET_MP_HANDHELD: f32 = 2.4;
 /// The largest texture side a frame may use (WebGPU's default limit).
 pub(crate) const MAX_SIDE: u32 = 8192;
 
-/// The stage in device pixels, for `w` x `h` points.
-pub(crate) fn stage_size([w, h]: [f32; 2], density: f32, handheld: bool) -> [u32; 2] {
+/// The stage in device pixels, for `w` x `h` points: past the limits of the detail a sharper
+/// picture is not worth its time.
+pub(crate) fn stage_size([w, h]: [f32; 2], density: f32, handheld: bool, detail: Detail) -> [u32; 2] {
     let finite = |v: f32| if v.is_finite() && v > 0. { v } else { 1. };
     let (w, h) = (finite(w), finite(h));
-    let most = if handheld { PIXELS_HANDHELD } else { PIXELS };
-    let density = finite(density).clamp(1., MAX_DENSITY).min((most / (w * h)).sqrt());
+    let density = finite(density).clamp(1., detail.density()).min((detail.pixels(handheld) / (w * h)).sqrt());
     [w, h].map(|v| (v * density).round().clamp(1., MAX_SIDE as f32) as u32)
 }
 
@@ -82,9 +79,12 @@ pub(crate) fn drew() {
     busy.drew(crate::perf::now());
     BUSY.set(busy);
 }
+/// The interface moves because of something that the reader did. It also draws frames while the
+/// view turns or a guide plays, for the labels: those must not take time from the picture.
+/// `view`: the view moves, by the reader's hand or by itself.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn busy() -> bool {
-    BUSY.get().is(crate::perf::now())
+pub(super) fn busy(view: bool) -> bool {
+    !view && crate::perf::input_age() < 700. && BUSY.get().is(crate::perf::now())
 }
 
 /// What the body view is doing, derived once per frame and shared by rendering, the
@@ -127,11 +127,13 @@ mod tests {
 
     #[test]
     fn the_stage_follows_device_pixels_up_to_the_cap() {
+        let stage_size = |size, density, handheld| super::stage_size(size, density, handheld, Detail::default());
         assert_eq!(stage_size([1018., 785.], 1., false), [1018, 785], "one texel per device pixel");
         assert_eq!(stage_size([800., 600.], 2., false), [1600, 1200]);
         assert_eq!(stage_size([390., 844.], 3., true), [780, 1688], "never above twice the points");
         let [w, h] = stage_size([1920., 1080.], 2., false);
-        assert!((w * h) as f32 <= PIXELS * 1.01 && (w as f32 / h as f32 - 16. / 9.).abs() < 0.01);
+        assert!((w * h) as f32 <= 3_200_000. * 1.01 && (w as f32 / h as f32 - 16. / 9.).abs() < 0.01);
+        assert_eq!(super::stage_size([800., 600.], 2., false, Detail::new(0.)), [800, 600], "faster: one for each point");
         for (w, h, density) in [(0., 0., 1.), (f32::NAN, 10., f32::NAN), (1e6, 1e6, 1.), (5., 5., 0.)] {
             let [a, b] = stage_size([w, h], density, false);
             assert!((1..=MAX_SIDE).contains(&a) && (1..=MAX_SIDE).contains(&b));

@@ -3,9 +3,10 @@
 //! use what it leaves.
 //!
 //! The GPU is shared with the page, so a worker alone does not keep the page fluid; short
-//! steps do. At most one is under way at any time, and it takes about [`step_ms`].
+//! steps do. Each takes about [`step_ms`], and two are under way at a time ([`Flight`]).
 use super::{
     cpu, gpu, guides,
+    flight::{IN_FLIGHT, Meter},
     jobs::{Id, Queue},
     live, march, stage,
     wire::*,
@@ -13,6 +14,7 @@ use super::{
 use js_sys::{Uint8Array, Uint32Array};
 use std::{
     cell::{Cell, RefCell},
+    collections::VecDeque,
     sync::{Arc, Mutex, Weak},
     task::{Poll, Waker},
 };
@@ -65,9 +67,13 @@ thread_local! {
     static ALARM: Cell<f64> = const { Cell::new(f64::INFINITY) };
     /// The step under way was already tried again on a new device.
     static RETRIED: Cell<bool> = const { Cell::new(false) };
-    static CLOCK: RefCell<Option<Clock>> = const { RefCell::new(None) };
+    /// Clocks that no submission uses now.
+    static CLOCKS: RefCell<Vec<Clock>> = const { RefCell::new(Vec::new()) };
+    static METER: Cell<Meter> = Cell::default();
     /// The GPU answers being waited for, and until when.
     static WAITING: RefCell<Vec<(f64, Weak<Mutex<Reply>>)>> = const { RefCell::new(Vec::new()) };
+    /// The reader waits for a performance report.
+    static REPORT: Cell<bool> = const { Cell::new(false) };
     /// The step under way uses a pipeline for the first time.
     static FIRST_USE: Cell<bool> = const { Cell::new(false) };
 }
@@ -113,6 +119,7 @@ pub fn render_message(data: JsValue) {
         ToWorker::Cancel { before } => QUEUE.with_borrow_mut(|q| q.cancel(before)),
         ToWorker::Packs { mask, home, handheld } => gpu::want(mask, home, handheld),
         ToWorker::Preview { mask } => gpu::want_preview(mask),
+        ToWorker::Report => REPORT.set(true),
         ToWorker::RetryPacks => {
             gpu::retry_local();
             stage::retry();
@@ -181,6 +188,11 @@ pub(super) fn run() {
             if gpu::lost() {
                 forget_device();
             }
+            if REPORT.take() {
+                let mut facts = live::facts().await;
+                gpu::describe(&mut facts);
+                tell(&FromWorker::Report(Box::new(facts)), &[]);
+            }
             match cpu::step().await {
                 Ok(Did::Worked(_)) => continue,
                 Ok(Did::Later(ms)) => wake_in(ms),
@@ -246,7 +258,7 @@ async fn warm(key: u32, handheld: bool) -> Result3 {
     }
     let Some((dev, queue)) = gpu::device()? else { return Ok(None) };
     let ready = if guides::knows(key) {
-        match guides::ready(&dev, &queue, key, handheld).await? {
+        match guides::ready(&dev, &queue, key, handheld, live::level()).await? {
             None => true,
             Some(Did::Worked(_)) => {
                 wake_in(1.);
@@ -326,13 +338,14 @@ fn forget_device() {
     guides::forget_device();
     march::forget_device();
     live::forget_device();
-    CLOCK.set(None);
+    CLOCKS.take();
+    METER.take();
 }
 
 /* ------------------------------ waiting and timing ----------------------------- */
 
-/// GPU timestamps, where the device has them. They leave out compiling and queueing.
-#[derive(Clone)]
+/// GPU timestamps, where the device has them. They leave out compiling and queueing. One clock
+/// belongs to one submission.
 pub(super) struct Clock {
     set: QuerySet,
     resolved: Buffer,
@@ -343,22 +356,14 @@ impl Clock {
         if !dev.features().contains(Features::TIMESTAMP_QUERY) {
             return None;
         }
-        CLOCK.with_borrow_mut(|clock| {
-            Some(
-                clock
-                    .get_or_insert_with(|| {
-                        let buffer = |usage| {
-                            dev.create_buffer(&BufferDescriptor { label: Some("Clock"), size: 16, usage, mapped_at_creation: false })
-                        };
-                        Self {
-                            set: dev.create_query_set(&QuerySetDescriptor { label: Some("Clock"), ty: QueryType::Timestamp, count: 2 }),
-                            resolved: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
-                            read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
-                        }
-                    })
-                    .clone(),
-            )
-        })
+        Some(CLOCKS.with_borrow_mut(Vec::pop).unwrap_or_else(|| {
+            let buffer = |usage| dev.create_buffer(&BufferDescriptor { label: Some("Clock"), size: 16, usage, mapped_at_creation: false });
+            Self {
+                set: dev.create_query_set(&QuerySetDescriptor { label: Some("Clock"), ty: QueryType::Timestamp, count: 2 }),
+                resolved: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
+                read: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
+            }
+        }))
     }
     /// What pass `i` of the `count` in a submission notes.
     pub(super) fn writes(&self, i: usize, count: usize) -> Option<RenderPassTimestampWrites<'_>> {
@@ -370,31 +375,105 @@ impl Clock {
     }
 }
 
-/// Submits and waits until the GPU has finished. Returns its time in ms: from timestamps, or
-/// from submission to completion (nothing else of ours is running then).
-pub(super) async fn finish(queue: &wgpu::Queue, mut enc: CommandEncoder, clock: Option<&Clock>) -> Result<f32, Fault> {
-    let started = wall();
-    let Some(clock) = clock else {
+/// Submissions of one picture on their way, each with what it was about.
+pub(super) struct Flight<T> {
+    sent: VecDeque<(Sent, T)>,
+}
+struct Sent {
+    at: f64,
+    clock: Option<Clock>,
+    reply: Arc<Mutex<Reply>>,
+}
+impl<T> Default for Flight<T> {
+    fn default() -> Self {
+        Self { sent: VecDeque::new() }
+    }
+}
+impl<T> Flight<T> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.sent.is_empty()
+    }
+    /// Another submission may follow. The first use of a pipeline goes alone: it can take long.
+    pub(super) fn has_room(&self) -> bool {
+        self.sent.len() < if FIRST_USE.get() { 1 } else { IN_FLIGHT }
+    }
+    /// Submits. `clock`: the one that its passes note their times in.
+    pub(super) fn send(&mut self, queue: &wgpu::Queue, mut enc: CommandEncoder, clock: Option<Clock>, about: T) {
+        if let Some(clock) = &clock {
+            enc.resolve_query_set(&clock.set, 0..2, &clock.resolved, 0);
+            enc.copy_buffer_to_buffer(&clock.resolved, 0, &clock.read, 0, 16);
+        }
+        let at = wall();
         queue.submit([enc.finish()]);
-        return settle(queue, started).await;
-    };
-    enc.resolve_query_set(&clock.set, 0..2, &clock.resolved, 0);
-    enc.copy_buffer_to_buffer(&clock.resolved, 0, &clock.read, 0, 16);
-    queue.submit([enc.finish()]);
-    let bytes = mapped(&clock.read).await?;
-    let at = |i: usize| u64::from_le_bytes(bytes[i * 8..i * 8 + 8].try_into().unwrap());
-    let ms = at(1).saturating_sub(at(0)) as f32 / 1e6;
-    let wall = (wall() - started) as f32;
-    let ms = if ms > 0. && ms <= wall { ms } else { wall }; // some drivers return zeros or garbage
-    note(ms);
-    Ok(ms)
+        self.push(queue, at, clock, about);
+    }
+    /// Notes something that was submitted at `at`, just now.
+    pub(super) fn sent(&mut self, queue: &wgpu::Queue, at: f64, about: T) {
+        self.push(queue, at, None, about);
+    }
+    fn push(&mut self, queue: &wgpu::Queue, at: f64, clock: Option<Clock>, about: T) {
+        let reply = ask(|done| match &clock {
+            Some(clock) => clock.read.map_async(MapMode::Read, .., move |r| done(r.is_ok())),
+            None => queue.on_submitted_work_done(move || done(true)),
+        });
+        self.sent.push_back((Sent { at, clock, reply }, about));
+    }
+    /// Waits for the oldest one. Returns its GPU time in ms.
+    pub(super) async fn land(&mut self) -> Result<Option<(f32, T)>, Fault> {
+        let Some((sent, about)) = self.sent.pop_front() else { return Ok(None) };
+        let ended = answer_to(&sent.reply).await?;
+        let noted = match sent.clock {
+            Some(clock) => {
+                let bytes = taken(&clock.read)?;
+                let at = |i: usize| u64::from_le_bytes(bytes[i * 8..i * 8 + 8].try_into().unwrap());
+                CLOCKS.with_borrow_mut(|c| c.push(clock));
+                Some(at(1).saturating_sub(at(0)) as f32 / 1e6)
+            }
+            None => None,
+        };
+        let mut meter = METER.get();
+        let ms = meter.read(noted, sent.at, ended);
+        METER.set(meter);
+        note(ms);
+        Ok(Some((ms, about)))
+    }
 }
 /// Waits until the GPU has done everything submitted so far. Returns the time since `started`.
 pub(super) async fn settle(queue: &wgpu::Queue, started: f64) -> Result<f32, Fault> {
-    settled(|done| queue.on_submitted_work_done(move || done(true))).await?;
-    let ms = (wall() - started) as f32;
-    note(ms);
-    Ok(ms)
+    let mut flight = Flight::default();
+    flight.sent(queue, started, ());
+    flight.land().await.map(|landed| landed.map_or(0., |l| l.0))
+}
+/// Two tests for the performance report: ms of an empty submission, and GB/s of a texture copy.
+pub(super) async fn basics(dev: &Device, queue: &wgpu::Queue) -> Result<(f32, f32), Fault> {
+    let mut times = vec![];
+    for _ in 0..20 {
+        let enc = dev.create_command_encoder(&Default::default());
+        let started = wall();
+        queue.submit([enc.finish()]);
+        times.push(settle(queue, started).await?);
+    }
+    times.sort_by(f32::total_cmp);
+    const SIDE: u32 = 2048;
+    const COPIES: u32 = 8;
+    let make = || texture(dev, TextureFormat::Rgba16Float, [SIDE; 2], TextureUsages::COPY_SRC | TextureUsages::COPY_DST);
+    let (a, b) = (make(), make());
+    let mut best = f32::MAX;
+    for _ in 0..4 {
+        let mut enc = dev.create_command_encoder(&Default::default());
+        for i in 0..COPIES {
+            let (from, to) = if i % 2 == 0 { (&a, &b) } else { (&b, &a) };
+            enc.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), extent([SIDE; 2]));
+        }
+        let started = wall();
+        queue.submit([enc.finish()]);
+        best = best.min(settle(queue, started).await?);
+    }
+    a.destroy();
+    b.destroy();
+    // Each byte is read and written.
+    let bytes = 2. * 8. * (SIDE * SIDE) as f32 * COPIES as f32;
+    Ok((times[times.len() / 2], bytes / best.max(0.01) * 1e-6))
 }
 /// The longest submission so far, for diagnostics.
 fn note(ms: f32) {
@@ -408,13 +487,14 @@ fn note(ms: f32) {
 /// One answer from the GPU. wgpu's callbacks must be `Send`, so it is shared by a lock.
 #[derive(Default)]
 struct Reply {
-    ok: Option<bool>,
+    /// Whether it worked, and when it came.
+    ok: Option<(bool, f64)>,
     waker: Option<Waker>,
 }
 impl Reply {
     fn give(reply: &Mutex<Self>, ok: bool) {
         if let Ok(mut r) = reply.lock() {
-            r.ok.get_or_insert(ok);
+            r.ok.get_or_insert((ok, wall()));
             if let Some(waker) = r.waker.take() {
                 waker.wake();
             }
@@ -422,8 +502,8 @@ impl Reply {
     }
 }
 
-/// Runs `start` with a callback and waits for it. [`pulse`] ends a wait that takes too long.
-async fn settled(start: impl FnOnce(Box<dyn FnOnce(bool) + Send>)) -> Result<(), Fault> {
+/// Runs `start` with a callback. [`pulse`] ends a wait that takes too long.
+fn ask(start: impl FnOnce(Box<dyn FnOnce(bool) + Send>)) -> Arc<Mutex<Reply>> {
     let reply = Arc::new(Mutex::new(Reply::default()));
     let given = reply.clone();
     start(Box::new(move |ok| Reply::give(&given, ok)));
@@ -432,8 +512,12 @@ async fn settled(start: impl FnOnce(Box<dyn FnOnce(bool) + Send>)) -> Result<(),
         let limit = if FIRST_USE.get() || gpu::software() { STUCK_FIRST_MS } else { STUCK_MS };
         w.push((wall() + limit, Arc::downgrade(&reply)));
     });
-    let ok = std::future::poll_fn(|cx| {
-        let Ok(mut r) = reply.lock() else { return Poll::Ready(false) };
+    reply
+}
+/// Waits for the callback. Returns when it came.
+async fn answer_to(reply: &Mutex<Reply>) -> Result<f64, Fault> {
+    let (ok, at) = std::future::poll_fn(|cx| {
+        let Ok(mut r) = reply.lock() else { return Poll::Ready((false, 0.)) };
         match r.ok {
             Some(ok) => Poll::Ready(ok),
             None => {
@@ -443,7 +527,7 @@ async fn settled(start: impl FnOnce(Box<dyn FnOnce(bool) + Send>)) -> Result<(),
         }
     })
     .await;
-    if ok { Ok(()) } else { Err(Fault::Device("the GPU did not answer".into())) }
+    if ok { Ok(at) } else { Err(Fault::Device("the GPU did not answer".into())) }
 }
 /// Tells how long to wait for the steps that follow.
 pub(super) fn first_use(yes: bool) {
@@ -456,7 +540,11 @@ fn expire() {
 }
 
 async fn mapped(buffer: &Buffer) -> Result<Vec<u8>, Fault> {
-    settled(|done| buffer.map_async(MapMode::Read, .., move |r| done(r.is_ok()))).await?;
+    answer_to(&ask(|done| buffer.map_async(MapMode::Read, .., move |r| done(r.is_ok())))).await?;
+    taken(buffer)
+}
+/// The bytes of a mapped buffer, which is then free again.
+fn taken(buffer: &Buffer) -> Result<Vec<u8>, Fault> {
     let bytes = buffer
         .get_mapped_range(..)
         .map(|b| b.to_vec())

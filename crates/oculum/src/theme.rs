@@ -433,6 +433,29 @@ pub fn stepped_slider(
     get: fn(&crate::state::AppState) -> f32,
     set: fn(&mut crate::state::AppState, f32),
 ) -> El {
+    let width = width.max(48.0);
+    col()
+        .key(key)
+        .w(width)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(
+            row()
+                .w(width)
+                .justify_between()
+                .center_y()
+                .child(txt(label, 10.2, 550.0, PANEL_TEXT).min_w(0.).grow(1.).wrap())
+                .child(txt(display.clone(), 10.2, 650.0, ACCENT_INK).align(Align::End)),
+        )
+        .child(track(label, value, min, max, display, width, step, get, set))
+}
+/// The slider alone, without its header.
+#[allow(clippy::too_many_arguments)]
+pub fn track(
+    label: &'static str, value: f32, min: f32, max: f32, display: String, width: f32, step: f32,
+    get: fn(&crate::state::AppState) -> f32,
+    set: fn(&mut crate::state::AppState, f32),
+) -> El {
     const KNOB: f32 = 16.0;
     const BAR: f32 = 5.0;
     const H: f32 = 24.0;
@@ -441,7 +464,7 @@ pub fn stepped_slider(
     let u = ((value - min) / (max - min).max(1e-6)).clamp(0.0, 1.0);
     let to_value = move |x: f32| min + ((x - KNOB / 2.0) / travel).clamp(0.0, 1.0) * (max - min);
     let step_f64 = f64::from(step);
-    let track = el()
+    el()
         .key("slider")
         .role("slider")
         .label(label)
@@ -510,21 +533,7 @@ pub fn stepped_slider(
                 .fill(Color::srgb(0xecd4a1))
                 .border(1.25, BG)
                 .shadow(0.0, 2.0, BG.alpha(0.50)),
-        );
-    col()
-        .key(key)
-        .w(width)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(
-            row()
-                .w(width)
-                .justify_between()
-                .center_y()
-                .child(txt(label, 10.2, 550.0, PANEL_TEXT).min_w(0.).grow(1.).wrap())
-                .child(txt(display, 10.2, 650.0, ACCENT_INK).align(Align::End)),
         )
-        .child(track)
 }
 
 /// Small readout row with a muted label and a tabular-weight value.
