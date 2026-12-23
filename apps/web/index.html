@@ -225,6 +225,7 @@
         first.latest = null;
         first.give(null);
         worker.terminate();
+        if (first.behind) host.remove();
         window.removeEventListener('resize', home);
         host.onpointerdown = host.onpointermove = host.onpointerup = host.onpointercancel = null;
       };
@@ -234,12 +235,10 @@
         if (!active) return;
         if (data.failed) { first.stop(); return; }
         busy = false;
-        if (byApp) first.latest = data;
-        else {
-          const { pixels, w, h } = data;
-          if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-          context.putImageData(new ImageData(pixels, w, h), 0, 0);
-        }
+        const { pixels, w, h } = data;
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        context.putImageData(new ImageData(pixels, w, h), 0, 0);
+        if (byApp) first.latest = { w, h };
         if (!first.frames++) {
           document.getElementById('poster')?.remove();
           boot.classList.add('turns');
@@ -472,6 +471,14 @@
         setProgress(100, 'Ready', 'READY');
         // The app's brand intro starts from this moment, so it plays where it can be seen.
         window.__oculumRevealed = true;
+        // The preview goes on behind the app, in its own canvas, which the browser scales.
+        const host = document.getElementById('first-body');
+        if (host) {
+          host.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none';
+          document.body.style.background = 'transparent';
+          document.body.prepend(host);
+          first.behind = true;
+        }
         boot.classList.add('gone');
         replay();
         setTimeout(() => boot.remove(), 600);

@@ -5,7 +5,7 @@
 //! The GPU is shared with the page, so a worker alone does not keep the page fluid; short
 //! steps do. At most one is under way at any time, and it takes about [`step_ms`].
 use super::{
-    gpu, guides,
+    cpu, gpu, guides,
     jobs::{Id, Queue},
     live, march, stage,
     wire::*,
@@ -181,6 +181,12 @@ pub(super) fn run() {
             if gpu::lost() {
                 forget_device();
             }
+            match cpu::step().await {
+                Ok(Did::Worked(_)) => continue,
+                Ok(Did::Later(ms)) => wake_in(ms),
+                Ok(Did::Wait(_) | Did::Nothing) => {}
+                Err((id, message)) => tell(&FromWorker::Failed { id, message, fatal: false }, &[]),
+            }
             match live::step().await {
                 Ok(Did::Worked(phase)) => {
                     progress(phase);
@@ -235,6 +241,9 @@ async fn beside() -> bool {
 }
 type Result3 = Result<Option<(Outcome, Vec<JsValue>)>, Fault>;
 async fn warm(key: u32, handheld: bool) -> Result3 {
+    if cpu::on() {
+        return Ok(Some((Outcome::Warm, vec![])));
+    }
     let Some((dev, queue)) = gpu::device()? else { return Ok(None) };
     let ready = if guides::knows(key) {
         match guides::ready(&dev, &queue, key, handheld).await? {
@@ -251,6 +260,10 @@ async fn warm(key: u32, handheld: bool) -> Result3 {
     Ok(ready.then(|| (Outcome::Warm, vec![])))
 }
 async fn thumb(job: &BodyJob) -> Result3 {
+    if cpu::on() {
+        let Some(pixels) = cpu::thumb(job).await else { return Ok(Some((Outcome::Empty, vec![]))) };
+        return Ok(Some((Outcome::Pixels([job.width, job.height]), vec![Uint8Array::from(pixels.as_slice()).buffer().into()])));
+    }
     let Some((dev, queue)) = gpu::device()? else { return Ok(None) };
     match gpu::prepare(job, true)? {
         gpu::Ready::Yes => {}

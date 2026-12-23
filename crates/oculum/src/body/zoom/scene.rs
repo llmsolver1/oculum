@@ -16,7 +16,7 @@ use super::{
 };
 use rune::ElementShader;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
 };
@@ -57,6 +57,39 @@ thread_local! {
 }
 
 /// Tells the worker what the stage shows now.
+/// Views that only a GPU can draw, on a device that merely simulates one. It would stop the page
+/// again and again, so it draws them only if the reader wants that, for this view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::body) enum Slow {
+    Offered,
+    Drawing,
+}
+thread_local! {
+    /// The view this is about, as in [`place_of`], and what the reader has decided.
+    static SLOW: Cell<Option<(u64, Slow)>> = const { Cell::new(None) };
+}
+/// A guide counts as one view, with all its steps.
+fn place_of(z: &super::Ladder) -> u64 {
+    let mut hash = DefaultHasher::new();
+    (z.chain().key, z.chain().mesh.is_none().then_some(z.level)).hash(&mut hash);
+    hash.finish()
+}
+pub(in crate::body) fn slow(z: &super::Ladder) -> Option<Slow> {
+    SLOW.get().filter(|(place, _)| *place == place_of(z)).map(|(_, slow)| slow)
+}
+/// The worker cannot draw the open view without the reader's consent.
+pub(in crate::body) fn offer() {
+    if let Some(place) = OPEN.get() {
+        SLOW.set(Some((place, Slow::Offered)));
+    }
+}
+pub(in crate::body) fn decide(z: &super::Ladder, draw: bool) {
+    SLOW.set(Some((place_of(z), if draw { Slow::Drawing } else { Slow::Offered })));
+}
+thread_local! {
+    static OPEN: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
 pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2], density: f32, playing: bool, labels: bool) {
     let handheld = crate::web::handheld();
     let hash = |level: Option<usize>| {
@@ -103,6 +136,7 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             )
         }
     };
+    OPEN.set(Some(place_of(z)));
     link::show(
         Note::Scene(Shot::of(z)),
         Show {
@@ -113,6 +147,7 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             clock,
             cycle,
             still,
+            slow: slow(z) == Some(Slow::Drawing),
             busy: quality::busy(),
             labels,
             calm: super::calm(),

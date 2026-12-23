@@ -77,13 +77,6 @@ pub fn hand_over_survey(port: &Worker) {
     });
 }
 
-/// The CPU preview that stands in until the GPU renderer has a frame (`index.html`, `first.js`).
-pub struct FirstFrame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
 /// Asks for a preview frame. Only the latest request counts. `false`: there is no preview.
 pub fn first_draw(width: u32, height: u32, view: [f32; 8], layers: u32) -> bool {
     let Some(first) = get(&js_sys::global(), "__oculumFirst") else { return false };
@@ -91,16 +84,12 @@ pub fn first_draw(width: u32, height: u32, view: [f32; 8], layers: u32) -> bool 
     call(&first, "draw", &[&width.into(), &height.into(), &view, &layers.into()]).is_some_and(|v| v.is_truthy())
 }
 
-pub fn first_take() -> Option<FirstFrame> {
+/// A new frame of the preview is on its canvas behind the app.
+pub fn first_take() -> Option<()> {
     let first = get(&js_sys::global(), "__oculumFirst")?;
     let latest = get(&first, "latest")?;
     let _ = Reflect::set(&first, &"latest".into(), &JsValue::NULL);
-    let number = |key| get(&latest, key).and_then(|v| v.as_f64()).unwrap_or(0.);
-    Some(FirstFrame {
-        width: number("w") as u32,
-        height: number("h") as u32,
-        rgba: Uint8Array::new(&get(&get(&latest, "pixels")?, "buffer")?).to_vec(),
-    })
+    latest.is_truthy().then_some(())
 }
 
 /// The GPU renderer has taken over: end the preview worker and free its memory.

@@ -58,6 +58,8 @@ pub(crate) struct Show {
     pub cycle: Option<Cycle>,
     /// The moment to stand still at on a device that cannot show the motion.
     pub still: Option<f64>,
+    /// The reader wants it drawn in 3D although the GPU is only simulated.
+    pub slow: bool,
     /// The interface is moving, so leave it more of the GPU.
     pub busy: bool,
     /// Return where the labelled structures are.
@@ -149,6 +151,8 @@ pub(crate) enum FromWorker {
     /// A picture of view `id` is on the stage. Sent for the first one, and when structures
     /// have moved. A grid of ids may follow.
     Shown { id: Id, news: News },
+    /// View `id` needs a GPU, and there is only a simulated one. The reader decides.
+    Slow { id: Id },
     /// View `id` cannot be drawn. `fatal`: the renderer itself is broken, not just this view.
     Failed { id: Id, message: String, fatal: bool },
     /// Job `id` has ended. Sent exactly once per job. The pixels of a preview may follow.
@@ -296,6 +300,7 @@ mod tests {
             clock: Clock { t: 0.1, at: 1.8e12 + 0.25, playing: true, end: Some(9.) },
             cycle: Some(Cycle { period: 0.8, rate: 30. }),
             still: None,
+            slow: false,
             busy: false,
             labels: true,
             calm: false,

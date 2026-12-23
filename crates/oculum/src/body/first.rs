@@ -3,8 +3,7 @@
 //! from its first frame, and turning or zooming the body works at once. Without WebGPU it goes on
 //! for the whole body and its systems, unless there is a film of them.
 use super::{Body, Tx, link};
-use rune::{El, Pixels};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Request {
@@ -18,8 +17,8 @@ thread_local! {
     static OVER: Cell<bool> = const { Cell::new(false) };
     /// When a frame was last asked for.
     static SINCE: Cell<f64> = const { Cell::new(0.) };
-    /// The last preview frame.
-    static FRAME: RefCell<Option<Pixels>> = const { RefCell::new(None) };
+    /// A frame is on the canvas behind the app (see index.html).
+    static FRAME: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Most pixels of a preview frame: at rest and while the view moves.
@@ -29,17 +28,7 @@ const LOOK_MS: f64 = 2_000.;
 
 /// There is a preview, and the stage has nothing better.
 pub(super) fn ready() -> bool {
-    !OVER.get() && FRAME.with_borrow(Option::is_some)
-}
-/// Puts the preview behind the interface.
-pub(super) fn layer(stage: El) -> El {
-    if !ready() {
-        return stage;
-    }
-    FRAME.with_borrow(|f| match f {
-        Some(frame) => stage.pixels(frame),
-        None => stage,
-    })
+    !OVER.get() && FRAME.get()
 }
 
 /// Ask for the current view. Called with the stage size.
@@ -69,7 +58,7 @@ pub(super) fn poll(b: &mut Body, tx: &mut Tx) -> bool {
     }
     if link::painted() {
         OVER.set(true);
-        FRAME.set(None);
+        FRAME.set(false);
         crate::perf::mark("preview-over", 1.);
         crate::web::first_stop();
         return true;
@@ -84,11 +73,9 @@ pub(super) fn poll(b: &mut Body, tx: &mut Tx) -> bool {
     if crate::perf::now() - SINCE.get() < LOOK_MS || !crate::web::page_revealed() {
         tx.wake_after(std::time::Duration::from_millis(16));
     }
-    let Some(frame) = crate::web::first_take() else { return false };
-    if frame.width == 0 || frame.rgba.len() != (frame.width * frame.height * 4) as usize {
+    if crate::web::first_take().is_none() || FRAME.replace(true) {
         return false;
     }
-    FRAME.with_borrow_mut(|f| f.get_or_insert_with(Pixels::new).set(frame.width, frame.height, frame.rgba));
     crate::perf::mark("first-stage", crate::perf::now());
     true
 }

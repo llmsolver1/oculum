@@ -2,6 +2,7 @@
 //! them on a 2D canvas above the live one. It needs no GPU. Decoding runs on the browser's own
 //! threads; nothing here waits.
 use super::{
+    cpu,
     film::{self, Kind, Look, Manifest, affordable, nearest, wanted},
     reproject,
     source::PictureSource,
@@ -103,11 +104,17 @@ impl Reel {
     }
     /// Whether there are pictures of `show`. `None`: not known yet.
     pub(super) fn has(&self, show: &Show) -> Option<bool> {
+        if cpu::draws(show) {
+            return Some(true);
+        }
         let Some(film) = &show.film else { return Some(false) };
         self.manifest(show).map(|m| m.as_ref().is_ok_and(|m| m.has(&film.step)))
     }
     /// Finds out whether there are pictures of a view, without loading any.
     pub(super) fn ask(&mut self, show: &Show) {
+        if cpu::draws(show) {
+            return;
+        }
         let Some(url) = show.film.as_ref().map(|f| f.set.clone()) else { return };
         if self.sets.contains_key(&url) {
             return;
@@ -238,10 +245,19 @@ impl PictureSource<Show> for Reel {
         self.fill();
     }
     fn ready(&self, now: f64) -> bool {
+        if self.show.as_ref().is_some_and(|s| cpu::draws(s)) {
+            return cpu::ready();
+        }
         self.pick(now).is_some()
     }
     fn paint(&mut self, opacity: f32, now: f64) -> bool {
         let Some(size) = self.show.as_ref().map(|s| s.size) else { return false };
+        if self.show.as_ref().is_some_and(|s| cpu::draws(s)) {
+            cpu::paint(&self.canvas, &self.context, size);
+            // A film that comes next paints over it.
+            (self.drawn, self.shown, self.fading) = (None, None, None);
+            return false;
+        }
         if [self.canvas.width(), self.canvas.height()] != size {
             self.canvas.set_width(size[0]);
             self.canvas.set_height(size[1]);

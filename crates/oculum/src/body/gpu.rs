@@ -1,7 +1,7 @@
 //! Atlas meshes: their packs and the renderer that draws them, both in the render worker; and
 //! the page's view of which packs have arrived. Requests and answers go through `link`.
 use crate::body::{
-    LAYERS, catalog, link, quality,
+    LAYERS, catalog, cpu, link, quality,
     reproject::{self, Eye},
     screen::Painted,
     source::Adapter,
@@ -106,6 +106,8 @@ thread_local! {
     static SOFTWARE: Cell<bool> = const { Cell::new(false) };
     static PIECES: RefCell<Pieces> = RefCell::default();
     static RAW: RefCell<Option<(Device, Queue)>> = const { RefCell::new(None) };
+    /// The reader wants 3D from a GPU that is only simulated.
+    static ALLOWED: Cell<bool> = const { Cell::new(false) };
     /// Devices made so far.
     static MADE: Cell<u32> = const { Cell::new(0) };
     /// The device or the renderer is being made; its error, if that failed.
@@ -242,9 +244,9 @@ pub(super) fn device() -> Result<Option<(Device, Queue)>, Fault> {
         return Err(Fault::Device(message));
     }
     let raw = RAW.with_borrow(Clone::clone);
-    if raw.is_none() {
+    if raw.is_none() && (!SOFTWARE.get() || ALLOWED.get()) {
         make(async {
-            RAW.set(Some(create_raw_device().await?));
+            RAW.set(create_raw_device().await?);
             Ok(())
         });
     }
@@ -424,7 +426,7 @@ struct Arrival {
 }
 /// Packs uploaded or downloaded and waiting for upload.
 pub(super) fn resident() -> u64 {
-    let uploaded = GPU.with_borrow(|g| g.as_ref().map_or(0, Studio::uploaded));
+    let uploaded = GPU.with_borrow(|g| g.as_ref().map_or(0, Studio::uploaded)) | cpu::packs();
     ARRIVED.with_borrow(|a| a.iter().fold(uploaded, |m, x| m | 1 << x.pack))
 }
 /// A broad camera flight can reuse the resident survey, even after the
@@ -448,6 +450,18 @@ fn show(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
         (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0.
             && job.view[3]>0.135
     };
+    chosen(part, source, slot, ready, survey)
+}
+/// The same rule where the coarse models are for moving views only.
+fn show_as(id: usize, slot: usize, ready: u64, job: &BodyJob, coarse: bool) -> bool {
+    let part = &catalog().parts[id - 1];
+    let source = part.pack();
+    if slot == RESPIRATORY_CONTEXT {
+        return job.mask & (1 << source) == 0;
+    }
+    job.mask & (1 << source) != 0 && chosen(part, source, slot, ready, coarse && job.view[8] == 0. && job.view[3] > 0.135)
+}
+fn chosen(part: &super::Part, source: usize, slot: usize, ready: u64, survey: bool) -> bool {
     if survey && part.primary() && !cfg!(feature="review")
     {
         let tier=if super::OVERVIEW_MASK & (1<<part.layer)!=0 {HOME}else{SYSTEMS};
@@ -489,7 +503,10 @@ fn start(i: usize) {
             }
         }
         if worker_thread() {
-            if GPU.with_borrow(Option::is_some) {
+            if cpu::on() {
+                hand_over();
+                worker::wake();
+            } else if GPU.with_borrow(Option::is_some) {
                 install_arrived();
             }
             // The main thread only sends a pack plan when the desired mask changes.
@@ -596,13 +613,21 @@ pub(super) fn preview_ready(mask: u64) -> bool {
     if LAST_PREVIEW.replace(mask) != mask { send_body_preview(mask); }
     false
 }
-async fn create_raw_device() -> Result<(Device, Queue), String> {
+/// See [`ALLOWED`].
+pub(super) fn allow(yes: bool) {
+    if ALLOWED.replace(yes) != yes && yes {
+        worker::wake();
+    }
+}
+/// `None`: the GPU is simulated, and nobody asked for it.
+async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
     let mut desc = InstanceDescriptor::new_without_display_handle();
     desc.backends = Backends::BROWSER_WEBGPU;
     let adapter = Instance::new(desc)
         .request_adapter(&Default::default())
         .await
         .map_err(|e| {
+            cpu::start();
             stage::adapter(Adapter::None);
             e.to_string()
         })?;
@@ -616,8 +641,14 @@ async fn create_raw_device() -> Result<(Device, Queue), String> {
         || name.contains("software") || name.contains("subzero");
     SOFTWARE.set(software);
     let label = format!("{} · {:?} · {:?}", info.name, info.device_type, info.backend);
+    if software {
+        cpu::start();
+    }
     worker::tell(&FromWorker::Adapter { label, software }, &[]);
     stage::adapter(if software { Adapter::Software } else { Adapter::Hardware });
+    if software && !ALLOWED.get() {
+        return Ok(None);
+    }
     let (dev, queue) = adapter
         .request_device(&DeviceDescriptor {
             // Timestamps measure drawing without compiling and queueing.
@@ -641,7 +672,7 @@ async fn create_raw_device() -> Result<(Device, Queue), String> {
         web_sys::console::error_1(&format!("GPU: {}", e.to_string().chars().take(600).collect::<String>()).into());
         crate::perf::mark("gpu-error", 1.);
     }));
-    Ok((dev, queue))
+    Ok(Some((dev, queue)))
 }
 impl Mesh {
     fn into_vec(self) -> Vec<u8> {
@@ -739,6 +770,8 @@ fn trim(view: u64, spare: usize) {
     {
         total -= bytes;
         ARRIVED.with_borrow_mut(|a| a.retain(|x| x.pack != slot));
+        freed |= cpu::on();
+        cpu::forget(slot);
         GPU.with_borrow_mut(|g| {
             if let Some(layer) = g.as_mut().and_then(|g| g.layers[slot].take()) {
                 layer.vertices.destroy();
@@ -787,6 +820,66 @@ fn install_arrived() {
         }
     });
 }
+/// Marks meshes that straddle a static section. A visible backface alone can also mean an open
+/// mesh. Uses a spare pose bit of a copy of the colours. Returns the normal of an oblique cut.
+fn mark_cut(job: &BodyJob, colors: &mut [u32]) -> [f32; 3] {
+    let plane = job.view[8] as i32;
+    let slope = match job.heart() {
+        Some(view) if plane == 3 => [view.cut_slope[0], view.cut_slope[1], 1.],
+        _ => [0.; 3],
+    };
+    if plane != 0 && job.view[16] == 0.0 {
+        let axis = plane.unsigned_abs() as usize - 1;
+        let cut = job.view[7];
+        for (paint, part) in colors[1..].iter_mut().zip(&catalog().parts) {
+            let crosses = if slope[2] != 0.0 {
+                let [a, b] = part.bounds.map(|p| p[2] - cut + slope[0] * (p[0] - job.view[0]) + slope[1] * (p[1] - job.view[1]));
+                a < 0.0 && b > 0.0
+            } else {
+                part.bounds[0][axis] < cut && cut < part.bounds[1][axis]
+            };
+            if *paint != 0 && crosses {
+                *paint |= 0x4000_0000;
+            }
+        }
+    }
+    slope
+}
+
+/* ----------------------- for the renderer without a GPU (`cpu`) ----------------------- */
+
+/// The colours of a job with its cut parts marked, and the normal of an oblique cut.
+pub(super) fn words(job: &BodyJob) -> (Vec<u32>, [f32; 3]) {
+    let mut colors = job.colors.clone();
+    let slope = mark_cut(job, &mut colors);
+    (colors, slope)
+}
+/// What to draw for a job, from the packs that are here. `fine`: from the full models.
+pub(super) fn spans(job: &BodyJob, colors: &[u32], fine: bool) -> Vec<oculum_soft::Span> {
+    let ready = cpu::packs();
+    let mut out = vec![];
+    for pack in (0..64).filter(|slot| (ready & (job.mask | SURVEYS)) >> slot & 1 == 1) {
+        cpu::draws_of(pack, |part, indices| {
+            if colors[part] != 0 && show_as(part, pack, ready, job, !fine) {
+                out.push(oculum_soft::Span { pack, part, indices });
+            }
+        });
+    }
+    out
+}
+/// Downloaded packs go to the renderer without a GPU.
+pub(super) fn hand_over() {
+    for Arrival { pack, layout, mesh, .. } in ARRIVED.take() {
+        cpu::keep(pack, oculum_soft::Pack { data: mesh.into_vec(), layout });
+        invalidate();
+    }
+}
+/// Why nothing of a job can be drawn, unless something is still on its way.
+pub(super) fn missing(job: &BodyJob) -> Option<String> {
+    let layer = failed_detail_of(job.mask, FAILED.get()).filter(|_| !loading_local())?;
+    Some(format!("Could not load {layer}."))
+}
+
 impl Studio {
     fn uploaded(&self) -> u64 {
         self.layers
@@ -1100,9 +1193,6 @@ impl Studio {
         if job.walk {
             view[17] = (t as f32 / super::STRIDE + 0.75).fract();
         }
-        // Mark only meshes straddling a static section. A visible backface
-        // alone can also mean an open mesh. Use a spare pose bit in the GPU
-        // copy, leaving both the catalogue ID and the opacity table intact.
         let plane = job.view[8] as i32;
         // On the intact globe shade the iris through the corneal envelope. Keep
         // the isolated cornea and any cut section in their own tissue colours.
@@ -1124,33 +1214,8 @@ impl Studio {
             colors[i + 1] == 0xd98b86 && colors[stride + i + 1] == 0.75f32.to_bits()
         });
         let heart = job.heart();
-        let mut section = [0.0; 4];
-        if let Some(view) = heart {
-            section[3] = (oculum_physiology::HEART_RATE_BPM / 60.0) as f32;
-            if plane == 3 {
-                let [x, y] = view.cut_slope;
-                section[..3].copy_from_slice(&[x, y, 1.0]);
-            }
-        }
-        if plane != 0 && job.view[16] == 0.0 {
-            let axis = plane.unsigned_abs() as usize - 1;
-            let cut = job.view[7];
-            for (paint, part) in colors[1..].iter_mut().zip(&catalog().parts) {
-                let crosses = if section[2] != 0.0 {
-                    let [a, b] = part.bounds.map(|p| {
-                        p[2] - cut
-                            + section[0] * (p[0] - job.view[0])
-                            + section[1] * (p[1] - job.view[1])
-                    });
-                    a < 0.0 && b > 0.0
-                } else {
-                    part.bounds[0][axis] < cut && cut < part.bounds[1][axis]
-                };
-                if *paint != 0 && crosses {
-                    *paint |= 0x4000_0000;
-                }
-            }
-        }
+        let slope = mark_cut(job, &mut colors);
+        let section = [slope[0], slope[1], slope[2], heart.map_or(0., |_| (oculum_physiology::HEART_RATE_BPM / 60.0) as f32)];
         let mut table: Vec<u8> = colors
             .iter()
             .chain(super::material::assignments())

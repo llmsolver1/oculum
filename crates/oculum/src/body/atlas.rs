@@ -94,6 +94,31 @@ fn scrim([w, h, left, right]: [f32; 4]) -> El {
     canvas(shape).absolute(0., 0.).size(w, h)
 }
 
+/// A view that only a GPU can draw, on a device that merely simulates one.
+#[cfg(target_arch = "wasm32")]
+fn slow_offer(middle: f32, h: f32, compact: bool) -> El {
+    let width = if compact { 300. } else { 340. };
+    col().key("slow-offer").absolute(middle - width * 0.5, h * if compact { 0.24 } else { 0.38 }).w(width).items_center().gap(14.)
+        .child(crate::theme::para("This view is a 3D model. Your device has no graphics card for it, so drawing takes long, and the page may stutter meanwhile.", 13., tint()))
+        .child(
+            el().role("button").label("Draw in 3D (slow on this device)").focusable(true).h(40.).px(18.).center().radius(20.)
+                .fill(Color::srgb(0xedb694))
+                .child(text("Draw in 3D (slow on this device)").font(sans(13., 550.)).color(Color::srgb(0x1c1919)))
+                .on_press(|s: &mut AppState| zoom::scene::decide(&s.body.zoom, true)),
+        )
+}
+#[cfg(target_arch = "wasm32")]
+fn slow_stop(middle: f32, h: f32, compact: bool) -> El {
+    let width = 300.;
+    row().key("slow-stop").absolute(middle - width * 0.5, if compact { 132. } else { h - 84. }).w(width).center().gap(10.)
+        .child(el().padding(8.).radius(8.).fill(float_fill()).child(text("Drawing in 3D, slowly").font(sans(12., 450.)).color(tint())))
+        .child(
+            el().role("button").label("Stop drawing").focusable(true).h(34.).px(14.).center().radius(17.).fill(float_fill()).border(1., rim())
+                .child(text("Stop drawing").font(sans(12., 520.)).color(ink()))
+                .on_press(|s: &mut AppState| zoom::scene::decide(&s.body.zoom, false)),
+        )
+}
+
 /* ----------------------------- geometry helpers --------------------------- */
 
 pub(super) use oculum_stage::reproject::rotate_vec;
@@ -2074,7 +2099,13 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     });
     let mesh = super::zoom::uses_mesh(z);
     let stage = el().key("ladder-stage").absolute(0.0, 0.0).size(w, h);
-    let stage = if photo.is_some() { stage.fill(Color::srgb(0x0d0b0a)) } else { hole(stage, Color::srgb(0x0d0b0a)) };
+    #[cfg(target_arch = "wasm32")]
+    let slow = zoom::scene::slow(z).filter(|_| photo.is_none() && !mesh);
+    #[cfg(target_arch = "wasm32")]
+    let offered = slow == Some(zoom::scene::Slow::Offered);
+    #[cfg(not(target_arch = "wasm32"))]
+    let offered = false;
+    let stage = if photo.is_some() || offered { stage.fill(Color::srgb(0x0d0b0a)) } else { hole(stage, Color::srgb(0x0d0b0a)) };
     let notice = |label: &'static str| el().size(w,h).center().child(el().padding(10.).radius(8.).fill(float_fill())
         .child(text(label).font(sans(14.,450.)).color(tint())));
     let retry = |label: &'static str| el().size(w,h).center()
@@ -2100,7 +2131,13 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             Ok(Some(source)) => {
                 let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
                 zoom::scene::show(z, &source, [w, h], cx.env().scale, playing, s.ui.atlas_labels);
-                if z.chain().mesh.is_some() { stage.child(scrim(area)) } else { stage }
+                let stage = if z.chain().mesh.is_some() { stage.child(scrim(area)) } else { stage };
+                let middle = field_centre[0];
+                match slow {
+                    Some(zoom::scene::Slow::Offered) => stage.child(slow_offer(middle, h, compact)),
+                    Some(zoom::scene::Slow::Drawing) => stage.child(slow_stop(middle, h, compact)),
+                    None => stage,
+                }
             }
             Ok(None) => {
                 link::keep();
