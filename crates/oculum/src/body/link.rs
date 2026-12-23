@@ -21,8 +21,8 @@ const START_MS: f64 = 45_000.;
 const SILENT_MS: f64 = 15_000.;
 
 /// The browser puts a canvas together with the page some frames after the worker has drawn on it.
-/// What was there before stays on top this long.
-const SETTLE_MS: i32 = 100;
+/// What was there before stays on top for so many frames of the page, and at least so many ms.
+const SETTLE: (usize, i32) = (5, 100);
 
 /// What a view was: enough to use the news about it.
 #[derive(Clone)]
@@ -506,7 +506,10 @@ fn receive(data: &JsValue) {
         FromWorker::Painted => {
             wasm_bindgen_futures::spawn_local(async {
                 let port = STARTED.get();
-                crate::web::sleep(SETTLE_MS).await;
+                for _ in 0..SETTLE.0 {
+                    crate::web::frame().await;
+                }
+                crate::web::sleep(SETTLE.1).await;
                 // Unless that worker has failed meanwhile: then its stage is the old one now.
                 if port == STARTED.get() && READY.get() {
                     PAINTED.set(true);
