@@ -204,7 +204,7 @@ pub(crate) enum Outcome {
     Failed(String),
 }
 
-/// A material, or a label of a guide step, that is visible in a scene picture.
+/// A structure, a material, or a label of a guide step, that is visible in a picture.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Seen {
     pub id: u32,
@@ -216,31 +216,86 @@ pub(crate) struct Seen {
     pub area: u32,
 }
 
-/// Finds one point per material in a probe grid of (scene position, id): the visible cell
-/// nearest to the middle of the material's visible area.
-pub(crate) fn seen(cells: &[([f32; 3], f32)], [w, h]: [u32; 2]) -> Vec<Seen> {
-    let mut buckets = vec![Vec::new(); 256];
-    for (i, &(point, id)) in cells.iter().enumerate().take((w * h) as usize) {
-        let id = id.round();
-        if (1.0..=255.0).contains(&id) && point.iter().all(|v| v.is_finite()) {
-            buckets[id as usize].push((i as u32 % w, i as u32 / w, point));
+/// Finds one point per id in a grid of (position, id). `before`: what the last picture of the same
+/// subject gave. A point stays the same as long as its place on the surface can be seen, so that a
+/// label hangs on the structure and does not wander over it. A new point is the visible cell
+/// nearest to the middle of the visible area, away from its edge.
+///
+/// Positions are those of the drawn surface, for the atlas after the figure has been reshaped,
+/// because that is what is projected later. Points of another subject or figure do not count:
+/// `before` is empty then.
+pub(crate) fn seen(cells: &[([f32; 3], f32)], [w, h]: [u32; 2], before: &[Seen]) -> Vec<Seen> {
+    let count = (w * h) as usize;
+    let cells = &cells[..cells.len().min(count)];
+    let id_of = |i: usize| {
+        let (point, id) = cells[i];
+        (id >= 0.5 && point.iter().all(|v| v.is_finite())).then(|| id.round() as u32)
+    };
+    let away = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>();
+    struct Found {
+        area: u32,
+        sum: [f32; 2],
+        old: Option<[f32; 3]>,
+        /// The cells nearest to the old point and to the middle: squared distance, index.
+        near: (f32, usize),
+        best: (f32, usize),
+    }
+    let mut found: std::collections::BTreeMap<u32, Found> = Default::default();
+    for i in 0..cells.len() {
+        let Some(id) = id_of(i) else { continue };
+        let f = found.entry(id).or_insert_with(|| Found {
+            area: 0,
+            sum: [0.; 2],
+            old: before.iter().find(|s| s.id == id).map(|s| s.point),
+            near: (f32::MAX, i),
+            best: (f32::MAX, i),
+        });
+        f.area += 1;
+        f.sum[0] += (i as u32 % w) as f32;
+        f.sum[1] += (i as u32 / w) as f32;
+        if let Some(old) = f.old {
+            let d = away(cells[i].0, old);
+            if d < f.near.0 {
+                f.near = (d, i);
+            }
         }
     }
-    buckets
+    // The cells beside `i` that show the same.
+    let beside = |i: usize, id: u32| {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        [(x > 0, 1, false), (x + 1 < w, 1, true), (y > 0, w as usize, false), (y + 1 < h, w as usize, true)]
+            .into_iter()
+            .filter(|n| n.0)
+            .map(move |(_, step, up)| if up { i + step } else { i - step })
+            .filter(move |&n| n < cells.len() && id_of(n) == Some(id))
+    };
+    for i in 0..cells.len() {
+        let Some(id) = id_of(i) else { continue };
+        let Some(f) = found.get_mut(&id) else { continue };
+        let [x, y] = [(i as u32 % w) as f32, (i as u32 / w) as f32];
+        let middle = f.sum.map(|v| v / f.area as f32);
+        let edge = if beside(i, id).count() < 4 { 1e6 } else { 0. };
+        let d = (x - middle[0]).powi(2) + (y - middle[1]).powi(2) + edge;
+        if d < f.best.0 {
+            f.best = (d, i);
+        }
+    }
+    found
         .into_iter()
-        .enumerate()
-        .filter_map(|(id, cells)| {
-            let n = cells.len() as f32;
-            let mean = |f: fn(&(u32, u32, [f32; 3])) -> u32| cells.iter().map(|c| f(c) as f32).sum::<f32>() / n;
-            let (mx, my) = (mean(|c| c.0), mean(|c| c.1));
-            let away = |c: &&(u32, u32, [f32; 3])| (c.0 as f32 - mx).powi(2) + (c.1 as f32 - my).powi(2);
-            let &(x, y, point) = cells.iter().min_by(|a, b| away(a).total_cmp(&away(b)))?;
-            Some(Seen {
-                id: id as u32,
-                at: [(x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32],
-                point,
-                area: cells.len() as u32,
-            })
+        .map(|(id, f)| {
+            // Still visible: between its nearest cell and the ones beside that.
+            let kept = f.old.filter(|_| {
+                let (d, i) = f.near;
+                let cell = beside(i, id).map(|n| away(cells[n].0, cells[i].0)).fold(0., f32::max);
+                d <= cell * 1.5
+            });
+            let i = if kept.is_some() { f.near.1 } else { f.best.1 };
+            Seen {
+                id,
+                at: [((i as u32 % w) as f32 + 0.5) / w as f32, ((i as u32 / w) as f32 + 0.5) / h as f32],
+                point: kept.unwrap_or(cells[i].0),
+                area: f.area,
+            }
         })
         .collect()
 }
@@ -351,11 +406,43 @@ mod tests {
                 cells.push(([x as f32, y as f32, 1.], id));
             }
         }
-        let found = seen(&cells, [w, h]);
+        let found = seen(&cells, [w, h], &[]);
         assert_eq!(found.iter().map(|s| (s.id, s.area)).collect::<Vec<_>>(), [(2, 9), (7, 24)]);
         assert_eq!(found[0].point, [4., 4., 1.]);
         let [x, y, _] = found[1].point;
         assert_eq!((x as i32 - 4).abs().max((y as i32 - 4).abs()), 3, "on the ring, not in its hole");
-        assert!(seen(&[([f32::NAN; 3], 3.)], [1, 1]).is_empty());
+        assert!(seen(&[([f32::NAN; 3], 3.)], [1, 1], &[]).is_empty());
+    }
+
+    /// A ball seen from the front while it turns: the point stays where it is on the ball until it
+    /// goes behind the edge, and only then there is another.
+    #[test]
+    fn a_point_stays_on_the_surface_while_it_can_be_seen() {
+        let size = 61u32;
+        let look = |turn: f32| -> Vec<([f32; 3], f32)> {
+            (0..size * size)
+                .map(|i| {
+                    let [x, y] = [(i % size) as f32, (i / size) as f32].map(|v| (v + 0.5) / size as f32 * 2.2 - 1.1);
+                    let r = 1. - x * x - y * y;
+                    if r <= 0. {
+                        return ([0.; 3], 0.);
+                    }
+                    // Back into the ball's own coordinates.
+                    let (z, (s, c)) = (r.sqrt(), turn.sin_cos());
+                    ([c * x - s * z, y, s * x + c * z], 5.)
+                })
+                .collect()
+        };
+        let front = seen(&look(0.), [size; 2], &[]);
+        assert!(front.len() == 1 && front[0].point[2] > 0.98, "{front:?}");
+        let mut last = front.clone();
+        for step in 1..=15 {
+            last = seen(&look(step as f32 * 5f32.to_radians()), [size; 2], &last);
+            assert_eq!(last[0].point, front[0].point, "at {} degrees", step * 5);
+        }
+        let after = seen(&look(100f32.to_radians()), [size; 2], &last);
+        assert_ne!(after[0].point, front[0].point, "it has turned away");
+        // Nothing of another subject is kept.
+        assert_ne!(seen(&look(1.), [size; 2], &[])[0].point, front[0].point);
     }
 }

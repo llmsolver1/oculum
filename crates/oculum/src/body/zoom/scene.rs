@@ -1,7 +1,6 @@
 //! Explore scenes on the page: what the stage shows of the open level, and where its
 //! structures are for labels and picking. One path for both renderers.
 use super::super::{
-    atlas::annotations::Anchor,
     film,
     jobs::Slot,
     link::{self, Note},
@@ -46,8 +45,9 @@ struct State {
     /// The level on the stage.
     shown: Option<Shot>,
     points: Vec<Seen>,
-    /// The moment they were found at: a guide's camera can move with time.
+    /// The moment they were found at, and how often there were new ones.
     at: f64,
+    news: u64,
     /// Labels under every point of a guide's picture, for picking.
     grid: Option<Grid>,
     of: Option<Shot>,
@@ -157,6 +157,7 @@ pub(in crate::body) fn shown(shot: Shot, news: News, ids: Option<Vec<u16>>) {
         }
         if let Some(points) = news.anchors {
             (s.points, s.at) = (points, news.t);
+            s.news += 1;
         }
         if let (Some(labels), Some(size)) = (ids, news.ids) {
             s.grid = Some(Grid { labels, size });
@@ -184,37 +185,25 @@ pub(super) fn warm(key: u32) {
     }
 }
 
-/// Changes when structures come into view or go.
-pub(in crate::body) fn look() -> u64 {
-    STATE.with_borrow(|s| {
-        let mut ids: Vec<u32> = s.points.iter().map(|p| p.id).collect();
-        ids.sort_unstable();
-        let mut hash = DefaultHasher::new();
-        ids.hash(&mut hash);
-        hash.finish()
-    })
+/// The structures the last picture of this level showed.
+pub(in crate::body) struct Points {
+    /// Grows with every picture that was looked through.
+    pub news: u64,
+    /// The moment of the picture on the clock of the view.
+    pub t: f32,
+    /// Material id, a point on the surface in the scene, and how much of it was visible.
+    pub seen: Vec<(usize, [f32; 3], u32)>,
 }
-
-/// Where the structures of this level are on the screen now. A structure that the last picture
-/// did not show is hidden and not listed.
-pub(in crate::body) fn visible(z: &super::Ladder, w: f32, h: f32, offset: f32) -> Vec<Anchor> {
+pub(in crate::body) fn points(z: &super::Ladder) -> Option<Points> {
     STATE.with_borrow(|s| {
-        if s.of != Some(Shot::of(z)) {
-            return Vec::new();
-        }
-        let guide = z.chain().mesh.is_some();
-        let camera = guide.then(|| guide::camera(z, w, h, offset, s.at as f32)).flatten();
-        s.points
-            .iter()
-            .filter_map(|p| {
-                let (id, point) = match &camera {
-                    Some(camera) => (guide::material(z, p.id)?, guide::place(camera, p.point, w / h.max(1.))?),
-                    None if guide => return None,
-                    None => (p.id as i32, super::project(z, p.point, w, h, offset)?),
-                };
-                Some(Anchor { id: id as usize, point, area: p.area, run: p.area })
-            })
-            .collect()
+        (s.of == Some(Shot::of(z)) && s.news > 0).then(|| Points {
+            news: s.news,
+            t: s.at as f32,
+            seen: s.points.iter().filter_map(|p| {
+                let id = if z.chain().mesh.is_some() { guide::material(z, p.id)? } else { p.id as i32 };
+                Some((id as usize, p.point, p.area))
+            }).collect(),
+        })
     })
 }
 

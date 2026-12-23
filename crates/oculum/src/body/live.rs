@@ -384,7 +384,11 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
     let failed = |fault| (show.id, fault);
     let (mut anchors, mut grid) = (None, None);
     match &mut painting {
-        Painting::Body(p) => grid = p.ids().await.map_err(failed)?,
+        Painting::Body(p) => {
+            if let Some((ids, size, points)) = p.ids(show.subject).await.map_err(failed)? {
+                (anchors, grid) = (Some(points), Some((ids, size)));
+            }
+        }
         Painting::March(p) => anchors = p.labels().await.map_err(failed)?,
         Painting::Guide(p) => (anchors, grid) = p.labels(),
     }
