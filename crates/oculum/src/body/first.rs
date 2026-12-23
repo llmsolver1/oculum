@@ -70,6 +70,7 @@ pub(super) fn poll(b: &mut Body, tx: &mut Tx) -> bool {
     if link::painted() {
         OVER.set(true);
         FRAME.set(None);
+        crate::perf::mark("preview-over", 1.);
         crate::web::first_stop();
         return true;
     }

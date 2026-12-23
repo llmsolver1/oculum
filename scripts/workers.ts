@@ -51,6 +51,8 @@ const W = 900, H = 620;
 interface Setup {
   /** Time to draw a full picture of a scene and of the atlas, and to compile a scene, in ms. */
   sceneMs: number; bodyMs: number; compileMs: number;
+  /** Time until the worker is ready. */
+  startMs?: number;
   /** What goes wrong: with every view, with the first n of a kind, or never. */
   fail?: { how: 'fatal' | 'view' | 'silent' | 'error' | 'throw' | 'incompatible'; times: number; kind?: string };
 }
@@ -80,7 +82,7 @@ function simulate(setup: Setup) {
       const fail = g.__setup.fail;
       if (data instanceof WebAssembly.Module) {
         if (fail?.how === 'incompatible' && fail.times-- > 0) setTimeout(() => this.onmessage?.(new MessageEvent('message', { data: 'incompatible' })), 20);
-        else setTimeout(() => { this.tell('Ready'); this.tell({ Adapter: { label: 'Simulated GPU', software: false } }); }, 20);
+        else setTimeout(() => { this.tell('Ready'); this.tell({ Adapter: { label: 'Simulated GPU', software: false } }); }, g.__setup.startMs ?? 20);
         return;
       }
       if (data[0] === 'file') return; // the page's survey model
@@ -475,12 +477,20 @@ await scenario('quiet-page', {}, async s => {
   // with hardly a frame.
   for (let i = 0, last = -99; i < 20; i++) { const n = await s.page.evaluate(() => (globalThis as any).__oculum?.frames ?? 0); if (n - last < 8) break; last = n; await sleep(1000); }
   const frames = () => s.page.evaluate(() => (globalThis as any).__oculum?.frames ?? 0);
+  check(await s.page.evaluate(() => (globalThis as any).__oculum?.summary?.['preview-over']?.n) === 1, 'the preview is still on the stage');
   const from = await s.now(), n = await frames(); await sleep(4000);
   const pictures = (await s.drawn(from, 'Body')).length, drawn = await frames() - n;
   const views = (await s.log()).filter(e => e.what === 'show' && e.at >= from).length;
   check(pictures > 60, `only ${pictures} pictures in 4 s`);
   check(views <= 3 && drawn <= 12, `the page sent ${views} views and drew ${drawn} frames while only the body breathed`);
   return { pictures, views, pageFrames: drawn };
+});
+
+// A slow device: the page has long been quiet when the first picture comes. The preview goes then.
+await scenario('late-worker', { startMs: 26_000 }, async s => {
+  await s.until('a picture', async () => (await s.drawn(0, 'Body')).length, 60_000);
+  const ms = await s.until('the end of the preview', () => s.page.evaluate(() => (globalThis as any).__oculum?.summary?.['preview-over']?.n === 1), 5_000).then(() => s.now());
+  return { atMs: Math.round(ms) };
 });
 
 // RENDER-12: every failure ends in a picture or in a Retry button above the last picture.
