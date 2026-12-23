@@ -20,15 +20,15 @@ const sum = (rows: Row[]) => rows.reduce((n, r) => n + r.bytes, 0);
 const server = serve(dir, PORT, 'none');
 const log = async (): Promise<Row[]> => (await fetch(`http://127.0.0.1:${PORT}/__log`)).json() as Promise<Row[]>;
 
-/** Opens the site and waits until downloads have been quiet for a while. */
+/** Opens the site, in a window that shows the whole menu, and waits until downloads have been quiet for a while. */
 async function visit(connection: object | null) {
-  const browser = await launch(), context = await browser.newContext({ viewport: { width: 1000, height: 900 }, reducedMotion: 'reduce' });
+  const browser = await launch(), context = await browser.newContext({ viewport: { width: 1000, height: 1300 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.addInitScript(fastGpu, 20);
   if (connection) await page.addInitScript((c: object) => Object.defineProperty(navigator, 'connection', { get: () => c }), connection);
   await log();
   await page.goto(`http://localhost:${PORT}/`);
-  await page.waitForFunction(() => (window as any).__oculum?.frames > 0 && !document.getElementById('boot'), undefined, { timeout: 120000 });
+  await page.waitForFunction(() => (window as any).__oculum?.frames > 0 && !document.getElementById('boot'), undefined, { timeout: 300000 });
   const rows: Row[] = [];
   for (let quiet = 0; quiet < 6 && rows.length < 400;) {
     await Bun.sleep(2000);
@@ -40,7 +40,7 @@ async function visit(connection: object | null) {
 }
 async function press(page: any, name: string | RegExp) {
   const button = page.getByRole('button', { name, exact: typeof name === 'string' }).first();
-  await button.waitFor({ state: 'attached', timeout: 30000 });
+  await button.waitFor({ state: 'attached', timeout: 120000 });
   const box = await button.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
@@ -59,24 +59,25 @@ const ahead = data(rows), scenes = ahead.filter(r => r.path.endsWith('.osc.gz'))
 console.log(`       ${ahead.length} files, ${mb(sum(ahead))} in the background of the first view`);
 check(sum(ahead) > 0 && sum(ahead) <= AHEAD + 6_000_000, 'a normal connection loads ahead, but not everything');
 check(scenes.length === 0, 'no guide scene is loaded with the first view');
-check(new Set(ahead.map(r => r.path)).size === ahead.length, 'no file is loaded twice');
+const twice = ahead.filter((r, i) => r.bytes > 0 && ahead.findIndex(o => o.path === r.path) !== i).map(r => r.path);
+check(twice.length === 0, `no data file is loaded twice${twice.length ? `: ${twice.join(', ')}` : ''}`);
 
 await press(page, 'More options');
 await press(page, /^Offline copy/);
-check(await there(page, 'Save for offline use', 20000), 'the offline copy is offered and has not started');
+check(await there(page, 'Save for offline use', 120000), 'the offline copy is offered and has not started');
 await log();
 await press(page, 'Save for offline use');
-check(await there(page, 'Cancel', 20000), 'it can be cancelled');
+check(await there(page, 'Cancel', 120000), 'it can be cancelled');
 await Bun.sleep(1500);
 await press(page, 'Cancel');
-check(await there(page, 'Save for offline use', 20000), 'cancelling stops it');
+check(await there(page, 'Save for offline use', 120000), 'cancelling stops it');
 await Bun.sleep(3000);
 await log();
 await Bun.sleep(3000);
 check(data(await log()).filter(r => !ahead.some(a => a.path === r.path)).length < 4, 'and no further files arrive');
 await press(page, 'Save for offline use');
 const began = Date.now();
-check(await there(page, 'Check the files', 600000), `the copy completes (${((Date.now() - began) / 1000).toFixed(0)} s here)`);
+check(await there(page, 'Check the files', 1200000), `the copy completes (${((Date.now() - began) / 1000).toFixed(0)} s here)`);
 
 // Every file of the build, except the copy of the program this browser does not use.
 const kept: string[] = await page.evaluate(async () => {

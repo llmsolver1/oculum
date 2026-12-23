@@ -13,6 +13,7 @@ const code = (path: string) => !/^(index\.html$|anatomy\/|packs\/)/.test(path);
 class Site {
   host: Record<string, string> = {};
   requests: string[] = [];
+  urls: string[] = [];
   stores = new Map<string, Map<string, Response>>();
   tabs: { build: string | null }[] = [];
   registration: any = { scope: origin, active: null, waiting: null };
@@ -42,6 +43,7 @@ class Site {
     const url = new URL(typeof input === 'string' ? input : input.url ?? input.href);
     const path = url.pathname.replace('/oculum/', '') || 'index.html';
     this.requests.push(path);
+    this.urls.push(url.href.slice(origin.length));
     const body = this.host[path];
     if (body === undefined) return new Response('', { status: 404 });
     const range = /bytes=(\d+)-(\d+)/.exec(init.headers?.Range ?? '');
@@ -214,6 +216,14 @@ describe('transfers', () => {
     expect(site.requests).toEqual(['anatomy/same.mesh']);
     expect((await a.get('offline-step?asset=anatomy/same.mesh')).headers?.get('X-Atlas-Hit')).toBe('1');
     expect((await a.get('offline-step?asset=nothing')).status).toBe(400);
+  });
+
+  test('saving a file asks for the address the page used, so the browser cache can answer', async () => {
+    const site = new Site();
+    const a = await openA(site);
+    site.urls = [];
+    await a.get('offline-step?asset=anatomy/same.mesh');
+    expect(site.urls).toEqual(['anatomy/same.mesh' + v('same')]);
   });
 
   test('works offline from the copy', async () => {

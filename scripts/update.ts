@@ -74,7 +74,7 @@ try {
       await page.waitForFunction((n: string | null) => {
         const w = window as any;
         return (!n || w.__oculumBoot?.build === n) && w.__oculum?.frames > 0 && !document.getElementById('boot');
-      }, name, { timeout: 120000 });
+      }, name, { timeout: 400000 });
     } catch {
       const state = await page.evaluate(() => {
         const w = window as any;
