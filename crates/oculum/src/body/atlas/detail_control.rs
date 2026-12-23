@@ -89,7 +89,7 @@ pub(super) fn overlay(root: El, s: &AppState, w: f32, h: f32) -> El {
     let testing = detail::copy_state() == Report::Testing;
     let mut panel = shell(col().w(wide).h(high).gap(9.).padding(14.).radius(18.))
         .key("detail-panel").role("group").label("Detail and speed")
-        .on_background_press(|_, _| {})
+        .on_background_press(|_: &mut AppState, _: &mut rune::Tx| {})
         .child(
             row().w_full().center_y().justify_between()
                 .child(text("Detail").font(sans(14., 560.)).color(ink()))

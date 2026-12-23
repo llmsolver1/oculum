@@ -5,7 +5,7 @@ use super::{
     screen::Painted,
     tiles::{Pace, Tiles},
     wire::*,
-    worker::{Clock, Fault, Readback, Slice, compile, finish, sampled_pass, step_ms, texture, wake},
+    worker::{Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, wake},
 };
 use std::{cell::RefCell, collections::HashMap};
 use wasm_bindgen_futures::spawn_local;
