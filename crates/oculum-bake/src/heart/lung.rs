@@ -10,8 +10,8 @@ use oculum_scene::script::{Fade, Key, Track};
 /// Middle of the picture, far from the heart.
 pub const AT: V3 = v3(1000., 0., 0.);
 pub const CELLS: usize = 9;
-/// Of each gas. A scene has room for 64 joints, and the heart takes 47.
-const DOTS: usize = 4;
+/// Of each gas. A scene has room for 64 joints, and the heart takes 45.
+const DOTS: usize = 5;
 pub const SECONDS: f32 = 14.;
 
 /// The capillary: passes below the large air space, close to its wall.
@@ -34,7 +34,7 @@ fn cell(i: usize) -> &'static str {
     ["cell-0", "cell-1", "cell-2", "cell-3", "cell-4", "cell-5", "cell-6", "cell-7", "cell-8"][i]
 }
 fn dot(i: usize) -> &'static str {
-    ["oxygen-0", "oxygen-1", "oxygen-2", "oxygen-3", "dioxide-0", "dioxide-1", "dioxide-2", "dioxide-3"][i]
+    ["oxygen-0", "oxygen-1", "oxygen-2", "oxygen-3", "oxygen-4", "dioxide-0", "dioxide-1", "dioxide-2", "dioxide-3", "dioxide-4"][i]
 }
 
 pub fn joints() -> Vec<Joint> {

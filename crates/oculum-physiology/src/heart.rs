@@ -9,11 +9,13 @@
 //! - Atria, annular descent, wall thickness: Kawel-Boehm et al. 2020, doi:10.1186/s12968-020-00683-3.
 //! - Right ventricle: volume relative to the left from doi:10.1186/s12968-021-00819-z; wall 3.0 mm from
 //!   Prakash 1978, doi:10.1136/hrt.40.11.1257; annular descent 23 mm from doi:10.31729/jnma.5302.
+//! - Venous return: 68 ± 8 % of the stroke volume enters the atria during ventricular systole and
+//!   29 ± 10 % during diastole, at any resting rate. Steding-Ehrenborg et al. 2013, doi:10.1111/cpf.12020.
 //! - Speed of the aortic cusps (21 cm/s): Leyh et al. 1999, doi:10.1161/01.cir.100.21.2153.
 //!
 //! Simplified: the right side keeps the left side's timing (its valves really open a little earlier
-//! and close a little later), venous return is one smooth wave without its brief reversal during
-//! atrial systole, and no valve leaks.
+//! and close a little later), veins never flow backwards, not even during atrial systole, and no
+//! valve leaks.
 
 use crate::smooth;
 
@@ -111,8 +113,8 @@ pub struct Timing {
 struct SideVolumes {
     ventricle: f64,
     atrium: f64,
-    /// Volume the atrium collects while its valve is closed.
-    reservoir: f64,
+    /// Largest volume of the atrium at rest, just before its valve opens.
+    atrium_full: f64,
     /// Ventricle: length at its largest and descent of its base, mm.
     length_mm: f64,
     descent_mm: f64,
@@ -132,6 +134,10 @@ pub struct CardiacCycle {
 /// Share of filling delivered by each wave.
 const SLOW_SHARE: f64 = 0.07;
 const ATRIAL_SHARE: f64 = 0.25;
+/// Share of the venous return that flows evenly, and of the wave while the ventricles contract. The
+/// rest follows when the inlet valves open.
+const STEADY_RETURN: f64 = 0.16;
+const SYSTOLIC_RETURN: f64 = 0.6;
 const ATRIAL_SYSTOLE_S: f64 = 0.1;
 /// Leaflets need about 50 ms to swing open: 1 cm at the measured 21 cm/s. Closing is taken as equal.
 const LEAFLET_S: f64 = 0.05;
@@ -158,16 +164,18 @@ impl CardiacCycle {
         right: SideVolumes {
             // 86 against 74 ml/m² on the left.
             ventricle: 150.0,
-            atrium: 32.0,
-            reservoir: 33.0,
+            // Mean of men 46 and 89 ml; 14–79 and 46–132 are normal.
+            atrium: 46.0,
+            atrium_full: 94.0,
             length_mm: 93.0,
             descent_mm: 23.0,
             wall_mm: 3.0,
         },
         left: SideVolumes {
             ventricle: 130.0,
-            atrium: 28.0,
-            reservoir: 44.0,
+            // Mean of men 32 and 78 ml; 14–50 and 42–115 are normal.
+            atrium: 32.0,
+            atrium_full: 80.0,
             length_mm: 101.0,
             // Mean of the septal (15) and lateral (18) descent.
             descent_mm: 16.5,
@@ -252,21 +260,21 @@ impl CardiacCycle {
             .rev()
             .find(|&p| now >= self.span(p).0)
             .unwrap_or(Phase::IsovolumicContraction);
-        let flow = |side: HeartSide| {
-            let s = self.side(side);
-            // One smooth wave of venous return, weighted so that the atrium collects its reservoir
-            // while the inlet valve is closed.
-            let turn = std::f64::consts::TAU / period;
-            let centre = t.filling / 2.0;
-            let swell = (s.reservoir / self.stroke_ml - t.filling / period) * std::f64::consts::PI
-                / (turn * centre).sin();
-            let returned = now / period
-                + swell / std::f64::consts::TAU * ((turn * (now - centre)).sin() + (turn * centre).sin());
+        // The descending valve plane draws blood from the veins, until the ventricles relax. A second
+        // wave follows the opening of the inlet valves.
+        let calm = 0.5 * (t.relaxation + t.filling);
+        let (drawn, drawn_rate) = even_wave(part(0.0, calm));
+        let (late, late_rate) = early_wave(part(t.filling, t.atrial_systole));
+        let late_share = 1.0 - STEADY_RETURN - SYSTOLIC_RETURN;
+        let returned = STEADY_RETURN * now / period + SYSTOLIC_RETURN * drawn + late_share * late;
+        let return_rate = STEADY_RETURN / period + SYSTOLIC_RETURN * drawn_rate / calm
+            + late_share * late_rate / (t.atrial_systole - t.filling);
+        let flow = {
             SideFlow {
                 returned: self.stroke_ml * (beats + returned),
                 filled: self.stroke_ml * (beats + filled),
                 ejected: self.stroke_ml * (beats + ejected),
-                return_ml_s: self.stroke_ml / period * (1.0 + swell * (turn * (now - centre)).cos()),
+                return_ml_s: self.stroke_ml * return_rate,
                 fill_ml_s: self.stroke_ml * fill_rate,
                 eject_ml_s: self.stroke_ml * eject_rate / (t.relaxation - t.ejection),
             }
@@ -277,8 +285,8 @@ impl CardiacCycle {
             beat: now / period,
             inlet,
             outlet,
-            right: flow(HeartSide::Right),
-            left: flow(HeartSide::Left),
+            right: flow,
+            left: flow,
         }
     }
 }
@@ -423,7 +431,7 @@ impl CardiacState {
         let radial = (volume / s.ventricle / long).sqrt();
         // Atria are about half as long as the ventricles and stretch by the same descent.
         let atrium_long = 1.0 + 2.0 * descent / s.length_mm;
-        let largest = s.atrium + s.reservoir;
+        let largest = s.atrium_full;
         WallShape {
             ventricle: ChamberShape { radial, long },
             atrium: ChamberShape { radial: (self.volume(atrium) / largest / atrium_long).sqrt(), long: atrium_long },

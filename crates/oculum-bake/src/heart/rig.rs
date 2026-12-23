@@ -23,12 +23,12 @@ pub const FLAPS: [(&str, Valve); 11] = [
 const PLAIN: [&str; 16] = ["body", "base-left", "base-right", "lv-in-0", "lv-in-1", "lv-in-2", "lv-out-0", "lv-out-1", "lv-out-2", "rv-0", "rv-1", "rv-2", "la-in", "la-out", "ra-in", "ra-out"];
 /// Places that set the thickness of the blood, first on the right, then on the left. `PLACES` says
 /// where they lie. Blood on the two sides of a valve has a joint each, so that it can part.
-const BLOOD: [&str; 20] = [
-    "right-pool", "right-above-inlet", "right-below-inlet", "right-upper", "right-deep", "right-tract", "right-below-outlet", "right-above-outlet", "right-root", "right-vessel",
-    "left-pool", "left-above-inlet", "left-below-inlet", "left-upper", "left-deep", "left-tract", "left-below-outlet", "left-above-outlet", "left-root", "left-vessel",
+const BLOOD: [&str; 18] = [
+    "right-above-inlet", "right-below-inlet", "right-upper", "right-deep", "right-tract", "right-below-outlet", "right-above-outlet", "right-root", "right-vessel",
+    "left-above-inlet", "left-below-inlet", "left-upper", "left-deep", "left-tract", "left-below-outlet", "left-above-outlet", "left-root", "left-vessel",
 ];
-/// Way within a side (see `Heart::ways`) and place on it, for each of the ten.
-const PLACES: [(usize, usize); 10] = [(0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 0), (3, 1), (3, 2)];
+/// Way within a side (see `Heart::ways`) and place on it, for each of the nine.
+const PLACES: [(usize, usize); 9] = [(0, 2), (1, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 0), (3, 1), (3, 2)];
 /// Moments of the beat for which the shape of the walls is worked out.
 const MOMENTS: usize = 64;
 /// Share of the calculated emptying that the left and the right atrium are given. Held by veins and
@@ -423,8 +423,8 @@ impl Rig {
             out.push(Joint { key: (*key).into(), parent: Some(parent), pivot: f.hinge, axes: turned(f.ring.out, f.side) });
         }
         for (i, key) in BLOOD.into_iter().enumerate() {
-            let (way, place) = PLACES[i % 10];
-            let (at, dir, _) = self.ways[i / 10 * 4 + way].places[place];
+            let (way, place) = PLACES[i % 9];
+            let (at, dir, _) = self.ways[i / 9 * 4 + way].places[place];
             // At a valve it narrows within the plane of the ring.
             let dir = self.gate(i).map_or(dir, |g| g.0.out);
             out.push(Joint { key: key.into(), parent: None, pivot: at, axes: up(dir) });
@@ -602,8 +602,19 @@ impl Rig {
             let i = usize::from(at > places[1].2);
             let k = smooth(((at - places[i].2) / (places[i + 1].2 - places[i].2)).clamp(0., 1.));
             let share = if n == 0 { 1. - other } else { other };
-            // Where a vein enters, nothing changes.
-            let at = |place: usize| match (way % 4, place) { (0, 0) => joint("body"), (2, 0) => joint(BLOOD[way / 4 * 10 + 4]), here => joint(BLOOD[way / 4 * 10 + PLACES.iter().position(|&x| x == here).unwrap()]) };
+            if way % 4 == 0 {
+                // In an atrium it moves like the wall around it, so it never meets it. At the valve it
+                // has an end of its own.
+                let ring = self.rings[1 - way / 4];
+                let (h, aside) = { let q = p - ring.at; let h = q.dot(ring.out); (h, (q - ring.out * h).len()) };
+                // Only what stands before the opening, not what lies beside it.
+                let end = smooth((h + 13.) / 12.) * (1. - smooth((aside - 0.8 * ring.r) / 9.));
+                let (joints, shares) = self.atrium(p);
+                out.extend(joints.into_iter().zip(shares).map(|(j, s)| (j, share * (1. - end) * s)));
+                out.push((joint(BLOOD[way / 4 * 9]), share * end));
+                continue;
+            }
+            let at = |place: usize| match (way % 4, place) { (2, 0) => joint(BLOOD[way / 4 * 9 + 3]), here => joint(BLOOD[way / 4 * 9 + PLACES.iter().position(|&x| x == here).unwrap()]) };
             out.extend([(at(i), share * (1. - k)), (at(i + 1), share * k)]);
         }
         four(out)
@@ -611,32 +622,31 @@ impl Rig {
     /// Valve at one of the places of the blood: its ring, which valve, how far the blood draws back
     /// from it when it is closed, and how wide its end stays.
     fn gate(&self, i: usize) -> Option<(Ring, Valve, f32, f32)> {
-        let [inlet, outlet] = if i < 10 { [Valve::Tricuspid, Valve::Pulmonary] } else { [Valve::Mitral, Valve::Aortic] };
+        let [inlet, outlet] = if i < 9 { [Valve::Tricuspid, Valve::Pulmonary] } else { [Valve::Mitral, Valve::Aortic] };
         // Leaflets reach about 1 cm into the ventricle, cusps as far into the vessel.
-        let (valve, back, wide) = match i % 10 { 1 => (inlet, -8., 0.75), 2 => (inlet, 17., 0.7), 6 => (outlet, -13., 0.8), 7 => (outlet, 9., 0.85), _ => return None };
+        let (valve, back, wide) = match i % 9 { 0 => (inlet, -8., if i == 0 { 0.55 } else { 0.75 }), 1 => (inlet, 17., 0.7), 5 => (outlet, -13., 0.8), 6 => (outlet, 9., 0.85), _ => return None };
         Some((ring_of(&self.rings, valve), valve, back, wide))
     }
     /// The tissue around one of the places of the blood.
     fn around(&self, i: usize, p: V3) -> Tie {
-        let side = 1 - i / 10;
-        match i % 10 {
-            0 => self.atrium(p),
-            1 | 2 => ([joint(["base-left", "base-right"][side]), 0, 0, 0], [1., 0., 0., 0.]),
-            3..=5 => self.ventricle(p),
+        let side = 1 - i / 9;
+        match i % 9 {
+            0 | 1 => ([joint(["base-left", "base-right"][side]), 0, 0, 0], [1., 0., 0., 0.]),
+            2..=4 => self.ventricle(p),
             _ => self.vessel([Valve::Aortic, Valve::Pulmonary][side], p),
         }
     }
     /// Width of the blood at each place, 1 for a full chamber, and how far it has drawn back from a
     /// closed valve. In a chamber its cross-section follows the calculated volume, including the part
     /// that never leaves.
-    fn thickness(&self, first: usize, cycle: &CardiacCycle, seconds: f64) -> [(f32, V3); 10] {
+    fn thickness(&self, first: usize, cycle: &CardiacCycle, seconds: f64) -> [(f32, V3); 9] {
         let s = cycle.at(seconds);
-        let (ventricle, atrium) = if first == 10 { (Chamber::LeftVentricle, Chamber::LeftAtrium) } else { (Chamber::RightVentricle, Chamber::RightAtrium) };
+        let ventricle = if first == 9 { Chamber::LeftVentricle } else { Chamber::RightVentricle };
         let share = |c: Chamber| {
             let most = (0..60).map(|i| cycle.at(cycle.period_s() * f64::from(i) / 60.).volume(c)).fold(0., f64::max);
             (s.volume(c) / most).sqrt() as f32
         };
-        let (lower, upper) = (share(ventricle), share(atrium));
+        let full = share(ventricle);
         // The vessel swells with ejection and gives the blood on afterwards.
         let t = cycle.timing();
         let swollen = |late: f64| {
@@ -648,9 +658,10 @@ impl Rig {
         std::array::from_fn(|i| if let Some((ring, valve, back, wide)) = self.gate(first + i) {
             let o = s.opening(valve) as f32;
             // It parts only when the leaflets are about to meet; half open, blood still passes.
-            (wide + (1. - wide) * o, ring.out * (back * (1. - smooth(o / 0.6))))
+            // Above an inlet it stays slim: the wall around it narrows, the ring does not.
+            (if i == 0 { 0.82 } else { 1. } * (wide + (1. - wide) * o), ring.out * (back * (1. - smooth(o / 0.6))))
         } else {
-            (match i { 0 => upper, 3..=5 => lower, 8 => 0.88 + 0.12 * swollen(0.), _ => 0.88 + 0.12 * swollen(0.05) }, V3::ZERO)
+            (match i { 2 | 3 => full, 4 => 0.88 * full, 7 => 0.88 + 0.12 * swollen(0.), _ => 0.88 + 0.12 * swollen(0.05) }, V3::ZERO)
         })
     }
 
@@ -673,10 +684,10 @@ impl Rig {
     pub fn keys(&self, joints: &[Joint], cycle: &CardiacCycle, seconds: f64, t: f32) -> Vec<(&'static str, Key)> {
         let mut out = self.tissue(&cycle.at(seconds), t);
         let poses = self.poses(joints, &out);
-        for first in [0, 10] {
+        for first in [0, 9] {
             for (k, (wide, back)) in self.thickness(first, cycle, seconds).into_iter().enumerate() {
                 let (way, place) = PLACES[k];
-                let p = self.ways[first / 10 * 4 + way].places[place].0;
+                let p = self.ways[first / 9 * 4 + way].places[place].0;
                 let shift = carried(&poses, self.around(first + k, p), p) - p + back;
                 out.push((BLOOD[first + k], Key { t, shift, stretch: Some([wide, 1., wide]), linear: true, turn: None }));
             }
