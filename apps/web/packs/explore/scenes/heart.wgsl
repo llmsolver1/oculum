@@ -1,20 +1,16 @@
 // Heart ladder scenes (appended to common.wgsl).
 // 0 four-chamber section (also framed on the left ventricle) | 1 wall of the left ventricle
 // 2 heart muscle tissue | 3 one heart muscle cell | 4 myofibril | 5 sarcomere | 6 actin | 7 myosin
-// 8..14 blood flow (8 overview, 9 right fills, 10 right ejects, 11 lungs, 12 left fills,
-// 13 left ejects, 14 whole beat)
 // Material ids: 1 epicardium, 2 cut myocardium, 3 endocardium, 4 valve leaflet, 5 chord,
 // 6 papillary muscle, 7 vessel wall, 8 fat, 10 cell membrane, 11 myofibril, 12 mitochondrion,
 // 13 nucleus, 14 capillary wall, 15 red blood cell, 16 Z-disc, 17 thin filament, 18 thick filament,
-// 19 sarcoplasmic reticulum, 20 actin, 21 tropomyosin, 22 troponin, 23 myosin head, 24 myosin tail,
-// 25 oxygen-poor and 26 oxygen-rich blood, 28 alveolar wall, 29 capillary wall, 30 oxygen,
-// 31 tricuspid, 32 mitral, 33 pulmonary and 34 aortic valve, 35 carbon dioxide
+// 19 sarcoplasmic reticulum, 20 actin, 21 tropomyosin, 22 troponin, 23 myosin head, 24 myosin tail
 //
-// Volumes, valve openings, wall shape and the place of the blood come from oculum-physiology
-// through slots 39 to 54. This file only turns them into shapes.
+// Volumes, valve openings and wall shape come from oculum-physiology through slots 39 to 53. This
+// file only turns them into shapes.
 
 // Shortening of heart muscle, 0 at rest to 1 at the end of ejection.
-fn beat() -> f32 { return U(44u); }
+fn beat() -> f32 { return U(43u); }
 
 // ---------------------------------------------------------------- the four chambers
 // Seen from the front, so the patient's right is at -x. One unit is 84.6 mm: the reference shapes
@@ -45,10 +41,9 @@ const TRUNK_END = vec3f(0.46, 1.07, 0.02);
 // which changes no volume. "upright" takes a point of the picture into the upright shapes.
 const LEAN: f32 = 0.30;
 fn upright(p: vec3f) -> vec3f { return vec3f(p.x + LEAN * min(p.y - 0.25, 0.0), p.yz); }
-fn leaning(p: vec3f) -> vec3f { return vec3f(p.x - LEAN * min(p.y - 0.25, 0.0), p.yz); }
 
 // Descent of the valve plane towards the apex, left (x) and right (y).
-fn descent() -> vec2f { return vec2f(2.0 * LV_R.y * (1.0 - U(46u)), 2.0 * RV_R.y * (1.0 - U(49u))); }
+fn descent() -> vec2f { return vec2f(2.0 * LV_R.y * (1.0 - U(45u)), 2.0 * RV_R.y * (1.0 - U(48u))); }
 fn mitral_at() -> vec3f { return MITRAL - vec3f(0.0, descent().x, 0.0); }
 fn tricuspid_at() -> vec3f { return TRICUSPID - vec3f(0.0, descent().y, 0.0); }
 fn aortic_at() -> vec3f { return AORTIC - vec3f(0.0, 0.6 * descent().x, 0.0); }
@@ -58,16 +53,16 @@ fn pulmonary_at() -> vec3f { return PULMONARY - vec3f(0.0, 0.3 * descent().y, 0.
 // outside of the muscle.
 fn chambers(p: vec3f) -> vec4f {
     // Ventricles hang from a fixed apex, atria from a fixed roof.
-    let lv_r = LV_R * vec3f(U(45u), U(46u), U(45u));
+    let lv_r = LV_R * vec3f(U(44u), U(45u), U(44u));
     let lv_p = p - vec3f(LV_AT.x, LV_AT.y - LV_R.y + lv_r.y, LV_AT.z);
-    let rv_r = RV_R * vec3f(U(48u), U(49u), U(48u));
+    let rv_r = RV_R * vec3f(U(47u), U(48u), U(47u));
     let rv_p = p - vec3f(RV_AT.x + 0.5 * (RV_R.x - rv_r.x), RV_AT.y - RV_R.y + rv_r.y, RV_AT.z);
-    let la_r = LA_R * vec3f(U(51u), U(52u), U(51u));
+    let la_r = LA_R * vec3f(U(50u), U(51u), U(50u));
     let la_p = p - vec3f(LA_AT.x, LA_AT.y + LA_R.y - la_r.y, LA_AT.z);
-    let ra_r = RA_R * vec3f(U(53u), U(54u), U(53u));
+    let ra_r = RA_R * vec3f(U(52u), U(53u), U(52u));
     let ra_p = p - vec3f(RA_AT.x, RA_AT.y + RA_R.y - ra_r.y, RA_AT.z);
-    let lv_wall = U(47u) / HEART_MM;
-    let rv_wall = U(50u) / HEART_MM;
+    let lv_wall = U(46u) / HEART_MM;
+    let rv_wall = U(49u) / HEART_MM;
     // The septum is wall of the left ventricle; the right one wraps around it as a crescent.
     let lv_outer = sd_ell(lv_p, lv_r + lv_wall);
     // Trabeculae roughen the inner surface.
@@ -84,8 +79,7 @@ fn chambers(p: vec3f) -> vec4f {
 // A vessel along a segment: distance to its axis minus `r`.
 fn tube(p: vec3f, a: vec3f, b: vec3f, r: f32) -> f32 { return sd_cap(p, a, b, r); }
 
-// How much longer the vessels run on a wide (x) or tall (y) screen, so that no end comes into view
-// and no blood cell appears out of nothing.
+// How much longer the vessels run on a wide (x) or tall (y) screen, so that no end comes into view.
 fn reach() -> vec2f {
     let aspect = clamp(U(0u), 0.4, 3.0);
     return max(vec2f(1.0), vec2f(1.11 * aspect - 0.31, 1.05 / aspect - 0.24));
@@ -183,9 +177,7 @@ fn outlet_valve(p: vec3f, centre: vec3f, axis: vec2f, r: f32, open: f32) -> f32 
 }
 
 // ---------------------------------------------------------------- the opened heart
-// `front`: the trunk that crosses in front of the cut is drawn. `named`: valves carry their own
-// material each; otherwise they share the leaflet material.
-fn heart_model(world: vec3f, front: bool, named: bool) -> vec2f {
+fn heart_model(world: vec3f) -> vec2f {
     let cut = world.z - 0.02;
     let p = upright(world);
     var ch = chambers(p);
@@ -215,9 +207,9 @@ fn heart_model(world: vec3f, front: bool, named: bool) -> vec2f {
     var inner = vec2f(1e9, 0.0);
     let inlet = U(41u);
     let outlet = U(42u);
-    inner = U2(inner, vec2f(inlet_valve(p, mv, inlet), select(4.0, 32.0, named)));
-    inner = U2(inner, vec2f(inlet_valve(p, tv, inlet), select(4.0, 31.0, named)));
-    inner = U2(inner, vec2f(outlet_valve(p, av, normalize(vec2f(-0.12, 0.99)), 0.108, outlet), select(4.0, 34.0, named)));
+    inner = U2(inner, vec2f(inlet_valve(p, mv, inlet), 4.0));
+    inner = U2(inner, vec2f(inlet_valve(p, tv, inlet), 4.0));
+    inner = U2(inner, vec2f(outlet_valve(p, av, normalize(vec2f(-0.12, 0.99)), 0.108, outlet), 4.0));
 
     // Papillary muscles grow from the wall and shorten with it, so the chords keep their length.
     let drop = descent();
@@ -239,7 +231,6 @@ fn heart_model(world: vec3f, front: bool, named: bool) -> vec2f {
     }
     inner.x = max(0.86 * inner.x, cut);
     s = U2(s, inner);
-    if (!front) { return s; }
 
     // The trunk lies in front of the cut, so it is opened by a cut of its own along its axis.
     let open = p.z - outflow.y;
@@ -247,12 +238,12 @@ fn heart_model(world: vec3f, front: bool, named: bool) -> vec2f {
     // Its lower end belongs to the wall of the right ventricle.
     f.x = max(f.x, -ch.y);
     let along = normalize((TRUNK - OUTFLOW_BEND).xy);
-    f = U2(f, vec2f(max(outlet_valve(p, pv, along, 0.102, outlet), open), select(4.0, 33.0, named)));
+    f = U2(f, vec2f(max(outlet_valve(p, pv, along, 0.102, outlet), open), 4.0));
     return U2(s, vec2f(0.86 * f.x, f.y));
 }
 
 fn scene_section(world: vec3f) -> vec2f {
-    var s = heart_model(world, true, false);
+    var s = heart_model(world);
     let p = upright(world);
     let cut = p.z - 0.02;
     // Subepicardial fat in the groove between atria and ventricles, with the coronary arteries.
@@ -518,173 +509,6 @@ fn myocardial_views(p:vec3f, scene:i32) -> vec2f {
     return U2(wall,vec2f(block.x*tissue_scale,block.y));
 }
 
-// ------------------------------------------------ blood
-// Cells stand in line. Slot 43 says how far the line has moved through the inlet valves, and the
-// present volumes say where a place in the line lies (oculum-physiology, BloodRoute). So a cell
-// cannot cross a closed valve, and the line looks the same after every beat.
-const LINE_ML: f32 = 70.0 / 4.0;
-const VEIN_ML: f32 = 70.0;
-const ARTERY_ML: f32 = 90.0;
-const CELLS: i32 = 24;
-const CELL_R: f32 = 0.036;
-var<private> cell_at: array<vec4f, 48>;
-var<private> cells_ready: bool = false;
-
-// Share of the path a cell has covered, from the share of blood behind it: narrow, and so fast, at
-// both valves, slow in the middle of a chamber.
-fn chamber_travel(f: f32) -> f32 { return ((3.0 * f - 4.5) * f + 2.5) * f; }
-
-fn poly(a: vec3f, b: vec3f, c: vec3f, d: vec3f, e: vec3f, s: f32) -> vec3f {
-    let l = vec4f(distance(a, b), distance(b, c), distance(c, d), distance(d, e));
-    var t = s * (l.x + l.y + l.z + l.w);
-    if (t < l.x) { return mix(a, b, t / max(l.x, 1e-5)); }
-    t -= l.x;
-    if (t < l.y) { return mix(b, c, t / max(l.y, 1e-5)); }
-    t -= l.y;
-    if (t < l.z) { return mix(c, d, t / max(l.z, 1e-5)); }
-    return mix(d, e, clamp((t - l.z) / max(l.w, 1e-5), 0.0, 1.0));
-}
-
-// Centre line of one stretch: `place` 0 vein, 1 atrium, 2 ventricle, 3 artery. `lane` picks one of
-// the two veins, and one of the two pulmonary arteries.
-fn blood_path(left: bool, place: i32, lane: bool, s: f32) -> vec3f {
-    let drop = descent();
-    let mv = mitral_at();
-    let tv = tricuspid_at();
-    let out = reach();
-    if (left) {
-        let entry = select(vec3f(0.70, 0.53, -0.03), vec3f(0.70, 0.69, -0.03), lane);
-        if (place == 0) {
-            let far = select(extend(vec3f(0.62, 0.54, -0.03), vec3f(2.60, 0.30, -0.02), out.x), extend(vec3f(0.62, 0.68, -0.03), vec3f(2.60, 0.98, -0.02), out.x), lane);
-            return mix(far, entry, s);
-        }
-        if (place == 1) { return poly(entry, vec3f(0.54, 0.62, -0.09), vec3f(0.47, 0.54, -0.07), mv + vec3f(0.03, 0.16, 0.0), mv, s); }
-        if (place == 2) {
-            return poly(mv, vec3f(0.40, -0.12 - 0.6 * drop.x, -0.04), vec3f(0.33, -0.58, -0.04),
-                vec3f(0.17, -0.06 - 0.5 * drop.x, -0.02), aortic_at(), s);
-        }
-        if (s < 0.48) { return poly(aortic_at(), vec3f(-0.05, 0.80, -0.01), vec3f(-0.01, 1.14, -0.03), vec3f(0.17, 1.36, -0.10), vec3f(0.44, 1.32, -0.32), s / 0.48); }
-        return poly(vec3f(0.44, 1.32, -0.32), vec3f(0.56, 1.00, -0.60), vec3f(0.56, 0.60, -0.67), vec3f(0.56, 0.20, -0.75), vec3f(0.56, -0.20, -0.82), (s - 0.48) / 0.52);
-    }
-    let entry = select(vec3f(-0.64, 0.38, -0.04), vec3f(-0.50, 0.78, -0.04), lane);
-    if (place == 0) {
-        if (lane) { return mix(extend(vec3f(-0.50, 0.70, -0.04), vec3f(-0.50, 2.60, -0.06), out.y), entry, s); }
-        let below = extend(vec3f(-0.86, 0.04, -0.02), vec3f(-0.90, -2.60, -0.02), out.y);
-        return poly(below, mix(below, vec3f(-0.86, 0.04, -0.02), 0.5), vec3f(-0.86, 0.04, -0.02), mix(vec3f(-0.86, 0.04, -0.02), entry, 0.5), entry, s);
-    }
-    if (place == 1) { return poly(entry, vec3f(-0.52, 0.58, -0.05), vec3f(-0.48, 0.50, -0.04), tv + vec3f(-0.02, 0.15, 0.0), tv, s); }
-    if (place == 2) {
-        return poly(tv, vec3f(-0.35, -0.42, -0.02), OUTFLOW, OUTFLOW_BEND, pulmonary_at(), s);
-    }
-    if (lane) { return poly(pulmonary_at(), TRUNK, TRUNK_END, vec3f(0.98, 1.14, -0.26), extend(vec3f(0.98, 1.14, -0.26), vec3f(2.60, 1.24, -0.50), out.x), s); }
-    return poly(pulmonary_at(), TRUNK, TRUNK_END, vec3f(-0.02, 1.03, -0.36), extend(vec3f(-0.02, 1.03, -0.36), vec3f(-2.60, 1.06, -0.52), out.x), s);
-}
-
-// Works out every cell once per pixel, not once per step of the ray.
-fn place_cells() {
-    cells_ready = true;
-    let moved = U(43u);
-    let first = floor(moved);
-    for (var k = cz(); k < 2 * CELLS; k++) {
-        let left = k >= CELLS;
-        let j = f32(k % CELLS) - 9.0;
-        let ventricle = select(150.0 * U(48u) * U(48u) * U(49u), 130.0 * U(45u) * U(45u) * U(46u), left);
-        let atrium = select(65.0 * U(53u) * U(53u) * U(54u), 72.0 * U(51u) * U(51u) * U(52u), left);
-        // Blood between the cell and the inlet valve: positive once it has passed.
-        let queue = (moved - first + j) * LINE_ML;
-        let id = i32(first - j + 64.0) % 4;
-        let lane = select(id == 0, id % 2 == 0, left || queue > 0.0);
-        var c = vec3f(9.0);
-        var size = 1.0;
-        var f = 0.0;
-        if (queue >= ventricle) {
-            f = (queue - ventricle) / ARTERY_ML;
-            size = 1.0 - smoothstep(0.93, 1.0, f);
-            c = blood_path(left, 3, lane, sat(f));
-            c = mix(leaning(c), c, smoothstep(0.0, 0.05, f));
-        } else if (queue >= 0.0) {
-            f = queue / ventricle;
-            c = leaning(blood_path(left, 2, lane, chamber_travel(f)));
-        } else if (-queue <= atrium) {
-            f = 1.0 + queue / atrium;
-            c = leaning(blood_path(left, 1, lane, chamber_travel(f)));
-        } else {
-            f = 1.0 + (queue + atrium) / VEIN_ML;
-            size = smoothstep(0.0, 0.07, f);
-            c = blood_path(left, 0, lane, sat(f));
-        }
-        // A little to the side of the centre line, but through the middle of every valve.
-        let h = vec2f(hash1(f32(id) + 3.0 * f32(left)), hash1(f32(id) + 7.7)) - 0.5;
-        c += vec3f(h, 0.0) * 0.085 * sin(3.14159 * sat(f));
-        cell_at[k] = vec4f(c, select(0.0, CELL_R * size, f >= 0.0 && f <= 1.0));
-    }
-}
-
-fn blood(p: vec3f, right: bool, left: bool) -> vec2f {
-    if (!cells_ready) { place_cells(); }
-    var near = 1e9;
-    var hit = 0;
-    for (var k = cz() + select(CELLS, 0, right); k < select(CELLS, 2 * CELLS, left); k++) {
-        let c = cell_at[k];
-        let d = length(p - c.xyz) - c.w + select(0.0, 1e6, c.w < 0.004);
-        if (d < near) { near = d; hit = k; }
-    }
-    // Biconcave discs, tilted so that their dimple faces the reader.
-    if (near < 0.02) {
-        let c = cell_at[hit];
-        let q = p - c.xyz;
-        let turn = rot(0.35 + 0.7 * hash1(f32(hit % CELLS) * 0.37)) * q.yz;
-        near = max(near, sd_rbc(vec3f(q.x, turn.y, turn.x), c.w));
-    }
-    return vec2f(near, select(25.0, 26.0, hit >= CELLS));
-}
-
-// mode: 0 overview, 1 right fills, 2 right ejects, 4 left fills, 5 left ejects, 6 whole beat.
-fn blood_heart(p: vec3f, mode: i32) -> vec2f {
-    let right = mode < 4 || mode == 6;
-    let left = mode > 3 || mode == 0;
-    // On the left side the trunk that crosses in front of the aortic root is taken away.
-    let s = heart_model(p, right, true);
-    let cells = blood(p, right, left);
-    return U2(s, cells);
-}
-
-fn scene_blood_lungs(p: vec3f) -> vec2f {
-    let cut = p.z - 0.045;
-    // Opened alveolus; it widens a little with each breath in.
-    let sac = length(p - vec3f(0.0, 0.24, 0.0)) - 0.60 * (1.0 + 0.05 * U(40u));
-    var s = vec2f(max(abs(sac) - 0.045, cut), 28.0);
-    let a = vec3f(-1.02, -0.22, -0.02);
-    let b = vec3f(1.02, -0.22, -0.02);
-    let axis = sd_cap(p, a, b, 0.0);
-    s = U2(s, vec2f(max(max(axis - 0.112, 0.072 - axis), cut), 29.0));
-    // Floor of the alveolus behind the capillary.
-    s = U2(s, vec2f(max(sac + 0.10, -cut), 28.0));
-    var inner = vec2f(1e9, 0.0);
-    // Red cells pass in single file. They grow in and shrink out where the capillary leaves the view.
-    for (var j = cz(); j < 6; j++) {
-        let u = fract(T() * 0.10 + f32(j) / 6.0);
-        let x = mix(-1.0, 1.0, u);
-        let size = 0.052 * smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.92, 1.0, u));
-        if (size < 0.004) { continue; }
-        let q = p - vec3f(x, -0.22, -0.02);
-        let turn = rot(0.5 + 0.3 * sin(f32(j) * 2.1)) * q.yz;
-        inner = U2(inner, vec2f(sd_rbc(vec3f(q.x, turn.y, turn.x), size), select(25.0, 26.0, u > 0.45)));
-    }
-    // Oxygen crosses into the blood, carbon dioxide out of it.
-    for (var j = cz(); j < 7; j++) {
-        let oxygen = j < 4;
-        let f = f32(j);
-        let t = fract(T() * 0.30 + f * 0.37);
-        let x = select(-0.55 + (f - 4.0) * 0.34, -0.42 + f * 0.31, oxygen);
-        let y = select(mix(-0.16, 0.12, smoothstep(0.05, 0.95, t)), mix(0.12, -0.16, smoothstep(0.05, 0.95, t)), oxygen);
-        let size = 0.024 * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.88, 1.0, t));
-        inner = U2(inner, vec2f(sd_sphere(p - vec3f(x, y, 0.02), max(size, 0.001)), select(35.0, 30.0, oxygen)));
-    }
-    inner.x = max(inner.x, cut);
-    return U2(s, inner);
-}
-
 fn sdf(p: vec3f, scene: i32) -> vec2f {
     switch scene {
         case 0: { return scene_section(p); }
@@ -692,12 +516,8 @@ fn sdf(p: vec3f, scene: i32) -> vec2f {
         case 4: { return scene_myofibril(p); }
         case 5: { return scene_sarcomere(p); }
         case 6: { return scene_actin(p); }
-        case 7: { return scene_myosin(p); }
-        case 11: { return scene_blood_lungs(p); }
-        default: {}
+        default: { return scene_myosin(p); }
     }
-    // One call: every extra call site is another inlined copy of the heart.
-    return blood_heart(p, clamp(scene - 8, 0, 6));
 }
 
 fn tint(scene: i32) -> vec3f {
@@ -766,30 +586,6 @@ fn paint(id: i32, p: vec3f, n: vec3f, scene: i32) -> Mat {
         case 22: { return mat(vec3f(0.9, 0.75, 0.3), 0.4, 0.4); }
         case 23: { return mat(mix(vec3f(0.2, 0.62, 0.62), vec3f(0.12, 0.45, 0.5), grain), 0.35, 0.5); }
         case 24: { return mat(vec3f(0.18, 0.42, 0.46), 0.4, 0.4); }
-        case 25: {
-            // Oxygen-poor red cell: deep venous blue with a soft wet highlight.
-            return Mat(vec3f(0.16, 0.34, 0.78) * (0.86 + 0.22 * grain), 0.86, 0.34, 0.045, 0.14, 34.0);
-        }
-        case 26: {
-            // Oxygen-rich red cell: arterial crimson.
-            return Mat(vec3f(0.80, 0.075, 0.045) * (0.86 + 0.22 * grain), 0.88, 0.36, 0.045, 0.14, 34.0);
-        }
-        case 27: { return Mat(vec3f(0.45, 0.72, 0.92), 0.5, 0.4, 0.08, 0.0, 4.0); }
-        case 28: {
-            let lob = 0.84 + 0.26 * fbm(p * 11.0);
-            return matb(vec3f(0.83, 0.43, 0.42) * lob, 0.58, 0.82, 0.26, 22.0);
-        }
-        case 29: {
-            return matb(vec3f(0.82, 0.62, 0.60) * (0.9 + 0.14 * grain), 0.66, 0.72, 0.16, 30.0);
-        }
-        case 30: {
-            return Mat(vec3f(0.66, 0.92, 0.98), 0.24, 0.24, 0.72, 0.0, 2.0);
-        }
-        case 35: { return Mat(vec3f(0.62, 0.64, 0.68), 0.24, 0.24, 0.45, 0.0, 2.0); }
-        case 31: { return matb(vec3f(0.78, 0.46, 0.42) * (0.9 + 0.16 * grain), 0.66, 0.86, 0.16, 22.0); }
-        case 32: { return matb(vec3f(0.84, 0.58, 0.53) * (0.9 + 0.16 * grain), 0.66, 0.9, 0.16, 22.0); }
-        case 33: { return matb(vec3f(0.76, 0.64, 0.64) * (0.9 + 0.14 * grain), 0.68, 0.72, 0.18, 26.0); }
-        case 34: { return matb(vec3f(0.88, 0.72, 0.63) * (0.9 + 0.14 * grain), 0.68, 0.72, 0.18, 26.0); }
         default: { return mat(vec3f(0.6, 0.2, 0.2), 0.5, 0.5); }
     }
 }

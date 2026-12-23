@@ -166,13 +166,17 @@ mod tests {
     use super::*;
 
     fn ask(request: &str) -> (String, Vec<u8>) {
-        let dir = std::env::temp_dir().join(format!("oculum-serve-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("a.mesh"), b"0123456789").unwrap();
+        // Written once: the tests run side by side.
+        static DIR: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| {
+            let dir = std::env::temp_dir().join(format!("oculum-serve-{}", std::process::id()));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("a.mesh"), b"0123456789").unwrap();
+            dir
+        });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         client.write_all(request.as_bytes()).unwrap();
-        handle(listener.accept().unwrap().0, &dir);
+        handle(listener.accept().unwrap().0, &DIR);
         let mut reply = Vec::new();
         client.read_to_end(&mut reply).unwrap();
         let split = reply.windows(4).position(|w| w == b"\r\n\r\n").unwrap();

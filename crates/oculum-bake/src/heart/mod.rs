@@ -5,3 +5,4 @@ pub mod parts;
 pub mod rig;
 pub mod source;
 pub mod steps;
+pub mod walls;

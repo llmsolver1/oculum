@@ -11,3 +11,5 @@ pub mod parts;
 pub mod steps;
 pub mod tissue;
 pub mod tools;
+mod weights;
+pub mod check_anatomy;

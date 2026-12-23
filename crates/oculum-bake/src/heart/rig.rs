@@ -3,12 +3,15 @@
 //! keeps its volume.
 use super::parts::{Heart, Ring, Way};
 use crate::emit::Tie;
-use crate::field::Field;
+use crate::field::{Bounds, Field};
 use crate::solid::Solid;
+use crate::surface::Mesh;
 use oculum_physiology::{CardiacCycle, CardiacState, Chamber, HeartSide, Valve};
 use oculum_scene::format::Joint;
 use oculum_scene::math::{Affine, Quat, Stretch, V3, smooth, v3};
 use oculum_scene::script::Key;
+use rayon::prelude::*;
+use std::sync::Arc;
 
 /// Leaflets and cusps: part, ring it belongs to.
 pub const FLAPS: [(&str, Valve); 11] = [
@@ -17,7 +20,7 @@ pub const FLAPS: [(&str, Valve); 11] = [
     ("aortic-front", Valve::Aortic), ("aortic-left", Valve::Aortic), ("aortic-right", Valve::Aortic),
     ("pulmonary-left", Valve::Pulmonary), ("pulmonary-right", Valve::Pulmonary), ("pulmonary-back", Valve::Pulmonary),
 ];
-const PLAIN: [&str; 14] = ["body", "base-left", "base-right", "lv-in-0", "lv-in-1", "lv-in-2", "lv-out-0", "lv-out-1", "lv-out-2", "rv-0", "rv-1", "rv-2", "left-atrium", "right-atrium"];
+const PLAIN: [&str; 16] = ["body", "base-left", "base-right", "lv-in-0", "lv-in-1", "lv-in-2", "lv-out-0", "lv-out-1", "lv-out-2", "rv-0", "rv-1", "rv-2", "la-in", "la-out", "ra-in", "ra-out"];
 /// Places that set the thickness of the blood, first on the right, then on the left. `PLACES` says
 /// where they lie. Blood on the two sides of a valve has a joint each, so that it can part.
 const BLOOD: [&str; 20] = [
@@ -26,11 +29,11 @@ const BLOOD: [&str; 20] = [
 ];
 /// Way within a side (see `Heart::ways`) and place on it, for each of the ten.
 const PLACES: [(usize, usize); 10] = [(0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 0), (3, 1), (3, 2)];
-/// Moments of the beat for which the width of the atria is worked out.
+/// Moments of the beat for which the shape of the walls is worked out.
 const MOMENTS: usize = 64;
-/// Share by which the outer surface of the right free wall stays behind its lining. The muscle keeps
-/// its volume, so the wall gets thicker.
-const LAG: f32 = 0.45;
+/// Share of the calculated emptying that the left and the right atrium are given. Held by veins and
+/// aorta, the walls of the atlas would fold if they went all the way.
+const EMPTIES: [f32; 2] = [0.925, 0.89];
 
 /// Joints of the heart; those of the lung follow.
 pub fn joint_count() -> u8 {
@@ -71,16 +74,32 @@ pub struct Flap {
     pub shut: [f32; 2],
 }
 
+#[derive(Clone)]
 pub struct Rig {
     pub lv: Solid,
     rv: Solid,
     outer: Solid,
     /// Middle of the left cavity at its three levels.
     middles: [V3; 3],
-    /// Width of the left and the right atrium through the beat.
-    atria_width: Vec<[f32; 2]>,
-    /// Veins that hold the right atrium in place.
-    veins: Solid,
+    /// Through the beat: thickness of the left wall against that of the cycle, so that the muscle
+    /// keeps its volume.
+    swell: Vec<f32>,
+    /// Share by which the outer surface of the right free wall stays behind its lining, so that it
+    /// gets as thick as the cycle says.
+    lag: f32,
+    /// Through the beat: width of the lining and of the outer surface of the left and the right atrium.
+    atria_width: Vec<[f32; 4]>,
+    /// Cavities of the atria, and both with their walls.
+    rooms: [Solid; 2],
+    atria_outer: Solid,
+    /// Middle of the wall between the atria, and from there to the right one.
+    between: (V3, V3),
+    /// The upper cava holds the right atrium in place; the lower one gives way.
+    upper_cava: Solid,
+    lower_cava: Solid,
+    aorta: Solid,
+    /// See `hold`.
+    held: Arc<Shares>,
     /// Ventricles: middle of the inlet, direction to the apex, length.
     axis: [(V3, V3, f32); 2],
     /// From the left ventricle to the middle of the right one, and where the septum ends.
@@ -159,7 +178,27 @@ impl Rig {
         let outer: Solid = crate::cache::field("heart-outer-2", || {
             Field::from_fn(all.b.grow(8.), 1.2, |p| all.at(p)).map(|_, d| d - 2.).redistance().map(|_, d| d + 2.)
         }).into();
-        let veins = Solid::all(["superior-vena-cava", "inferior-vena-cava"].map(|n| Solid::from(h.source.field(n, 0.7, 0.7))));
+        let [upper_cava, lower_cava, aorta] = ["superior-vena-cava", "inferior-vena-cava", "ascending-aorta"].map(|n| Solid::from(h.source.field(n, 0.7, 0.7)));
+        let atria_walls = [0, 1].map(|side| h.atrium_wall(side));
+        let atria_outer = Solid::all([h.la.clone(), h.ra.clone(), atria_walls[0].clone(), atria_walls[1].clone()]);
+        // Where both cavities are near.
+        let between = {
+            let b = h.la.b.grow(4.).clip(h.ra.b.grow(4.));
+            let (mut sum, mut n) = (V3::ZERO, 0f32);
+            let size = b.max - b.min;
+            for i in 0..(size.x.max(0.) * size.y.max(0.) * size.z.max(0.) / 8.) as usize {
+                let k = [size.x, size.y].map(|v| (v / 2.) as usize + 1);
+                let p = b.min + v3((i % k[0]) as f32, (i / k[0] % k[1]) as f32, (i / k[0] / k[1]) as f32) * 2.;
+                if h.la.at(p) < 4.5 && h.ra.at(p) < 4.5 {
+                    sum = sum + p;
+                    n += 1.;
+                }
+            }
+            let up = (middle(&h.ra) - h.tricuspid.at).unit();
+            let d = middle(&h.ra) - middle(&h.la);
+            (sum * (1. / n.max(1.)), (d - up * d.dot(up)).unit())
+        };
+        println!("between the atria: {:?}", between);
         // Each level narrows towards the middle of the cavity there.
         let middles = [0.1, 0.5, 0.88].map(|at| {
             let (mut sum, mut n) = (V3::ZERO, 0f32);
@@ -176,41 +215,100 @@ impl Rig {
             sum * (1. / n.max(1.))
         });
         let mut rig = Rig {
-            rv: h.rv.clone(), middles, atria_width: vec![[1.; 2]; MOMENTS],
+            rv: h.rv.clone(), middles, atria_width: vec![[1.; 4]; MOMENTS], swell: vec![1.; MOMENTS], lag: 0.45,
+            rooms: [h.la.clone(), h.ra.clone()], atria_outer, between, upper_cava, lower_cava, aorta, held: Arc::default(),
             ways: h.ways(),
-            veins,
             lv: h.lv.clone(), outer, axis, towards_right, septum: inner_radius + 10.5,
             atria: [atrium(&h.la, h.mitral), atrium(&h.ra, h.tricuspid)], rings, flaps, inner_radius,
         };
-        rig.fill_atria(h, cycle);
+        rig.keep_muscle(h, cycle);
+        rig.held = Arc::new(Shares::new(rig.atria_outer.b.union(rig.lower_cava.b).grow(8.), &|p| rig.hold(p)));
+        rig.fill_atria(&atria_walls, cycle);
         rig.shut_inlets(h, cycle);
         rig
     }
-    /// Works out how wide each atrium is at every moment, so that it holds as much blood as the cycle
-    /// says. The atlas shows it full.
-    fn fill_atria(&mut self, h: &Heart, cycle: &CardiacCycle) {
-        let joints = self.joints();
-        let moments: Vec<CardiacState> = (0..MOMENTS).map(|i| cycle.at(cycle.period_s() * i as f64 / MOMENTS as f64)).collect();
-        for (side, room, chamber) in [(0, &h.la, Chamber::LeftAtrium), (1, &h.ra, Chamber::RightAtrium)] {
-            let mesh = room.dual(3.);
-            let ties: Vec<Tie> = mesh.v.iter().map(|&p| self.atrium(side, p)).collect();
-            let most = moments.iter().map(|s| s.volume(chamber)).fold(0., f64::max);
-            for (i, s) in moments.iter().enumerate() {
-                let want = mesh.volume() * (s.volume(chamber) / most) as f32;
-                let (mut low, mut high) = (0.35f32, 1.5f32);
-                for _ in 0..14 {
-                    let mid = 0.5 * (low + high);
-                    self.atria_width[i][side] = mid;
-                    let poses = self.poses(&joints, &self.tissue(s, 0.));
-                    let mut m = mesh.clone();
-                    for (v, tie) in m.v.iter_mut().zip(&ties) {
-                        *v = carried(&poses, *tie, *v);
-                    }
-                    if m.volume() < want { low = mid } else { high = mid }
+    /// Points on the lining of the right free wall, each with one on its outer surface.
+    pub fn right_wall(&self) -> Vec<(V3, V3)> {
+        let (c, a, _) = self.axis[0];
+        let (c1, a1, l1) = self.axis[1];
+        let mut out = vec![];
+        for level in [0.35, 0.5, 0.65] {
+            let p = c1 + a1 * (l1 * level);
+            let left = c + a * (p - c).dot(a);
+            let across = { let d = p - left; (d - a * d.dot(a)).unit() };
+            for tilt in [-24f32, -12., 0., 12., 24.] {
+                let d = Quat::axis_deg(a, tilt).rotate(across);
+                let line = |from: V3, f: &dyn Fn(V3) -> bool| (0..300).map(|k| from + d * (k as f32 * 0.3)).find(|&p| f(p));
+                let Some(s) = line(left, &|p| self.rv.at(p) < 0.) else { continue };
+                let Some(w0) = line(s + d * 2., &|p| self.rv.at(p) > 0.) else { continue };
+                let Some(w1) = line(w0 + d * 0.6, &|p| self.outer.at(p) > 0.) else { continue };
+                if (1.5..18.).contains(&(w1 - w0).len()) {
+                    out.push((w0, w1));
                 }
             }
-            let (a, b) = self.atria_width.iter().fold((f32::MAX, 0f32), |(a, b), w| (a.min(w[side]), b.max(w[side])));
-            println!("atrium {side}: width {a:.2} to {b:.2}");
+        }
+        out
+    }
+    /// Muscle cannot be compressed: finds how thick the walls have to get.
+    fn keep_muscle(&mut self, h: &Heart, cycle: &CardiacCycle) {
+        let joints = self.joints();
+        let (rest, end) = (cycle.at(0.), cycle.at(cycle.timing().relaxation));
+        let want = (end.wall(HeartSide::Right).wall_mm / rest.wall(HeartSide::Right).wall_mm) as f32;
+        let wall = self.right_wall();
+        let mesh = h.wall.dual(2.);
+        for _ in 0..2 {
+        let (full, empty) = (self.poses(&joints, &self.tissue(&rest, 0.)), self.poses(&joints, &self.tissue(&end, 0.)));
+        // The mean over the places counts, not the sum: thin places thicken like thick ones.
+        self.lag = between(0., 1., |lag| {
+            self.lag = lag;
+            let share = wall.iter().map(|&(a, b)| { let thick = |poses: &[Affine]| (carried(poses, self.ventricle(b), b) - carried(poses, self.ventricle(a), a)).len(); thick(&empty) / thick(&full) }).sum::<f32>();
+            share < wall.len() as f32 * want
+        });
+        let ties: Vec<Tie> = mesh.v.iter().map(|&p| self.ventricle(p)).collect();
+        let volume = |rig: &Rig, s: &CardiacState| moved(&mesh, &ties, &rig.poses(&joints, &rig.tissue(s, 0.))).volume();
+        let whole = volume(self, &rest);
+        for i in 0..MOMENTS {
+            let s = cycle.at(cycle.period_s() * i as f64 / MOMENTS as f64);
+            self.swell[i] = between(0.7, 1.8, |v| {
+                self.swell[i] = v;
+                volume(self, &s) < whole
+            });
+        }
+        let most = self.swell.iter().fold(0f32, |a, &b| a.max(b));
+        println!("muscle {:.0} ml; left wall up to {most:.2} of the cycle's thickness, right outer surface {:.2} behind", whole / 1000., self.lag);
+        }
+    }
+    /// Works out how wide the lining and the outer surface of each atrium are at every moment, so that
+    /// it holds as much blood as the cycle says and its wall keeps its volume. The atlas shows it full.
+    fn fill_atria(&mut self, walls: &[Solid; 2], cycle: &CardiacCycle) {
+        let joints = self.joints();
+        let bodies = [(&self.rooms[0], 3.), (&walls[0], 1.5), (&self.rooms[1], 3.), (&walls[1], 1.5)].map(|(s, h)| {
+            let m = s.dual(h);
+            let ties: Vec<Tie> = m.v.iter().map(|&p| self.atrium(p)).collect();
+            (m, ties)
+        });
+        let full = bodies.each_ref().map(|b| b.0.volume());
+        self.atria_width = (0..MOMENTS).into_par_iter().map(|i| {
+            let mut rig = self.clone();
+            let s = cycle.at(cycle.period_s() * i as f64 / MOMENTS as f64);
+            for _ in 0..2 {
+                for (k, (mesh, ties)) in bodies.iter().enumerate() {
+                    let chamber = [Chamber::LeftAtrium, Chamber::RightAtrium][k / 2];
+                    let most = (0..MOMENTS).map(|i| cycle.at(cycle.period_s() * i as f64 / MOMENTS as f64).volume(chamber)).fold(0., f64::max);
+                    let empty = 1. - (s.volume(chamber) / most) as f32;
+                    // The parts of the wall that are held do not get thicker, so a little is missing.
+                    let share = 1. - empty * if k % 2 == 1 { 0.07 } else { EMPTIES[k / 2] };
+                    rig.atria_width[i][k] = between(0.2, 1.5, |v| {
+                        rig.atria_width[i][k] = v;
+                        moved(mesh, ties, &rig.poses(&joints, &rig.tissue(&s, 0.))).volume() < full[k] * share
+                    });
+                }
+            }
+            rig.atria_width[i]
+        }).collect();
+        for (k, name) in ["left atrium, lining", "left atrium, outside", "right atrium, lining", "right atrium, outside"].into_iter().enumerate() {
+            let (a, b) = self.atria_width.iter().fold((f32::MAX, 0f32), |(a, b), w| (a.min(w[k]), b.max(w[k])));
+            println!("{name}: width {a:.2} to {b:.2}");
         }
     }
     /// Finds how the leaflets of the inlet valves have to swing and flatten to close their ring
@@ -312,8 +410,9 @@ impl Rig {
                     let foot = c + a * (p - c).dot(a);
                     (foot + self.towards_right * self.septum, turned(self.axis[1].1, self.towards_right))
                 }
-                "left-atrium" => (self.atria[0].0, up(self.atria[0].1)),
-                "right-atrium" => (self.atria[1].0, up(self.atria[1].1)),
+                "la-in" | "la-out" => (self.left_pivot(), turned(self.atria[0].1, self.between.1)),
+                // On the wall between the atria, so that the free wall moves towards it.
+                "ra-in" | "ra-out" => (self.between.0, turned(self.atria[1].1, self.between.1)),
                 _ => (V3::ZERO, Quat::ID),
             };
             out.push(Joint { key: key.into(), parent: None, pivot, axes });
@@ -331,6 +430,15 @@ impl Rig {
             out.push(Joint { key: key.into(), parent: None, pivot: at, axes: up(dir) });
         }
         out
+    }
+
+    /// From the middle of the tricuspid ring to its septal leaflet.
+    fn septal(&self) -> V3 {
+        self.flaps.iter().find(|f| f.0 == "tricuspid-septal").map_or(V3::ZERO, |f| f.2.side)
+    }
+    /// The left atrium narrows towards a place between its middle and the wall it shares.
+    fn left_pivot(&self) -> V3 {
+        self.atria[0].0.lerp(self.between.0, 0.6)
     }
 
     // ---- which joints move a point
@@ -361,7 +469,7 @@ impl Rig {
         // Not at the outflow tract, which goes with its vessel.
         let calm = smooth(((p - self.rings[3].at).len() - 18.) / 24.);
         // Nor where the free wall joins the septum: too many joints would share one place.
-        let late = LAG * r / (r + out).max(3.5) * right * calm * smooth((right - 0.62) / 0.38);
+        let late = self.lag * r / (r + out).max(3.5) * right * calm * smooth((right - 0.62) / 0.38);
         let (mut with_base, mut still) = (0., 0.);
         for (i, s) in self.levels(1, p).into_iter().enumerate() {
             w.push((joint("rv-0") + i as u8, s * (right - late)));
@@ -381,14 +489,73 @@ impl Rig {
         w.push((joint("base-right"), pu));
         four(w)
     }
-    /// Wall of an atrium: held at the roof by its veins, drawn down by the valve plane.
-    pub fn atrium(&self, side: usize, p: V3) -> Tie {
-        let (_, up, long) = self.atria[side];
-        let u = ((p - self.rings[side].at).dot(up) / long).clamp(0., 1.);
-        // The mouths of the veins do not move.
-        let held = if side == 1 { 1. - smooth((self.veins.at(p) - 2.) / 17.) } else { 0. };
-        let (base, roof) = ((1. - u / 0.36).max(0.) * (1. - held), ((u - 0.7) / 0.3).max(0.) * (1. - held) + held);
-        four(vec![(joint(["base-left", "base-right"][side]), base), (joint("body"), roof), (joint(["left-atrium", "right-atrium"][side]), 1. - base - roof)])
+    /// Walls of both atria, and the lower cava. One rule for the whole space, so that the wall between
+    /// the atria moves as one. It belongs to the left side, like the wall between the ventricles.
+    pub fn atrium(&self, p: V3) -> Tie {
+        let held = self.held.at(p);
+        let wide = [held[joint("la-in") as usize], held[joint("ra-in") as usize]];
+        let out = (-self.atria_outer.at(p)).max(0.);
+        let mut w: Vec<(u8, f32)> = held.into_iter().enumerate().take(joint("la-in") as usize).map(|(j, s)| (j as u8, s)).collect();
+        for side in 0..2 {
+            let up = self.atria[side].1;
+            let d = self.rooms[side].at(p).max(0.);
+            // 0 at the lining, 1 at the outer surface.
+            // Where the wall faces the pivot, in the auricles, both move alike: the lining would pass
+            // through the outer surface.
+            let pivot = if side == 0 { self.left_pivot() } else { self.between.0 };
+            let away = { let q = p - pivot; (q - up * q.dot(up)).unit_or(V3::ZERO) };
+            let depth = d / (d + out).max(0.8) * smooth(self.rooms[side].grad(p, 1.).unit_or(V3::ZERO).dot(away) / 0.6 - 0.4);
+            w.push((joint(["la-in", "ra-in"][side]), wide[side] * (1. - depth)));
+            w.push((joint(["la-out", "ra-out"][side]), wide[side] * depth));
+        }
+        four(w)
+    }
+    /// What holds the wall of the atria at a place: the share of each plain joint. That of an atrium as
+    /// it narrows stands at its lining.
+    fn hold(&self, p: V3) -> [f32; PLAIN.len()] {
+        let near = self.rooms[0].at(p).min(self.lv.at(p) - 7.);
+        let left = 1. - smooth((near - 3.) / 22.);
+        // The aorta lies in the bay between the atria, and they against it. It moves less than the
+        // tricuspid ring beside it, so its hold reaches far.
+        let bay = 1. - gentle((self.aorta.at(p) - 1.) / 24.);
+        // At its ring the wall sits on the muscle, like the leaflets.
+        let ring = self.rings[1];
+        let to_ring = { let q = p - ring.at; let h = q.dot(ring.out); ((q - ring.out * h).len() - ring.r).hypot(h) };
+        let septal = smooth((p - ring.at).unit_or(V3::ZERO).dot(self.septal()) / 0.6);
+        let seat = smooth((self.rooms[0].at(p) - self.rooms[1].at(p) + 1.) / 5.) * (1. - smooth((to_ring - 6.) / 13.)) * (1. - 0.4 * bay * septal);
+        // The upper cava does not move. The lower one follows the valve plane half way and bends below.
+        let fixed = 1. - gentle((self.upper_cava.at(p) - 1.) / 25.);
+        // In front the wall leaves the tricuspid ring first and reaches the aorta higher up.
+        let beside = bay * septal.max(smooth((to_ring - 2.) / 30.)) * (1. - seat) * (1. - fixed);
+        let low = 1. - smooth((self.lower_cava.at(p) - 1.) / 34.);
+        let top = self.lower_cava.b.max.y;
+        let sink = 0.5 + 0.5 * smooth((top - p.y) / 42.);
+        let (mut w, mut own) = (vec![], [0f32; 2]);
+        for (side, share) in [(0, left), (1, 1. - left)] {
+            let share = share * (1. - fixed) * (1. - seat) * (1. - beside);
+            let (_, up, long) = self.atria[side];
+            let u = ((p - self.rings[side].at).dot(up) / long).clamp(0., 1.);
+            let (base, roof) = ((1. - u / 0.36f32).max(0.), if side == 0 { 0.4 * ((u - 0.6) / 0.4).max(0.) } else { 0. });
+            let (base, roof) = (base + ((1. - sink) - base) * low, roof + (sink - roof) * low);
+            own[side] = share * (1. - base - roof).max(0.);
+            w.push((joint(["base-left", "base-right"][side]), share * base));
+            w.push((joint("body"), share * roof));
+        }
+        w.push((joint("body"), fixed * (1. - seat)));
+        if beside > 0. {
+            let (joints, shares) = self.vessel(Valve::Aortic, p);
+            w.extend(joints.into_iter().zip(shares).map(|(j, s)| (j, s * beside)));
+        }
+        if seat > 0. {
+            let (joints, shares) = self.ventricle(p);
+            w.extend(joints.into_iter().zip(shares).map(|(j, s)| (j, s * seat)));
+        }
+        w.extend([(joint("la-in"), own[0]), (joint("ra-in"), own[1])]);
+        let mut all = [0.; PLAIN.len()];
+        for (j, s) in w {
+            all[j as usize] += s;
+        }
+        all
     }
     /// A great vessel: its root moves with the valve plane, the rest stays.
     pub fn vessel(&self, valve: Valve, p: V3) -> Tie {
@@ -416,8 +583,13 @@ impl Rig {
         // The septal leaflet goes with the septum, not with the ring.
         let (held, hung) = if key == "tricuspid-septal" { (0., 1. - free * (1. - cord)) } else { (1. - free, free * cord) };
         w.push((base, held));
-        let (joints, shares) = self.ventricle(p);
-        w.extend(joints.into_iter().zip(shares).map(|(j, s)| (j, s * hung)));
+        // Its base also hangs a little on the atrium above it.
+        let above = if key == "tricuspid-septal" { 0.3 * (1. - cord) } else { 0. };
+        for ((joints, shares), part) in [(self.ventricle(p), 1. - above), (self.atrium(p), above)] {
+            for (j, s) in joints.into_iter().zip(shares) {
+                match w.iter_mut().find(|x| x.0 == j) { Some(x) => x.1 += s * hung * part, None => w.push((j, s * hung * part)) }
+            }
+        }
         four(w)
     }
     /// Blood hangs on the two nearest places of its way. Where two ways meet, it goes with both.
@@ -448,7 +620,7 @@ impl Rig {
     fn around(&self, i: usize, p: V3) -> Tie {
         let side = 1 - i / 10;
         match i % 10 {
-            0 => self.atrium(side, p),
+            0 => self.atrium(p),
             1 | 2 => ([joint(["base-left", "base-right"][side]), 0, 0, 0], [1., 0., 0., 0.]),
             3..=5 => self.ventricle(p),
             _ => self.vessel([Valve::Aortic, Valve::Pulmonary][side], p),
@@ -524,7 +696,8 @@ impl Rig {
         // Wall thickness at rest gives the outer radius; both change with the beat.
         let thin = 10f32;
         let rest = self.inner_radius + thin;
-        let grown = left.wall_mm as f32 / 8. * thin;
+        let (i, k) = { let x = s.beat as f32 * MOMENTS as f32; (x as usize, x.fract()) };
+        let grown = left.wall_mm as f32 / 8. * thin * { let v = |i: usize| self.swell[i % MOMENTS]; v(i) + (v(i + 1) - v(i)) * k };
         for level in 0..3 {
             let fixed = level as f32 * 0.5;
             // The ring of the valve narrows little, the middle most.
@@ -543,11 +716,15 @@ impl Rig {
             let follow = self.towards_right * (rest * (outer - 1.));
             out.push((["rv-0", "rv-1", "rv-2"][level], key(b * (dr * (1. - fixed)) + follow, None, Some([0.95 + 0.05 * v.radial as f32, 1., across]))));
         }
-        let (i, k) = { let x = s.beat as f32 * MOMENTS as f32; (x as usize, x.fract()) };
-        let width = |side: usize| { let w = |i: usize| self.atria_width[i % MOMENTS][side]; w(i) + (w(i + 1) - w(i)) * k };
-        for (name, side, d, axis) in [("left-atrium", 0, dl, a), ("right-atrium", 1, dr, b)] {
-            let r = width(side);
-            out.push((name, key(axis * (d * 0.45), None, Some([r, 1., r]))));
+        let width = |n: usize| { let w = |i: usize| self.atria_width[i % MOMENTS][n]; w(i) + (w(i + 1) - w(i)) * k };
+        // The right atrium goes along with the wall it shares.
+        let (up, apart) = (self.atria[0].1, self.between.0 - self.left_pivot());
+        let follow = (apart - up * apart.dot(up)) * (width(0) - 1.);
+        for (n, (name, shift)) in [("la-in", a * (dl * 0.45)), ("la-out", a * (dl * 0.45)), ("ra-in", b * (dr * 0.45) + follow), ("ra-out", b * (dr * 0.45) + follow)].into_iter().enumerate() {
+            let r = width(n);
+            // Shorter as well, but less.
+            let short = [0.75, 0.75, 0.7, 0.7][n];
+            out.push((name, key(shift, None, Some([r, 1. - short * (1. - r), r]))));
         }
         for (name, valve, f) in &self.flaps {
             let o = s.opening(*valve) as f32;
@@ -610,6 +787,67 @@ impl Look {
     pub fn ring() -> Vec<u64> {
         (0..Self::N).map(|y| (0..Self::N).filter(|&x| { let [a, b] = Self::place(x, y); a.hypot(b) < 0.9 }).fold(0, |m, x| m | 1 << x)).collect()
     }
+}
+
+/// The place between `low` and `high` where `more` stops being true.
+fn between(mut low: f32, mut high: f32, mut more: impl FnMut(f32) -> bool) -> f32 {
+    for _ in 0..12 {
+        let mid = 0.5 * (low + high);
+        if more(mid) { low = mid } else { high = mid }
+    }
+    0.5 * (low + high)
+}
+/// A step from 0 to 1, less steep in its middle than `smooth`, so that less folds.
+fn gentle(x: f32) -> f32 {
+    0.6 * x.clamp(0., 1.) + 0.4 * smooth(x)
+}
+/// Shares of the plain joints on a grid. What holds a wall changes from place to place; the mean over
+/// some millimetres has no steps, where the wall would fold.
+#[derive(Default)]
+struct Shares {
+    min: V3,
+    n: [usize; 3],
+    v: Vec<[f32; PLAIN.len()]>,
+}
+impl Shares {
+    const CELL: f32 = 3.;
+    fn new(b: Bounds, f: &(dyn Fn(V3) -> [f32; PLAIN.len()] + Sync)) -> Shares {
+        let size = b.max - b.min;
+        let n = [size.x, size.y, size.z].map(|v| (v / Self::CELL).ceil() as usize + 2);
+        let mut v: Vec<_> = (0..n[0] * n[1] * n[2]).into_par_iter().map(|i| f(b.min + v3((i % n[0]) as f32, (i / n[0] % n[1]) as f32, (i / n[0] / n[1]) as f32) * Self::CELL)).collect();
+        for _ in 0..3 {
+            for (axis, step) in [1, n[0], n[0] * n[1]].into_iter().enumerate() {
+                v = (0..v.len()).into_par_iter().map(|i| {
+                    let at = i / step % n[axis];
+                    let (a, b) = (v[if at > 0 { i - step } else { i }], v[if at + 1 < n[axis] { i + step } else { i }]);
+                    std::array::from_fn(|k| 0.25 * a[k] + 0.5 * v[i][k] + 0.25 * b[k])
+                }).collect();
+            }
+        }
+        Shares { min: b.min, n, v }
+    }
+    fn at(&self, p: V3) -> [f32; PLAIN.len()] {
+        let q = (p - self.min) * (1. / Self::CELL);
+        let place = |v: f32, n: usize| { let v = v.clamp(0., n as f32 - 1.001); (v as usize, v.fract()) };
+        let ([x, y, z], [n0, n1, _]) = ([place(q.x, self.n[0]), place(q.y, self.n[1]), place(q.z, self.n[2])], self.n);
+        let mut out = [0.; PLAIN.len()];
+        for c in 0..8 {
+            let pick = |a: (usize, f32), up: bool| if up { (a.0 + 1, a.1) } else { (a.0, 1. - a.1) };
+            let (a, b, d) = (pick(x, c & 1 > 0), pick(y, c & 2 > 0), pick(z, c & 4 > 0));
+            let from = &self.v[a.0 + n0 * (b.0 + n1 * d.0)];
+            out.iter_mut().zip(from).for_each(|(o, f)| *o += f * a.1 * b.1 * d.1);
+        }
+        out
+    }
+}
+
+/// A mesh in the pose of a moment.
+pub fn moved(m: &Mesh, ties: &[Tie], poses: &[Affine]) -> Mesh {
+    let mut m = m.clone();
+    for (v, tie) in m.v.iter_mut().zip(ties) {
+        *v = carried(poses, *tie, *v);
+    }
+    m
 }
 
 /// A point carried by the joints of a frame.

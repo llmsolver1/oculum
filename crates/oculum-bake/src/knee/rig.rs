@@ -217,7 +217,10 @@ impl Rig {
             let (was, now) = (b - a, b - leg.apply(a));
             let axis = was.cross(now);
             let q = if axis.len() < 1e-4 { Quat::ID } else { Quat::axis_deg(axis.unit(), was.unit().dot(now.unit()).clamp(-1., 1.).acos().to_degrees()) };
-            Rigid { q, p: (leg.apply(a) + b) * 0.5 - q.rotate((a + b) * 0.5) }
+            // In a bent knee it bows out around the rim of the plateau.
+            let bend = 2. * leg.q.w.abs().min(1.).acos();
+            let out = self.plan[0].x * if a.x > 0. || b.x > 0. { 1. } else { -1. };
+            Rigid { q, p: (leg.apply(a) + b) * 0.5 - q.rotate((a + b) * 0.5) + out * (3.6 * smooth(bend / 1.7)) }
         };
         [("quad", quad), ("quad-twist", half(quad, patella, self.upper + V3::Y * 32.)), ("tendon-twist", half(leg, patella, self.tubercle.lerp(self.pole, 0.5))), ("mcl", across(self.sides[0])), ("lcl", across(self.sides[1]))]
     }
@@ -387,7 +390,8 @@ impl Rig {
     pub fn capsule_medial(&self, p: V3) -> Tie {
         let w = self.leg_share(p);
         let d = (p.x - arthrotomy_x(p.y)).max(0.);
-        let along = smooth((p.y - ARTHROTOMY[0] + 4.) / 30.) * (1. - smooth((p.y - ARTHROTOMY[1] + 34.) / 38.));
+        // Its edge bends along the whole length of the opening; short ramps would stretch it at both ends.
+        let along = smooth((p.y - ARTHROTOMY[0] + 4.) / 62.) * (1. - smooth((p.y - ARTHROTOMY[1] + 68.) / 74.));
         let l = along * (1. - smooth((d - 3.) / 38.)) * smooth((p.z + 4.) / 22.);
         ([joint("femur"), joint("tibia"), joint("sleeve-medial"), 0], [(1. - w) * (1. - l), w * (1. - l), l, 0.])
     }

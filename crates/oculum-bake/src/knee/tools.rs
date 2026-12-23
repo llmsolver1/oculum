@@ -101,8 +101,16 @@ impl Tools {
         let touch = |bone: &Solid, from: V3, dir: V3| bone.hit(from, dir, 160.).expect("the bone is in line");
 
         // ---- distal femoral guide: lies on the front of the femur, slot on the cut plane
-        let front = f.local(touch(&bones.femur, f.world(v3(0., 26., 70.)), -f.z)).z;
-        let z0 = front + 1.5;
+        // On the highest place under it, with 2 mm for the cartilage.
+        let mut front = 0f32;
+        for x in -12..=12 {
+            for y in -4..=11 {
+                if let Some(q) = bones.femur.hit(f.world(v3(x as f32 * 2., y as f32 * 2., 90.)), -f.z, 120.) {
+                    front = front.max(f.local(q).z + 2.);
+                }
+            }
+        }
+        let z0 = front + 0.5;
         let cut = slot(p.distal_femur, SAW + 0.4);
         let block = f.place(Solid::block(v3(25., 13., 8.), 2.2).moved(v3(0., 9., z0 + 8.)));
         let foot = f.place(Solid::block(v3(25., 3., 8.), 1.5).moved(v3(0., -5.5, z0 + 8.)));
@@ -123,9 +131,9 @@ impl Tools {
         // ---- four-in-one block: flat on the distal cut, one slot per remaining cut
         let (za, zp) = (p.anterior, p.posterior);
         let mid = (za + zp) * 0.5;
-        let plate = Solid::block(v3(31., 9., (za - zp) * 0.5 + 9.), 3.).moved(v3(0., -9.4, mid));
+        let plate = Solid::block(v3(28., 9., (za - zp) * 0.5 + 8.), 3.).moved(v3(0., -9.4, mid));
         let faces = [p.anterior_femur, p.posterior_femur, p.anterior_chamfer, p.posterior_chamfer];
-        let window = Solid::block(v3(25., 40., 60.), 0.);
+        let window = Solid::block(v3(21.5, 40., 60.), 0.);
         let plate = f.place(plate);
         let window = f.place(window);
         let slots: Vec<_> = faces.iter().map(|&q| slot(q, SAW + 0.4)).collect();
@@ -143,12 +151,12 @@ impl Tools {
         });
         let mut block = block;
         let first = pins.len();
-        for x in [-28.2, 28.2] {
+        for x in [-24.8, 24.8] {
             block = block.carve(&f.place(Solid::rod(v3(x, -30., mid), v3(x, 5., mid), 1.9, 0.)), 0.3);
             pins.push(("guide-four", f.world(v3(x, -24., mid)), f.world(v3(x * 0.96, 24., mid))));
         }
         // The handle stands on the inner side: the patella lies on the outer one.
-        let handle = f.place(Solid::rod(v3(30., -9.4, mid), v3(62., -9.4, mid), 3.5, 1.));
+        let handle = f.place(Solid::rod(v3(27., -9.4, mid), v3(58., -9.4, mid), 3.5, 1.));
         s.insert("guide-four", block.join(handle, 1.));
         s.insert("pins-four", Solid::all(pins[first..].iter().map(|(_, a, b)| pin(*a, *b))));
 
@@ -219,7 +227,7 @@ impl Tools {
         s.insert("saw-distal-blade", b1);
         s.insert("saw-distal", h1);
         let up4 = p.posterior_femur.n;
-        let (b2, h2) = saw(f.world(v3(0., -14., zp)), f.y, up4, 10.5, 78.);
+        let (b2, h2) = saw(f.world(v3(0., -14., zp)), f.y, up4, 10.5, 92.);
         s.insert("saw-four-blade", b2);
         s.insert("saw-four", h2);
         let (b3, h3) = saw(t.world(v3(ASIDE, 0., z0 + 4.)), -t.z, t.y, 10.5, 98.);

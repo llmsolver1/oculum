@@ -63,7 +63,7 @@ one chain share one shader. Rebuild the app to pick up changes.
 9. Both the Rune fragment pass and the interruptible compute pass call
    `scene_colour` with the same full-image coordinates. Keep derivatives and
    fragment-only operations out of `sdf`, `paint` and `tint`. Use `T()` for
-   tissue motion. Camera pan occupies slots 36–37. Slot 59 enables material
+   tissue motion. Camera pan occupies slots 36–37. Slot 38 enables material
    readback for annotations. Slots 60–63 are reserved
    for full image size, first row and row count during compute rendering.
 10. A numbered hypothesis can use an optional positive `mechanism` number
@@ -73,9 +73,8 @@ one chain share one shader. Rebuild the app to pick up changes.
     highlight one surface. For annotations use material IDs 1–255.
 11. Anything that follows the heart or the breath reads the shared clock instead of
     `T()`: `pulse(delay)` for an arterial pressure wave, `breathing()` for the
-    fill of the lungs, and slots 39 to 54 for the cardiac cycle (table at the top
-    of `common.wgsl`, values from `crates/oculum-physiology`). A level can name
-    the phase it shows without motion: `"still": "filling"` or `"ejection"`.
+    fill of the lungs, and slots 39 to 53 for the cardiac cycle (table at the top
+    of `common.wgsl`, values from `crates/oculum-physiology`).
 
 From the repository root run `cargo run -p oculum-wgslcheck` to validate all
 scene sources with the marcher and `cargo test -p oculum body::zoom` to check

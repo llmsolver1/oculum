@@ -18,11 +18,9 @@
 
 #![forbid(unsafe_code)]
 
-mod blood;
 mod breath;
 mod heart;
 
-pub use blood::{BloodCell, BloodRoute, Place};
 pub use breath::{Breath, BreathState};
 pub use heart::{
     CardiacCycle, CardiacState, Chamber, ChamberShape, HeartSide, Phase, Timing, Valve, WallShape,
