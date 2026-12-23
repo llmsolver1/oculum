@@ -467,15 +467,19 @@ await scenario('first-pixel', { sceneMs: 4000, bodyMs: 900, compileMs: 2500 }, a
   return out;
 });
 
-// RENDER-9: a breathing body costs the page nothing.
+// RENDER-9: a breathing body costs the page nothing: news about the same view draws no frame. The
+// limit leaves room for a view or two that are sent late, and their frames.
 await scenario('quiet-page', {}, async s => {
   await s.revealed(); await sleep(2500);
+  // The brand writes itself first, on a slow machine for longer. It is over when a second goes by
+  // with hardly a frame.
+  for (let i = 0, last = -99; i < 20; i++) { const n = await s.page.evaluate(() => (globalThis as any).__oculum?.frames ?? 0); if (n - last < 8) break; last = n; await sleep(1000); }
   const frames = () => s.page.evaluate(() => (globalThis as any).__oculum?.frames ?? 0);
   const from = await s.now(), n = await frames(); await sleep(4000);
   const pictures = (await s.drawn(from, 'Body')).length, drawn = await frames() - n;
   const views = (await s.log()).filter(e => e.what === 'show' && e.at >= from).length;
   check(pictures > 60, `only ${pictures} pictures in 4 s`);
-  check(views <= 3 && drawn <= 30, `the page sent ${views} views and drew ${drawn} frames while only the body breathed`);
+  check(views <= 3 && drawn <= 12, `the page sent ${views} views and drew ${drawn} frames while only the body breathed`);
   return { pictures, views, pageFrames: drawn };
 });
 

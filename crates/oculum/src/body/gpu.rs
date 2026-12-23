@@ -354,7 +354,7 @@ impl Painting {
             gpu.load(self);
             for i in 0..count {
                 let piece = self.pieces.pop_front().unwrap();
-                gpu.draw(self, &piece, &mut enc, clock.as_ref().map(|c| c.writes(i == 0, i + 1 == count)));
+                gpu.draw(self, &piece, &mut enc, clock.as_ref().and_then(|c| c.writes(i, count)));
             }
         });
         let ms = worker::finish(queue, enc, clock.as_ref()).await?;
@@ -636,6 +636,11 @@ async fn create_raw_device() -> Result<(Device, Queue), String> {
             worker::device_lost();
         }
     });
+    // Without this, WebGPU drops a wrong submission in silence, and pieces of pictures are missing.
+    dev.on_uncaptured_error(std::sync::Arc::new(|e: Error| {
+        web_sys::console::error_1(&format!("GPU: {}", e.to_string().chars().take(600).collect::<String>()).into());
+        crate::perf::mark("gpu-error", 1.);
+    }));
     Ok((dev, queue))
 }
 impl Mesh {

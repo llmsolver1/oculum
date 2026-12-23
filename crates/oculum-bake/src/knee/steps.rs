@@ -10,10 +10,10 @@ use oculum_scene::spray::{Spray, SprayKind};
 use oculum_scene::script::{Camera, Cut, Fade, Ghost, Key, Label, Script, Shot, Step, Track};
 use std::collections::BTreeMap;
 
-const MUSCLES: [&str; 21] = [
+const MUSCLES: [&str; 23] = [
     "vastus-*", "rectus-femoris", "biceps-femoris", "semi*", "gracilis", "sartorius", "adductor-magnus", "gastrocnemius-*", "popliteus", "soleus",
     "tibialis-anterior", "extensor-digitorum", "extensor-hallucis", "flexor-digitorum", "peroneus-longus", "calcaneal-tendon",
-    "iliotibial-tract", "biceps-tendon", "adductor-tendon", "far-tibia", "far-fibula",
+    "iliotibial-tract", "biceps-tendon", "adductor-tendon", "far-tibia", "far-fibula", "posterior-capsule", "retinaculum-lateral",
 ];
 const VESSELS: [&str; 7] = ["popliteal-artery", "popliteal-vein", "tibial-nerve", "peroneal-nerve", "small-saphenous-vein", "sural-nerve", "saphenous-vein"];
 
@@ -287,7 +287,8 @@ impl<'a> Author<'a> {
                 // The hand turns slowly: the course over 5 cm, not the last millimetres.
                 let dir = (line[(i + 6).min(n)] - line[i.saturating_sub(6)]).unit();
                 let out = dir.cross(V3::X).unit();
-                let pose = Frame::new(line[i], (dir * -0.75 + out * 0.66).unit(), out).rigid();
+                let lift = out * (3. * oculum_scene::math::smooth((i as f32 / n as f32 - 0.7) / 0.25));
+                let pose = Frame::new(line[i] + lift, (dir * -0.75 + out * 0.66).unit(), out).rigid();
                 let time = 8.2 + 2. * i as f32 / n as f32;
                 if i == 0 {
                     self.at(&mut m, "tool", 7.2, Rigid { p: line[0] + out * 60. + V3::X * 300., ..pose });
@@ -314,7 +315,7 @@ impl<'a> Author<'a> {
             self.retractors(&mut m, &leg, 11.6, 13.);
             steps.push(Step {
                 key: "approach".into(),
-                show: with(&[&intact, &field, &cover, &ligaments, &MUSCLES, &["meniscus-*", "fat-pad-*", "retinaculum-lateral", "knife*", "retractor-medial", "retractor-lateral"]]),
+                show: with(&[&intact, &field, &cover, &ligaments, &MUSCLES, &["meniscus-*", "fat-pad-*", "knife*", "retractor-medial", "retractor-lateral"]]),
                 camera: self.surgeon(0.16, 0.9, 760., v3(0., 0., 10.)),
                 seconds: 14.,
                 once: true,
@@ -333,7 +334,7 @@ impl<'a> Author<'a> {
                     Self::fade(&["capsule-*"], &[[0., 1.], [6.4, 1.], [8., 0.]]),
                     // Seen once the skin is open.
                     Self::fade(&["retinaculum-medial"], &[[0., 0.], [5.2, 0.], [6., 1.]]),
-                    Self::fade(&["retinaculum-lateral"], &[[0., 0.], [5.2, 0.], [6., 1.], [9.6, 1.], [10.8, 0.]]),
+                    Self::fade(&["retinaculum-lateral"], &[[0., 0.], [5.2, 0.], [6., 1.]]),
                     // Layers of a bent knee glide on each other more than joints can show. What lies deeper
                     // comes in when the skin has been cut, before the edges open.
                     Self::fade(&["extensor", "extensor-cuff", "patella", "cartilage-patella", "lcl", "biceps-*", "iliotibial-tract", "fat-pad-*", "vastus-*"], &[[0., 0.], [3.5, 0.], [3.6, 1.]]),
@@ -603,6 +604,9 @@ impl<'a> Author<'a> {
             hold(&mut m, 104., leg);
             self.at(&mut m, "guide", 0., leg);
             self.at(&mut m, "retractor-posterior", 0., leg.then_inner(t.rigid()));
+            self.at(&mut m, "retractor-posterior", 4.8, leg.then_inner(t.rigid()));
+            self.at(&mut m, "retractor-posterior", 5.3, leg.then_inner(shift(t.y * 34. + t.z * 8.)).then_inner(t.rigid()));
+            self.at(&mut m, "retractor-posterior", 6.4, leg.then_inner(shift(t.y * 230. + t.z * 150. + t.x * 90.)).then_inner(t.rigid()));
             let tip = self.k.tools.tips[1];
             let middle = t.o + t.x * tip.x;
             // The vessels lie right behind: only just through.
@@ -616,7 +620,7 @@ impl<'a> Author<'a> {
             let bowl = Self::bowl(&camera, 106., 64.);
             let outside = (bowl.o - camera.target) * 1.6;
             self.visit(&mut m, "bowl", bowl.rigid(), outside, [4.4, 5.8, 8.6, 10.]);
-            self.into_bowl(&mut m, "tibial-slab", leg, t.world(v3(0., 5., 0.)), leg.q.rotate(t.y) * 40., t.y, &bowl, v3(0., -20., 0.), [5.9, 8.], [8.6, 10.], outside);
+            self.into_bowl(&mut m, "tibial-slab", leg, t.world(v3(0., 5., 0.)), leg.q.rotate(t.y * 34. + t.z * 62.), t.y, &bowl, v3(0., -20., 0.), [6.2, 8.3], [8.7, 10.1], outside);
             let start = t.o.dot(t.z) + tip.z;
             steps.push(Step {
                 key: "tibial-cut".into(),
@@ -661,7 +665,7 @@ impl<'a> Author<'a> {
                 aside(&mut m, 5.8 + 2.6 * i as f32 / 8., flex, r.leg_spaced(flex, gap));
             }
             let (straight, bent) = (r.leg_spaced(0., gap), r.leg_spaced(90., gap));
-            for (time, leg, out, open) in [(4.6, straight, 0., 0.2), (6.4, straight, 230., 0.2), (8.4, bent, 230., 0.), (10.2, bent, 0., 0.), (11.8, bent, 0., 1.), (13.6, bent, 0., 1.)] {
+            for (time, leg, out, open) in [(4.6, straight, 0., 0.2), (6.4, straight, 230., 0.2), (8.4, bent, 230., 0.), (10.2, bent, 6., 0.), (11.8, bent, 6., 1.), (13.6, bent, 6., 1.)] {
                 let (low, high) = plates(leg, out, open);
                 self.at(&mut m, "guide", time, low);
                 self.at(&mut m, "tool", time, high);
@@ -821,7 +825,7 @@ impl<'a> Author<'a> {
             spread(10.4 + o, 11.4 + o, &[v3(-6., 8., -1.), v3(8., 6., -1.), v3(9., -7., -1.), v3(-4., -8., -1.)].map(|q| pat.apply(p.patella.world(q))));
             // Each part waits outside the picture until its turn.
             for (j, dir, a, b) in [("tibial-tray", t.y * 56. + t.z * 20., 2.6, 4.2), ("insert", t.y * 34. + t.z * 74., 10.8, 12.4), ("button", p.patella.z * -46., 11.6, 13.)] {
-                let outside = dir + t.y * 120. + t.x * 230.;
+                let outside = dir + t.y * 60. + t.x * 230. + t.z * 260.;
                 for (time, v) in [(0., outside), (a + o, outside), (a + o + (b - a) * 0.6, dir), (b + o, V3::ZERO)] {
                     self.at(&mut m, j, time, shift(v));
                 }
@@ -931,7 +935,7 @@ impl<'a> Author<'a> {
             steps.push(Step {
                 shots,
                 key: "closure".into(),
-                show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "wound-line", "stitch-*", "deep-stitch-*", "needle*", "retinaculum-lateral"], &field, &cover, &MUSCLES]),
+                show: with(&[&femur_done, &["tibia-cut*", "patella-cut*", "implant-*", "wound-line", "stitch-*", "deep-stitch-*", "needle*"], &field, &cover, &MUSCLES]),
                 camera,
                 seconds: 17.,
                 once: true,

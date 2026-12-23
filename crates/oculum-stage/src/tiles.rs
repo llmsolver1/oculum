@@ -7,6 +7,14 @@ pub fn step_ms(software: bool) -> f32 {
     if software { 60. } else { 4. }
 }
 
+/// Which times pass `i` of the `count` in a submission notes: the start, the end. The passes in
+/// between must have no entry at all. WebGPU refuses one with neither, and then drops the whole
+/// submission without telling anybody.
+pub fn stamps(i: usize, count: usize) -> Option<[bool; 2]> {
+    let times = [i == 0, i + 1 == count];
+    times.contains(&true).then_some(times)
+}
+
 /// Rectangles are aligned to this many pixels, except at the right and bottom edges.
 const CELL: u32 = 8;
 /// Bands of narrow tiles are at most this tall, so a tile stays roughly square.

@@ -64,6 +64,7 @@ pub fn window(p: V3) -> f32 {
 }
 
 /// A piece of the way blood takes, between a valve and the next place where blood gathers.
+#[derive(Clone)]
 pub struct Way {
     pub line: Arc<Vec<(V3, f32)>>,
     /// Point, direction and distance along the line of the three places that set the thickness.
@@ -269,6 +270,13 @@ impl Heart {
         Heart { wall, lv, rv, la, ra, mitral, tricuspid, aortic, pulmonary, apex, source: s }
     }
 
+    /// Wall of the left (0) or the right atrium. In the atlas the two overlap; each reaches to the middle
+    /// between the cavities here.
+    pub fn atrium_wall(&self, side: usize) -> Solid {
+        let w = solid(self.source.field(["wall-of-left-atrium", "wall-of-right-atrium"][side], 0.6, 0.5));
+        let (own, other) = if side == 0 { (self.la.clone(), self.ra.clone()) } else { (self.ra.clone(), self.la.clone()) };
+        Solid::new(w.b, move |p| w.at(p).max((own.at(p) - other.at(p)) * 0.5 + 0.1))
+    }
     /// Ascending aorta, arch with its three branches, and the descending aorta behind the heart.
     fn aorta(&self) -> Solid {
         let get = |n: &str| solid(self.source.field(n, 0.6, 0.7));
@@ -400,7 +408,7 @@ impl Heart {
         let line = Arc::new(smoothed(&[(c(-58.), 9.), (c(ivc.b.max.y - 3.), 9.), (ra, 14.)]));
         let b = line.iter().fold(Bounds::new(line[0].0, line[0].0), |b, p| b.union(Bounds::new(p.0, p.0))).grow(18.);
         let (l, room, r) = (line.clone(), rooms[1].clone(), rig.clone());
-        out.push(Recipe::new("blood-right-cava", "blood-venous", Solid::new(b, move |q| smax(along(&l, q).0, room.at(q) + 2., 3.)).whole(0.7), move |q| r.atrium(1, q)).fine(0.8, 0.05).bends(4.).along(move |q| along(&line, q).1));
+        out.push(Recipe::new("blood-right-cava", "blood-venous", Solid::new(b, move |q| smax(along(&l, q).0, room.at(q) + 2., 3.)).whole(0.7), move |q| r.atrium(q)).fine(0.8, 0.05).bends(4.).along(move |q| along(&line, q).1));
         out
     }
 
@@ -456,14 +464,14 @@ impl Heart {
             .split("inside", "endocardium", move |p| l.at(p).min(r.at(p)) < 1.4));
 
         // ---- atria
-        for (side, key, wall, cavity) in [(0, "left-atrium", "wall-of-left-atrium", &self.la), (1, "right-atrium", "wall-of-right-atrium", &self.ra)] {
+        for (side, key, cavity) in [(0, "left-atrium", &self.la), (1, "right-atrium", &self.ra)] {
             if long && side == 1 {
                 continue;
             }
             let r = rig.clone();
-            let w = get(wall, 0.6, 0.5);
+            let w = self.atrium_wall(side);
             let (whole, c) = (w.clone(), cavity.clone());
-            out.push(Recipe::new(&name(key), "epicardium", opened(w), move |p| r.atrium(side, p)).fine(0.7, 0.05).bends(5.).from(BP3D)
+            out.push(Recipe::new(&name(key), "epicardium", opened(w), move |p| r.atrium(p)).fine(0.7, 0.05).bends(5.).from(BP3D)
                 .split("cut", "myocardium", move |p| whole.at(p) < -0.22)
                 .split("inside", "endocardium", move |p| c.at(p) < 1.3));
         }
@@ -484,7 +492,7 @@ impl Heart {
             };
             let hollow = Solid::new(tree.b, move |q| { let d = t.at(q); smax(d, -(d + wall), 0.3).max(ends(q)).max(-door.at(q)) });
             let r = rig.clone();
-            out.push(Recipe::new(&name(key), material, opened(hollow), move |q| valve.map_or(([0; 4], [1., 0., 0., 0.]), |v| r.vessel(v, q))).fine(0.7, 0.04).bends(5.).from(BP3D));
+            out.push(Recipe::new(&name(key), material, opened(hollow), move |q| match valve { Some(v) => r.vessel(v, q), None if key == "inferior-vena-cava" => r.atrium(q), None => ([0; 4], [1., 0., 0., 0.]) }).fine(0.7, 0.04).bends(5.).from(BP3D));
         }
 
         // ---- valves
