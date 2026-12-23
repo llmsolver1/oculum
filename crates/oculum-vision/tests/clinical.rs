@@ -272,7 +272,7 @@ fn floaters_drift_and_scotomas_do_not() {
 fn a_full_sector_has_no_seam() {
     let mut m = FieldModel::empty("disc", MonocularEye::OD, BASELINE_YEAR_MAX);
     m.include_blind_spot = false;
-    m.sectors.push(SectorDefect { id: "all", apex: Vec2::new(0.0, 0.0), start_deg: 180.0, end_deg: 540.0, radius: 20.0, depth: 1.0, feather: 1.0, kind: None, label: None });
+    m.sectors.push(SectorDefect { id: "all", apex: Vec2::new(0.0, 0.0), start_deg: 180.0, end_deg: 540.0, inner_radius: 0.0, radius: 20.0, depth: 1.0, feather: 1.0, kind: None, label: None });
     for i in 0..72 {
         let a = f64::from(i) * 5_f64.to_radians();
         assert!(evaluate_field(&m, 10.0 * a.cos(), 10.0 * a.sin(), 0.0).transmission < 1e-9, "{}", 5 * i);

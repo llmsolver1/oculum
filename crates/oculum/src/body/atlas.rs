@@ -7,7 +7,10 @@ use super::*;
 pub(super) mod related;
 mod location;
 pub(super) mod annotations;
+mod board;
 mod detail_control;
+mod pieces;
+mod signs;
 use crate::shell::icons::{
     ARROW_RIGHT, BACK, BRAIN_ORGAN, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, CONNECTIVE_ORGAN, EYE_ORGAN,
     FULLSCREEN, GLAND_ORGAN, HEART_ORGAN, HELP, KIDNEY_ORGAN, LAYERS as ICON_LAYERS,
@@ -174,6 +177,12 @@ fn select_parts(query: &PartQuery) -> Vec<usize> {
         .collect()
 }
 
+/// Those of `parts` that the male (0) or female (1) body has.
+fn of_body(variant: u8, mut parts: Vec<usize>) -> Vec<usize> {
+    parts.retain(|&i| catalog().parts[i].fits(variant));
+    parts
+}
+
 fn bounds_center(parts: &[usize]) -> Option<[f32; 3]> {
     if parts.is_empty() {
         return None;
@@ -207,9 +216,7 @@ fn beautify(name: &str) -> String {
 struct LabelSpec {
     title: &'static str,
     left: bool,
-    rep: Option<usize>,
     group: Vec<usize>,
-    anchor: Option<[f32; 3]>,
 }
 
 fn labels_cache() -> &'static Vec<LabelSpec> {
@@ -217,13 +224,10 @@ fn labels_cache() -> &'static Vec<LabelSpec> {
         catalogue::<LabelDef>()
             .iter()
             .map(|d| {
-                let group = select_parts(&d.parts);
                 LabelSpec {
                     title: reg.text(&d.title),
                     left: d.left,
-                    rep: group.first().copied(),
-                    anchor: bounds_center(&group),
-                    group,
+                    group: select_parts(&d.parts),
                 }
             })
             .collect()
@@ -262,6 +266,7 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
     let center_x = w * 0.5;
     struct Placed<'a> {
         spec: &'a LabelSpec,
+        group: Vec<usize>,
         px: f32,
         py: f32,
         x: f32,
@@ -270,7 +275,8 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
     }
     let mut placed: Vec<Placed> = Vec::new();
     for spec in labels_cache() {
-        let Some(anchor) = spec.anchor else { continue };
+        let group = of_body(s.body.variant, spec.group.clone());
+        let Some(anchor) = bounds_center(&group) else { continue };
         let (px, py) = project(s, anchor, w, h);
         if !px.is_finite() || !py.is_finite() || px < -40.0 || px > w + 40.0 || py < 40.0 || py > h - 16.0 {
             continue;
@@ -288,7 +294,7 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
         } else {
             (center_x + 92.0).min(w - est_w - side_inset(w) - 8.0)
         };
-        placed.push(Placed { spec, px, py, x, y: py - 16.0, width: est_w });
+        placed.push(Placed { spec, group, px, py, x, y: py - 16.0, width: est_w });
     }
     // Keep labels near their markers without overlaps; labels that cannot fit are left out.
     let row_h = if compact { 30.0 } else { 31.0 };
@@ -304,8 +310,8 @@ fn labels_els(s: &AppState, w: f32, h: f32, compact: bool) -> Vec<El> {
     let mut out = Vec::new();
     for p in placed {
         let title = p.spec.title;
-        let group = p.spec.group.clone();
-        let rep = p.spec.rep;
+        let group = p.group;
+        let rep = group.first().copied();
         let dot = el()
             .absolute(p.px - 2.0, p.py - 2.0)
             .w(4.0)
@@ -352,7 +358,7 @@ fn entries_for(key: &str, variant: u8) -> Vec<(String, Vec<usize>)> {
         .iter()
         .filter(|e| e.variant.is_none_or(|v| v.index() == variant))
     {
-        let group = select_parts(&spec.parts);
+        let group = of_body(variant, select_parts(&spec.parts));
         let title = tr(&spec.title);
         if !group.is_empty() && !out.iter().any(|(t, _)| t == title) {
             out.push((title.to_string(), group));
@@ -362,7 +368,7 @@ fn entries_for(key: &str, variant: u8) -> Vec<(String, Vec<usize>)> {
     if !sys.curated_only && out.len() < 6 {
         let mut seen: Vec<String> = out.iter().map(|(t, _)| t.to_ascii_lowercase()).collect();
         for (i, p) in catalog().parts.iter().enumerate() {
-            if !p.primary() {
+            if !p.primary() || !p.fits(variant) {
                 continue;
             }
             let bit = 1 << p.layer;
@@ -658,6 +664,16 @@ mod intro {
     }
     pub fn started() -> bool {
         LAST.get() != 0
+    }
+    /// Skips to its end.
+    #[cfg(test)]
+    pub fn finish() {
+        LAST.set(1);
+        PLAYED.set(LENGTH);
+    }
+    /// Changes with every step of the animation, and no more after it.
+    pub fn stamp() -> (bool, u32) {
+        (started(), PLAYED.get().to_bits())
     }
     fn local(delay: f32) -> f32 {
         PLAYED.get() - DELAY - delay
@@ -2266,19 +2282,19 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     let root = if photo.is_some() { root.fill(Color::srgb(0x0d0e10)) } else { hole(root, Color::srgb(0x0d0e10)) };
     let mut root = root.child(stage);
     if s.ui.clean { return root; }
-    root = root.child(top_bar(s, w, compact));
+    root = root.child(pieces::top_bar(s, w, compact));
     let transition = z.dive.is_some() || (mesh && s.body.flight.is_some());
     annotations::prepare(s, w, h, photo, offset, transition);
     if compact {
-        root = root.child(mobile_pills(s,w));
+        root = root.child(pieces::pills(s, w));
     } else {
-        root = root.child(ladder_rail(s, w, h));
+        root = root.child(pieces::rail(s, w, h));
         if s.ui.sheet.is_none() { root=root.children(location::button(z,w,false)); }
     }
     if s.ui.sheet.is_none() {
-        root = root.child(ladder_card(s, w, h, compact));
+        root = root.child(pieces::step_card(s, w, h, compact));
     }
-    root = root.child(ladder_controls(s, w, h, compact));
+    root = root.child(pieces::controls(s, w, h, compact));
     if let Some(message) = s.body.problem().filter(|_| photo.is_none()) {
         root = root.child(problem(message, h * 0.45, w));
     }
@@ -2311,7 +2327,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(bar);
     }
     let drawn = photo.is_none();
-    root = annotations::overlay(root,s,w,h,photo,offset,transition);
+    root = annotations::overlay(root, s, w, h, transition);
     if drawn {
         root = detail_control::overlay(root, s, w, h);
     }
@@ -2561,14 +2577,19 @@ fn scale_for_span(span: f32, w: f32, h: f32) -> (String, String, f32) {
     (label, mag_label, px.max(28.0))
 }
 
-fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
+/// What the ruler of a level says: length, magnification and its width.
+fn ladder_ruler(s: &AppState, w: f32, h: f32, compact: bool) -> (String, String, f32) {
     let z = &s.body.zoom;
     let (span, extent) = if z.current().cut.is_some() {
         (s.body.view_half(super::zoom::mesh_span(&s.body),w,h),h)
     } else {
         (super::zoom::view_span(z),if compact {mobile_stage(w,h)[0]} else {h.min(w)})
     };
-    let (label, mag, px) = scale_for_span(span, w, extent);
+    scale_for_span(span, w, extent)
+}
+fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
+    let z = &s.body.zoom;
+    let (label, mag, px) = ladder_ruler(s, w, h, compact);
     let scale = if z.field_guide() {
         col().gap(1.).items_center()
             .child(text(z.field.field()).font(sans(11.,520.)).color(tint()))
@@ -2703,7 +2724,7 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     }
     let mut stack = root;
     if s.ui.clean {
-        if let Some(card) = reading_card(s, w, h) {
+        if let Some(card) = pieces::card(s, w, h) {
             stack = stack.child(card.inert());
         }
         return stack;
@@ -2726,34 +2747,30 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
                     .child(text("Preparing the anatomy…").font(sans(13.0, 450.0)).color(tint()))),
         );
     }
-    stack = stack.child(top_bar(s, w, compact));
+    stack = stack.child(pieces::top_bar(s, w, compact));
     if compact {
-        stack = stack.child(mobile_pills(s, w));
+        stack = stack.child(pieces::pills(s, w));
         if s.ui.sheet.is_none() {
-            if let Some(card) = reading_card(s, w, h) {
+            if let Some(card) = pieces::card(s, w, h) {
                 stack = stack.child(card);
             }
         }
-    } else if s.body.atlas_system.is_some() {
-        stack = stack.child(system_view_rail(s, w, h));
-    } else if s.body.only.is_some() || s.body.selected.is_some() {
-        stack = stack.child(inside_rail(s, w, h));
     } else {
-        stack = stack.child(overview_rail(s, w, h));
+        stack = stack.child(pieces::rail(s, w, h));
     }
     if !compact && s.ui.sheet.is_none() {
-        if let Some(card) = reading_card(s, w, h) {
+        if let Some(card) = pieces::card(s, w, h) {
             stack = stack.child(card);
         }
     }
     if !compact && s.ui.sheet.is_none() {
-        stack = stack.child(hint_el(s, w, h, compact));
+        stack = stack.child(pieces::hint(s, w, h, compact));
         if !s.ui.atlas_labels && let Some(label) = spotlight_label(s, w, h) {
             stack = stack.child(label);
         }
     }
-    stack = stack.child(zoom_controls(s, w, h, compact));
-    stack = annotations::overlay(stack, s, w, h, None, 0.0, s.body.flight.is_some());
+    stack = stack.child(pieces::controls(s, w, h, compact));
+    stack = annotations::overlay(stack, s, w, h, s.body.flight.is_some());
     stack = detail_control::overlay(stack, s, w, h);
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {
@@ -3083,6 +3100,8 @@ mod tests {
 
     fn desktop() -> rune::Runtime<AppState> {
         let mut rt = rune::Runtime::new(AppState::new(), crate::view, (1280.0, 800.0), rune::Env::new(true, 1.0));
+        // A reused piece of the interface has to be what would be built now.
+        rt.verify_memos(rune::memo::MemoVerifyMode::Strict { every: 1 });
         settle(&mut rt);
         rt
     }
@@ -3411,7 +3430,7 @@ mod tests {
     #[test]
     fn rail_selectors_are_checked_before_empty_rows_are_removed() {
         assert_eq!(labels_cache().len(), 10);
-        assert!(labels_cache().iter().all(|l| l.rep.is_some() && l.anchor.is_some()));
+        assert!(labels_cache().iter().all(|l| [0, 1].iter().all(|&v| !of_body(v, l.group.clone()).is_empty())));
         assert_eq!(ATLAS_SYSTEMS.iter().map(|s| s.entries.len()).sum::<usize>(), 117);
         let mut missing = Vec::new();
         for system in ATLAS_SYSTEMS.iter() {
@@ -3426,7 +3445,8 @@ mod tests {
         for (variant, layer) in [(0, 13), (1, 18)] {
             let entries = system_entries(variant, reproductive);
             for name in ["Mammary gland", "Mammary ducts"] {
-                assert!(entries.iter().any(|(t, ids)| t == name && ids.iter().all(|&id| catalog().parts[id].pack() == 41)));
+                // The published gland is a woman's.
+                assert_eq!(entries.iter().any(|(t, ids)| t == name && ids.iter().all(|&id| catalog().parts[id].pack() == 41)), variant == 1);
             }
             let organs:Vec<_>=entries.iter().filter(|(t,_)|!matches!(t.as_str(),"Pelvic cavity"|"Mammary gland"|"Mammary ducts")).collect();
             assert_eq!(organs.len(), if variant==0 {11}else{8});
@@ -3524,7 +3544,7 @@ mod tests {
             ("Left optic chiasm","eye"),("Left calcaneal tendon","tendon")
         ] {
             let p=catalog().parts.iter().find(|p|p.name==name && p.primary()).unwrap_or_else(||panic!("{name}"));
-            let title=organs::open(catalog().parts.iter().position(|q|q.id==p.id).unwrap()).2;
+            let title=organs::open(catalog().parts.iter().position(|q|q.id==p.id).unwrap(), 0).2;
             let Some((Explore::Ladder(i),_))=explore_target(&title,&p.name,p.layer,1) else {panic!("{name}");};
             assert_eq!(super::super::zoom::chains()[i].key,expected,"{name}");
         }

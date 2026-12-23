@@ -66,6 +66,16 @@ impl IdMap {
         }
         best.map(|b| b.1)
     }
+    /// Whether a point of a labelled surface can be seen: at a place of the picture (0..1), as deep
+    /// as the surface there, give or take what it falls away between two pixels.
+    pub fn shows(&self, label: u32, at: [f32; 2], depth: f32) -> bool {
+        let (cx, cy) = ((at[0] * self.width as f32).floor() as i32, (at[1] * self.height as f32).floor() as i32);
+        let near = (-1..=1).flat_map(|y| (-1..=1).map(move |x| (cx + x, cy + y))).filter(|&(x, y)| self.at(x, y) >> 16 == label && label != 0);
+        let depths = near.map(|(x, y)| self.depth[(y as u32 * self.width + x as u32) as usize]);
+        let (low, high) = depths.fold((f32::MAX, f32::MIN), |(l, h), d| (l.min(d), h.max(d)));
+        let slack = (high - low).max(depth * 0.004);
+        low <= high && depth <= high + slack && depth >= low - slack
+    }
     /// One entry per visible label, in label order. `before` holds the anchors of the last
     /// picture: an old anchor is kept while it still has most of the best room, so labels do not
     /// jump while the picture moves.

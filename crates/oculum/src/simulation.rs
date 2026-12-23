@@ -422,7 +422,7 @@ fn shot(s: &AppState, w: f32, h: f32) -> Shot {
         u[15] = -1.;
         u[16] = -1.;
         u[19..22].copy_from_slice(&[63., 16383., 16383.]);
-        u[29] = 16383.;
+        u[29] = 65535.;
         // The chapter runs through 22 minutes of the same aura as the Vision Lab.
         let aura = frame_for_scenario(ScenarioId::MigraineAura, f64::from(t) * 1320., &ScenarioFrameOptions::default());
         let front = aura.cortex.map_or(0., |c| c.front_mm as f32);

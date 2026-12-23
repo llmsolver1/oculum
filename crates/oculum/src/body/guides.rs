@@ -9,8 +9,8 @@ use super::{
     worker::{Did, Fault, Flight, Slice, settle, step_ms, wake, wake_in, wall},
 };
 use oculum_scene::{
-    Camera, Frame, Scene, Script,
-    gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, Spot, View},
+    Frame, Scene, Script,
+    gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, View},
 };
 use oculum_stage::{
     detail::Level,
@@ -52,7 +52,6 @@ struct Guide {
 /// Where the labels of the last searched picture are, fixed to the joints that carry them.
 struct Look {
     of: (u32, u32),
-    spots: Vec<Spot>,
     anchors: Vec<(u32, u32, Anchor)>,
 }
 
@@ -333,14 +332,19 @@ impl Drawing {
             let of = (self.guide, self.pose.step);
             let frame = self.frame.as_ref().unwrap();
             LOOK.with_borrow_mut(|look| {
-                let before = look.take().filter(|l| l.of == of).map(|l| l.spots).unwrap_or_default();
-                let spots = map.spots(&before);
+                let before = look.take().filter(|l| l.of == of).map(|l| l.anchors).unwrap_or_default();
                 let gpu = gpu.borrow();
-                let anchors = spots
+                let anchors = map
+                    .spots(&[])
                     .iter()
-                    .map(|s| (s.label, s.pixels, Anchor::new(s, &self.view.camera, aspect, gpu.main_joint(s.part), &frame.joints)))
+                    .map(|s| {
+                        // A label stays on its place on the structure for as long as that can be seen.
+                        let old = before.iter().find(|a| a.0 == s.label).map(|a| a.2);
+                        let kept = old.filter(|a| a.place(&self.view.camera, aspect, &frame.joints).is_some_and(|(at, depth)| map.shows(s.label, at, depth)));
+                        (s.label, s.pixels, kept.unwrap_or_else(|| Anchor::new(s, &self.view.camera, aspect, gpu.main_joint(s.part), &frame.joints)))
+                    })
                     .collect();
-                *look = Some(Look { of, spots, anchors });
+                *look = Some(Look { of, anchors });
             });
         }
         Ok(Slice::Done(ms))

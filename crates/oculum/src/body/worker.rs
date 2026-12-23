@@ -15,6 +15,7 @@ use js_sys::{Uint8Array, Uint32Array};
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
+    rc::Rc,
     sync::{Arc, Mutex, Weak},
     task::{Poll, Waker},
 };
@@ -61,6 +62,8 @@ pub(super) enum Did {
 
 thread_local! {
     static QUEUE: RefCell<Queue<Option<Work>>> = const { RefCell::new(Queue::new()) };
+    /// What the atlas views show.
+    static CHOICE: RefCell<Option<Rc<Choice>>> = const { RefCell::new(None) };
     static LOOPING: Cell<bool> = const { Cell::new(false) };
     static PULSING: Cell<bool> = const { Cell::new(false) };
     /// The next look at the stage is planned for this time.
@@ -104,15 +107,19 @@ pub fn render_message(data: JsValue) {
         ToWorker::Guide { key, scene, script } => guides::add(key, scene, &script),
         ToWorker::Show(mut show) => {
             if let Scene::Body(job) = &mut show.scene {
-                job.colors = colors(&mut parts);
+                let Some(choice) = CHOICE.with_borrow(|c| c.clone().filter(|c| *c == job.choice)) else {
+                    return web_sys::console::error_1(&"A view of the atlas came before its choice.".into());
+                };
+                job.choice = choice;
             }
             stage::show(*show);
             sign_of_life();
         }
+        ToWorker::Choice(choice) => CHOICE.set(Some(whole(choice, &mut parts))),
         ToWorker::Hide => stage::hide(),
-        ToWorker::Job { id, slot, mut work } => {
-            if let Work::Thumb(job) = &mut work {
-                job.colors = colors(&mut parts);
+        ToWorker::Job { id, slot, mut work, choice } => {
+            if let (Work::Thumb(job), Some(choice)) = (&mut work, choice) {
+                job.choice = whole(choice, &mut parts);
             }
             QUEUE.with_borrow_mut(|q| q.push(id, slot, Some(work)));
         }
@@ -127,8 +134,10 @@ pub fn render_message(data: JsValue) {
     }
     run();
 }
-fn colors(parts: &mut Parts) -> Vec<u32> {
-    parts.pop_front().map(|p| Uint32Array::new(&p).to_vec()).unwrap_or_default()
+/// A choice with the colours that came beside it.
+fn whole(Whole(choice): Whole, parts: &mut Parts) -> Rc<Choice> {
+    let colors = parts.pop_front().map(|p| Uint32Array::new(&p).to_vec()).unwrap_or_default();
+    Rc::new(Choice { colors, ..Rc::unwrap_or_clone(choice) })
 }
 /// Answers the page now and then, so that it knows a dead worker from a busy one.
 fn sign_of_life() {
@@ -314,7 +323,8 @@ fn progress(phase: Phase) {
     }
 }
 
-/// While there is work, say so now and then: a long compile is not a dead worker.
+/// While there is work, say so now and then: a long compile is not a dead worker. Also once after
+/// the work, so that every request is answered, even one that changes nothing.
 fn pulse() {
     if PULSING.replace(true) {
         return;
@@ -323,10 +333,10 @@ fn pulse() {
         loop {
             crate::web::sleep(PULSE_MS).await;
             expire();
+            tell(&FromWorker::Alive, &[]);
             if QUEUE.with_borrow(Queue::is_empty) && live::waits().is_none() && idle() {
                 break;
             }
-            tell(&FromWorker::Alive, &[]);
         }
         PULSING.set(false);
     });

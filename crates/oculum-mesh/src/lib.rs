@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(requests(want, 1 << 19, 1 << 20, 1 << 21, 2), [23]);
         assert!(requests(want, 0, 1 << 20, 0, 1).is_empty());
         assert_eq!(requests(want, 0, 0, 0, 1), [21]);
-        assert!(requests(1 << 15, 0, 0, 0, 3).is_empty());
+        assert!(requests(1 << 50, 0, 0, 0, 3).is_empty());
     }
 
     #[test]
@@ -478,5 +478,19 @@ mod tests {
         data[44] = 0;
         data[8] = 2;
         assert!(survey(&data, 1).is_none());
+    }
+
+    /// The mesh files hold pick numbers. A part added in the middle changes nearly every file, and each
+    /// returning reader downloads them again. Add new parts at the end of `parts.tsv`, as extras. If old
+    /// numbers have to change, change the count and the hash here.
+    #[test]
+    fn new_parts_come_last() {
+        let catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+        let ids = catalog["parts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap());
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for b in ids.take(6029).flat_map(|id| id.bytes().chain([b'\n'])) {
+            hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+        }
+        assert_eq!(hash, 0x6bca19c1f4b83fb);
     }
 }

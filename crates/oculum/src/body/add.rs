@@ -11,6 +11,13 @@ pub(super) struct Added {
     more: usize,
 }
 
+impl Added {
+    /// What `extend` adds and leaves out.
+    pub(super) fn shown(&self) -> (&BTreeSet<usize>, &BTreeSet<usize>) {
+        (&self.extra, &self.hidden)
+    }
+}
+
 pub(super) fn open(s: &mut AppState) {
     let b = &mut s.body;
     if b.compare_mode {
@@ -327,7 +334,7 @@ pub(super) fn panel(b: &Body) -> El {
         .unwrap_or(&query);
     let mut counts = [0usize; LAYER_COUNT];
     let mut results = Vec::new();
-    for item in structures() {
+    for item in structures().iter().filter(|s| s.ids.iter().any(|&i| catalog().parts[i].fits(b.variant))) {
         let present = item.ids.iter().any(|&id| visible[id]);
         // The default skeleton is context, not a list of manual additions.
         if present

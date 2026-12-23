@@ -285,17 +285,20 @@ mod tests {
 
     #[test]
     fn an_isolated_pelvis_never_removes_the_opposite_ureter() {
-        let [left, right, pelvis_l, pelvis_r] =
-            ["FJ3144", "FJ3146", "ZA-X-20-2", "ZA-X-20-3"].map(|id| part_index(id).unwrap());
-        let all = vec![left, right, pelvis_l, pelvis_r];
-        let mut visible = all.clone();
-        resolve_overlaps(&mut visible, |_| false);
-        assert_eq!(visible, [left, right]);
-        let mut visible = all;
-        resolve_overlaps(&mut visible, |id| id == pelvis_l);
-        assert_eq!(visible, [right, pelvis_l]);
-        let mut distinct = vec![left, pelvis_r];
-        resolve_overlaps(&mut distinct, |_| false);
-        assert_eq!(distinct, [left, pelvis_r]);
+        // His ureters and hers: both hold the collecting system.
+        for ureters in [["FJ3144", "FJ3146"], ["ZA-X-20-4", "ZA-X-20-5"]] {
+            let [left, right, pelvis_l, pelvis_r] =
+                [ureters[0], ureters[1], "ZA-X-20-2", "ZA-X-20-3"].map(|id| part_index(id).unwrap());
+            let all = vec![left, right, pelvis_l, pelvis_r];
+            let mut visible = all.clone();
+            resolve_overlaps(&mut visible, |_| false);
+            assert_eq!(visible, [left, right]);
+            let mut visible = all;
+            resolve_overlaps(&mut visible, |id| id == pelvis_l);
+            assert_eq!(visible, [right, pelvis_l]);
+            let mut distinct = vec![left, pelvis_r];
+            resolve_overlaps(&mut distinct, |_| false);
+            assert_eq!(distinct, [left, pelvis_r]);
+        }
     }
 }

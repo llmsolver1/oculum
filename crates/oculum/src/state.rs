@@ -300,7 +300,8 @@ pub struct Toast {
     pub expires_at: f64,
 }
 
-/// Mean amplitude at age 30 (Hofstetter), reached at the end of the accommodation slider.
+/// Mean amplitude at age 30 (Hofstetter), reached at the end of the accommodation slider;
+/// `FrontEye::of_view` uses the same.
 pub const MAX_ACCOMMODATION_D: f64 = 9.5;
 
 pub struct AppState {

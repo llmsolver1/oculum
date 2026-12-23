@@ -22,6 +22,11 @@ pub(super) fn get(variant: u8, system: usize, entry: usize) -> Option<Pixels> {
     READY.with_borrow(|r| r.get(&key(variant, system, entry)).cloned())
 }
 
+/// How many previews there are. It only grows, and none is replaced by another.
+pub(super) fn arrived() -> usize {
+    READY.with_borrow(|r| r.len())
+}
+
 /// Stores a rendered preview (straight-alpha RGBA).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(super) fn store(tag: u32, width: u32, height: u32, rgba: Vec<u8>) {
@@ -106,7 +111,7 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<(u32, wire::BodyJob)> {
     let mask = super::mesh_mask(group, false);
     for &i in group {
         let p = &parts[i];
-        colors[i + 1] = part_color(p, b.variant, false);
+        colors[i + 1] = part_color(p, false);
         colors[stride + i + 1] = 1f32.to_bits();
     }
     #[rustfmt::skip]
@@ -125,7 +130,6 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<(u32, wire::BodyJob)> {
         height: side,
         scale: 3.0,
         ids: None,
-        walk: false,
         preview: true,
         vignette: 0.,
         contrast: [0.; 4],
@@ -133,10 +137,7 @@ pub(super) fn next(b: &Body, scale: f32) -> Option<(u32, wire::BodyJob)> {
         cutout: true,
         grain: 0.0,
         view,
-        mood: [0.0; 4],
-        colors,
-        mask,
-        dimmed: Vec::new(),
+        choice: std::rc::Rc::new(wire::Choice { version: super::choice::version(), mask, colors, ..Default::default() }),
     };
     Some((tag, job))
 }

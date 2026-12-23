@@ -7,10 +7,12 @@ members = [
     "crates/oculum-import",
     "crates/oculum-mesh",
     "crates/oculum-first",
+    "crates/oculum-unpack",
     "crates/oculum-core",
     "crates/oculum-optics",
     "crates/oculum-vision",
     "crates/oculum-physiology",
+    "crates/oculum-pathways",
     "crates/oculum-ajika",
     "crates/oculum-serve",
     "crates/oculum-wgslcheck",
@@ -38,6 +40,7 @@ oculum-core = { path = "crates/oculum-core" }
 oculum-optics = { path = "crates/oculum-optics" }
 oculum-vision = { path = "crates/oculum-vision" }
 oculum-physiology = { path = "crates/oculum-physiology" }
+oculum-pathways = { path = "crates/oculum-pathways" }
 oculum-scene = { path = "crates/oculum-scene" }
 oculum-stage = { path = "crates/oculum-stage" }
 oculum-soft = { path = "crates/oculum-soft" }

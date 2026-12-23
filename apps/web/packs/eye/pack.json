@@ -936,6 +936,148 @@
         12.6,
         -96.0
       ]
+    },
+    {
+      "key": "scleral-spur",
+      "system": "fibrous",
+      "name": "@eye.scleral-spur.name",
+      "dimensions": "@eye.scleral-spur.dimensions",
+      "description": "@eye.scleral-spur.description",
+      "clinical": "@eye.scleral-spur.clinical",
+      "color": "#fcf7e6",
+      "tags": [
+        "chamber angle",
+        "collagen ring"
+      ],
+      "scenario_tags": [],
+      "label_priority": 28,
+      "anchor_mm": [
+        -0.5,
+        5.84,
+        8.97
+      ]
+    },
+    {
+      "key": "trabecular-meshwork",
+      "system": "fibrous",
+      "name": "@eye.trabecular-meshwork.name",
+      "dimensions": "@eye.trabecular-meshwork.dimensions",
+      "description": "@eye.trabecular-meshwork.description",
+      "clinical": "@eye.trabecular-meshwork.clinical",
+      "color": "#cc9e5c",
+      "tags": [
+        "aqueous outflow",
+        "chamber angle",
+        "glaucoma"
+      ],
+      "scenario_tags": [],
+      "label_priority": 25,
+      "anchor_mm": [
+        -0.5,
+        5.6,
+        9.25
+      ]
+    },
+    {
+      "key": "schlemms-canal",
+      "system": "fibrous",
+      "name": "@eye.schlemms-canal.name",
+      "dimensions": "@eye.schlemms-canal.dimensions",
+      "description": "@eye.schlemms-canal.description",
+      "clinical": "@eye.schlemms-canal.clinical",
+      "color": "#3d85c7",
+      "tags": [
+        "aqueous outflow",
+        "chamber angle",
+        "collector"
+      ],
+      "scenario_tags": [],
+      "label_priority": 28,
+      "anchor_mm": [
+        -0.5,
+        5.75,
+        9.28
+      ]
+    },
+    {
+      "key": "ciliary-muscle",
+      "system": "uvea",
+      "name": "@eye.ciliary-muscle.name",
+      "dimensions": "@eye.ciliary-muscle.dimensions",
+      "description": "@eye.ciliary-muscle.description",
+      "clinical": "@eye.ciliary-muscle.clinical",
+      "color": "#d1574f",
+      "tags": [
+        "accommodation",
+        "smooth muscle"
+      ],
+      "scenario_tags": [],
+      "label_priority": 24,
+      "anchor_mm": [
+        -0.6,
+        6.75,
+        8.35
+      ]
+    },
+    {
+      "key": "ciliary-processes",
+      "system": "uvea",
+      "name": "@eye.ciliary-processes.name",
+      "dimensions": "@eye.ciliary-processes.dimensions",
+      "description": "@eye.ciliary-processes.description",
+      "clinical": "@eye.ciliary-processes.clinical",
+      "color": "#f5a88f",
+      "tags": [
+        "aqueous humour",
+        "pars plicata"
+      ],
+      "scenario_tags": [],
+      "label_priority": 25,
+      "anchor_mm": [
+        -2.6,
+        4.5,
+        7.72
+      ]
+    },
+    {
+      "key": "ora-serrata",
+      "system": "neural",
+      "name": "@eye.ora-serrata.name",
+      "dimensions": "@eye.ora-serrata.dimensions",
+      "description": "@eye.ora-serrata.description",
+      "clinical": "@eye.ora-serrata.clinical",
+      "color": "#e69e33",
+      "tags": [
+        "retinal periphery",
+        "dentate processes"
+      ],
+      "scenario_tags": [],
+      "label_priority": 28,
+      "anchor_mm": [
+        -0.5,
+        10.13,
+        4.45
+      ]
+    },
+    {
+      "key": "pars-plana",
+      "system": "uvea",
+      "name": "@eye.pars-plana.name",
+      "dimensions": "@eye.pars-plana.dimensions",
+      "description": "@eye.pars-plana.description",
+      "clinical": "@eye.pars-plana.clinical",
+      "color": "#e09980",
+      "tags": [
+        "ciliary body",
+        "surgical access"
+      ],
+      "scenario_tags": [],
+      "label_priority": 28,
+      "anchor_mm": [
+        -0.9,
+        9,
+        6.2
+      ]
     }
   ]
 }

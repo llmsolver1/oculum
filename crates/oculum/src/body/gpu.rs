@@ -291,7 +291,7 @@ pub(super) fn prepare(job: &BodyJob, calm: bool) -> Result<Ready, Fault> {
     if calm || !drawable(job) {
         install_arrived();
     }
-    if job.mask != 0 && !drawable(job) {
+    if job.choice.mask != 0 && !drawable(job) {
         if !loading_local()
             && let Some(layer) = failed_detail_local()
         {
@@ -334,6 +334,8 @@ pub(super) struct Painting {
     eye: Eye,
     grid: Option<[u32; 2]>,
     ids: Option<Readback>,
+    /// The depths again, for the points of labels.
+    depths: Option<Readback>,
     depth: Option<TextureView>,
     timed: bool,
     flight: Flight<Vec<Load>>,
@@ -355,11 +357,41 @@ impl Painting {
     pub(super) fn timed(&self) -> bool {
         self.timed
     }
-    /// The grid of structure ids, once it is back from the GPU.
-    pub(super) async fn ids(&mut self) -> Result<Option<(Vec<u16>, [u32; 2])>, Fault> {
+    /// The grid of structure ids, once it is back from the GPU, and a point on each structure.
+    #[allow(clippy::type_complexity)]
+    pub(super) async fn ids(&mut self, subject: u64) -> Result<Option<(Vec<u16>, [u32; 2], Vec<Seen>)>, Fault> {
         let Some(read) = self.ids.take() else { return Ok(None) };
         let size = read.size;
-        Ok(Some((read.bytes().await?.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect(), size)))
+        let ids: Vec<u16> = read.bytes().await?.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+        let Some(read) = self.depths.take() else { return Ok(Some((ids, size, vec![]))) };
+        let grid = read.size;
+        let depths: Vec<f32> = read.bytes().await?.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let Some(back) = self.eye.matrix.inverse() else { return Ok(Some((ids, size, vec![]))) };
+        let cells: Vec<([f32; 3], f32)> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| {
+                if id == 0 {
+                    return ([0.; 3], 0.);
+                }
+                let at = [(i as u32 % size[0]) as f32 + 0.5, (i as u32 / size[0]) as f32 + 0.5];
+                let [u, v] = [at[0] / size[0] as f32, at[1] / size[1] as f32];
+                let cell = ((v * grid[1] as f32) as u32).min(grid[1] - 1) * grid[0] + ((u * grid[0] as f32) as u32).min(grid[0] - 1);
+                let depth = depths.get(cell as usize).copied().unwrap_or(0.);
+                let p = back.apply([u * 2. - 1., 1. - v * 2., depth, 1.]);
+                // The backdrop shows in this cell of the coarser grid.
+                (if depth > 0. { [p[0], p[1], p[2]] } else { [f32::NAN; 3] }, f32::from(id))
+            })
+            .collect();
+        thread_local! { static POINTS: RefCell<(u64, Vec<Seen>)> = const { RefCell::new((0, Vec::new())) }; }
+        let points = POINTS.with_borrow_mut(|(last, points)| {
+            if std::mem::replace(last, subject) != subject {
+                points.clear();
+            }
+            *points = seen(&cells, size, points);
+            points.clone()
+        });
+        Ok(Some((ids, size, points)))
     }
     /// Sends the next pieces, as many as fit into a step, and waits for the oldest on their way.
     pub(super) async fn step(&mut self, dev: &Device, queue: &Queue) -> Result<Slice, Fault> {
@@ -452,13 +484,13 @@ pub(super) fn resident() -> u64 {
 /// A broad camera flight can reuse the resident survey, even after the
 /// full mesh has arrived. Keep fine geometry near a specimen and on sections.
 fn show(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
-    if job.colors[id]==0 {return false;}
+    if job.choice.colors[id]==0 {return false;}
     let part=&catalog().parts[id-1];
     let source = part.pack();
     if slot==RESPIRATORY_CONTEXT {
-        return job.colors[id]!=0 && job.mask & (1<<source)==0;
+        return job.choice.colors[id]!=0 && job.choice.mask & (1<<source)==0;
     }
-    if job.mask & (1<<source)==0 {return false;}
+    if job.choice.mask & (1<<source)==0 {return false;}
     // A genuine software adapter keeps the coarse survey even for a settled view:
     // the full layered geometry at 200k pixels still costs many seconds on SwiftShader.
     // Rail previews use the same coarse survey: drawing the detailed organ packs at
@@ -477,32 +509,32 @@ fn show_as(id: usize, slot: usize, ready: u64, job: &BodyJob, coarse: bool) -> b
     let part = &catalog().parts[id - 1];
     let source = part.pack();
     if slot == RESPIRATORY_CONTEXT {
-        return job.mask & (1 << source) == 0;
+        return job.choice.mask & (1 << source) == 0;
     }
-    job.mask & (1 << source) != 0 && chosen(part, source, slot, ready, coarse && job.view[8] == 0. && job.view[3] > 0.135)
+    job.choice.mask & (1 << source) != 0 && chosen(part, source, slot, ready, coarse && job.view[8] == 0. && job.view[3] > 0.135)
 }
 fn chosen(part: &super::Part, source: usize, slot: usize, ready: u64, survey: bool) -> bool {
     if survey && part.primary() && !cfg!(feature="review")
     {
-        let tier=if super::OVERVIEW_MASK & (1<<part.layer)!=0 {HOME}else{SYSTEMS};
+        let tier=if part.overview() {HOME}else{SYSTEMS};
         if ready & (1<<tier)!=0 {return slot==tier;}
     }
     slot == source || ready & (1 << source) == 0
 }
 
 fn drawable(job: &BodyJob) -> bool {
-    let needs_solid = job.colors[..job.colors.len() / 2]
+    let needs_solid = job.choice.colors[..job.choice.colors.len() / 2]
         .iter()
         .any(|&p| p != 0 && p & 0x8000_0000 == 0);
     GPU.with_borrow(|g| {
         g.as_ref().is_some_and(|g| {
             let ready = g.uploaded();
             g.layers.iter().enumerate().any(|(slot, layer)| {
-                (job.mask | SURVEYS) & (1 << slot) != 0
+                (job.choice.mask | SURVEYS) & (1 << slot) != 0
                     && layer.as_ref().is_some_and(|layer| {
                         layer.ranges.iter().any(|&(id, _)| {
                             show(id, slot, ready, job)
-                                && (!needs_solid || job.colors[id] & 0x8000_0000 == 0)
+                                && (!needs_solid || job.choice.colors[id] & 0x8000_0000 == 0)
                         })
                     })
             })
@@ -875,7 +907,7 @@ fn mark_cut(job: &BodyJob, colors: &mut [u32]) -> [f32; 3] {
 
 /// The colours of a job with its cut parts marked, and the normal of an oblique cut.
 pub(super) fn words(job: &BodyJob) -> (Vec<u32>, [f32; 3]) {
-    let mut colors = job.colors.clone();
+    let mut colors = job.choice.colors.clone();
     let slope = mark_cut(job, &mut colors);
     (colors, slope)
 }
@@ -883,7 +915,7 @@ pub(super) fn words(job: &BodyJob) -> (Vec<u32>, [f32; 3]) {
 pub(super) fn spans(job: &BodyJob, colors: &[u32], fine: bool) -> Vec<oculum_soft::Span> {
     let ready = cpu::packs();
     let mut out = vec![];
-    for pack in (0..64).filter(|slot| (ready & (job.mask | SURVEYS)) >> slot & 1 == 1) {
+    for pack in (0..64).filter(|slot| (ready & (job.choice.mask | SURVEYS)) >> slot & 1 == 1) {
         cpu::draws_of(pack, |part, indices| {
             if colors[part] != 0 && show_as(part, pack, ready, job, !fine) {
                 out.push(oculum_soft::Span { pack, part, indices });
@@ -901,7 +933,7 @@ pub(super) fn hand_over() {
 }
 /// Why nothing of a job can be drawn, unless something is still on its way.
 pub(super) fn missing(job: &BodyJob) -> Option<String> {
-    let layer = failed_detail_of(job.mask, FAILED.get()).filter(|_| !loading_local())?;
+    let layer = failed_detail_of(job.choice.mask, FAILED.get()).filter(|_| !loading_local())?;
     Some(format!("Could not load {layer}."))
 }
 
@@ -1192,7 +1224,7 @@ impl Studio {
     }
     #[allow(clippy::too_many_arguments)]
     fn plan(&mut self, job: &BodyJob, size: [u32; 2], scale: f32, t: f64, shift: [f32; 2], fine: bool, want_ids: bool, period: Option<f32>) -> Painting {
-        let mut colors = job.colors.clone();
+        let mut colors = job.choice.colors.clone();
         let max = self.dev.limits().max_texture_dimension_2d.min(quality::MAX_SIDE);
         let [width, height] = size.map(|v| v.clamp(1, max));
         let inner = quality::shaded(width, height, scale, max);
@@ -1215,7 +1247,7 @@ impl Studio {
                 view[21] = super::BREATH_REST;
             }
         }
-        if job.walk {
+        if job.choice.walk {
             view[17] = (t as f32 / super::STRIDE + 0.75).fract();
         }
         let plane = job.view[8] as i32;
@@ -1247,7 +1279,7 @@ impl Studio {
             .copied()
             .flat_map(u32::to_le_bytes)
             .collect();
-        for id in &job.dimmed {
+        for id in &job.choice.dimmed {
             table[(colors.len() + id) * 4 + 3] |= 0x80;
         }
         if self
@@ -1271,7 +1303,7 @@ impl Studio {
         let camera: Vec<u8> = view
             .into_iter()
             .chain(frame)
-            .chain(job.mood)
+            .chain(job.choice.mood)
             .chain(section)
             .flat_map(f32::to_le_bytes)
             .collect();
@@ -1300,7 +1332,7 @@ impl Studio {
             pieces.push_back(Piece::Geometry { draws: std::mem::take(draws), first: pieces.is_empty() });
         };
         for (i, layer) in self.layers.iter().enumerate() {
-            let Some(layer) = layer.as_ref().filter(|_| (job.mask | SURVEYS) & (1 << i) != 0) else { continue };
+            let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS) & (1 << i) != 0) else { continue };
             let mut spans: Vec<Range<u32>> = Vec::new();
             for (_, span) in layer.ranges.iter().filter(|(id, _)| show(*id, i, ready, job)) {
                 match spans.last_mut() {
@@ -1342,6 +1374,7 @@ impl Studio {
             eye,
             grid: job.ids.filter(|_| want_ids),
             ids: None,
+            depths: None,
             depth: None,
             flight: Flight::default(),
             timed: std::mem::replace(&mut self.used, true),
@@ -1416,11 +1449,12 @@ impl Studio {
             out
         };
         let cells = p.size.map(|v| v.div_ceil(DEPTH_CELL).clamp(8, 400));
-        let depth = copy(&self.distance, TextureFormat::R32Float, cells, 1, &t.depth, TextureUsages::TEXTURE_BINDING);
+        let depth = copy(&self.distance, TextureFormat::R32Float, cells, 1, &t.depth, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC);
         p.depth = Some(depth.create_view(&Default::default()));
         if let Some(size) = p.grid.map(|size| size.map(|v| v.clamp(1, 1024))) {
             let ids = copy(&self.ids, TextureFormat::R16Uint, size, 0, &t.out_ids, TextureUsages::COPY_SRC);
             p.ids = Some(Readback::new(&self.dev, encoder, &ids, size, 2));
+            p.depths = Some(Readback::new(&self.dev, encoder, &depth, cells, 4));
         }
     }
 }

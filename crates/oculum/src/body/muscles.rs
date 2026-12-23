@@ -126,7 +126,7 @@ pub(super) fn review(cases: &mut review::Cases) {
                 .parts
                 .iter()
                 .enumerate()
-                .filter_map(|(i, p)| (p.detailed() && matches!(p.layer, 0 | 14)).then_some(i))
+                .filter_map(|(i, p)| (p.detailed() && p.layer == 0 || p.attachment()).then_some(i))
                 .collect(),
         );
         true
@@ -209,7 +209,7 @@ pub(super) fn tree(b: &Body) -> El {
                         .iter()
                         .enumerate()
                         .filter_map(|(i, p)| {
-                            (p.detailed() && matches!(p.layer, 0 | 14)).then_some(i)
+                            (p.detailed() && p.layer == 0 || p.attachment()).then_some(i)
                         })
                         .collect(),
                 );

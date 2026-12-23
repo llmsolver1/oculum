@@ -61,7 +61,9 @@ pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
 }
 
 /// Gives the body renderer the survey the page has already downloaded and unpacked. The renderer
-/// waits for it, and downloads its own copy only if the page has none to give.
+/// waits for it, and downloads its own copy only if the page has none to give. The page keeps the
+/// survey: a worker that replaces this one needs it too, and the published file is a compact form
+/// that only the preview can read.
 pub fn hand_over_survey(port: &Worker) {
     let Some(survey) = get(&js_sys::global(), "__oculumFirst").and_then(|f| get(&f, "survey")) else { return };
     let path = JsValue::from("anatomy/survey-home.mesh");
@@ -72,8 +74,7 @@ pub fn hand_over_survey(port: &Worker) {
     wasm_bindgen_futures::spawn_local(async move {
         let survey = settle(survey).await.unwrap_or(JsValue::NULL);
         let message = Array::of3(&"file".into(), &path, &survey);
-        let transfer = if survey.is_object() { Array::of1(&survey) } else { Array::new() };
-        let _ = port.post_message_with_transfer(&message, &transfer);
+        let _ = port.post_message(&message);
     });
 }
 
@@ -247,10 +248,16 @@ pub fn first_orbit() -> Option<[f32; 2]> {
 
 /// The system asks for less motion (`prefers-reduced-motion: reduce`).
 pub fn reduced_motion() -> bool {
-    web_sys::window()
-        .and_then(|window| call(&window, "matchMedia", &[&"(prefers-reduced-motion: reduce)".into()]))
-        .and_then(|query| get(&query, "matches"))
-        .is_some_and(|v| v.is_truthy())
+    thread_local! { static QUERY: Option<JsValue> = media("(prefers-reduced-motion: reduce)"); }
+    QUERY.with(matches)
+}
+/// A media query of the page. It stays up to date, so it is made once: `matches` only reads it.
+fn media(query: &str) -> Option<JsValue> {
+    let global: JsValue = js_sys::global().into();
+    call(&global, "matchMedia", &[&query.into()])
+}
+fn matches(query: &Option<JsValue>) -> bool {
+    query.as_ref().and_then(|q| get(q, "matches")).is_some_and(|v| v.is_truthy())
 }
 
 fn call(target: &JsValue, name: &str, args: &[&JsValue]) -> Option<JsValue> {
@@ -308,22 +315,14 @@ pub fn write(queue: &wgpu::Queue, buffer: &wgpu::Buffer, data: &Uint8Array, offs
 
 /// A phone or tablet whose primary pointer is touch.
 pub fn handheld() -> bool {
-    let coarse = |query: &str| {
-        get(&js_sys::global(), "matchMedia")
-            .and_then(|f| f.dyn_into::<Function>().ok())
-            .and_then(|f| {
-                Reflect::apply(&f, &js_sys::global(), &Array::of1(&query.into())).ok()
-            })
-            .and_then(|m| get(&m, "matches"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    };
-    coarse("(pointer: coarse)")
-        || coarse("(any-pointer: coarse)")
-        || get(&js_sys::global(), "navigator")
+    thread_local! {
+        static QUERIES: [Option<JsValue>; 2] = ["(pointer: coarse)", "(any-pointer: coarse)"].map(media);
+        static TOUCH: bool = get(&js_sys::global(), "navigator")
             .and_then(|n| get(&n, "maxTouchPoints"))
             .and_then(|v| v.as_f64())
-            .is_some_and(|n| n > 0.)
+            .is_some_and(|n| n > 0.);
+    }
+    TOUCH.with(|t| *t) || QUERIES.with(|q| q.iter().any(matches))
 }
 
 /// The browser reports a metered or deliberately slow connection.
@@ -355,10 +354,14 @@ pub fn cpu_interface() -> bool {
 }
 /// Milliseconds on a clock that the page and its workers share.
 pub fn wall() -> f64 {
-    let performance = get(&js_sys::global(), "performance");
-    let part = |name: &str| performance.as_ref().and_then(|p| get(p, name)).and_then(|v| v.as_f64());
-    let now = performance.as_ref().and_then(|p| call(p, "now", &[])).and_then(|v| v.as_f64());
-    now.unwrap_or(0.) + part("timeOrigin").unwrap_or(0.)
+    thread_local! {
+        /// The clock and where it began: looked up once, asked several times per frame.
+        static CLOCK: Option<(JsValue, Function, f64)> = {
+            let clock = get(&js_sys::global(), "performance");
+            clock.and_then(|c| Some((c.clone(), get(&c, "now")?.dyn_into().ok()?, get(&c, "timeOrigin")?.as_f64()?)))
+        };
+    }
+    CLOCK.with(|c| c.as_ref().and_then(|(clock, now, origin)| Some(now.call0(clock).ok()?.as_f64()? + origin)).unwrap_or(0.))
 }
 /// Calls `f` with the next display frame, also in a worker. Without such frames, soon.
 pub fn next_frame(f: &Function) {

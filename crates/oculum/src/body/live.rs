@@ -211,7 +211,7 @@ fn view(show: &Show) -> View {
     let mut kind = DefaultHasher::new();
     let (full, single, live, samples) = match &show.scene {
         Scene::Body(job) => {
-            (&job.colors, gpu::resident()).hash(&mut hash);
+            (job.choice.version, gpu::resident()).hash(&mut hash);
             0u8.hash(&mut kind);
             // Four shaded points per pixel, as far as the detail and the device class allow.
             let most = 1e6 * super::quality::budget_ceiling(show.handheld) * (show.detail.0 * 2.).min(1.);
@@ -517,7 +517,11 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
     let failed = |fault| (show.id, fault);
     let (mut anchors, mut grid) = (None, None);
     match &mut painting {
-        Painting::Body(p) => grid = p.ids().await.map_err(failed)?,
+        Painting::Body(p) => {
+            if let Some((ids, size, points)) = p.ids(show.subject).await.map_err(failed)? {
+                (anchors, grid) = (Some(points), Some((ids, size)));
+            }
+        }
         Painting::March(p) => anchors = p.labels().await.map_err(failed)?,
         Painting::Guide(p) => (anchors, grid) = p.labels(),
     }

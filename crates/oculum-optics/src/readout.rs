@@ -149,8 +149,8 @@ pub struct OpticsEvaluation {
 }
 
 pub fn evaluate_eye(input: &EyeInput) -> OpticsEvaluation {
-    let eye = SchematicEye::new(input.axial_length_mm, input.accommodation_d);
-    let relaxed = SchematicEye::new(input.axial_length_mm, 0.0);
+    let eye = SchematicEye::at_age(input.axial_length_mm, input.accommodation_d, input.age);
+    let relaxed = SchematicEye::at_age(input.axial_length_mm, 0.0, input.age);
     let refraction_d = eye.refraction_d();
     let relaxed_refraction_d = relaxed.refraction_d();
     let blur_arcmin = eye.blur_arcmin(input.pupil_mm);

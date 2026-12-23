@@ -115,8 +115,9 @@ try {
   const a = await open();
   await a.waitForFunction(() => navigator.serviceWorker.controller, undefined, { timeout: 30000 });
   // The first visit stores what it loaded, the program last. Then a system is opened, so there is a view to keep.
+  const wasmFile = await a.evaluate(() => (window as any).__oculumBoot.program);
   const program = Object.entries((await Bun.file(join(site, 'b', old, 'files.json')).json()).files as Record<string, [string, number]>)
-    .filter(([path]) => ['index.html', 'app.js', 'app_bg.wasm', 'first.js'].includes(path)).map(([path, [sha]]) => [path, sha]);
+    .filter(([path]) => ['index.html', 'app.js', wasmFile, 'first.js'].includes(path)).map(([path, [sha]]) => [path, sha]);
   if (!await until(async () => (await stored(a)).filter(p => p !== 'files.json').length === program.length, 120000)) {
     const have = await stored(a);
     check(false, `the first visit keeps its program; missing: ${program.filter(([p]) => !have.includes(p)).map(([p]) => p).join(', ')}`);
