@@ -218,7 +218,10 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
                     let in_iris = r > eye.iris.pupil_radius && r < front::IRIS_ROOT[0] && z > eye.iris.back_z(r) && z < eye.iris.front_z(r);
                     // A point within 0.004 mm of a surface may fall on either side.
                     wrong[0] += usize::from((lens < 0.0) != in_lens && lens.abs() > 0.004);
-                    wrong[1] += usize::from((iris < 0.0) != in_iris && iris.abs() > 0.004);
+                    if (iris < 0.0) != in_iris && iris.abs() > 0.004 {
+                        wrong[1] += 1;
+                        println!("  iris: {iris:.4} at r {r:.3}, z {z:.3}; in Rust from {:.4} to {:.4}", eye.iris.back_z(r), eye.iris.front_z(r));
+                    }
                     let in_cornea = r < 5.4 && z < eye.cornea_z(r, true) && z > eye.cornea_z(r, false);
                     wrong[2] += usize::from(r < 5.4 && (cornea < 0.0 && cornea_back > 0.0) != in_cornea && cornea.abs().min(cornea_back.abs()) > 0.004);
                     let deep = |a: f64, b: f64| usize::from(a < -0.004 && b < -0.004);

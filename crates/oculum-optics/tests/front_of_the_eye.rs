@@ -91,6 +91,14 @@ fn accommodation_moves_all_four_parts_at_measured_rates() {
         last = eye;
     }
     assert!(rest.fibres.iter().all(|f| f.sag() < 1e-6), "taut at rest");
+    // A slack fibre keeps its length.
+    for (slack, taut) in near.fibres.iter().zip(rest.fibres) {
+        let length: f64 = (0..500)
+            .map(|i| [i, i + 1].map(|k| slack.at(f64::from(k) / 500.0)))
+            .map(|[a, b]| (a[0] - b[0]).hypot(a[1] - b[1]))
+            .sum();
+        assert!((length / taut.chord() - 1.0).abs() < 0.01, "{length} for {}", taut.chord());
+    }
 }
 
 /// The iris stood 0.9 mm before the lens and tilted backwards to the pupil.
@@ -139,8 +147,7 @@ fn the_fibres_hold_the_lens_and_nothing_overlaps() {
             assert!(off.abs() < 1e-6, "origin on the ciliary body");
             // Between its ends a fibre touches neither the lens nor the iris.
             for t in sweep(0.05, 0.95, 18) {
-                let (from, to, u) = if t < 0.5 { (fibre.capsule, fibre.middle, 2.0 * t) } else { (fibre.middle, fibre.ciliary, 2.0 * t - 1.0) };
-                let [r, z] = [0, 1].map(|k| from[k] + u * (to[k] - from[k]));
+                let [r, z] = fibre.at(t);
                 let inside = r < lens.equator_radius && z < lens.surface_z(r, true) - 0.01 && z > lens.surface_z(r, false) + 0.01;
                 assert!(!inside, "{} D: fibre {i} in the lens at {r}, {z}", eye.accommodation_d);
                 if eye.iris.pupil_radius <= 4.0 && r > eye.iris.pupil_radius {
@@ -229,6 +236,17 @@ fn no_file_keeps_its_own_lens_or_iris() {
         let text = std::fs::read_to_string(format!("{root}{file}")).unwrap();
         for old in ["0.0, 6.45", "6.45 *", "4.65, 4.65", "9.05 ", "9.22-", "0., 5.03", "0.0, 5.03", "5.03 "] {
             assert!(!text.contains(old), "{file} has {old}");
+        }
+    }
+}
+
+/// The shader has one bow for every state of the sliders.
+#[test]
+fn the_bow_of_the_iris_is_the_same_in_every_state_of_the_app() {
+    for d in sweep(0.0, FULL_D, 76) {
+        for pupil in sweep(1.25, 4.0, 55) {
+            let bow = at(d, pupil).iris.bow;
+            assert!((bow - 0.16).abs() < 1e-9, "{d} D, pupil {pupil}: {bow}");
         }
     }
 }
