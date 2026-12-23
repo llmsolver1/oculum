@@ -16,4 +16,5 @@ pub mod plan;
 pub mod report;
 pub mod reproject;
 pub mod source;
+pub mod store;
 pub mod tiles;

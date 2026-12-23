@@ -4,6 +4,8 @@ mod draw;
 #[cfg(not(target_arch = "wasm32"))]
 mod film;
 #[cfg(not(target_arch = "wasm32"))]
+mod kept;
+#[cfg(not(target_arch = "wasm32"))]
 mod reuse;
 #[cfg(not(target_arch = "wasm32"))]
 mod scenes;
@@ -23,7 +25,7 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use crate::{draw, film, reuse, scenes};
+    use crate::{draw, film, kept, reuse, scenes};
     use oculum_scene::gpu::{Quality, Slice, View};
     use oculum_scene::{Scene, Script};
     use std::collections::HashMap;
@@ -37,6 +39,7 @@ oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures fo
 oculum-preview cost [--phone | --light]                             cost of every material per pixel
 oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH           what each pass and each kind of detail costs
 oculum-preview reuse SCENE.osc SCRIPT.json WxH [--tile 64]          how much of the picture is new from moment to moment
+oculum-preview kept SCENE.osc SCRIPT.json STEP WxH [--looks 21] [--out NAME]   draws only new tiles, and compares with full pictures
 oculum-preview shaders DIR                                           every shader module as text
 options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --presets --slices --ids --times --warp DEG";
 
@@ -206,6 +209,12 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 passes(&scene, &script.frame(&scene, i, time, None), &view(&args, &script, i, time)?, size(args.at(5)?)?);
                 Ok(())
             }
+            "kept" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let (i, (w, h)) = (step(&script, args.at(3)?)?, size(args.at(4)?)?);
+                let same = kept::run(&scene, &script, i, &view(&args, &script, i, 0.)?, [w, h], args.number("looks", 21.)? as u32, args.named.get("out").map(String::as_str));
+                if same { Ok(()) } else { Err("the pictures differ".into()) }
+            }
             "reuse" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
                 reuse::run(&scene, &script, size(args.at(3)?)?, args.number("tile", 64.)?.max(8.) as usize);
@@ -286,7 +295,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         // Another picture in between, so that the shadow map is drawn again.
         let mut other = frame.clone();
         if let Some(j) = other.joints.last_mut() {
-            *j = oculum_scene::Rigid::about(oculum_scene::V3::ZERO, oculum_scene::Quat::ID, oculum_scene::v3(0.01, 0., 0.)).into();
+            *j = oculum_scene::Rigid::about(oculum_scene::V3::ZERO, oculum_scene::Quat::ID, oculum_scene::math::v3(0.01, 0., 0.)).into();
         }
         println!("{w}x{h}, {} triangles, ms", scene.indices.len() / 3);
         println!("{:<24}{:>9}{}", "", "all", PASSES.map(|p| format!("{p:>15}")).concat());

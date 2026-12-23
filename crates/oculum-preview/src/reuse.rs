@@ -2,7 +2,8 @@
 //! Counted on the CPU from the moved vertices, without drawing: what a renderer could keep if it
 //! kept finished tiles, and what it would have to store to keep a whole step.
 use oculum_scene::format::VERTEX_BYTES;
-use oculum_scene::{Frame, Scene, Script, V3, v3};
+use oculum_scene::math::v3;
+use oculum_scene::{Frame, Scene, Script, V3};
 
 /// Pixels of a cell of the coarse depth picture.
 const CELL: usize = 8;

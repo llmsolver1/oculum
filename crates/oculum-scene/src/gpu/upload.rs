@@ -155,6 +155,22 @@ impl SceneGpu {
             });
         }
     }
+    /// Pose, cut and opacity of a part as one number: equal numbers throw the same shadow.
+    pub(super) fn state(&self, part: usize, frame: &crate::script::Frame, opacity: f32) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        for (j, min, max) in &self.parts[part].reach.joints {
+            for c in [*min, *max, crate::math::v3(min.x, max.y, min.z)] {
+                let at = frame.joints[*j as usize].apply(c).arr();
+                at.map(|v| (v / super::reuse::STILL).round() as i64).hash(&mut hash);
+            }
+        }
+        opacity.to_bits().hash(&mut hash);
+        if let Some(cut) = frame.cut.get(part).and_then(|&c| frame.cuts.get(c as usize)) {
+            cut.position.to_bits().hash(&mut hash);
+        }
+        hash.finish()
+    }
     pub fn ready(&self) -> bool {
         self.sent == self.total && self.parts.len() == self.boxes.len()
     }

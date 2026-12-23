@@ -59,3 +59,8 @@ fn pack_normal(n: vec3f, front: bool) -> vec4f {
   if (removed(in.rest, part.cut)) { discard; }
   return vec2u(part.id, bitcast<u32>(in.depth));
 }
+// Empties a rectangle: nothing there, infinitely far.
+@vertex fn everywhere(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32((i << 1u) & 2u) * 2. - 1., f32(i & 2u) * 2. - 1., 0., 1.);
+}
+@fragment fn no_normal() -> @location(0) vec4f { return vec4f(0., 0., 0., 1.); }

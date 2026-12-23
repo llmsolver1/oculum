@@ -7,6 +7,7 @@ mod pipelines;
 mod plan;
 mod pose;
 mod readback;
+pub mod reuse;
 pub mod shaders;
 mod stock;
 mod targets;
@@ -17,6 +18,7 @@ pub use ids::{Anchor, Hit, IdMap, Spot};
 pub use job::{IdRead, Job, Progress};
 pub use plan::Piece;
 pub use readback::TimeRead;
+pub use reuse::Lamp;
 pub use shaders::Counts;
 pub use upload::SceneGpu;
 
@@ -58,6 +60,18 @@ pub struct Slice {
     pub pixels: u32,
 }
 
+/// Draws only some tiles again and keeps the others from the picture before. They have to be the
+/// same as they would be now: see [`reuse::facts`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tiles {
+    /// Side of a tile in pixels of the render size.
+    pub side: u32,
+    /// One for each tile, row by row: it is new.
+    pub stale: Vec<bool>,
+    /// [`Job::number`] of the picture before. If another picture was drawn since, all is new.
+    pub after: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     /// With the user's orbit already applied.
@@ -77,6 +91,9 @@ pub struct View {
     pub refine: bool,
     /// It is replaced within moments, while a hand turns the view: coarser shadows.
     pub brief: bool,
+    /// A lamp that stays in the scene. Without one it turns with the camera.
+    pub lamp: Option<Lamp>,
+    pub tiles: Option<Tiles>,
     /// Also make the id picture for labels and picking.
     pub ids: bool,
     /// Split the work into pieces of this size; `None` does it all in one step.
@@ -94,6 +111,8 @@ impl Default for View {
             time: 0.,
             refine: false,
             brief: false,
+            lamp: None,
+            tiles: None,
             ids: false,
             slice: None,
         }

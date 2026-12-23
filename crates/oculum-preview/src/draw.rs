@@ -25,6 +25,8 @@ pub struct Studio {
     pub times: std::cell::RefCell<Vec<(Piece, f32)>>,
     /// Time the last picture took, without start-up.
     pub seconds: std::cell::Cell<f32>,
+    /// Number of the last job.
+    pub number: std::cell::Cell<u64>,
 }
 impl Studio {
     pub fn new() -> Studio {
@@ -42,7 +44,7 @@ impl Studio {
         let (dev, queue) = wait(adapter.request_device(&desc)).expect("a device");
         eprintln!("device: {}", adapter.get_info().name);
         let renderer = Renderer::new(&dev, &queue);
-        Studio { dev, queue, renderer, times: Default::default(), seconds: Default::default() }
+        Studio { dev, queue, renderer, times: Default::default(), seconds: Default::default(), number: Default::default() }
     }
     pub fn upload(&self, scene: &Scene, view: &View) -> SceneGpu {
         let mut gpu = self.renderer.upload(&self.dev, &self.queue, scene, &view.quality);
@@ -73,6 +75,7 @@ impl Studio {
             };
             compile += waiting.elapsed();
             let names: Vec<_> = job.pieces().collect();
+            self.number.set(job.number());
             while !job.step(&self.dev, &self.queue).finished() {
                 self.settle();
             }

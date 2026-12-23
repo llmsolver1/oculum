@@ -45,6 +45,8 @@ pub enum Key {
     Normals { holes: bool },
     /// `colors`: colour attachments of the pass it runs in; none of them is written.
     Depth { cut: bool, samples: u32, colors: u32 },
+    /// Empties the depth of a rectangle, and the normals (`colors`) with it.
+    Wipe { samples: u32, colors: bool },
     Ids,
     Surface { kind: u32, cut: bool, ghost: bool, samples: u32, counts: Counts },
     Backdrop { samples: u32, soft: bool },
@@ -356,6 +358,16 @@ impl Pipelines {
                 let fragment = if cut { Some("cut_only") } else { (colors > 0).then_some("nothing") };
                 Plan { fragment, targets: vec![Some(unwritten); colors as usize], samples, cull: cull(cut), ..base }
             }
+            Key::Wipe { samples, colors } => Plan {
+                vertex: "everywhere",
+                fragment: colors.then_some("no_normal"),
+                targets: if colors { vec![plain(NORMAL)] } else { vec![] },
+                depth: Some((true, CompareFunction::Always)),
+                samples,
+                cull: None,
+                mesh: false,
+                ..base
+            },
             Key::Ids => Plan { fragment: Some("ids"), targets: vec![plain(IDS)], cull: None, ..base },
             Key::Surface { kind, cut, ghost, samples, counts } => {
                 let over = |src| BlendComponent {
