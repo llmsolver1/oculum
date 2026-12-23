@@ -464,7 +464,7 @@ impl Knee {
             if r.material == "muscle" && r.key != "wound-line" || matches!(r.material, "artery" | "vein" | "nerve") || UNDER.contains(&r.key.as_str()) || r.key.starts_with("capsule") || r.key.starts_with("retinaculum") {
                 let (f, s) = (r.solid.f.clone(), whole.clone());
                 // The tendon and its muscle glide under the skin and need a little more room.
-                let room = if r.key.starts_with("extensor") || r.key == "rectus-femoris" { 4. } else { 2.7 };
+                let room = if r.key.starts_with("extensor") || r.key == "rectus-femoris" { 4.6 } else { 2.7 };
                 r.solid = Solid::new(r.solid.b, move |q| smax(f(q), s.at(q) + room, 0.6));
             }
         }
