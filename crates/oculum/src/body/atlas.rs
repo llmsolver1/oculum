@@ -7,6 +7,8 @@ use super::*;
 pub(super) mod related;
 mod location;
 pub(super) mod annotations;
+mod board;
+mod signs;
 use crate::shell::icons::{
     ARROW_RIGHT, BACK, BRAIN_ORGAN, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, CONNECTIVE_ORGAN, EYE_ORGAN,
     FULLSCREEN, GLAND_ORGAN, HEART_ORGAN, HELP, KIDNEY_ORGAN, LAYERS as ICON_LAYERS,
@@ -59,6 +61,15 @@ pub(super) fn contrast_area(s: &AppState, w: f32, h: f32) -> [f32; 4] {
         card_x(w)
     } else { w };
     [w, h, rail, card]
+}
+
+/// Size of the control for detail at the bottom right of the stage, on a desktop and on a phone.
+/// Labels keep out of this corner.
+pub(super) const DETAIL_CONTROL: [[f32; 2]; 2] = [[220., 44.], [48., 48.]];
+/// Its corner on a stage that is free up to `right` and `bottom`.
+fn detail_corner(right: f32, bottom: f32, compact: bool) -> [f32; 4] {
+    let [w, h] = DETAIL_CONTROL[usize::from(compact)];
+    [right - w - 16., bottom - h - 8., right, f32::MAX]
 }
 
 /// Dark edges under the rail, the card and the header of a mesh guide, whose pictures can be
@@ -2263,7 +2274,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             .inert();
         root = root.child(bar);
     }
-    root = annotations::overlay(root,s,w,h,photo,offset,transition);
+    root = annotations::overlay(root, s, w, h, transition);
     if s.ui.sheet.is_none() && !s.ui.atlas_tray {
         root=root.children(location::expanded(z,w,h));
     }
@@ -2702,7 +2713,7 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
         }
     }
     stack = stack.child(zoom_controls(s, w, h, compact));
-    stack = annotations::overlay(stack, s, w, h, None, 0.0, s.body.flight.is_some());
+    stack = annotations::overlay(stack, s, w, h, s.body.flight.is_some());
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {
             stack = stack.child(tip);

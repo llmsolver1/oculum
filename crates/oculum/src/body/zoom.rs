@@ -1264,6 +1264,22 @@ pub(crate) fn cameras(z: &Ladder) -> ([f32; 7], [f32; 7], f32) {
     if d.up { (detail,wide,1.-blend) } else { (wide,detail,blend) }
 }
 
+/// Turns points of the open scene into places on the stage (0..1), for the camera of now.
+pub(super) fn placer(z: &Ladder, w: f32, h: f32, offset: f32) -> impl Fn([f32; 3]) -> Option<[f32; 2]> + '_ {
+    let guide = z.chain().mesh.is_some();
+    let camera = guide.then(|| guide::camera(z, w, h, offset, z.moment())).flatten();
+    move |point| match &camera {
+        Some(camera) => guide::place(camera, point, w / h.max(1.)),
+        None if guide => None,
+        None => project(z, point, w, h, offset),
+    }
+}
+/// The moment the open step of a guide shows, and after what time it repeats.
+pub(super) fn step_time(z: &Ladder) -> Option<(f32, Option<f32>)> {
+    let (_, timing) = guide::pose(z, 1000., 700., 0.)?;
+    Some((timing.t, timing.period))
+}
+
 /// Where a point of the scene appears on a stage of `w` x `h` (0..1), or `None` during a dive
 /// or behind the camera.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]

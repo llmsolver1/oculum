@@ -36,5 +36,8 @@ oculum-scene = { workspace = true, features = ["gpu"] }
 rune = { workspace = true, features = ["default"] }
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 
+[dev-dependencies]
+flate2 = "1"
+
 [build-dependencies]
 serde_json = "1"

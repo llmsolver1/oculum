@@ -34,6 +34,8 @@ struct Small {
 thread_local! {
     static SHADERS: RefCell<HashMap<u32, Shader>> = RefCell::default();
     static SMALL: RefCell<Option<Small>> = const { RefCell::new(None) };
+    /// The points of the last picture, by shader and scene.
+    static POINTS: RefCell<((u32, u32), Vec<Seen>)> = const { RefCell::new(((0, 0), Vec::new())) };
 }
 
 pub(super) fn add(key: u32, source: String) {
@@ -110,6 +112,8 @@ pub(super) fn pipeline(dev: &Device, key: u32) -> Result<Option<(RenderPipeline,
 /// A picture being drawn.
 pub(super) struct March {
     shader: u32,
+    /// Its number in the shader.
+    scene: u32,
     params: Params,
     size: [u32; 2],
     uniform: Buffer,
@@ -142,6 +146,7 @@ impl March {
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         Self {
             shader,
+            scene: params[0][2].to_bits(),
             params: camera,
             size,
             uniform: dev.create_buffer_init(&util::BufferInitDescriptor { label: Some("Scene uniforms"), contents: &bytes, usage: BufferUsages::UNIFORM }),
@@ -258,7 +263,14 @@ impl March {
         let bytes = read.bytes().await?;
         let half: Vec<f32> = bytes.as_chunks::<2>().0.iter().map(|b| half_to_f32(u16::from_le_bytes(*b))).collect();
         let cells: Vec<_> = half.as_chunks::<4>().0.iter().map(|c| ([c[0], c[1], c[2]], c[3])).collect();
-        Ok(Some(seen(&cells, size)))
+        let of = (self.shader, self.scene);
+        Ok(Some(POINTS.with_borrow_mut(|(last, points)| {
+            if std::mem::replace(last, of) != of {
+                points.clear();
+            }
+            *points = seen(&cells, size, points);
+            points.clone()
+        })))
     }
 }
 
