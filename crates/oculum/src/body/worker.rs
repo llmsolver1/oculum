@@ -302,7 +302,8 @@ fn progress(phase: Phase) {
     }
 }
 
-/// While there is work, say so now and then: a long compile is not a dead worker.
+/// While there is work, say so now and then: a long compile is not a dead worker. Also once after
+/// the work, so that every request is answered, even one that changes nothing.
 fn pulse() {
     if PULSING.replace(true) {
         return;
@@ -311,10 +312,10 @@ fn pulse() {
         loop {
             crate::web::sleep(PULSE_MS).await;
             expire();
+            tell(&FromWorker::Alive, &[]);
             if QUEUE.with_borrow(Queue::is_empty) && live::waits().is_none() && idle() {
                 break;
             }
-            tell(&FromWorker::Alive, &[]);
         }
         PULSING.set(false);
     });

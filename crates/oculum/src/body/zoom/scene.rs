@@ -77,9 +77,12 @@ fn place_of(z: &super::Ladder) -> u64 {
 pub(in crate::body) fn slow(z: &super::Ladder) -> Option<Slow> {
     SLOW.get().filter(|(place, _)| *place == place_of(z)).map(|(_, slow)| slow)
 }
-/// The worker cannot draw the open view without the reader's consent.
+/// The worker cannot draw the open view without the reader's consent. It may say so late, about a
+/// request from before the reader agreed; that takes nothing back.
 pub(in crate::body) fn offer() {
-    if let Some(place) = OPEN.get() {
+    if let Some(place) = OPEN.get()
+        && SLOW.get() != Some((place, Slow::Drawing))
+    {
         SLOW.set(Some((place, Slow::Offered)));
     }
 }
