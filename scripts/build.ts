@@ -43,14 +43,17 @@ const say = (text: string) => console.log(`${((performance.now() - started) / 10
 
 type Package = { name: string; dependencies: { name: string; path?: string; kind: string | null }[] };
 const meta: { packages: Package[]; target_directory: string } = await $`cargo metadata --format-version 1 --no-deps`.json();
-const target = meta.target_directory;
+const target = meta.target_directory, small = process.env.OCULUM_SMALL_TARGET || null;
 
 /** Runs cargo and copies the file it made. Where several worktrees share one target folder,
  * OCULUM_BUILD_LOCK names a lock file: it is held for this and nothing else, so no other worktree
- * replaces the file in between, and nobody waits for the long steps that follow. */
+ * replaces the file in between, and nobody waits for the long steps that follow. The small crates
+ * of the preview go to OCULUM_SMALL_TARGET, if that is set, and need no lock. */
 async function cargo(args: string[], env: Record<string, string | undefined>, from: string, to: string) {
-  const lock = process.env.OCULUM_BUILD_LOCK;
-  const run = ['bash', '-c', 'from=$1 to=$2; shift 2; cargo "$@" && cp "$from" "$to"', 'cargo', from, to, ...args];
+  const lock = env.CARGO_TARGET_DIR === small ? undefined : process.env.OCULUM_BUILD_LOCK;
+  // Cargo goes by file dates, so newer dates keep it from taking a crate of another worktree.
+  const touch = lock ? 'find crates apps/web/src -name "*.rs" -exec touch {} +; ' : '';
+  const run = ['bash', '-c', `${touch}from=$1 to=$2; shift 2; cargo "$@" && cp "$from" "$to"`, 'cargo', from, to, ...args];
   await $`${lock ? ['flock', lock, ...run] : run}`.env(env);
 }
 
@@ -115,10 +118,11 @@ async function program(stage: string) {
 
 /** The preview renderer, the compact home survey and the poster. */
 async function first(stage: string, data: string) {
-  await cargo(['build', '--locked', '--profile', 'first', '-p', 'oculum-first', '--lib', '--target', 'wasm32-unknown-unknown'], process.env,
-    join(target, 'wasm32-unknown-unknown/first/oculum_first.wasm'), join(stage, 'first.wasm'));
+  const folder = small ?? target, env = { ...process.env, CARGO_TARGET_DIR: folder };
+  await cargo(['build', '--locked', '--profile', 'first', '-p', 'oculum-first', '--lib', '--target', 'wasm32-unknown-unknown'], env,
+    join(folder, 'wasm32-unknown-unknown/first/oculum_first.wasm'), join(stage, 'first.wasm'));
   const prepare = join(next, 'prepare-first');
-  await cargo(['build', '--locked', '--release', '-p', 'oculum-first', '--bin', 'prepare-first'], process.env, join(target, 'release/prepare-first'), prepare);
+  await cargo(['build', '--locked', '--release', '-p', 'oculum-first', '--bin', 'prepare-first'], env, join(folder, 'release/prepare-first'), prepare);
   await mkdir(join(data, 'anatomy'), { recursive: true });
   const place = await $`${prepare} ${web}/anatomy/survey-home.mesh ${join(data, 'anatomy')}`.text();
   await rename(join(data, 'anatomy/poster.jpg'), join(stage, 'poster.jpg'));
@@ -160,7 +164,7 @@ const absent = (await namedFiles(web)).filter(p => !paths.includes(p));
 if (absent.length) throw new Error(`Named by a pack but not there: ${absent.join(', ')}`);
 await mkdir(stage, { recursive: true });
 await program(stage);
-for (const file of ['first.js', 'render.js', 'vision.js', 'loader.js']) await cp(join(web, file), join(stage, file));
+for (const file of ['first.js', 'render.js', 'vision.js', 'warm.js', 'loader.js']) await cp(join(web, file), join(stage, file));
 if (release) await minify(stage);
 const place = await first(stage, data);
 
@@ -182,7 +186,13 @@ const page = await Bun.file(join(web, 'index.html')).text();
 const worker = await Bun.file(join(web, 'sw.js')).text();
 const build = createHash('sha256').update(JSON.stringify([files, page, worker, place])).digest('hex').slice(0, 16);
 const [left, top, width, height] = place;
+// The systems, for the menu that works before the app is here.
+const atlas = await Bun.file(join(web, 'packs/atlas/pack.json')).json(), words = await Bun.file(join(web, 'packs/atlas/text/en.json')).json();
+const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+const systems = (atlas.atlas_systems as { key: string; title: string; color: string }[])
+  .map(s => `<button data-wish="system:${safe(s.key)}"><i style="color:${safe(s.color)}"></i>${safe(s.title.startsWith('@') ? words[s.title.slice(1)] : s.title)}</button>`).join('');
 const html = page
+  .replaceAll('__SYSTEMS__', systems)
   .replaceAll('__BUILD_ID__', build)
   .replaceAll('__MODULES__', (await modules(stage)).join(' '))
   .replaceAll('__SURVEY__', `anatomy/survey-home.mesh?v=${encodeURIComponent(files['anatomy/survey-home.mesh'][0])}`)
