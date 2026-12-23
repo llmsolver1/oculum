@@ -3,7 +3,7 @@
   "order": 0,
   "composites": [
     {"slot":61,"file":"respiratory-context.mesh","bytes":1617036,"sha256":"734abeae32ebee1a18b6db2879642d803068f842c89d8b05bb3383e53198e43f","inflated":"b476a5b5f7043070c280bb9ef56bf42a8cd2f693f8ac28496561cb954a54e3f8"},
-    {"slot":62,"file":"survey-home.mesh","bytes":1532882,"sha256":"6f824d044f9b1b505d24f63ba55a3be391be9de372100c523d77286d68758c0e","inflated":"71fc3e9e93420c282ca085212cfe6799be01ea901b26ad31ed9857fa36109919"},
+    {"slot":62,"file":"survey-home.mesh","bytes":1491722,"sha256":"e488248a3475f0ab0112517a323b0dfe843cccc090ff3d0ff3d8b1c108766524","inflated":"18bc7e9c2a92622f93eb6ee3174df5eee1b2bb8ba3ebe8e155580437f8fe0141"},
     {"slot":63,"file":"survey-systems.mesh","bytes":1527784,"sha256":"20f42abb0d3ce2e99b5ffa687419c296f6fdae564aad5003272ac1fa96ab5bb0","inflated":"a6823acf11665bdbe597dfe81aac40b2d9f70b24e1d53e24ec0c7c5c3a4960e6"}
   ],
   "sources": [

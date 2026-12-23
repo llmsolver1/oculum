@@ -110,7 +110,13 @@ fn reduce(item: &Item, error: f64) -> Small {
         full = crate::check::outer(&full);
         full.clean();
     }
-    let error = if skin { error * 0.45 } else { error };
+    // The female skin is a second one in the first download, seen only after a switch: coarser, still
+    // below a pixel.
+    let error = match item.part.id.as_str() {
+        "FJ2810" => error * 0.45,
+        _ if skin => error * 0.9,
+        _ => error,
+    };
     let whole = Bounds::of(&full.pos);
     let size = dist(whole.lo, whole.hi);
     // Specks below a pixel only cost bytes, as long as the part has more than specks.
