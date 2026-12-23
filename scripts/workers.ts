@@ -18,6 +18,7 @@
 // real GPU. Without it the simulated runs have no GPU at all: the interface is then drawn on the
 // CPU, because Chrome's software GPU can take seconds for one frame of it. Writes report.json and
 // screenshots; exits non-zero when a check fails.
+import { longestTask, wanted, type TraceEvent } from './trace';
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -739,8 +740,8 @@ if (opt.device) {
     // one task, so that a busy machine does not count), and not by what the browser does for us.
     // The time between two frames shows that; the page at rest on the same machine is the measure.
     if (opt.device !== 'disguised') {
-      const cdp = await s.page.context().newCDPSession(s.page), events: any[] = [];
-      cdp.on('Tracing.dataCollected', (e: any) => { for (const v of e.value) if (v.name === 'ProxyMain::BeginMainFrame' || v.dur > 5_000) events.push(v); });
+      const cdp = await s.page.context().newCDPSession(s.page), events: TraceEvent[] = [];
+      cdp.on('Tracing.dataCollected', (e: any) => { events.push(...e.value.filter(wanted)); });
       const systems = ['Skeletal', 'Muscular', 'Cardiovascular', 'Respiratory', 'Nervous', 'Digestive', 'Urinary', 'Senses', 'Endocrine', 'Lymphatic', 'Immune', 'Reproductive', 'Connective tissue', 'Skin & hair'];
       const gaps = async (ms: number) => {
         await s.page.evaluate(() => { const g = globalThis as any; g.__gaps = []; const run = g.__run = {}; let last = performance.now(); const f = () => { if (g.__run !== run) return; const t = performance.now(); g.__gaps.push(t - last); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f); });
@@ -754,11 +755,7 @@ if (opt.device) {
         await cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['toplevel', 'devtools.timeline', '__metadata'], excludedCategories: ['*'] } });
         await s.press(system); const seen = await gaps(4000);
         const done = new Promise(r => cdp.once('Tracing.tracingComplete', r)); await cdp.send('Tracing.end'); await done;
-        // The page's thread is the one that runs its display frames.
-        const count: Record<string, number> = {}; for (const e of events) if (e.name === 'ProxyMain::BeginMainFrame') count[`${e.pid}:${e.tid}`] = (count[`${e.pid}:${e.tid}`] ?? 0) + 1;
-        const main = Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0];
-        check(main, 'the trace does not show the thread of the page');
-        const cpu = Math.round(Math.max(0, ...events.filter(e => e.name === 'ThreadControllerImpl::RunTask' && `${e.pid}:${e.tid}` === main).map(e => e.tdur ?? 0)) / 1000); events.length = 0;
+        const cpu = longestTask(events); events.length = 0;
         opened[system] = { ...seen, rest, cpuMs: cpu };
         check(cpu <= 100, `opening ${system} took the page ${cpu} ms of computing at a stretch`);
         check(seen.longest <= 700 + 2 * rest.longest && seen.frames >= rest.frames * 0.3, `opening ${system}: ${seen.frames} frames per second, ${seen.longest} ms without one (at rest ${rest.frames} and ${rest.longest})`);
