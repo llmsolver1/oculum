@@ -121,6 +121,8 @@ async function first(stage: string, data: string) {
   const folder = small ?? target, env = { ...process.env, CARGO_TARGET_DIR: folder };
   await cargo(['build', '--locked', '--profile', 'first', '-p', 'oculum-first', '--lib', '--target', 'wasm32-unknown-unknown'], env,
     join(folder, 'wasm32-unknown-unknown/first/oculum_first.wasm'), join(stage, 'first.wasm'));
+  await cargo(['build', '--locked', '--profile', 'first', '-p', 'oculum-unpack', '--lib', '--target', 'wasm32-unknown-unknown'], env,
+    join(folder, 'wasm32-unknown-unknown/first/oculum_unpack.wasm'), join(stage, 'unpack.wasm'));
   const prepare = join(next, 'prepare-first');
   await cargo(['build', '--locked', '--release', '-p', 'oculum-first', '--bin', 'prepare-first'], env, join(folder, 'release/prepare-first'), prepare);
   await mkdir(join(data, 'anatomy'), { recursive: true });
@@ -164,7 +166,7 @@ const absent = (await namedFiles(web)).filter(p => !paths.includes(p));
 if (absent.length) throw new Error(`Named by a pack but not there: ${absent.join(', ')}`);
 await mkdir(stage, { recursive: true });
 await program(stage);
-for (const file of ['first.js', 'render.js', 'vision.js', 'warm.js', 'loader.js']) await cp(join(web, file), join(stage, file));
+for (const file of ['first.js', 'render.js', 'vision.js', 'warm.js', 'program.js', 'loader.js']) await cp(join(web, file), join(stage, file));
 if (release) await minify(stage);
 const place = await first(stage, data);
 
@@ -233,7 +235,7 @@ const wasm = join(home, release ? 'app_bg.wasm.br' : 'app_bg.wasm');
 const sizes: Record<string, number> = {
   'poster view': await sent(join(out, 'index.html')) + await sent(join(home, 'poster.jpg')),
   'preview': await sent(join(home, 'first.js')) + await sent(join(home, 'first.wasm')) + await sent(join(out, 'anatomy/survey-home.mesh')),
-  'program': await sent(wasm),
+  'program': await sent(wasm) + await sent(join(home, 'unpack.wasm')),
   'program, gzip': await sent(join(home, 'app_bg.wasm')),
   'program scripts': (await Promise.all((await modules(home)).map(m => sent(join(home, m))))).reduce((a, b) => a + b, 0) + await sent(join(home, 'files.json')),
 };
