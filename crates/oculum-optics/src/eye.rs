@@ -8,6 +8,13 @@
 //!   & Charman 2024, doi:10.1111/opo.13406 (PMC11629846). The two differ in the sign of the
 //!   anterior conic term; the peer-reviewed value is used. It has no effect on focus.
 //!
+//! Two changes to the published eye, both 0 in the relaxed eye of 30 years:
+//! - Navarro's lens thickens by only 0.03 mm for each dioptre. 13 in-vivo studies found 0.04 to 0.08
+//!   (table 4 of doi:10.1364/BOE.9.001272), and with a constant volume the published lens would even
+//!   grow wider. A term linear in A is added to the thickness and to the depth of the chamber.
+//! - Age: radii, thickness, chamber depth and index change by the yearly rates of Dubbelman et al., as
+//!   tabulated in doi:10.1016/j.optom.2018.02.002 (PMC6318498). Only the change since 30 is used.
+//!
 //! Simplified: one wavelength, surfaces centred on one axis, a uniform lens index, a flat retina,
 //! and ametropia that is purely axial (only the vitreous length changes).
 
@@ -21,6 +28,11 @@ pub const N_VITREOUS: f64 = 1.336;
 pub const VERTEX_DISTANCE_MM: f64 = 12.0;
 /// Largest lens parameter used, enough for the 9.5 D mean amplitude of a 30-year-old.
 const MAX_LENS_PARAMETER: f64 = 12.0;
+/// Measured thickening and forward shift beyond Navarro's terms, mm for each unit of A.
+const EXTRA_THICKNESS: f64 = 0.036;
+const EXTRA_SHIFT: f64 = 0.020;
+/// Age of the eye as tabulated here, and of the app's eye.
+pub const REFERENCE_AGE: f64 = 30.0;
 /// Eye whose relaxed focus falls on the retina; accommodation is calibrated in it.
 const EMMETROPIC_LENGTH_MM: f64 = 24.0;
 
@@ -30,6 +42,7 @@ pub struct SchematicEye {
     pub axial_length_mm: f64,
     /// Navarro's lens parameter A. The dioptres that reach the retina are slightly fewer.
     lens_parameter: f64,
+    age: f64,
 }
 
 /// Paraxial (first-order) optics of the four surfaces, from the corneal apex.
@@ -50,8 +63,14 @@ impl SchematicEye {
     /// The eye with its lens accommodated by `accommodation_d` dioptres, measured by what the change
     /// does at the retina of an emmetropic eye.
     pub fn new(axial_length_mm: f64, accommodation_d: f64) -> Self {
+        Self::at_age(axial_length_mm, accommodation_d, REFERENCE_AGE)
+    }
+
+    /// The same for a lens of another age, from 18 to 70 years.
+    pub fn at_age(axial_length_mm: f64, accommodation_d: f64, age: f64) -> Self {
+        let age = age.clamp(18.0, 70.0);
         let reached = |lens_parameter| {
-            let at = |lens_parameter| Self { axial_length_mm: EMMETROPIC_LENGTH_MM, lens_parameter }.refraction_d();
+            let at = |lens_parameter| Self { axial_length_mm: EMMETROPIC_LENGTH_MM, lens_parameter, age }.refraction_d();
             at(0.0) - at(lens_parameter)
         };
         let (mut low, mut high) = (0.0, MAX_LENS_PARAMETER);
@@ -61,25 +80,27 @@ impl SchematicEye {
                 if reached(mid) < accommodation_d { low = mid } else { high = mid }
             }
         }
-        Self { axial_length_mm, lens_parameter: low }
+        Self { axial_length_mm, lens_parameter: low, age }
     }
 
     pub fn surfaces(&self) -> [RaySurface; 4] {
         let a = self.lens_parameter;
         let l = (a + 1.0).ln();
-        let lens_z = 0.55 + 3.05 - 0.05 * l;
-        let n_lens = N_LENS + 9.0e-5 * (10.0 * a + a * a);
+        let years = self.age - REFERENCE_AGE;
+        let lens_z = 0.55 + 3.05 - 0.05 * l - EXTRA_SHIFT * a - 0.010 * years;
+        let thickness = 4.0 + 0.1 * l + EXTRA_THICKNESS * a + 0.0236 * years;
+        let n_lens = N_LENS + 9.0e-5 * (10.0 * a + a * a) - 0.00039 * years;
         let surface = |name, z, radius, conic, n_before, n_after, aperture| RaySurface {
             name, z, radius, conic, n_before, n_after, aperture,
         };
         [
             surface(SurfaceName::CorneaAnterior, 0.0, 7.72, -0.26, 1.0, N_CORNEA, 5.75),
             surface(SurfaceName::CorneaPosterior, 0.55, 6.5, 0.0, N_CORNEA, N_AQUEOUS, 5.75),
-            surface(SurfaceName::LensAnterior, lens_z, 10.2 - 1.75 * l, -3.1316 - 0.34 * l, N_AQUEOUS, n_lens, 4.75),
+            surface(SurfaceName::LensAnterior, lens_z, 10.2 - 1.75 * l - 0.057 * years, -3.1316 - 0.34 * l, N_AQUEOUS, n_lens, 4.75),
             surface(
                 SurfaceName::LensPosterior,
-                lens_z + 4.0 + 0.1 * l,
-                -6.0 + 0.2294 * l,
+                lens_z + thickness,
+                -6.0 + 0.2294 * l + 0.012 * years,
                 -1.0 - 0.125 * l,
                 n_lens,
                 N_VITREOUS,

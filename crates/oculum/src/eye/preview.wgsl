@@ -1,4 +1,4 @@
-// Independent preview pipeline. The globe and cut planes are analytic;
+// Independent preview pipeline, compiled after front.wgsl. The globe and cut planes are analytic;
 // only Orbit needs a short march through the surrounding anatomy.
 fn u(i:u32)->f32 {return rune_param(i);}
 const OC_STAGE = vec3f(13.,16.,18.) / 255.;
@@ -50,6 +50,7 @@ fn orbit_hit(ro:vec3f,rd:vec3f,stop:f32)->PreviewHit {
     return PreviewHit(OC_STAGE,-1);
 }
 fn preview_hit(uv:vec2f)->PreviewHit {
+    oc_front_setup();
     let q=vec2f((2.*uv.x-1.)*u(0u),1.-2.*uv.y);
     let dir=vec3f(sin(u(2u))*cos(u(3u)),sin(u(3u)),cos(u(2u))*cos(u(3u)));
     let ro=vec3f(u(5u),u(6u),u(7u))+u(4u)*dir;
@@ -92,40 +93,38 @@ fn preview_hit(uv:vec2f)->PreviewHit {
                 if(radius>11.1){id=16;col=vec3f(0.39,0.12,0.08);}
                 if(radius>11.38){id=0;col=vec3f(0.97,0.94,0.88);}
                 let rho=length(face.xy);
-                if(face.z>4.6 && rho>5. && radius<11.38){
-                    id=8;col=vec3f(0.56,0.23,0.14)*(1.+0.17*sin(70.*atan2(face.y,face.x)));
-                }
-                if(length((face-vec3f(0.,0.,6.45))/vec3f(4.65,4.65,1.82+0.22*u(13u)))<1.){
+                let m=vec2f(rho,face.z);
+                if(face.z>4.6 && oc_ciliary_sd(m,atan2(face.y,face.x))<0.){id=8;col=vec3f(0.56,0.23,0.14);}
+                if(oc_lens_sd(m)<0.){
                     id=7;col=vec3f(0.84,0.91,0.94);
                 }
-                if(abs(face.z-9.22)<0.17 && rho>u(12u) && rho<5.74){id=5;col=vec3f(0.74,0.47,0.24);}
+                if(oc_iris_sd(m,u(12u))<0.){id=5;col=vec3f(0.74,0.47,0.24);}
                 col*=shade;
             }
         }
     }
-    let center=vec3f(0.,0.,5.03);
-    let tc=sphere(ro-center,rd,7.8);
+    let tc=oc_cornea_hit(ro,rd);
     let cp=ro+tc*rd;
     if(tc>0. && cp.z>9.6 && length(cp.xy)<6.18 && tc<depth && !(u(10u)>0.001 && all(cp>cut))){
         depth=tc;
-        let n=normalize(cp-center);
+        let n=oc_cornea_normal(cp);
         let ray=refract(rd,n,1./1.376);
-        let ip=cp.xy+ray.xy*((9.22-cp.z)/min(ray.z,-0.001));
+        let ip=oc_iris_hit(cp,ray,u(12u)).xy;
         let r=length(ip);
-        let radial=clamp((r-u(12u))/max(0.1,5.75-u(12u)),0.,1.);
+        let radial=clamp((r-u(12u))/(OC_IRIS_ROOT.x-u(12u)),0.,1.);
         let a=atan2(ip.y,ip.x);
         let fibers=strand(a+0.011*sin(4.*r+a*11.));
         let iris=mix(vec3f(0.39,0.21,0.09),vec3f(0.84,0.67,0.39),smoothstep(0.,0.42,radial))
             *(0.98+0.17*fibers+0.07*cos(radial*19.+fibers*3.));
         col=mix(vec3f(0.048,0.037,0.041),iris,smoothstep(u(12u)-0.04,u(12u)+0.04,r));
-        col=mix(col,vec3f(0.19,0.16,0.15),smoothstep(5.05,5.78,r));
+        col=mix(col,vec3f(0.19,0.16,0.15),smoothstep(4.95,5.66,r));
         let refl=reflect(rd,n);
         col+=vec3f(1.,0.97,0.91)*pow(max(0.,dot(refl,key)),130.)*0.86;
         col+=vec3f(0.36,0.46,0.56)*pow(1.-clamp(dot(n,-rd),0.,1.),3.);
         // The full model sees the lens through the pupil, and assigns the
         // grazing part of the clear dome to the cornea (oc_render).
         id=select(5,7,r<u(12u));
-        if(smoothstep(4.4,6.10,length(cp.xy))>0.55 || r>5.74){id=1;}
+        if(smoothstep(4.4,6.10,length(cp.xy))>0.55 || r>OC_IRIS_ROOT.x){id=1;}
     }
     if(u(35u)>0.5){
         let hit=orbit_hit(ro,rd,depth);

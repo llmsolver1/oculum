@@ -11,6 +11,7 @@ pub fn source(body: &str, cells: bool) -> String {
         (
             scene,
             r#"
+    oc_front_setup();
     let half_height = max(u(4u), 1.);
     let x = ((2.*uv.x-1.)*u(0u)-u(5u))*half_height;
     let y = (1.-2.*uv.y-u(34u))*half_height;

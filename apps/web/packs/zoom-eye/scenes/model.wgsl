@@ -1,25 +1,195 @@
+// Front of the eye, in mm: written from crates/oculum-optics (example front_wgsl), do not edit.
+// @numbers-begin
+const OC_CORNEA = vec4f(12.830, 7.720, 0.740, 6.500);
+const OC_CORNEA_BACK_Z = 12.280;
+const OC_LENS_FULLNESS = 0.300;
+const OC_IRIS_ROOT = vec2f(5.620, 8.050);
+const OC_IRIS_THICK = vec2f(0.200, 0.220);
+const OC_IRIS_GAP = 0.010;
+const OC_IRIS_FIBRE_GAP = 0.050;
+const OC_IRIS_RISE = 0.060;
+const OC_IRIS_BOW = 0.160;
+const OC_SPUR = vec2f(5.800, 8.950);
+const OC_SCHWALBE = vec2f(5.450, 9.320);
+const OC_PLANA_FRONT = vec2f(7.770, 7.580);
+const OC_PLANA_BACK = vec2f(10.080, 4.620);
+const OC_RING_AT_REST = 5.535;
+const OC_PROCESSES = 72.0;
+const OC_PROCESS_REACH = 0.550;
+const OC_FRONT_LENS_Z = 9.230;
+const OC_RAY_AT_LENS = 0.8831;
+const oc_f = OcFront(vec4f(4.4000, 7.5500, 1.6800, 2.3200), vec4f(-0.0649, -0.1954, 5.5350, 7.7200), vec4f(4.1936, 8.1544, 4.0518, 6.7954), vec4f(4.9984, 7.9288, 5.1016, 7.6266), vec4f(4.9275, 7.2493, 5.8032, 7.7032));
+// @numbers-end
+// @shape-begin
+struct OcFront {
+    lens: vec4f,    // equator radius, equator z, half thickness in front, behind
+    curve: vec4f,   // outline terms in front, behind | crest of the ciliary ring (r, z)
+    capsule: vec4f, // where the front fibres end (r, z) | the back fibres
+    hang: vec4f,    // middle of the front fibre | of the equatorial fibre
+    tail: vec4f,    // middle of the back fibre | origin of all three
+}
+
+fn oc_front_seg(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+    let e = b - a;
+    return length(p - a - e * clamp(dot(p - a, e) / dot(e, e), 0.0, 1.0));
+}
+
+// Height of the lens outline at the square s of the relative radius, without its √(1 − s).
+fn oc_lens_half(s: f32, front: bool) -> f32 {
+    if (front) { return oc_f.lens.z * (1.0 + s * (oc_f.curve.x + OC_LENS_FULLNESS * s)); }
+    return oc_f.lens.w * (1.0 + s * oc_f.curve.y);
+}
+
+fn oc_lens_front_z(r: f32) -> f32 {
+    let s = min(r * r / (oc_f.lens.x * oc_f.lens.x), 1.0);
+    return oc_f.lens.y + oc_lens_half(s, true) * sqrt(1.0 - s);
+}
+
+fn oc_lens_sd(m: vec2f) -> f32 {
+    let q = m - vec2f(0.0, oc_f.lens.y);
+    let s = min(q.x * q.x / (oc_f.lens.x * oc_f.lens.x), 1.0);
+    let half = vec2f(oc_f.lens.x, oc_lens_half(s, q.y > 0.0));
+    let k = length(q / half);
+    return 0.92 * k * (k - 1.0) / max(length(q / (half * half)), 1e-4);
+}
+
+// Back surface of the iris at the margin of the pupil: on the lens, or over the front fibres.
+fn oc_iris_margin(rp: f32) -> f32 {
+    let z = max(oc_lens_front_z(rp) + OC_IRIS_GAP, OC_IRIS_ROOT.y + OC_IRIS_RISE);
+    let t = (rp - oc_f.capsule.x) / (oc_f.hang.x - oc_f.capsule.x);
+    if (t <= 0.0) { return z; }
+    return max(z, mix(oc_f.capsule.y, oc_f.hang.y, min(t, 1.0)) + OC_IRIS_FIBRE_GAP);
+}
+
+// Back and front surface of the iris.
+fn oc_iris_z(r: f32, rp: f32) -> vec2f {
+    let u = clamp((r - rp) / (OC_IRIS_ROOT.x - rp), 0.0, 1.0);
+    let back = mix(oc_iris_margin(rp), OC_IRIS_ROOT.y, u) + 4.0 * OC_IRIS_BOW * u * (1.0 - u);
+    let v = (2.0 * u - 1.0) * (2.0 * u - 1.0);
+    return vec2f(back, back + OC_IRIS_THICK.x + OC_IRIS_THICK.y * (1.0 - v * v));
+}
+
+fn oc_iris_sd(m: vec2f, rp: f32) -> f32 {
+    let z = oc_iris_z(m.x, rp);
+    let slope = 1.8 / (OC_IRIS_ROOT.x - rp);
+    let face = (abs(m.y - 0.5 * (z.x + z.y)) - 0.5 * (z.y - z.x)) / sqrt(1.0 + slope * slope);
+    return max(face, max(rp - m.x, m.x - OC_IRIS_ROOT.x));
+}
+
+// Where a ray from the front meets the iris, or the plane of the pupil.
+fn oc_iris_hit(ro: vec3f, rd: vec3f, rp: f32) -> vec3f {
+    let dz = min(rd.z, -1e-3);
+    var p = ro + rd * ((oc_iris_margin(rp) + 0.2 - ro.z) / dz);
+    for (var i = 0; i < 2; i++) { p = ro + rd * ((oc_iris_z(length(p.xy), rp).y - ro.z) / dz); }
+    return p;
+}
+
+// Distances to the front and to the back surface of the cornea, negative behind them.
+fn oc_cornea_sd(p: vec3f) -> vec2f {
+    let g = vec3f(p.xy, OC_CORNEA.y - OC_CORNEA.z * (OC_CORNEA.x - p.z));
+    let d = OC_CORNEA.x - p.z;
+    let f = dot(p.xy, p.xy) + OC_CORNEA.z * d * d - 2.0 * OC_CORNEA.y * d;
+    return vec2f(0.5 * f / max(length(g), 1e-3), length(p - vec3f(0.0, 0.0, OC_CORNEA_BACK_Z - OC_CORNEA.w)) - OC_CORNEA.w);
+}
+
+fn oc_cornea_normal(p: vec3f) -> vec3f {
+    return normalize(vec3f(p.xy, OC_CORNEA.y - OC_CORNEA.z * (OC_CORNEA.x - p.z)));
+}
+
+// Distance along a ray to the front of the cornea, or -1.
+fn oc_cornea_hit(ro: vec3f, rd: vec3f) -> f32 {
+    let o = ro.z - OC_CORNEA.x;
+    let a = dot(rd.xy, rd.xy) + OC_CORNEA.z * rd.z * rd.z;
+    let b = dot(ro.xy, rd.xy) + OC_CORNEA.z * o * rd.z + OC_CORNEA.y * rd.z;
+    let c = dot(ro.xy, ro.xy) + OC_CORNEA.z * o * o + 2.0 * OC_CORNEA.y * o;
+    let h = b * b - a * c;
+    return select(-1.0, (-b - sqrt(max(h, 0.0))) / a, h > 0.0);
+}
+
+// Clear tissue of the cornea, up to the limbus.
+fn oc_in_cornea(p: vec3f) -> bool {
+    let d = oc_cornea_sd(p);
+    return d.x < 0.0 && d.y > 0.0 && p.z > OC_SCHWALBE.y && length(p.xy) < OC_SCHWALBE.x + 0.5 * (p.z - OC_SCHWALBE.y);
+}
+
+fn oc_front_poly(m: vec2f, count: i32, points: array<vec2f, 9>) -> f32 {
+    var v = points;
+    var d = 1e5;
+    var sgn = 1.0;
+    var j = count - 1;
+    for (var i = 0; i < count; i++) {
+        let e = v[j] - v[i];
+        let w = m - v[i];
+        let b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+        d = min(d, dot(b, b));
+        let c = vec3<bool>((m.y >= v[i].y), (m.y < v[j].y), (e.x * w.y > e.y * w.x));
+        if (all(c) || !any(c)) { sgn = -sgn; }
+        j = i;
+    }
+    return sgn * sqrt(d);
+}
+
+// Tissue between the cornea, the sclera and the chamber angle; it carries the drainage.
+fn oc_angle_sd(m: vec2f) -> f32 {
+    let o = vec2f(0.0);
+    return oc_front_poly(m, 5, array(OC_SPUR, vec2f(6.75, 9.33), vec2f(6.22, 10.00), vec2f(5.88, 10.10), OC_SCHWALBE, o, o, o, o));
+}
+
+// Ciliary body without its processes: spur, root of the iris, crest, pars plana, ora serrata.
+fn oc_ciliary_base(m: vec2f) -> f32 {
+    let d = oc_front_poly(m, 9, array(
+        OC_SPUR, OC_IRIS_ROOT + vec2f(0.0, 0.36), OC_IRIS_ROOT - vec2f(0.0, 0.03), oc_f.curve.zw,
+        OC_PLANA_FRONT, vec2f(9.02, 6.28), OC_PLANA_BACK, vec2f(10.62, 5.00), vec2f(8.30, 9.95)));
+    return max(d, length(m) - 11.36);
+}
+
+// The same with its processes. `turn` is the angle about the axis.
+fn oc_ciliary_sd(m: vec2f, turn: f32) -> f32 {
+    let base = oc_ciliary_base(m);
+    if (base > 1.0) { return base - 0.6; }
+    let step = 6.2831853 / OC_PROCESSES;
+    let side = m.x * abs(sin(turn - step * round(turn / step)));
+    let tip = oc_f.curve.zw - vec2f(OC_PROCESS_REACH - 0.17, 0.02);
+    let ridge = vec2f(oc_front_seg(m, tip, mix(tip, OC_PLANA_FRONT, 0.62)) - 0.10, side - 0.045);
+    return min(base, length(max(ridge, vec2f(0.0))) + min(max(ridge.x, ridge.y), 0.0) - 0.07);
+}
+
+// Bundles of fibres from the ciliary body to the lens: two for each process, thicker than in life.
+fn oc_zonule_sd(m: vec2f, turn: f32) -> f32 {
+    let f = oc_f.tail.zw;
+    var d = min(oc_front_seg(m, f, oc_f.hang.xy), oc_front_seg(m, oc_f.hang.xy, oc_f.capsule.xy));
+    d = min(d, min(oc_front_seg(m, f, oc_f.hang.zw), oc_front_seg(m, oc_f.hang.zw, oc_f.lens.xy)));
+    d = min(d, min(oc_front_seg(m, f, oc_f.tail.xy), oc_front_seg(m, oc_f.tail.xy, oc_f.capsule.zw)));
+    let step = 3.14159265 / OC_PROCESSES;
+    return length(vec2f(d, m.x * sin(turn - step * round(turn / step)))) - 0.032;
+}
+// @shape-end
+
 // Optical axis along x; anterior at left. The vitreous cavity is left open.
+const MM=0.07504;
 fn globe(p:vec3f)->vec2f {
     let q=p-vec3f(0.06,0.,0.);
     let r=length(q);
-    let front=p.x+0.64;
+    let e=vec3f(p.y,p.z,0.06-p.x)/MM;
+    let m=vec2f(length(e.xy),e.z);
+    let front=(9.95-e.z)*MM;
     let section=p.z-0.09;
     let coat=max(max(r-0.89,0.786-r),-front);
     var h=vec2f(max(coat,section),select(select(3.,2.,r>0.81),1.,r>0.842));
-    let cornea=abs(length(p+vec3f(0.369,0.,0.))-0.608)-0.02;
-    h=U2(h,vec2f(max(max(cornea,front),section),4.));
-    let iris=max(sd_cyl_x(p+vec3f(0.643,0.,0.),0.022,0.48),0.173+0.056*cos(1.7*T())-length(p.yz));
-    h=U2(h,vec2f(max(iris,section),5.));
-    h=U2(h,vec2f(max(sd_ell(p+vec3f(0.45,0.,0.),vec3f(0.167,0.36,0.36)),section),6.));
-    let angle=atan2(p.y,p.z+0.000001);
-    let ridge=0.018*cos(68.*angle);
-    let ciliary=sd_torus(vec3f(p.y,p.x+0.523,p.z),0.506,0.084+ridge);
-    h=U2(h,vec2f(max(ciliary,section),27.));
+    let shell=oc_cornea_sd(e);
+    let cornea=max(max(shell.x,-shell.y),max(9.6-e.z,m.x-6.18))*MM;
+    h=U2(h,vec2f(max(cornea,section),4.));
+    h=U2(h,vec2f(max(oc_angle_sd(m)*MM,section),1.));
+    h=U2(h,vec2f(max(oc_iris_sd(m,2.3+0.75*cos(1.7*T()))*MM,section),5.));
+    h=U2(h,vec2f(max(oc_lens_sd(m)*MM,section),6.));
+    h=U2(h,vec2f(max(oc_ciliary_sd(m,atan2(e.y,e.x+0.000001))*MM,section),27.));
     let disc=sd_ell(p-vec3f(0.82,-0.133,-0.061),vec3f(0.054,0.085,0.075));
     h=U2(h,vec2f(disc,28.));
     let x=clamp(p.x,-1.15,0.838);
     // Piecewise linear bundle: refraction at the front of the cornea and lens.
-    let spacing=(0.155-0.052*sat((x+0.976)/0.526))*sat((0.838-x)/1.288)/3.;
+    let lens_x=0.06-OC_FRONT_LENS_Z*MM;
+    let bent=1.-(1.-OC_RAY_AT_LENS)*sat((x-0.06+OC_CORNEA.x*MM)/((OC_CORNEA.x-OC_FRONT_LENS_Z)*MM));
+    let spacing=1.6*MM*bent*sat((0.838-x)/(0.838-lens_x))/3.;
     let ray=clamp(round(p.y/max(0.001,spacing)),-3.,3.);
     let path=length(vec3f(p.x-x,p.y-ray*spacing,p.z-0.102))-0.0031;
     h=U2(h,vec2f(path,29.));
