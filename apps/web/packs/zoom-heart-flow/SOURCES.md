@@ -25,5 +25,7 @@ The beating heart of the blood-flow guide is built from BodyParts3D 4.0 (The Dat
 - Venous return is one smooth wave. The brief backward flow into the veins while the atria contract is left out.
 - The blood is drawn as one body per chamber. Its cross-section follows the calculated volume, but it keeps a gap to the wall so that the wall stays visible.
 - This heart is smaller than the one the volumes were measured on, so its valve rings move less than the figures in the text.
+- The heart as a whole gets about 11% smaller here, against 8% in life: during ejection the calculated veins return less blood to the atria than real ones do.
+- The atria empty about a tenth less than calculated. Veins and aorta hold their walls, which would fold otherwise.
 - Papillary muscles in front of the cut are pressed back, so that the cords stay attached.
 - In the lung, cells and capillary are drawn about five times too large beside the air spaces, and the change of colour comes a little late.
