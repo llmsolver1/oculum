@@ -372,13 +372,13 @@ pub async fn frame() {
     let promise = Promise::new(&mut |resolve, _| next_frame(&resolve));
     let _ = JsFuture::from(promise).await;
 }
-/// Resolves after `ms` milliseconds.
 thread_local! {
+    /// A channel to ourselves, and who waits for its messages.
     static BREATH: Option<(web_sys::MessageChannel, js_sys::Array)> = {
         let waiting = js_sys::Array::new();
         web_sys::MessageChannel::new().ok().map(|channel| {
             let queue = waiting.clone();
-            let turn = Closure::<dyn FnMut()>::new(move || {
+            let turn = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
                 if let Ok(resolve) = queue.shift().dyn_into::<Function>() {
                     let _ = resolve.call0(&JsValue::NULL);
                 }
@@ -403,6 +403,7 @@ pub async fn breathe() {
         None => sleep(0).await,
     }
 }
+/// Resolves after `ms` milliseconds.
 pub async fn sleep(ms: i32) {
     let promise = Promise::new(&mut |resolve, _| {
         let global = js_sys::global();
