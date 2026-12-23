@@ -166,7 +166,7 @@ fn shot(gpu: &Gpu, pipeline: &ComputePipeline, args: &[String]) {
             start = cpu_seconds();
             continue;
         }
-        rgb.extend(data.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]));
+        rgb.extend(data.as_chunks::<4>().0.iter().flat_map(|c| [c[0], c[1], c[2]]));
     }
     println!("{}: first strip {first:.1} s, picture {:.2} s of CPU time", args[0], cpu_seconds() - start);
     let mut encoder = png::Encoder::new(fs::File::create(&args[0]).expect("the output file"), w, h);
@@ -211,8 +211,8 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
                 let mut wrong = [0; 3];
                 let mut overlap = [0; 6];
                 let mut lens_volume = 0.0;
-                for (&[r, z], d) in points.iter().zip(data.chunks_exact(32)) {
-                    let d: Vec<f64> = d.chunks_exact(4).map(|b| f64::from(f32::from_le_bytes(b.try_into().unwrap()))).collect();
+                for (&[r, z], d) in points.iter().zip(data.as_chunks::<32>().0) {
+                    let d: Vec<f64> = d.as_chunks::<4>().0.iter().map(|b| f64::from(f32::from_le_bytes(*b))).collect();
                     let [lens, iris, ciliary, zonule, cornea, cornea_back, wall] = [0, 1, 2, 3, 4, 5, 6].map(|i| d[i]);
                     let in_lens = r < eye.lens.equator_radius && z < eye.lens.surface_z(r, true) && z > eye.lens.surface_z(r, false);
                     let in_iris = r > eye.iris.pupil_radius && r < front::IRIS_ROOT[0] && z > eye.iris.back_z(r) && z < eye.iris.front_z(r);
