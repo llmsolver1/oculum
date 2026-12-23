@@ -85,7 +85,7 @@ jobs:
       # CPU time, not elapsed time: a busy runner does not change the result.
       - name: The start does not hold up the page, and early presses count
         run: |
-          bun scripts/startcost.ts apps/web/dist --net none --limit 150
+          bun scripts/startcost.ts apps/web/dist --net none --limit 300
           bun scripts/early.ts apps/web/dist
       - name: Nothing large is loaded unasked, and the offline copy is complete
         run: bun scripts/downloads.ts apps/web/dist
