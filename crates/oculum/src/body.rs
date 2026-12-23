@@ -23,6 +23,7 @@ mod cpu;
 #[cfg(target_arch = "wasm32")]
 mod first;
 mod choice;
+mod living;
 mod steer;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
