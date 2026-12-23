@@ -75,6 +75,25 @@ pub fn parts(web: &Path, all: bool) -> Result<Vec<Item>> {
     Ok(out)
 }
 
+/// The parts of a mesh group of the geometry pack.
+fn group(web: &Path, key: &str) -> Result<BTreeSet<String>> {
+    let pack: Value = serde_json::from_slice(&fs::read(web.join("packs/geometry/pack.json"))?)?;
+    let parts = (pack["mesh_groups"].as_array().into_iter().flatten())
+        .find(|g| g["key"] == key)
+        .and_then(|g| g["parts"].as_array())
+        .ok_or_else(|| format!("no mesh group {key}"))?;
+    Ok(parts
+        .iter()
+        .filter_map(Value::as_str)
+        .map(Into::into)
+        .collect())
+}
+
+/// Whether a part belongs to the first body view: `Part::overview` in the app.
+fn first(item: &Item, hers: &BTreeSet<String>) -> bool {
+    OVERVIEW.contains(&item.layer) || hers.contains(&item.part.id)
+}
+
 struct Small {
     id: u32,
     pos: Vec<V3>,
@@ -286,11 +305,9 @@ const TIERS: [(&str, bool, f64); 2] = [("home", true, 0.0011), ("systems", false
 pub fn run(web: &Path) -> Result<()> {
     let items = parts(web, false)?;
     let anatomy = web.join("anatomy");
+    let hers = group(web, "urinary:female")?;
     for (name, home, error) in TIERS {
-        let own: Vec<&Item> = items
-            .iter()
-            .filter(|i| OVERVIEW.contains(&i.layer) == home)
-            .collect();
+        let own: Vec<&Item> = items.iter().filter(|i| first(i, &hers) == home).collect();
         let small: Vec<Small> = own.par_iter().map(|i| reduce(i, error)).collect();
         let data = encode(&small);
         check(&own, &data, error)?;
@@ -305,18 +322,10 @@ pub fn run(web: &Path) -> Result<()> {
         fs::write(anatomy.join(format!("survey-{name}.mesh")), packed)?;
     }
     // The lungs' neighbours at full detail, so that view does not need whole layers.
-    let pack: Value = serde_json::from_slice(&fs::read(web.join("packs/geometry/pack.json"))?)?;
-    let wanted: BTreeSet<&str> = pack["mesh_groups"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|g| g["key"] == "lung:context")
-        .flat_map(|g| g["parts"].as_array().into_iter().flatten())
-        .filter_map(Value::as_str)
-        .collect();
+    let wanted = group(web, "lung:context")?;
     let full: Vec<Small> = items
         .iter()
-        .filter(|i| wanted.contains(i.part.id.as_str()))
+        .filter(|i| wanted.contains(&i.part.id))
         .map(|i| Small {
             id: i.id,
             pos: i.geometry.pos.clone(),
@@ -351,11 +360,9 @@ mod tests {
     fn the_shipped_overviews_show_the_shipped_parts() {
         let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web");
         let items = parts(&web, false).unwrap();
+        let hers = group(&web, "urinary:female").unwrap();
         for (name, home, error) in TIERS {
-            let own: Vec<&Item> = items
-                .iter()
-                .filter(|i| OVERVIEW.contains(&i.layer) == home)
-                .collect();
+            let own: Vec<&Item> = items.iter().filter(|i| first(i, &hers) == home).collect();
             let file = web.join(format!("anatomy/survey-{name}.mesh"));
             let mut data = crate::manifest::gunzip(&fs::read(file).unwrap()).unwrap();
             check(&own, &data, error).unwrap();

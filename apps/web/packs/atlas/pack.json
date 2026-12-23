@@ -4699,6 +4699,14 @@
                       "all": true
                     }
                   ]
+                },
+                {
+                  "pack": "female",
+                  "terms": ["ureter", "bladder", "urethra"]
+                },
+                {
+                  "pack": "renal-pelvis",
+                  "terms": ["abdominal part"]
                 }
               ]
             },
@@ -4716,6 +4724,10 @@
               "rules": [
                 {
                   "pack": "urinary",
+                  "terms": ["bladder", "urethra"]
+                },
+                {
+                  "pack": "female",
                   "terms": ["bladder", "urethra"]
                 }
               ]
@@ -4912,6 +4924,14 @@
                 {
                   "pack": "urinary",
                   "terms": ["kidney", "ureter"]
+                },
+                {
+                  "pack": "female",
+                  "terms": ["ureter"]
+                },
+                {
+                  "pack": "renal-pelvis",
+                  "terms": ["abdominal part"]
                 }
               ]
             },

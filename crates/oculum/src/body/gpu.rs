@@ -516,7 +516,7 @@ fn show_as(id: usize, slot: usize, ready: u64, job: &BodyJob, coarse: bool) -> b
 fn chosen(part: &super::Part, source: usize, slot: usize, ready: u64, survey: bool) -> bool {
     if survey && part.primary() && !cfg!(feature="review")
     {
-        let tier=if super::OVERVIEW_MASK & (1<<part.layer)!=0 {HOME}else{SYSTEMS};
+        let tier=if part.overview() {HOME}else{SYSTEMS};
         if ready & (1<<tier)!=0 {return slot==tier;}
     }
     slot == source || ready & (1 << source) == 0

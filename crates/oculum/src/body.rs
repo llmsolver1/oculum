@@ -124,6 +124,15 @@ impl Part {
     pub fn pack(&self) -> usize {
         self.pack
     }
+    /// Part of the first view, and of the overview file that shows it. The female pelvis is not,
+    /// except for the urinary organs: hers are in it.
+    fn overview(&self) -> bool {
+        OVERVIEW_MASK & (1 << self.layer) != 0 || self.layer == 18 && self.urinary()
+    }
+    /// A urinary organ of the female pelvis model.
+    fn urinary(&self) -> bool {
+        part_index(&self.id).is_some_and(|i| material::group("urinary:female").binary_search(&i).is_ok())
+    }
     /// A close-up specimen of the `regional` pack, shown by itself.
     pub(crate) fn specimen(&self) -> bool {
         (37..42).contains(&self.pack)
@@ -733,6 +742,7 @@ impl Body {
         } else if group.iter().any(|&i| {
             let p=&catalog().parts[i];
             (p.primary() && self.atlas_mask() & (1<<p.layer)!=0) ||
+                (self.variant == 1 && self.atlas_system.is_none() && p.overview() && self.atlas_hidden_layers & (1<<9)==0) ||
                 (self.respiratory() && material::group("lung:context").binary_search(&i).is_ok()) ||
                 (self.atlas_hidden_layers & (1 << p.layer) == 0
                     && self.system_view().is_some_and(|view| view.additions().any(|id| id == i)))
@@ -892,6 +902,11 @@ impl Body {
                         .then_some(i)
                 })
                 .collect();
+            if self.variant == 1 && self.atlas_system.is_none() && self.atlas_hidden_layers & (1 << 9) == 0 {
+                // Her bladder and urethra are on the layer of the female pelvis.
+                ids.extend(material::group("urinary:female").iter().copied().filter(|i| !self.hidden.contains(i)));
+                ids.sort_unstable();
+            }
             if let Some(view) = self.system_view() {
                 ids.extend(view.additions().filter(|&i| {
                     catalog().parts[i].fits(self.variant) && self.atlas_hidden_layers & (1 << catalog().parts[i].layer) == 0

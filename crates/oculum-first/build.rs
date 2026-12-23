@@ -20,6 +20,8 @@ fn main() {
             8 if name.to_ascii_lowercase().contains("stomach") => 17,
             9 if name.to_ascii_lowercase().contains("pelvis") => 0,
             5 if name.to_ascii_lowercase().contains("cavity") => 0,
+            // Of the female pelvis only the urinary organs are in the first view.
+            18 => 9,
             _ => layer,
         };
         layers.push(if kind == 0 { 0 } else { kind | sex });

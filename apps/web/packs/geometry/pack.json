@@ -7,7 +7,9 @@
   ],
   "mesh_overlaps": [
     {"key":"left-collecting-system","whole":"FJ3144","detail":"ZA-X-20-2"},
-    {"key":"right-collecting-system","whole":"FJ3146","detail":"ZA-X-20-3"}
+    {"key":"right-collecting-system","whole":"FJ3146","detail":"ZA-X-20-3"},
+    {"key":"left-collecting-system-female","whole":"ZA-X-20-4","detail":"ZA-X-20-2"},
+    {"key":"right-collecting-system-female","whole":"ZA-X-20-5","detail":"ZA-X-20-3"}
   ],
   "mesh_groups": [
     {"key":"sensory:nose","parts":["ZA-7-24","ZA-7-57","ZA-7-58","ZA-7-59","ZA-7-60","ZA-7-61"]},

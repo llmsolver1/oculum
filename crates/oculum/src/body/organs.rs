@@ -127,7 +127,9 @@ mod tests {
             ("Small intestine 8", "duodenum, ileum, jejunum"),
             ("Large intestine 8", "anal canal, ascending colon, caecum, descending colon, free taenia, mesocolic taenia, omental taenia, rectum, sigmoid colon, transverse colon, vermiform appendix"),
             ("Kidneys 9", "kidney, renal pelvis"),
-            ("Ureters 9", "ureter"),
+            ("Ureters 9", "ureter, ureter, abdominal part"),
+            // Her pelvic part is on the layer of the female pelvis.
+            ("Ureters 18", "ureter"),
             ("Pituitary gland 10", "adenohypophysis, neurohypophysis"),
             ("Thymus 11", "lobe of thymus"),
             ("Tonsils 11", "palatine tonsil"),
@@ -137,7 +139,7 @@ mod tests {
         let expected = [
             "Brain 6", "Ear 12", "Eye 12", "Eye 6", "Heart 5", "Kidneys 9", "Large intestine 8", "Liver 8",
             "Lungs 7", "Pancreas 8", "Pituitary gland 10", "Reproductive organs 13", "Reproductive organs 18",
-            "Small intestine 8", "Spinal cord 6", "Thymus 11", "Tonsils 11", "Ureters 9",
+            "Small intestine 8", "Spinal cord 6", "Thymus 11", "Tonsils 11", "Ureters 18", "Ureters 9",
         ];
         assert_eq!(found.keys().map(String::as_str).collect::<Vec<_>>(), expected);
         // The two halves of the central nervous system, by a name that can only be in one.

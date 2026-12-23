@@ -285,7 +285,6 @@ mod tests {
     use std::collections::HashSet;
 
     const HEARING: usize = MeshPack::Hearing.index();
-    const RENAL_PELVIS: usize = MeshPack::RenalPelvis.index();
 
     #[test]
     fn navigate_all_buttons_through_the_rendered_tree() {
@@ -387,12 +386,14 @@ mod tests {
     fn catalogue_coverage() {
         let parts = &catalog().parts;
         let mut total = HashSet::new();
-        for (index, items) in menus() {
+        // Every scene in both bodies: a rule may name parts that only one of them has.
+        for (v, (index, items)) in [0, 1].into_iter().flat_map(|v| menus().map(move |m| (v, m))) {
             let mut labels = HashSet::new();
             let mut meshes = HashSet::new();
             let mut b = Body::new();
             b.load_system(index);
             walk(items, &mut |name, scene| {
+                b.variant = v;
                 assert!(labels.insert(name), "ambiguous scene: {name}");
                 choose(&mut b, scene);
                 assert_eq!(b.tree.scene, Some(name));
@@ -407,10 +408,13 @@ mod tests {
                 for rule in &scene.rules {
                     let pack = rule.pack.index();
                     for term in rule.all_terms() {
+                        let named = |p: &&Part| p.pack() == pack && term.matches(&p.name.to_ascii_lowercase());
+                        assert!(parts.iter().any(|p| named(&p)), "{name}: nothing is called '{term:?}'");
+                        if !parts.iter().filter(named).any(|p| p.fits(b.variant)) {
+                            continue;
+                        }
                         assert!(
-                            b.tree.original.iter().any(|&i| {
-                                parts[i].pack() == pack && term.matches(&parts[i].name.to_ascii_lowercase())
-                            }),
+                            b.tree.original.iter().any(|&i| named(&&parts[i])),
                             "{name}: missing '{term:?}' in pack {pack}"
                         );
                     }
@@ -493,8 +497,9 @@ mod tests {
                 "Vessels and ureters" => assert!(has("Left ureter") && has("Right uterine artery")),
                 "Vesico-uterine pouch" => assert!(has("Vesico-uterine pouch") && has("Urinary bladder")),
                 "Pelvic floor" => assert!(has("Levator ani") && b.angles[1] < -1.),
-                "All" => assert_eq!(ids.len(), 57),
-                _ => assert!(ids.len() < 57),
+                // 57 from the first import, and the urethra.
+                "All" => assert_eq!(ids.len(), 58),
+                _ => assert!(ids.len() < 58),
             }
         });
     }
@@ -507,7 +512,8 @@ mod tests {
                 let has = |needle: &str| ids.iter().any(|&i| catalog().parts[i].name.contains(needle));
                 // Both collecting-system references use the urinary switch.
                 // A preset must not rely on the renderer to hide duplicates.
-                if ids.iter().any(|&i| catalog().parts[i].pack() == RENAL_PELVIS) {
+                // The pack also holds her abdominal ureters, which are not the separate pelvis.
+                if has("renal pelvis") {
                     assert!(!has("ureter"), "{name}");
                 }
                 match name {
