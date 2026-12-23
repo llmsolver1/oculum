@@ -63,7 +63,8 @@ async function publish(name: string, changed: string) {
   await Bun.write(join(site, 'version.json'), JSON.stringify({ build: name }));
 }
 
-const browser = await launch();
+// Without WebGPU: this is about files and tabs, and two tabs on a software GPU do not get to start.
+const browser = await launch(false);
 let server = serve(site, PORT, 'none');
 try {
   // Reduced motion: an animated tab would leave a software GPU no time for the second one.
