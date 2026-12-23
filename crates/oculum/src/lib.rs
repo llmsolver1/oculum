@@ -123,7 +123,7 @@ export function ocPerfJson() {
         sceneJob: g('scene-worker-job'),
         sceneFail: g('scene-worker-failed'),
         sceneReady: g('scene-worker-ready'),
-        thumb: g('thumb-store'),
+        lists: g('list-sheet'),
         firstBody: st.firstBodyMs || 0
     });
 }

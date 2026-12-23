@@ -6,6 +6,7 @@
 //! context, cut faces and the lights of the studio. It leaves out the fine relief of tissue and
 //! everything that moves. A picture is drawn in short steps, so a worker can listen in between.
 pub mod guide;
+pub mod sheet;
 
 use oculum_mesh::{Layout, STRIDE};
 use std::ops::Range;

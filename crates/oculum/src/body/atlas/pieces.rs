@@ -39,7 +39,7 @@ pub(super) fn top_bar(s: &AppState, w: f32, compact: bool) -> El {
 }
 /// Window, figure, what is open, the pictures that have arrived for a system, the folded sections.
 pub(super) fn rail(s: &AppState, w: f32, h: f32) -> El {
-    let version = (frame(w, h), s.body.variant, open(s), s.ui.atlas_rail_folded, s.ui.atlas_sections, super::super::thumbs::arrived());
+    let version = (frame(w, h), s.body.variant, open(s), s.ui.atlas_rail_folded, s.ui.atlas_sections, super::super::thumbs::version());
     piece("atlas-rail", version, || {
         if s.body.zoom.active {
             ladder_rail(s, w, h)

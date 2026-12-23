@@ -16,7 +16,7 @@ export const NETS = {
 } as const;
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8',
-  wasm: 'application/wasm', jpg: 'image/jpeg', ttf: 'font/ttf', md: 'text/markdown; charset=utf-8',
+  wasm: 'application/wasm', jpg: 'image/jpeg', avif: 'image/avif', ttf: 'font/ttf', md: 'text/markdown; charset=utf-8',
 };
 const CHUNK = 16 * 1024;
 

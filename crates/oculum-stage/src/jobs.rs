@@ -3,7 +3,7 @@
 //!
 //! - **The stage** is a standing order: the newest view counts, and there is no reply to wait
 //!   for. The page only remembers what each view was, for the news about it.
-//! - **Jobs** beside the stage (previews, compiling ahead) end in exactly one reply each.
+//! - **Jobs** beside the stage (compiling ahead) end in exactly one reply each.
 //! - **Ids** only grow, whatever they are for. News about something older than what is known
 //!   is ignored, so nothing late can undo anything.
 //! - **Life**: everything sent is answered at once or by a regular sign of life. Silence after
@@ -17,12 +17,10 @@ pub type Id = u32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(usize)]
 pub enum Slot {
-    /// A rail preview.
-    Thumb,
     /// Getting a scene ready before it is opened.
     Warm,
 }
-const ALL: [Slot; 2] = [Slot::Thumb, Slot::Warm];
+const ALL: [Slot; 1] = [Slot::Warm];
 /// Views remembered while the worker is behind. News about older ones is of no use.
 const NOTES: usize = 240;
 
@@ -275,13 +273,13 @@ mod tests {
     fn a_late_reply_does_not_touch_the_next_request() {
         let mut c: Client<(), _> = Client::new();
         c.connected(0.);
-        let first = c.request(Slot::Thumb, "3", 0.).unwrap();
+        let first = c.request(Slot::Warm, "3", 0.).unwrap();
         assert_eq!(c.cancel(), Some(first + 1));
-        let second = c.request(Slot::Thumb, "4", 0.).unwrap();
+        let second = c.request(Slot::Warm, "4", 0.).unwrap();
         assert_eq!(c.finish(first), None);
-        assert!(!c.idle(Slot::Thumb));
-        assert_eq!(c.finish(second), Some((Slot::Thumb, "4")));
-        assert!(c.idle(Slot::Thumb));
+        assert!(!c.idle(Slot::Warm));
+        assert_eq!(c.finish(second), Some((Slot::Warm, "4")));
+        assert!(c.idle(Slot::Warm));
     }
 
     #[test]
@@ -306,18 +304,15 @@ mod tests {
     }
 
     #[test]
-    fn a_job_that_waits_lets_the_others_run() {
+    fn a_job_that_waits_goes_on_after_a_wake() {
         let mut q = Queue::new();
-        q.push(1, Slot::Warm, Some("scene"));
-        q.push(2, Slot::Thumb, Some("preview"));
+        q.push(2, Slot::Warm, Some("scene"));
         let work = q.next().unwrap().work.take().unwrap();
         q.put_back(2, work);
-        assert_eq!(q.next().unwrap().id, 1);
-        q.remove(1);
         assert!(q.next().is_none() && !q.is_empty());
         q.wake();
         assert_eq!(q.next().unwrap().id, 2);
-        q.push(3, Slot::Thumb, Some("another"));
+        q.push(3, Slot::Warm, Some("another"));
         assert_eq!(q.dropped(), [2]);
         q.cancel(4);
         assert_eq!((q.dropped(), q.is_empty()), (vec![3], true));
@@ -415,7 +410,7 @@ mod tests {
                         }
                     }
                     4 | 5 => {
-                        let slot = ALL[rng.below(2)];
+                        let slot = Slot::Warm;
                         if let Some(id) = page.request(slot, serial, 0.) {
                             up.push_back(Up::Job(id, slot));
                         }
@@ -467,7 +462,7 @@ mod tests {
         assert_eq!(c.silence(1_200.), 200., "asking for more is not a sign of life");
         c.heard(1_300.);
         assert_eq!(c.silence(9e9), 0., "a view needs no other answer");
-        let id = c.request(Slot::Thumb, (), 2_000.).unwrap();
+        let id = c.request(Slot::Warm, (), 2_000.).unwrap();
         c.heard(2_100.);
         assert_eq!(c.silence(2_400.), 300., "a job does");
         c.finish(id);

@@ -16,7 +16,8 @@ export const LAYERS: Record<string, { crates: string[]; uses: string[] }> = {
   judges: { crates: ["inspect", "look", "preview", "wgslcheck"], uses: ["facts", "parts", "drawers"] },
   // What people use.
   app: { crates: [""], uses: ["facts", "parts", "drawers"] },
-  tools: { crates: ["serve", "ajika"], uses: ["facts"] },
+  // Tools stand above everything: nothing depends on them.
+  tools: { crates: ["serve", "ajika", "lists"], uses: ["facts", "parts", "drawers"] },
 };
 
 const short = (name: string) => name.replace(/^oculum-?/, "");

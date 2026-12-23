@@ -1145,7 +1145,7 @@ pub fn key(b: &mut Body, k: &Key, tx: &mut Tx) -> bool {
 }
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Base colour of a part in the anatomy studio (low 24 bits RGB), shared by the main frame
-/// and rail thumbnails. `shell`: the overview's cool translucent body shell replaces skin.
+/// and the pictures of the lists. `shell`: the overview's cool translucent body shell replaces skin.
 fn part_color(p: &Part, shell: bool) -> u32 {
     if p.specimen() && let Some(rgb) = part_index(&p.id).and_then(material::swatch) {
         return rgb;
@@ -1349,12 +1349,6 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         // A wheel or pinch burst just ended: come back for the sharp frame.
         cx.wake_at_unix(b.moving_until + 8);
     }
-    // Rail previews are drawn when nothing else is.
-    if !moving && b.current_frame() && link::idle(jobs::Slot::Thumb)
-        && let Some((tag, job)) = thumbs::next(b, cx.env().scale)
-    {
-        link::thumb(tag, job);
-    }
     let studio = b.style == 0 && !b.compare_mode;
     // A grid cell is about two points at rest, enough for a fingertip or a mouse; six while
     // moving, where only the label leaders use it. The clock does not move structures by a cell.
@@ -1365,11 +1359,9 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         height: 0,
         scale: 1.,
         ids: Some(grid),
-        preview: false,
         vignette: if studio { 0.15 } else { 0.0 },
         contrast,
         dither: studio,
-        cutout: false,
         // A close-up of soft tissue reads as a photograph of the specimen: a little grain.
         grain: if studio && choice.mood[3] >= 0.99 { 0.55 } else { 0.0 },
         view,
@@ -1430,11 +1422,10 @@ pub(crate) fn rest() {
 #[cfg(target_arch = "wasm32")]
 fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
     link::watch();
-    let changed = link::changed();
+    let open = b.atlas_system.or(b.atlas_parent).map(|system| (b.variant.min(1), system));
+    let changed = link::changed() | thumbs::advance(open, t, tx);
     for event in link::events() {
         match event {
-            link::Event::Thumb(tag, Some((rgba, [w, h]))) => thumbs::store(tag, w, h, rgba),
-            link::Event::Thumb(tag, None) => thumbs::abandon(tag),
             // Without a GPU and without a film the CPU preview goes on showing the whole body.
             link::Event::Failed(_) if crate::web::no_gpu() && !b.zoom.active && b.only.is_none() => {}
             link::Event::Failed(message) => b.error = Some(message),

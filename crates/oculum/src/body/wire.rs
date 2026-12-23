@@ -3,7 +3,7 @@
 //! samples, and moving the last picture to a new camera until the next is ready.
 //!
 //! On the wire a message is an array: the enum as JSON, then its large parts (the canvas, part
-//! colours, ids, the pixels of a preview) as transferred objects.
+//! colours, ids) as transferred objects.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use super::{
     jobs::{Id, Slot},
@@ -29,14 +29,11 @@ pub(crate) enum ToWorker {
     Show(Box<Show>),
     /// The stage is not visible.
     Hide,
-    /// The choice of a preview is beside its colours in `choice`.
-    Job { id: Id, slot: Slot, work: Work, choice: Option<Whole> },
+    Job { id: Id, slot: Slot, work: Work },
     /// Forget every job older than `before`.
     Cancel { before: Id },
     /// The mesh packs the open view needs.
     Packs { mask: u64, home: bool, handheld: bool },
-    /// The mesh packs a rail preview needs.
-    Preview { mask: u64 },
     RetryPacks,
     /// The reader wants a performance report.
     Report,
@@ -45,8 +42,6 @@ pub(crate) enum ToWorker {
 /// Work beside the stage, done when the stage needs nothing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Work {
-    /// A rail preview, returned as pixels.
-    Thumb(Box<BodyJob>),
     /// Get a scene shader or a guide ready before it is opened.
     Warm { key: u32, handheld: bool },
 }
@@ -111,19 +106,15 @@ pub(crate) struct BodyJob {
     pub scale: f32,
     /// Size of the grid of structure ids for picking and labels, if there is one.
     pub ids: Option<[u32; 2]>,
-    /// The stage frame may use the coarse survey meshes and software limits; previews not.
-    pub preview: bool,
     /// Cinematic finish: vignette strength (0 for print and diagram styles).
     pub vignette: f32,
     pub contrast: [f32; 4],
     /// Sub-LSB dither against banding in the studio gradient (off for flat styles).
     pub dither: bool,
-    /// Transparent background with coverage alpha (rail previews).
-    pub cutout: bool,
     /// Film grain in the delivered frame (organ close-ups), 0 for none.
     pub grain: f32,
     pub view: [f32; 24],
-    /// Beside a preview it travels itself; the stage names it by its version.
+    /// Named by its version; it travels before (`ToWorker::Choice`).
     #[serde(with = "by_version")]
     pub choice: Rc<Choice>,
 }
@@ -294,12 +285,8 @@ pub(crate) struct News {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Outcome {
-    /// RGBA pixels of a preview follow.
-    Pixels([u32; 2]),
     /// Replaced by a newer job or cancelled.
     Dropped,
-    /// None of its meshes has arrived yet.
-    Empty,
     Warm,
     Failed(String),
 }
@@ -485,8 +472,8 @@ mod tests {
     fn a_movement_is_a_small_message() {
         let choice = Rc::new(Choice { version: 77, dimmed: (0..6000).collect(), colors: vec![9; 12_000], ..Default::default() });
         let job = BodyJob {
-            width: 0, height: 0, scale: 1., ids: Some([320, 200]), preview: false, vignette: 0.15, contrast: [1280., 800., 260., 1280.],
-            dither: true, cutout: false, grain: 0., view: std::array::from_fn(|i| i as f32 * 0.123_456_7), choice,
+            width: 0, height: 0, scale: 1., ids: Some([320, 200]), vignette: 0.15, contrast: [1280., 800., 260., 1280.],
+            dither: true, grain: 0., view: std::array::from_fn(|i| i as f32 * 0.123_456_7), choice,
         };
         let show = Show {
             id: 123_456, scene: Scene::Body(Box::new(job)), size: [2560, 1600], handheld: false, points: [1280, 800],

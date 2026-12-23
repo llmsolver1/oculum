@@ -415,10 +415,12 @@ pub(super) fn system_entries(variant: u8, system: usize) -> &'static [(String, V
 /// A structure row of a system rail or tray: rendered preview, title, opens the structure.
 fn entry_row(s: &AppState, system: usize, entry: usize, title: &str, group: &'static [usize], compact: bool) -> El {
     let color = system_color(ATLAS_SYSTEMS[system].key);
+    use super::thumbs::Place;
     let preview = match super::thumbs::get(s.body.variant, system, entry) {
-        Some(pixels) => el().size(super::thumbs::SIDE, super::thumbs::SIDE).pixels(&pixels),
-        // Until the studio has rendered it: a quiet placeholder in the system colour.
-        None => el()
+        Place::Picture(pixels, shown) => el().size(super::thumbs::SIDE, super::thumbs::SIDE).pixels(&pixels).layer_opacity(shown),
+        Place::Empty => el().size(super::thumbs::SIDE, super::thumbs::SIDE),
+        // No picture: a quiet mark in the system colour.
+        Place::Mark => el()
             .size(super::thumbs::SIDE, super::thumbs::SIDE)
             .center()
             .child(el().size(7.0, 7.0).radius(3.5).fill(color.alpha(0.55))),
@@ -1012,6 +1014,11 @@ fn overview_rail(s: &AppState, w: f32, h: f32) -> El {
                         .single_line(),
                 )
                 .a11y_selected(active)
+                .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut rune::Tx| {
+                    if inside {
+                        super::thumbs::warm(s.body.variant, i);
+                    }
+                })
                 .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                     crate::body::atlas_open_system(s, i);
                     tx.instant();
@@ -1031,6 +1038,7 @@ fn system_view_rail(s: &AppState, w: f32, h: f32) -> El {
     let idx = s.body.atlas_system.unwrap_or(0);
     let Some(sys) = ATLAS_SYSTEMS.get(idx) else { return overview_rail(s, w, h) };
     let entries = system_entries(s.body.variant, idx);
+    super::thumbs::warm(s.body.variant, idx);
     let mut list = col().w_full().gap(0.0).scroll(ScrollSpec { stick_bottom: false });
     for (entry, (title, group)) in entries.iter().enumerate() {
         list = list.child(entry_row(s, idx, entry, title, group, compact));
@@ -1942,6 +1950,7 @@ fn systems_tray(s: &AppState, w: f32, h: f32) -> El {
         let (_,sections)=inside_sections(s);
         list=list.children(sections);
     } else if let Some(idx) = current {
+        super::thumbs::warm(s.body.variant, idx);
         for (entry, (title, group)) in system_entries(s.body.variant, idx).iter().enumerate() {
             list = list.child(entry_row(s, idx, entry, title, group, true));
         }

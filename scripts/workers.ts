@@ -92,8 +92,8 @@ function simulate(setup: Setup) {
       else if (m === 'Hide') { this.show = null; note('hide'); }
       else if (m === 'RetryPacks') { this.broken = ''; this.draw(); }
       else if (m.Guide) { this.guides.set(m.Guide.key, JSON.parse(m.Guide.script)); note('guide', { scene: m.Guide.scene }); }
-      else if (m.Packs || m.Preview) {
-        const mask = (m.Packs ?? m.Preview).mask;
+      else if (m.Packs) {
+        const mask = m.Packs.mask;
         setTimeout(() => this.tell({ Packs: { resident: Number.MAX_SAFE_INTEGER, generation: 1, failed: 0, view: mask, progress: null, loading: false, downloading: false } }), 5);
       } else if (m.Cancel) note('cancel');
       else if (m.Show) this.shown(m.Show);

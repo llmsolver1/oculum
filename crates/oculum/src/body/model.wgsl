@@ -1085,7 +1085,6 @@ fn linear_tap(p: vec2f, last: vec2i) -> vec3f {
     let ratio = inner/finish.frame.xy;
     let centre = pos.xy*ratio;
     let n = i32(clamp(ceil(max(ratio.x,ratio.y)-0.05),1.0,3.0));
-    let cutout = finish.mode.x>0.5;
     // Sample one complete 2×2 coverage cell even at fractional supersampling.
     // Two taps one texel apart give the same total weight to each parity.
     let footprint = select(ratio,vec2f(2.0),finish.mode.z>0.5 && n==2);
@@ -1099,7 +1098,6 @@ fn linear_tap(p: vec2f, last: vec2i) -> vec3f {
             let id = textureLoad(ids,clamp(vec2i(floor(p)),vec2i(0),last),0).x;
             found[taps] = id;
             taps++;
-            if (cutout && id==0u) { continue; }
             sum += linear_tap(p,last);
             covered += 1.0;
         }
@@ -1114,11 +1112,6 @@ fn linear_tap(p: vec2f, last: vec2i) -> vec3f {
             if (found[j]==found[i]) { count++; }
         }
         if (count>most) { most = count; best = found[i]; }
-    }
-    if (cutout) {
-        if (covered==0.0) { return Delivered(vec4f(0.0),0u); }
-        let straight = pow(sum/covered,vec3f(1.0/2.2));
-        return Delivered(vec4f(saturate(straight),covered/f32(taps)),best);
     }
     var color = pow(sum/max(covered,1.0),vec3f(1.0/2.2));
     // A gentle lens falloff, as in a studio photograph.

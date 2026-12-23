@@ -325,6 +325,11 @@ pub fn handheld() -> bool {
     TOUCH.with(|t| *t) || QUERIES.with(|q| q.iter().any(matches))
 }
 
+/// The reader has asked the browser to save data.
+pub fn saves_data() -> bool {
+    let connection = get(&js_sys::global(), "navigator").and_then(|n| get(&n, "connection"));
+    connection.and_then(|c| get(&c, "saveData")).and_then(|v| v.as_bool()) == Some(true)
+}
 /// The browser reports a metered or deliberately slow connection.
 pub fn metered() -> bool {
     let Some(connection) = get(&js_sys::global(), "navigator").and_then(|n| get(&n, "connection"))

@@ -137,6 +137,9 @@ mod runtime {
     }
 
     pub(in crate::body) fn update(b: &Body) {
+        if super::super::link::any_picture() || crate::web::no_gpu() {
+            super::super::thumbs::ahead(b.variant);
+        }
         let selection = Selection {
             variant: b.variant,
             system: b.atlas_system.or(b.atlas_parent),
