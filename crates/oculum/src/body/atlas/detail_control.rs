@@ -35,7 +35,7 @@ fn slider(width: f32) -> El {
     )
 }
 fn small(t: impl Into<String>) -> El {
-    text(t).font(sans(11.5, 480.)).color(quiet()).single_line()
+    text(t.into()).font(sans(11.5, 480.)).color(quiet()).single_line()
 }
 fn toggle(size: f32) -> El {
     let open = detail::open();
