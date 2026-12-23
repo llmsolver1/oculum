@@ -163,7 +163,7 @@ fn paint(now: f64) -> bool {
             s.told = show.id;
             s.news = (show.subject, now);
             // The page stops waiting. A film has no labels.
-            tell(&FromWorker::Shown { id: show.id, news: News { t: show.clock.time(now), ..Default::default() } }, &[]);
+            tell(&FromWorker::Shown { id: show.id, news: News { t: show.clock.time(now), sharp: true, ..Default::default() } }, &[]);
         }
         Some((shown, ready[0] || ready[1]))
     });

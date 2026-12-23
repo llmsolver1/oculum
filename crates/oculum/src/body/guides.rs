@@ -63,6 +63,8 @@ thread_local! {
     static PIECES: RefCell<Pieces> = RefCell::default();
     /// A picture has been drawn with every pipeline. Drivers finish compiling at the first draw.
     static USED: Cell<bool> = const { Cell::new(false) };
+    /// Size and quality that the targets of the renderer were last made for.
+    static MADE: Cell<Option<([u32; 2], u32, u32, oculum_scene::gpu::Counts)>> = const { Cell::new(None) };
 }
 
 /// A picture being drawn.
@@ -80,6 +82,11 @@ pub(super) struct Drawing {
     /// Search the picture for labels. Otherwise the known ones follow their joints.
     look: bool,
     timed: bool,
+    /// It had to wait for a shader.
+    waited: bool,
+    /// How fast the device seems to be while something in this picture is new. That is forgotten with
+    /// the picture: a first use can take a hundred times as long.
+    trial: Option<Pieces>,
     flight: Flight<Vec<Load>>,
     /// CPU time spent on planning and writing commands, in ms.
     cpu: f64,
@@ -106,6 +113,7 @@ pub(super) fn forget_device() {
     RENDERER.set(None);
     SPARES.take();
     USED.set(false);
+    MADE.set(None);
     GUIDES.with_borrow_mut(|g| g.values_mut().for_each(|g| (g.gpu, g.level) = (None, None)));
 }
 
@@ -226,22 +234,24 @@ pub(super) fn give_back(canvas: Canvas) {
 impl Drawing {
     /// `base`: the picture to add one more sample to.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(dev: &Device, guide: u32, pose: &Pose, t: f64, size: [u32; 2], base: Option<Canvas>, quality: Quality, brief: bool, labels: bool, look: bool) -> Self {
-        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(step_ms()));
+    pub(super) fn new(dev: &Device, guide: u32, pose: &Pose, t: f64, size: [u32; 2], base: Option<Canvas>, quality: Quality, labels: bool, look: bool) -> Self {
+        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(step_ms(), size[0] * size[1]));
         let view = View {
             highlight: pose.highlight,
             quality,
-            brief,
             refine: base.is_some(),
             ids: look,
             slice: Some(Cut { triangles, pixels }),
             ..Default::default()
         };
+        // Everything that is made for this picture would count as drawing.
+        let made = (size, quality.samples, quality.shadow, quality.counts);
+        let same = MADE.replace(Some(made)) == Some(made);
         let canvas = base.unwrap_or_else(|| {
             let spare = SPARES.with_borrow_mut(|s| s.iter().position(|c| c.size() == size).map(|i| s.remove(i)));
             spare.unwrap_or_else(|| Canvas::new(dev, size[0], size[1]))
         });
-        Self { guide, pose: *pose, t, view, frame: None, job: None, canvas, map: None, labels, look, timed: USED.get(), flight: Flight::default(), cpu: 0., times: None }
+        Self { guide, pose: *pose, t, view, frame: None, job: None, canvas, map: None, labels, look, timed: USED.get() && same, waited: false, trial: (!USED.get() || !same).then(|| PIECES.with_borrow(|p| *p)), flight: Flight::default(), cpu: 0., times: None }
     }
     fn aspect(&self) -> f32 {
         let [w, h] = self.canvas.size();
@@ -268,6 +278,8 @@ impl Drawing {
                     return Err(Fault::Device(format!("a guide shader did not compile: {message}")));
                 }
                 renderer.poll(dev, queue);
+                self.waited = true;
+                self.trial = Some(PIECES.with_borrow(|p| *p));
                 wake_in(12.);
                 return Ok(Slice::Wait(Phase::Preparing));
             }
@@ -277,7 +289,8 @@ impl Drawing {
             let sent = wall();
             let next = job.pieces().map(|p| Load { pass: p.pass, triangles: p.triangles, pixels: p.pixels * p.samples.max(1) });
             let mut loads: Vec<Load> = next.take(64).collect();
-            loads.truncate(PIECES.with_borrow(|p| p.batch(loads.iter().copied(), step_ms())));
+            let pieces = self.trial.unwrap_or_else(|| PIECES.with_borrow(|p| *p));
+            loads.truncate(pieces.batch(loads.iter().copied(), step_ms()));
             for _ in 0..loads.len() {
                 if job.step(dev, queue).stopped {
                     // Another picture was begun on the same renderer: start over.
@@ -289,8 +302,9 @@ impl Drawing {
         }
         self.cpu += wall() - started;
         let Some((ms, loads)) = self.flight.land().await? else { return Ok(Slice::Done(0.)) };
-        if self.timed {
-            PIECES.with_borrow_mut(|p| p.observe(&loads, ms));
+        match &mut self.trial {
+            Some(trial) => trial.observe(&loads, ms),
+            None => PIECES.with_borrow_mut(|p| p.observe(&loads, ms)),
         }
         let progress = job.progress();
         if !progress.finished() || !self.flight.is_empty() {
@@ -359,7 +373,7 @@ impl Drawing {
         self.canvas.settle();
     }
     pub(super) fn timed(&self) -> bool {
-        self.timed
+        self.timed && !self.waited
     }
     /// The whole picture's GPU time, if the device notes times.
     pub(super) fn gpu_ms(&self) -> Option<f32> {
@@ -398,7 +412,7 @@ impl Drawing {
 type Cost = (f32, Vec<(&'static str, f32)>, f32);
 /// Draws one picture as the stage does, aside from it.
 async fn picture(dev: &Device, queue: &Queue, key: u32, pose: &Pose, t: f64, size: [u32; 2], quality: Quality) -> Result<Cost, Fault> {
-    let mut drawing = Drawing::new(dev, key, pose, t, size, None, quality, false, false, false);
+    let mut drawing = Drawing::new(dev, key, pose, t, size, None, quality, false, false);
     let mut all = 0.;
     loop {
         match drawing.step(dev, queue).await? {
@@ -424,12 +438,19 @@ async fn middle(dev: &Device, queue: &Queue, key: u32, pose: &Pose, t: f64, size
     runs.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(runs.swap_remove(count / 2))
 }
+/// A picture that takes longer than this (ms) is tested only once.
+const PATIENCE: f32 = 1_500.;
 /// The tests of the performance report, with the open guide. They take some seconds.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn measure(dev: &Device, queue: &Queue, key: u32, pose: &Pose, t: f64, size: [u32; 2], handheld: bool, level: Level) -> Result<Tests, Fault> {
     let quality = quality(handheld, level);
     let run = |size, quality, count| middle(dev, queue, key, pose, t, size, quality, count);
     let _ = run(size, quality, 1).await?;
+    let (once, passes, cpu) = run(size, quality, 1).await?;
+    if once > PATIENCE {
+        // The rest would take minutes.
+        return Ok(Tests { whole: once, cpu, passes: sums(passes), ..Default::default() });
+    }
     let (whole, passes, cpu) = run(size, quality, 5).await?;
     let half = size.map(|v| ((v as f32 * 0.5f32.sqrt()).round() as u32).max(1));
     let (half, ..) = run(half, quality, 5).await?;
@@ -445,14 +466,18 @@ pub(super) async fn measure(dev: &Device, queue: &Queue, key: u32, pose: &Pose, 
     plain.counts.pattern = false;
     let _ = run(size, plain, 1).await?;
     let (plain, ..) = run(size, plain, 5).await?;
-    let mut sums: Vec<(String, f32)> = vec![];
-    for (name, ms) in passes {
-        match sums.iter_mut().find(|s| s.0 == name) {
+    Ok(Tests { whole, half, plain: Some(plain), cold, warm, cpu, passes: sums(passes), ..Default::default() })
+}
+/// ms of each pass, whatever pieces it was cut into.
+fn sums(pieces: Vec<(&'static str, f32)>) -> Vec<(String, f32)> {
+    let mut out: Vec<(String, f32)> = vec![];
+    for (name, ms) in pieces {
+        match out.iter_mut().find(|s| s.0 == name) {
             Some(sum) => sum.1 += ms,
-            None => sums.push((name.into(), ms)),
+            None => out.push((name.into(), ms)),
         }
     }
-    Ok(Tests { whole, half, plain: Some(plain), cold, warm, cpu, passes: sums, ..Default::default() })
+    out
 }
 
 /* ----------------------------------- loading ----------------------------------- */

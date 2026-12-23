@@ -1,30 +1,34 @@
 //! What a picture will cost, before it is drawn. The time of a renderer is close to
 //! `a + b * x`, where `x` is pixels times samples: `a` is the part that does not depend on the
-//! size, such as moving vertices. Both are learned from every finished picture.
+//! size, such as moving vertices. Both are learned from the last pictures.
+//!
+//! A single time can be wrong by any factor: the first use of a shader, an upload, a driver that
+//! notes nonsense. So the middle of several decides, never one of them.
 
-/// Older pictures count this much less each time.
-const MEMORY: f64 = 0.88;
+const KEPT: usize = 9;
+/// A time so many times away from what was expected is not believed, unless it stays so.
+const ODD: f32 = 10.;
+const STAYS: u8 = 3;
 
-/// A running least-squares line, and how much slower than that line the device is just now.
-#[derive(Clone, Copy, Debug)]
+/// A line through the last pictures, by the middle of all slopes between them.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Fit {
-    n: f64,
-    x: f64,
-    y: f64,
-    xx: f64,
-    xy: f64,
-    load: f32,
+    /// Work and ms of the last pictures, the newest first.
+    last: [(f32, f32); KEPT],
     seen: u32,
+    odd: u8,
 }
-impl Default for Fit {
-    fn default() -> Self {
-        Self { n: 0., x: 0., y: 0., xx: 0., xy: 0., load: 1., seen: 0 }
-    }
+fn middle(values: &mut [f32]) -> f32 {
+    values.sort_by(f32::total_cmp);
+    values[values.len() / 2]
 }
 impl Fit {
-    /// Work is counted in millions, so that the sums stay near one.
-    const UNIT: f64 = 1e-6;
+    /// Work is counted in millions, so that the numbers stay near one.
+    const UNIT: f32 = 1e-6;
 
+    fn all(&self) -> &[(f32, f32)] {
+        &self.last[..(self.seen as usize).min(KEPT)]
+    }
     pub fn known(&self) -> bool {
         self.seen > 0
     }
@@ -32,61 +36,71 @@ impl Fit {
     pub fn learning(&self) -> bool {
         self.seen < 4
     }
-    fn line(&self) -> (f64, f64) {
-        let (mx, my) = (self.x / self.n, self.y / self.n);
-        let (var, cov) = (self.xx / self.n - mx * mx, self.xy / self.n - mx * my);
+    /// A picture of about this work, or more, has been measured. Without one a guess from smaller
+    /// pictures can be far too high.
+    pub fn tested(&self, work: f32) -> bool {
+        self.all().iter().any(|p| p.0 >= work * Self::UNIT * 0.7)
+    }
+    /// ms for no work and for a million.
+    fn line(&self) -> (f32, f32) {
+        let all = self.all();
+        let mut slopes = [0f32; KEPT * KEPT];
+        let mut n = 0;
+        for (i, p) in all.iter().enumerate() {
+            for q in &all[..i] {
+                if (p.0 - q.0).abs() > 0.3 * p.0.max(q.0) {
+                    slopes[n] = (p.1 - q.1) / (p.0 - q.0);
+                    n += 1;
+                }
+            }
+        }
+        let mut one = [0f32; KEPT];
+        let mut of = |f: &dyn Fn(&(f32, f32)) -> f32| {
+            all.iter().zip(&mut one).for_each(|(p, v)| *v = f(p));
+            middle(&mut one[..all.len()])
+        };
+        let whole = of(&|p| p.1 / p.0);
         // Pictures of one size cannot tell the two parts apart: assume that work decides.
-        let b = if var > mx * mx * 0.02 { cov / var } else { my / mx };
-        let b = b.clamp(my / mx * 0.02, my / mx);
-        (my - b * mx, b)
+        let b = if n > 0 { middle(&mut slopes[..n]).clamp(whole * 0.02, whole) } else { whole };
+        (of(&|p| p.1 - b * p.0).max(0.), b)
     }
     /// Expected GPU time in ms for `work` (pixels times samples).
     pub fn predict(&self, work: f32) -> Option<f32> {
         self.known().then(|| {
             let (a, b) = self.line();
-            (a + b * f64::from(work) * Self::UNIT) as f32 * self.load
+            a + b * work * Self::UNIT
         })
     }
     /// Expected ms that do not depend on the size, or 0.
     pub fn fixed(&self) -> f32 {
-        if self.known() { self.line().0.max(0.) as f32 * self.load } else { 0. }
+        if self.known() { self.line().0 } else { 0. }
     }
     /// The work that fits into `budget` ms. When the fixed part alone is over the budget, a
     /// tiny picture would be hardly faster, so it stops at one and a half times that part.
     pub fn reach(&self, budget: f32) -> Option<f32> {
         self.known().then(|| {
             let (a, b) = self.line();
-            let spare = (f64::from(budget / self.load) - a).max(a * 0.5);
-            (spare / b / Self::UNIT) as f32
+            (budget - a).max(a * 0.5) / b / Self::UNIT
         })
     }
-    /// A picture of `work` took `ms`.
+    /// A picture of `work` took `ms`. Leave out those in which something was made for the first time.
     pub fn observe(&mut self, work: f32, ms: f32) {
         if !(work > 0. && ms > 0. && work.is_finite() && ms.is_finite()) {
             return;
         }
-        if let Some(expected) = self.predict(work) {
-            // Something else uses the GPU: react to the first slow picture, forget slowly.
-            let now = (ms / (expected / self.load).max(1e-3)).clamp(1., 12.);
-            self.load = if now > self.load { now } else { self.load + (now - self.load) * 0.25 };
+        let strange = self.predict(work).is_some_and(|p| self.tested(work) && (ms > ODD * p.max(0.1) || ms * ODD < p));
+        if strange {
+            self.odd += 1;
+            if self.odd < STAYS {
+                return;
+            }
+            // It stays: what was known is of no use any more.
+            *self = Self::default();
         }
-        let (x, y) = (f64::from(work) * Self::UNIT, f64::from(ms / self.load.max(1.)));
-        for sum in [&mut self.n, &mut self.x, &mut self.y, &mut self.xx, &mut self.xy] {
-            *sum *= MEMORY;
-        }
-        self.n += 1.;
-        self.x += x;
-        self.y += y;
-        self.xx += x * x;
-        self.xy += x * y;
+        self.odd = 0;
+        self.last.rotate_right(1);
+        self.last[0] = (work * Self::UNIT, ms);
         self.seen = self.seen.saturating_add(1);
-        // A load that stays is the device. Move it into the line, a little each time.
-        if self.load > 1. {
-            let part = self.load.powf(0.12);
-            self.load /= part;
-            self.y *= f64::from(part);
-            self.xy *= f64::from(part);
-        }
     }
 }
 
@@ -179,8 +193,12 @@ impl Steady {
     /// than `least`. `fresh`: a step begins, or a hand has just let go.
     pub fn pixels(&mut self, fit: &Fit, full: f32, least: f32, limit: f32, fresh: bool, now: f64) -> f32 {
         let least = least.min(full);
+        // Smaller pictures say little about a sharp one. The first of those is the test.
+        if !fit.tested(least) {
+            return full;
+        }
         let goal = match fit.predict(full) {
-            None => UNKNOWN.min(full),
+            None => full,
             Some(ms) if ms <= limit => full,
             // In eighths of an octave, so that a little noise does not count.
             Some(_) => {
@@ -203,73 +221,6 @@ impl Steady {
             self.wrong = None;
         }
         self.pixels
-    }
-}
-
-/// The size of pictures that have to be ready in time. Falls at once, rises step by step.
-#[derive(Clone, Copy, Debug)]
-pub struct Size {
-    /// Half-octaves below the full stage.
-    step: u32,
-    /// Pictures in a row that left room for a better one, and that were too slow.
-    good: u32,
-    slow: u32,
-    /// How many of them it takes to grow by one step. Doubles when growing was a mistake.
-    patience: u32,
-    /// Pictures since the size last grew.
-    grown: u32,
-    set: bool,
-}
-impl Default for Size {
-    fn default() -> Self {
-        Self { step: 0, good: 0, slow: 0, patience: PATIENCE, grown: u32::MAX, set: false }
-    }
-}
-const PATIENCE: u32 = 6;
-const MOST_PATIENCE: u32 = 48;
-/// Falling again this soon after growing means that growing was a mistake.
-const TRIAL: u32 = 40;
-/// Pixels of the first picture on an unknown device.
-const UNKNOWN: f32 = 40_000.;
-const FEWEST: f32 = 12_000.;
-
-fn scaled(full: f32, step: u32) -> f32 {
-    full * 0.5f32.powf(step as f32 * 0.5)
-}
-/// The fewest steps down from `full` to at most `pixels`.
-fn step_for(full: f32, pixels: f32) -> u32 {
-    let most = ((full / FEWEST).log2().max(0.) * 2.).ceil() as u32;
-    (((full / pixels.max(1.)).log2() * 2. - 1e-3).ceil().max(0.) as u32).min(most)
-}
-
-impl Size {
-    /// Pixels for the next picture on a stage of `full` pixels.
-    pub fn pixels(&mut self, fit: &Fit, full: f32, budget: f32) -> f32 {
-        let fits = step_for(full, fit.reach(budget).unwrap_or(UNKNOWN));
-        if !self.set || fit.learning() {
-            (self.step, self.good, self.set) = (fits, 0, true);
-        } else if fits > self.step + 1 || fits > self.step && self.slow > 2 {
-            // Far too slow counts at once, a little only the third time in a row: it can be chance.
-            if self.grown < TRIAL {
-                self.patience = (self.patience * 2).min(MOST_PATIENCE);
-            }
-            (self.step, self.good, self.slow, self.grown) = (fits, 0, 0, u32::MAX);
-        } else if self.good >= self.patience && self.step > 0 {
-            (self.step, self.good, self.grown) = (self.step - 1, 0, 0);
-        }
-        scaled(full, self.step)
-    }
-    /// A picture of the current size has been measured.
-    pub fn judge(&mut self, fit: &Fit, full: f32, budget: f32) {
-        let better = self.step > 0
-            && fit.predict(scaled(full, self.step - 1)).is_some_and(|ms| ms <= budget * 0.8);
-        self.good = if better { self.good + 1 } else { 0 };
-        let slow = fit.reach(budget).is_some_and(|pixels| step_for(full, pixels) > self.step);
-        self.slow = if slow { self.slow + 1 } else { 0 };
-        self.grown = self.grown.saturating_add(1);
-        if self.grown == TRIAL * 3 {
-            self.patience = PATIENCE;
-        }
     }
 }
 
@@ -305,6 +256,7 @@ mod tests {
             fit.observe(1e6, 20.);
         }
         assert!(near(fit.predict(5e5).unwrap(), 10., 0.01));
+        assert!(fit.tested(1.2e6) && !fit.tested(2e6));
         // 12 ms of vertices: no size meets 8 ms, so it stops at 18 ms instead of a stamp.
         let mut fit = Fit::default();
         for i in 0..20 {
@@ -315,87 +267,30 @@ mod tests {
         assert!(near(reach, 5e5, 0.15), "{reach}");
     }
 
+    /// What the owner's laptop did: one picture took seconds, because everything in it was new.
     #[test]
-    fn a_sudden_load_counts_at_once_and_is_forgotten_slowly() {
+    fn a_wrong_time_does_not_decide() {
+        // The first one is wrong already. A few right ones correct that.
         let mut fit = Fit::default();
-        for i in 0..12 {
-            let work = [2e5, 1e6][i % 2];
-            fit.observe(work, work * 6e-6);
+        fit.observe(2e6, 4_000.);
+        for _ in 0..4 {
+            fit.observe(2e6, 60.);
         }
-        fit.observe(1e6, 24.);
-        assert!(fit.predict(1e6).unwrap() > 18., "{:?}", fit.predict(1e6));
-        fit.observe(5e5, 3.);
-        assert!(fit.predict(1e6).unwrap() > 9., "one good picture is no proof");
-        for _ in 0..30 {
-            fit.observe(1e6, 6.);
+        assert!(near(fit.predict(2e6).unwrap(), 60., 0.1), "{:?}", fit.predict(2e6));
+        // Later ones change nothing, also when a few come close together.
+        for i in 0..60 {
+            fit.observe(2e6, if i % 20 < 2 { 3_000. } else if i % 7 == 0 { 180. } else { 60. });
+            assert!(near(fit.predict(2e6).unwrap(), 60., 0.1), "{i}: {:?}", fit.predict(2e6));
         }
-        assert!(near(fit.predict(1e6).unwrap(), 6., 0.1), "{:?}", fit.predict(1e6));
+        // A device that really has become slow is believed after some pictures.
+        for _ in 0..8 {
+            fit.observe(2e6, 900.);
+        }
+        assert!(near(fit.predict(2e6).unwrap(), 900., 0.1));
     }
 
-    /// Draws for `n` pictures; `time(i, work)` is the real cost. Returns (pixels, ms) of each.
-    fn play(fit: &mut Fit, size: &mut Size, n: usize, budget: f32, time: impl Fn(usize, f32) -> f32) -> Vec<(f32, f32)> {
-        const FULL: f32 = 1_024_000.;
-        (0..n)
-            .map(|i| {
-                let pixels = size.pixels(fit, FULL, budget);
-                let ms = time(i, pixels);
-                fit.observe(pixels, ms);
-                size.judge(fit, FULL, budget);
-                (pixels, ms)
-            })
-            .collect()
-    }
-    /// How often the size turned from growing to shrinking.
-    fn swings(run: &[(f32, f32)]) -> usize {
-        let mut last = 0.;
-        let mut n = 0;
-        for w in run.windows(2) {
-            let change = w[1].0 - w[0].0;
-            if change < 0. && last > 0. {
-                n += 1;
-            }
-            if change != 0. {
-                last = change;
-            }
-        }
-        n
-    }
     fn noise(i: usize) -> f32 {
         1. + 0.12 * ((i * 37 % 17) as f32 / 8. - 1.)
-    }
-
-    #[test]
-    fn every_device_finds_its_size_and_stays_there() {
-        // Fixed ms and ms per megapixel, from a desktop card to a software renderer.
-        for (a, b) in [(0.2, 0.8), (0.5, 4.), (1., 9.), (2., 20.), (3., 80.), (5., 600.), (40., 3_000.)] {
-            let (mut fit, mut size) = Default::default();
-            let run = play(&mut fit, &mut size, 400, 8., |i, px| (a + b * px * 1e-6) * noise(i));
-            let settled = &run[60..];
-            let late = settled.iter().filter(|r| r.1 > 8. * 1.25).count();
-            let smallest = settled.iter().all(|r| r.0 <= FEWEST * 1.5);
-            let fixed = a * 1.5 > 8.;
-            assert!(late <= 4 || smallest || fixed, "{a}+{b}x: {late} late pictures");
-            assert!(swings(settled) <= 2, "{a}+{b}x: {} swings", swings(settled));
-            // It also uses what the device can do: the next half-octave would not fit well.
-            let last = settled.last().unwrap().0;
-            assert!(last >= 1_000_000. || a + b * last * 1.5 * 1e-6 > 8. * 0.68, "{a}+{b}x stays at {last}");
-        }
-    }
-
-    #[test]
-    fn quality_falls_at_once_and_rises_slowly_when_the_load_changes() {
-        for (a, b) in [(0.3, 5.), (1., 15.), (2., 60.)] {
-            let (mut fit, mut size) = Default::default();
-            // Three times slower between pictures 100 and 200.
-            let load = |i: usize| if (100..200).contains(&i) { 3. } else { 1. };
-            let run = play(&mut fit, &mut size, 400, 8., |i, px| (a + b * px * 1e-6) * load(i) * noise(i));
-            let late = run[100..200].iter().filter(|r| r.1 > 11.).count();
-            assert!(late <= 3, "{a}+{b}x: {late} late pictures after the load came");
-            assert!(run[102].0 < run[99].0, "it did not fall");
-            assert!(run[205].0 <= run[199].0 * 1.5, "it rose at once");
-            assert!(run[330].0 >= run[99].0 * 0.7, "{a}+{b}x: it never came back: {} of {}", run[330].0, run[99].0);
-            assert!(swings(&run[60..]) <= 4, "{} swings", swings(&run[60..]));
-        }
     }
 
     /// A phone that heats up under load and slows down when it is hot.
@@ -486,14 +381,5 @@ mod tests {
             at[if now < 10_000. { 0 } else if now < 20_000. { 1 } else { 2 }] = pixels;
         }
         assert!(at[0] == FULL && at[1] < FULL && at[2] == FULL, "{at:?}");
-    }
-
-    #[test]
-    fn single_hiccups_do_not_start_a_swing() {
-        let (mut fit, mut size) = Default::default();
-        let run = play(&mut fit, &mut size, 600, 8., |i, px| (0.5 + 7. * px * 1e-6) * if i % 97 == 50 { 5. } else { 1. });
-        assert!(swings(&run[40..]) <= 6, "{} swings for 6 hiccups", swings(&run[40..]));
-        let full = run[40..].iter().filter(|r| r.0 >= 700_000.).count();
-        assert!(full > 380, "only {full} of 560 pictures at a good size");
     }
 }

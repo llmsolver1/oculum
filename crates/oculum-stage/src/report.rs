@@ -24,6 +24,22 @@ pub struct Tests {
     pub passes: Vec<(String, f32)>,
 }
 
+/// A picture that came on the stage.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Past {
+    /// ms on some clock.
+    pub at: u64,
+    pub kpx: f32,
+    pub sample: u32,
+    /// GPU time, and the time from its beginning to its end.
+    pub ms: f32,
+    pub wall: f32,
+    /// Its time was used to judge the device.
+    pub counted: bool,
+    /// What the view did: rests, plays, turned.
+    pub moves: String,
+}
+
 /// What the renderer knows about the device and its own work.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Facts {
@@ -42,6 +58,8 @@ pub struct Facts {
     pub picture: [f32; 2],
     /// While something moved lately: pictures a second, thousand pixels, share of time at work.
     pub playing: Option<[f32; 3]>,
+    /// The last pictures, the oldest first.
+    pub history: Vec<Past>,
     pub tests: Option<Tests>,
 }
 
@@ -93,8 +111,20 @@ impl Facts {
         if let Some([rate, size, usage]) = self.playing {
             line("While moving", format!("{rate:.0} pictures a second, {size:.0} thousand pixels, GPU at work {:.0} %", usage * 100.));
         }
+        if let Some(first) = self.history.first() {
+            line("Last pictures", "seconds, thousand pixels, sample, GPU ms, ms in all".into());
+            for p in &self.history {
+                let rest = if p.counted { "" } else { ", not counted" };
+                line("  ", format!("{:.1}, {:.0}, {}, {:.0}, {:.0}, {}{rest}", p.at.saturating_sub(first.at) as f32 / 1e3, p.kpx, p.sample, p.ms, p.wall, p.moves));
+            }
+        }
         match &self.tests {
             None => line("Tests", "not run: open a guide with a 3D model, then copy the report again".into()),
+            Some(t) if t.half <= 0. => {
+                line("One picture", format!("{:.0} ms: too slow for the other tests", t.whole));
+                line("Planning on the CPU", format!("{:.1} ms", t.cpu));
+                line("Passes", t.passes.iter().map(|(name, ms)| format!("{name} {ms:.0}")).collect::<Vec<_>>().join(", "));
+            }
             Some(t) => {
                 line("One picture", format!("{:.1} ms, at half the pixels {:.1} ms", t.whole, t.half));
                 if let Some(plain) = t.plain {
@@ -132,6 +162,9 @@ mod tests {
         let facts = Facts { adapter: "intel gen-9".into(), stage: [1920, 1080], points: [1920, 1080], detail: 0.3, auto: true, level: "medium".into(), ..Default::default() };
         let text = facts.text(&[("App", "b1234".into()), ("Browser", String::new())]);
         assert!(text.contains("App: b1234\n") && text.contains("Adapter: intel gen-9\n") && !text.contains("Browser"));
+        let past = |at, ms, counted| Past { at, kpx: 2_073.6, sample: 1, ms, wall: ms + 9., counted, moves: "plays".into() };
+        let seen = Facts { history: vec![past(5_000, 812., false), past(5_900, 61., true)], ..facts.clone() }.text(&[]);
+        assert!(seen.contains("0.0, 2074, 1, 812, 821, plays, not counted") && seen.contains("0.9, 2074, 1, 61, 70, plays"), "{seen}");
         assert!(text.contains("Detail: 0.30 (Auto), medium") && text.contains("Tests: not run"));
         let facts = Facts { tests: Some(Tests { whole: 10., half: 5.5, passes: vec![("main".into(), 7.2)], ..Default::default() }), ..facts };
         assert!(facts.text(&[]).contains("Passes: main 7.2\nLimited by: pixels"));

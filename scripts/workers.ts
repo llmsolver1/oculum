@@ -196,7 +196,7 @@ function simulate(setup: Setup) {
         for (let i = 0; i < cells.length; i++) { const x = ((i % 160) + 0.5) / 160; if (x > 0.3 && x < 0.7) cells[i] = 1 + Math.floor(((x - 0.3) / 0.4) * n); }
         ids = [160, 100]; parts.push(cells.buffer);
       }
-      this.tell({ Shown: { id: show.id, news: { t, ids, anchors, pixels: show.size[0] * show.size[1], samples, gpu_ms: null } } }, parts);
+      this.tell({ Shown: { id: show.id, news: { t, ids, anchors, pixels: show.size[0] * show.size[1], sharp: true, samples, gpu_ms: null } } }, parts);
     }
   }
   g.Worker = function (url: string, options: any) {
@@ -561,6 +561,31 @@ async function openGuide(s: Session) {
   await s.until('a first guide picture', async () => (await s.drawn(0, 'Guide')).length, 15_000);
 }
 const goStep = (s: Session, key: string) => s.press(new RegExp(`^Step ${at(key) + 1} of `));
+
+// The preview of the body lies behind the interface, in front of the stage. Whatever is open when the
+// stage gets its first picture: the preview goes, and does not lie on a guide for good.
+const preview = (s: Session) => s.page.evaluate(() => !!document.getElementById('first-body'));
+async function uncovered(s: Session, kind: string, from: number) {
+  await s.until(`a picture of the ${kind}`, async () => (await s.drawn(from, kind)).length, 25_000);
+  await s.until('the preview of the body goes', async () => !(await preview(s)), 3_000);
+}
+for (const way of ['search', 'early', 'back', 'again'] as const) await guided(`guide-uncovered-${way}`, { startMs: 12_000, sceneMs: 8 }, async s => {
+  // The app has no address for a guide. The nearest thing is a press before the app runs.
+  if (way === 'early') await s.page.evaluate(() => (document.querySelector('#entry .search') as HTMLElement).click());
+  await s.page.waitForFunction(() => (globalThis as any).__oculumRevealed);
+  const find = async (opened = false) => {
+    if (!opened) { await s.page.keyboard.press('/'); await sleep(400); }
+    await s.page.keyboard.type('knee replacement'); await sleep(600);
+    await s.press(/knee replacement/i); await sleep(500);
+  };
+  await sleep(500); await find(way === 'early');
+  check(await preview(s) && (await s.drawn()).length === 0, 'the stage already had a picture, so this tests nothing');
+  // Back to the body before the stage has shown anything, and into the guide once more.
+  if (way === 'back' || way === 'again') { await s.press('Back'); await sleep(500); }
+  if (way === 'again') await find();
+  await uncovered(s, way === 'back' ? 'Body' : 'Guide', 0);
+  return {};
+});
 
 // A change of step is one movement, and Back during it turns round where it is.
 await guided('guide-steps', { sceneMs: 8 }, async s => {

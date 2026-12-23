@@ -42,6 +42,7 @@ oculum-preview cost [--phone | --light]                             cost of ever
 oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH [--triangles SHARE] [--only 'TEXT;TEXT'] [--runs 4]   what each pass and each kind of detail costs
 oculum-preview reuse SCENE.osc SCRIPT.json WxH [--tile 64]          how much of the picture is new from moment to moment
 oculum-preview kept SCENE.osc SCRIPT.json STEP WxH [--looks 21] [--out NAME]   draws only new tiles, and compares with full pictures
+oculum-preview pieces SCENE.osc SCRIPT.json STEP TIME WxH           triangles that a picture draws when it is cut into tiles
 oculum-preview shaders DIR                                           every shader module as text
 options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --presets --slices --ids --times --warp DEG";
 
@@ -201,6 +202,75 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                         }
                     }
                     println!("{:5.2}  {}", best[1] / best[0], m.key);
+                }
+                Ok(())
+            }
+            "pieces" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let i = step(&script, args.at(3)?)?;
+                let time = if args.at(4)? == "still" { script.steps[i].still } else { args.at(4)?.parse().map_err(|_| "bad time")? };
+                let (w, h) = size(args.at(5)?)?;
+                let (studio, view) = (draw::Studio::new(), view(&args, &script, i, time)?);
+                let (gpu, canvas, frame) = (studio.upload(&scene, &view), studio.canvas(w, h), script.frame(&scene, i, time, None));
+                for pixels in [4_096, 16_384, 65_536, 262_144, 1_048_576, 100_000_000] {
+                    let view = View { slice: Some(Slice { triangles: 200_000, pixels }), ..view.clone() };
+                    let job = loop {
+                        match studio.renderer.begin(&studio.dev, &gpu, &frame, &view, &canvas) {
+                            Some(job) => break job,
+                            None => studio.renderer.poll(&studio.dev, &studio.queue),
+                        }
+                    };
+                    let of = |pass: &str| job.pieces().filter(|p| p.pass == pass).fold((0, 0u64), |s, p| (s.0 + 1, s.1 + u64::from(p.triangles)));
+                    let (count, main) = of("main");
+                    let others: u64 = job.pieces().filter(|p| p.pass != "main").map(|p| u64::from(p.triangles)).sum();
+                    println!("tiles of {pixels:>9} pixels: {count:>5} tiles, {:>8.1} million triangles in the main pass, {:.1} in all others", main as f64 / 1e6, others as f64 / 1e6);
+                }
+                Ok(())
+            }
+            // The first pictures on an unknown device, cut and sent by the rules of the worker.
+            "first" => {
+                use oculum_stage::tiles::{Load, Pieces, step_ms};
+                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let i = step(&script, args.at(3)?)?;
+                let budget = step_ms(args.named.contains_key("software"));
+                let studio = draw::Studio::new();
+                let base = view(&args, &script, i, 0.)?;
+                let (gpu, frame) = (studio.upload(&scene, &base), script.frame(&scene, i, 0., None));
+                let mut pieces = Pieces::default();
+                println!("{} triangles, {budget} ms for a submission", scene.indices.len() / 3);
+                for text in args.at(4)?.split(',') {
+                    let (w, h) = size(text)?;
+                    let [triangles, pixels] = pieces.limits(budget, w * h);
+                    let view = View { slice: Some(Slice { triangles, pixels }), ..base.clone() };
+                    let (canvas, begun) = (studio.canvas(w, h), std::time::Instant::now());
+                    let mut job = loop {
+                        match studio.renderer.begin(&studio.dev, &gpu, &frame, &view, &canvas) {
+                            Some(job) => break job,
+                            None => studio.renderer.poll(&studio.dev, &studio.queue),
+                        }
+                    };
+                    let (made, all) = (begun.elapsed().as_secs_f32(), job.pieces().count());
+                    let (start, mut sent, mut longest) = (std::time::Instant::now(), 0, 0f32);
+                    let mut by: Vec<(&str, u32, f32)> = vec![];
+                    while !job.progress().finished() && start.elapsed().as_secs() < 240 {
+                        let mut loads: Vec<Load> = job.pieces().map(|p| Load { pass: p.pass, triangles: p.triangles, pixels: p.pixels * p.samples.max(1) }).take(64).collect();
+                        loads.truncate(pieces.batch(loads.iter().copied(), budget));
+                        let at = std::time::Instant::now();
+                        for _ in &loads {
+                            job.step(&studio.dev, &studio.queue);
+                        }
+                        studio.dev.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
+                        let ms = at.elapsed().as_secs_f32() * 1e3;
+                        pieces.observe(&loads, ms);
+                        (sent, longest) = (sent + 1, longest.max(ms));
+                        for l in &loads {
+                            let k = by.iter().position(|b| b.0 == l.pass).unwrap_or_else(|| { by.push((l.pass, 0, 0.)); by.len() - 1 });
+                            (by[k].1, by[k].2) = (by[k].1 + 1, by[k].2 + ms / loads.len() as f32);
+                        }
+                    }
+                    let done = job.progress();
+                    println!("{w}x{h}: cut at {triangles} triangles and {pixels} pixels, {all} pieces, {sent} submissions, {}/{} done in {:.1} s (shaders before that {made:.1} s), longest {longest:.0} ms", done.done, done.total, start.elapsed().as_secs_f32());
+                    println!("    {}", by.iter().map(|b| format!("{} {} pieces {:.1} s", b.0, b.1, b.2 / 1e3)).collect::<Vec<_>>().join(", "));
                 }
                 Ok(())
             }

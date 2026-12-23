@@ -28,6 +28,12 @@ impl Pose {
     pub fn from(&self) -> Option<(usize, f32, f32)> {
         self.from.map(|(step, t, progress)| (step as usize, t, progress))
     }
+    /// The same view `later` seconds on, if a change of step takes `whole` seconds. A picture that takes
+    /// long is drawn for the moment when it will be ready.
+    pub fn ahead(self, later: f32, whole: f32) -> Self {
+        let from = self.from.map(|(step, t, progress)| (step, t, progress + later.max(0.) / whole.max(1e-3))).filter(|f| f.2 < 1.);
+        Self { from, ..self }
+    }
     /// The script's camera with the reader's changes.
     pub fn camera(&self, script: Camera) -> Camera {
         let half = (script.fov.to_radians() * 0.5).tan() * self.fit.clamp(0.2, 12.);
@@ -59,4 +65,17 @@ pub fn camera(script: &Script, pose: &Pose, t: f64, aspect: f32) -> Eye {
     thread_local! { static NOTHING: Scene = Scene::new(""); }
     let frame = NOTHING.with(|scene| script.frame(scene, pose.step as usize, t as f32, pose.from()));
     eye(&pose.camera(frame.camera), aspect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_of_step_is_drawn_for_later() {
+        let pose = Pose { step: 2, from: Some((1, 4., 0.25)), ..Default::default() };
+        assert_eq!(pose.ahead(0.45, 0.9).from, Some((1, 4., 0.75)));
+        assert_eq!(pose.ahead(1.2, 0.9).from, None, "it will be over by then");
+        assert_eq!(pose.ahead(-1., 0.9), pose);
+    }
 }

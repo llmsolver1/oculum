@@ -6,6 +6,8 @@ struct Look {
     mixing: vec4f,
     // Cells of the grid across and down, nearest distance if the depths are distances, 1 with depths.
     grid: vec4f,
+    // Size of the stage, how much larger the subject has become, 1 if something lies behind.
+    place: vec4f,
 }
 @group(0) @binding(0) var<uniform> look: Look;
 @group(0) @binding(1) var one: texture_2d<f32>;
@@ -59,13 +61,45 @@ fn depth_at(uv: vec2f) -> f32 {
     return Point(vec4f(there.xy, clamp(there.z, 0.0, there.w), there.w), uv);
 }
 
+// Four looks that weigh sixteen texels: a small picture turns soft, never into blocks.
+fn smooth_look(image: texture_2d<f32>, uv: vec2f) -> vec3f {
+    let size = vec2f(textureDimensions(image));
+    let p = uv * size - 0.5;
+    let f = fract(p);
+    let base = floor(p) + 0.5;
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    let w3 = f * f * f / 6.0;
+    let w2 = 1.0 - w0 - w1 - w3;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let a = (base - 1.0 + w1 / g0) / size;
+    let b = (base + 1.0 + w3 / g1) / size;
+    return (textureSampleLevel(image, linear, vec2f(a.x, a.y), 0.0).rgb * g0.x + textureSampleLevel(image, linear, vec2f(b.x, a.y), 0.0).rgb * g1.x) * g0.y
+        + (textureSampleLevel(image, linear, vec2f(a.x, b.y), 0.0).rgb * g0.x + textureSampleLevel(image, linear, vec2f(b.x, b.y), 0.0).rgb * g1.x) * g1.y;
+}
+// What is left of a picture where it has been moved: nothing where a gap is bridged by stretching
+// it to more than about twice its size, or where it shows its back.
+fn holds(uv: vec2f) -> f32 {
+    let x = dpdx(uv) * look.place.xy * look.place.z;
+    let y = dpdy(uv) * look.place.xy * look.place.z;
+    // The smaller singular value of the two: 1 for a picture that has only been shifted.
+    let sum = dot(x, x) + dot(y, y);
+    let area = x.x * y.y - x.y * y.x;
+    let least = sqrt(max(0.5 * (sum - sqrt(max(sum * sum - 4.0 * area * area, 0.0))), 0.0));
+    return select(0.0, smoothstep(0.4, 0.6, least), area > 0.0);
+}
 @fragment fn show(in: Point) -> @location(0) vec4f {
+    let texels = max(fwidth(in.uv.x) * f32(textureDimensions(one).x), fwidth(in.uv.y) * f32(textureDimensions(one).y));
+    let left = select(1.0, holds(in.uv), look.place.w > 0.5);
+    if (left < 0.02) { discard; }
     var color = textureSampleLevel(one, linear, in.uv, 0.0).rgb;
+    if (texels < 0.6) { color = smooth_look(one, in.uv); }
     if (look.mixing.x > 0.0) {
         color = mix(color, textureSampleLevel(two, linear, in.uv, 0.0).rgb, look.mixing.x);
     }
     color *= look.mixing.z;
     // The stored pictures have more bits than the screen.
     let noise = fract(52.982 * fract(dot(floor(in.at.xy), vec2f(0.06711, 0.005838)))) - 0.5;
-    return vec4f(color + noise * look.mixing.w / 255.0, look.mixing.y);
+    return vec4f(color + noise * look.mixing.w / 255.0, look.mixing.y * left);
 }
