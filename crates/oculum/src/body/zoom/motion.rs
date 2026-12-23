@@ -60,7 +60,7 @@ pub(super) fn of(shader: &str, scene: i32) -> Motion {
 fn input(rest: &str) -> Motion {
     match rest.split(')').next().unwrap_or("").trim().trim_end_matches('u').parse() {
         Ok(40) => Motion::Breath,
-        Ok(39 | 41..=54) => Motion::Beat,
+        Ok(39 | 41..=53) => Motion::Beat,
         Ok(1) | Err(_) => Motion::Free,
         Ok(_) => Motion::Still,
     }
@@ -168,11 +168,7 @@ mod tests {
             let source = SHADERS.iter().find(|(k, _)| *k == key).unwrap().1;
             of(&format!("{COMMON}\n{source}"), scene)
         };
-        for scene in [8, 9, 10, 12, 13, 14] {
-            assert_eq!(motion("explore:heart", scene), Motion::Beat, "scene {scene}");
-        }
-        // Blood runs through the lungs by a clock of its own.
-        assert_eq!(motion("explore:heart", 11), Motion::Free);
+        assert_eq!(motion("explore:heart", 0), Motion::Beat);
         // The pulp of the tooth has a pulse.
         assert_eq!([0, 1, 2].map(|i| motion("zoom-tooth:model", i)), [Motion::Beat, Motion::Still, Motion::Still]);
         assert_eq!(motion("zoom-bone:model", 3), Motion::Free);

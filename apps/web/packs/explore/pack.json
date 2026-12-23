@@ -24,14 +24,7 @@
         "myofibril",
         "sarcomere",
         "actin",
-        "myosin",
-        "blood-route",
-        "blood-right-fill",
-        "blood-right-eject",
-        "blood-lungs",
-        "blood-left-fill",
-        "blood-left-eject",
-        "blood-cycle"
+        "myosin"
       ],
       "materials": [
         {
@@ -125,50 +118,6 @@
         {
           "key": "myosin-tail",
           "id": 24
-        },
-        {
-          "key": "deoxygenated-red-cell",
-          "id": 25
-        },
-        {
-          "key": "oxygenated-red-cell",
-          "id": 26
-        },
-        {
-          "key": "plasma-glow",
-          "id": 27
-        },
-        {
-          "key": "alveolar-wall",
-          "id": 28
-        },
-        {
-          "key": "capillary-wall",
-          "id": 29
-        },
-        {
-          "key": "oxygen",
-          "id": 30
-        },
-        {
-          "key": "carbon-dioxide",
-          "id": 35
-        },
-        {
-          "key": "tricuspid-leaflet",
-          "id": 31
-        },
-        {
-          "key": "mitral-leaflet",
-          "id": 32
-        },
-        {
-          "key": "pulmonary-cusp",
-          "id": 33
-        },
-        {
-          "key": "aortic-cusp",
-          "id": 34
         }
       ]
     }
