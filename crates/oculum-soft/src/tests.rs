@@ -26,7 +26,7 @@ fn ball(c: V3, r: f32) -> Pack {
     }
     data.extend(table.iter().flat_map(|v| v.to_le_bytes()));
     let layout = Layout { vertices: 0..vertices, indices: vertices..data.len(), draws: vec![(1, 0..table.len() as u32)] };
-    Pack { data, layout }
+    Pack::new(data, layout)
 }
 fn job(words: &[u32]) -> Job {
     let mut view = [0.; 24];
@@ -127,4 +127,51 @@ fn it_stops_when_asked_and_goes_on() {
     // Parts that are gone or damaged are left out.
     let mut p = Painter::new(job(&[1]), vec![Span { pack: 7, part: 1, indices: 0..3 }, Span { pack: 0, part: 1, indices: 0..u32::MAX / 3 * 3 }]);
     p.step(|i| packs.get(i), || false);
+}
+
+/// Two halves of a sheath that meet in a sharp crease, each with its own normals, and a muscle behind.
+fn sheath() -> [Pack; 2] {
+    let pack = |part: usize, quads: &[([V3; 4], V3)]| {
+        let (mut data, mut table) = (vec![], vec![]);
+        for (k, (corners, n)) in quads.iter().enumerate() {
+            for c in corners {
+                c.iter().for_each(|v| data.extend(v.to_le_bytes()));
+                [n[0], n[1], n[2], 0.].iter().for_each(|v| data.extend(((v * 32767.) as i16).to_le_bytes()));
+                data.extend((part as u32).to_le_bytes());
+            }
+            table.extend([0u32, 1, 2, 0, 2, 3].map(|i| i + 4 * k as u32));
+        }
+        let vertices = data.len();
+        data.extend(table.iter().flat_map(|v| v.to_le_bytes()));
+        let layout = Layout { vertices: 0..vertices, indices: vertices..data.len(), draws: vec![(part, 0..table.len() as u32)] };
+        Pack::new(data, layout)
+    };
+    // A roof whose ridge looks at the reader, a little off the middle of a column of pixels.
+    let (x, a) = (0.003, 0.7071);
+    let left = [[x - 0.6, -0.6, -0.6], [x, -0.6, 0.], [x, 0.6, 0.], [x - 0.6, 0.6, -0.6]];
+    let right = [[x, -0.6, 0.], [x + 0.6, -0.6, -0.6], [x + 0.6, 0.6, -0.6], [x, 0.6, 0.]];
+    let behind = [[-0.5, -0.5, -0.7], [0.5, -0.5, -0.7], [0.5, 0.5, -0.7], [-0.5, 0.5, -0.7]];
+    [pack(1, &[(left, [-a, 0., a]), (right, [a, 0., a])]), pack(2, &[(behind, [0., 0., 1.])])]
+}
+#[test]
+fn no_muscle_shows_through_the_crease_of_a_sheath() {
+    let packs = sheath();
+    // At several places of the ridge between two pixels.
+    for i in 0..20 {
+        let mut j = job(&[0xe7d8c5, 0xd56855]);
+        j.shift = [i as f32 / 20., 0.];
+        let p = draw(j, &packs);
+        let red = (60..140).filter(|y| (90..112).any(|x| at(&p, x, *y).0 == 2)).count();
+        assert_eq!(red, 0, "shift {i}: {red} rows show the muscle behind");
+    }
+}
+/// The shader of the GPU leaves out the same parts.
+#[test]
+fn both_renderers_widen_the_same() {
+    let shader = include_str!("../../oculum/src/body/model.wgsl");
+    let list = shader.split("fn fibrous(paint: u32) -> bool {").nth(1).unwrap().split('}').next().unwrap();
+    let paints: Vec<u32> = list.split("0x").skip(1).map(|p| u32::from_str_radix(&p[..6], 16).unwrap()).collect();
+    assert_eq!(paints.len(), 2);
+    assert!(paints.iter().all(|p| fibrous(*p)) && !fibrous(0xe54940), "{paints:x?}");
+    assert!(shader.contains("select(camera.frame.w,0.0,fibrous(parts[id]&0xffffffu)"), "the condition of model.wgsl");
 }

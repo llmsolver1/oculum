@@ -778,6 +778,8 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
 }
 /// Tubes above this width (m) are never thinner than a pixel, not even with the whole body in view.
 const TUBE: f32 = 0.006;
+/// The layer of muscles, tendons and bands.
+const MUSCLES: usize = 1;
 impl Studio {
     /// Notes how thick the thin tubes of a pack are.
     fn measure(&mut self, mesh: &Mesh, layout: &Layout, coarse: bool) {
@@ -799,7 +801,9 @@ impl Studio {
                 continue;
             }
             let part = indices.get(range.start as usize * 4..range.end as usize * 4);
-            let width = part.and_then(|part| mesh::width(vertices, part)).filter(|w| *w < TUBE);
+            // A thin sheet of tendon is no tube: it would be widened and fade.
+            let fibrous = id.checked_sub(1).and_then(|i| catalog().parts.get(i)).is_some_and(|p| p.layer == MUSCLES);
+            let width = part.and_then(|part| if fibrous { mesh::string(vertices, part) } else { mesh::width(vertices, part) }).filter(|w| *w < TUBE);
             self.widths[*id] = width.map_or(0, |w| (w / 2e-5).round().clamp(1., 65_535.) as u16);
         }
     }
@@ -1005,7 +1009,7 @@ pub(super) fn spans(job: &BodyJob, colors: &[u32], fine: bool) -> Vec<oculum_sof
 /// Downloaded packs go to the renderer without a GPU.
 pub(super) fn hand_over() {
     for Arrival { pack, layout, mesh, .. } in ARRIVED.take() {
-        cpu::keep(pack, oculum_soft::Pack { data: mesh.into_vec(), layout });
+        cpu::keep(pack, oculum_soft::Pack::new(mesh.into_vec(), layout));
         invalidate();
     }
 }

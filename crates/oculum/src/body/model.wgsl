@@ -245,7 +245,9 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
         let pixel=delivered_pixel();
         let wide=width_of(id)/pixel;
         // A tube of known width grows only to what it needs, and fades by as much (`resolved`).
-        let grow=select(camera.frame.w,0.5*max(0.0,LEAST_WIDTH-wide),wide>0.0 && SAMPLES>1);
+        // Muscles and sheets of tendon do not grow: at a sharp crease both sides would move apart, and
+        // what lies behind shows. Strings of tendon have a width (`measure` in gpu.rs).
+        let grow=select(select(camera.frame.w,0.0,fibrous(parts[id]&0xffffffu) && SAMPLES>1),0.5*max(0.0,LEAST_WIDTH-wide),wide>0.0 && SAMPLES>1);
         posed+=normalize(n+vec3f(0.0,0.0,1e-6))*grow*pixel;
         // Too thin to have a bright and a dark side: a pixel would show one of them by chance.
         if (SAMPLES>1 && wide>0.0) { thin=1.0-smoothstep(1.2,3.5,wide); }
