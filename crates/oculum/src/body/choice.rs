@@ -15,10 +15,11 @@ pub(super) fn version() -> u32 {
     LAST.get()
 }
 
-/// Everything `make` reads. The catalogue and the material table never change.
+/// Everything `make` reads. The catalogue never changes; the material table belongs to the content.
 /// In tests every call checks that nothing is missing here.
 fn inputs(b: &Body) -> u64 {
     let mut h = DefaultHasher::new();
+    oculum_content::registry().version().hash(&mut h);
     // The view: whole body, system or organ, section or not.
     (b.overview, b.variant, b.atlas_system, b.atlas_hidden_layers, b.system, b.mask, b.plane, b.exposed_eye).hash(&mut h);
     (&b.only, &b.hidden, b.previous.is_none(), b.landmarks, b.tree.scene.is_some()).hash(&mut h);

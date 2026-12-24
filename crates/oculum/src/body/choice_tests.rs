@@ -29,7 +29,7 @@ fn a_movement_does_not_touch_the_choice() {
         b.cut = i as f32;
         assert!(Rc::ptr_eq(&of(b), &first));
     }
-    assert_eq!(work::take(), [0; 3], "parts, choices, views");
+    assert_eq!(work::take(), [0; 5], "parts, choices, views, frames, moves");
 }
 
 /// Everything that should change the picture does. `of` itself checks that nothing is missing

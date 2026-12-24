@@ -36,7 +36,7 @@ fn job(words: &[u32]) -> Job {
     colors.resize(words.len() + 1, 0);
     let n = colors.len();
     colors.resize(n * 2, 1f32.to_bits());
-    Job { size: [200, 200], view, mood: [0.; 4], slope: [0.; 3], colors, dimmed: vec![], vignette: 0., contrast: [0.; 4], irises: vec![], cutout: false, shift: [0.; 2], sample: 1 }
+    Job { size: [200, 200], view, mood: [0.; 4], slope: [0.; 3], colors, dimmed: vec![], vignette: 0., contrast: [0.; 4], irises: vec![], cutout: false, veil: false, shift: [0.; 2], sample: 1 }
 }
 fn draw(job: Job, packs: &[Pack]) -> Painter {
     let spans = packs.iter().enumerate().map(|(i, p)| Span { pack: i, part: i + 1, indices: p.layout.draws[0].1.clone() }).collect();

@@ -35,7 +35,6 @@ fn matches(name: &str, terms: &str) -> bool {
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(super) const PRIME: u32 = 0xe08a24;
 /// Those muscles, sorted.
-#[cfg(any(test, target_arch = "wasm32"))]
 pub(super) fn prime(b: &Body) -> Vec<usize> {
     let parts = &catalog().parts;
     let mut ids: Vec<usize> = b.tree.original.iter().copied().filter(|&i| b.muscle.is_prime(&parts[i])).collect();

@@ -21,7 +21,7 @@ globalThis.fetch = (async (input: any) => {
 }) as any;
 const messages: unknown[] = [];
 new BroadcastChannel('oculum').onmessage = (e: MessageEvent) => { messages.push(e.data); };
-const { load, expect: await_ } = await import('../../apps/web/loader.js') as any;
+const { load } = await import('../../apps/web/loader.js') as any;
 beforeEach(() => { asked = []; messages.length = 0; });
 
 test('unpacks a verified file and names the content it wants', async () => {
@@ -60,13 +60,4 @@ test('a file the site no longer has is reported, a broken connection is not', as
   expect(await load('anatomy/x.mesh', 'gzip').catch((e: any) => !!e.gone)).toBe(false);
   await Bun.sleep(20);
   expect(messages).toEqual([]);
-});
-
-test('a file the page already has is not downloaded again', async () => {
-  replies = [() => new Response(mesh)];
-  await_('anatomy/x.mesh')(new TextEncoder().encode('from the page').buffer);
-  expect(text((await load('anatomy/x.mesh', 'gzip')).buffer)).toBe('from the page');
-  expect(asked).toEqual([]);
-  await_('anatomy/x.mesh')(null); // The page had nothing to give.
-  expect(text((await load('anatomy/x.mesh', 'gzip')).buffer)).toBe('mesh of this build');
 });

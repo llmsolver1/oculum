@@ -470,10 +470,12 @@ pub(super) fn system_entries(variant: u8, system: usize) -> &'static [(String, V
 /// A structure row of a system rail or tray: rendered preview, title, opens the structure.
 fn entry_row(s: &AppState, system: usize, entry: usize, title: &str, group: &'static [usize], compact: bool) -> El {
     let color = system_color(ATLAS_SYSTEMS[system].key);
+    use super::thumbs::Place;
     let preview = match super::thumbs::get(s.body.variant, system, entry) {
-        Some(pixels) => el().size(super::thumbs::SIDE, super::thumbs::SIDE).pixels(&pixels),
-        // Until the studio has rendered it: a quiet placeholder in the system colour.
-        None => el()
+        Place::Picture(pixels, shown) => el().size(super::thumbs::SIDE, super::thumbs::SIDE).pixels(&pixels).layer_opacity(shown),
+        Place::Empty => el().size(super::thumbs::SIDE, super::thumbs::SIDE),
+        // No picture: a quiet mark in the system colour.
+        Place::Mark => el()
             .size(super::thumbs::SIDE, super::thumbs::SIDE)
             .center()
             .child(el().size(7.0, 7.0).radius(3.5).fill(color.alpha(0.55))),
@@ -670,129 +672,13 @@ fn open_sheet(s: &mut AppState, sheet: SheetKind) {
 
 /* ---------------------------------- chrome -------------------------------- */
 
-/// Brand intro: the mark turns in, OCULUM writes on letter by letter, then a warm highlight
-/// sweeps across the wordmark. It starts when the boot overlay begins to fade (before that
-/// it would play unseen underneath it) and is skipped when the system asks for less motion.
-mod intro {
-    use std::cell::Cell;
-    thread_local! {
-        /// Last frame time (0 before the intro starts).
-        static LAST: Cell<i64> = const { Cell::new(0) };
-        /// Intro time played so far.
-        static PLAYED: Cell<f32> = const { Cell::new(0.0) };
-    }
-    /// Longest step one frame may advance: a busy startup pauses the intro instead of
-    /// skipping it.
-    const MAX_STEP_MS: f32 = 120.0;
-    /// Lets the boot overlay's 0.55 s ease-out fade mostly clear first, in milliseconds.
-    pub const DELAY: f32 = 250.0;
-    /// The mark turns in.
-    pub const MARK: (f32, f32) = (0.0, 1100.0);
-    /// Letter `i` writes on at `LETTERS.0 + i * LETTERS.1` for `LETTERS.2` ms.
-    pub const LETTERS: (f32, f32, f32) = (420.0, 130.0, 760.0);
-    /// The highlight reaches letter `i` at `SWEEP.0 + i * SWEEP.1`, lasting `SWEEP.2` ms.
-    pub const SWEEP: (f32, f32, f32) = (1950.0, 105.0, 520.0);
-    /// Total length in milliseconds, delay included.
-    pub const LENGTH: f32 = DELAY + SWEEP.0 + 5.0 * SWEEP.1 + SWEEP.2;
-
-    /// Advances one frame. `revealed`: the page is visible. Returns how long until the next
-    /// frame is needed, or `None` once the intro has finished.
-    pub fn tick(now_ms: i64, revealed: bool, reduced: bool) -> Option<i64> {
-        if PLAYED.get() >= LENGTH {
-            return None;
-        }
-        if !revealed {
-            // Still under the boot overlay: check again shortly, without driving frames.
-            return Some(100);
-        }
-        if reduced {
-            PLAYED.set(LENGTH);
-            LAST.set(now_ms.max(1));
-            return None;
-        }
-        let last = LAST.replace(now_ms.max(1));
-        if last != 0 {
-            let step = ((now_ms - last) as f32).clamp(0.0, MAX_STEP_MS);
-            PLAYED.set((PLAYED.get() + step).min(LENGTH));
-        }
-        (PLAYED.get() < LENGTH).then_some(16)
-    }
-    pub fn started() -> bool {
-        LAST.get() != 0
-    }
-    /// Skips to its end.
-    #[cfg(test)]
-    pub fn finish() {
-        LAST.set(1);
-        PLAYED.set(LENGTH);
-    }
-    /// Changes with every step of the animation, and no more after it.
-    pub fn stamp() -> (bool, u32) {
-        (started(), PLAYED.get().to_bits())
-    }
-    fn local(delay: f32) -> f32 {
-        PLAYED.get() - DELAY - delay
-    }
-    /// Eased 0..1 progress of a phase starting at `delay` lasting `length` ms.
-    pub fn phase(delay: f32, length: f32) -> f32 {
-        if !started() {
-            // Hidden until the page is revealed; native renders (tests, tools) show the end.
-            return if cfg!(target_arch = "wasm32") { 0.0 } else { 1.0 };
-        }
-        let t = (local(delay) / length).clamp(0.0, 1.0);
-        1.0 - (1.0 - t).powi(3)
-    }
-    /// 0 → 1 → 0 hump over `length` ms from `delay` (the highlight passing).
-    pub fn pulse(delay: f32, length: f32) -> f32 {
-        if !started() {
-            return 0.0;
-        }
-        let t = (local(delay) / length).clamp(0.0, 1.0);
-        (t * std::f32::consts::PI).sin().powi(2)
-    }
-}
-
-/// Advances the brand intro; the delay until it needs another frame, if any.
-pub(super) fn intro_tick(now_ms: i64) -> Option<i64> {
-    #[cfg(target_arch = "wasm32")]
-    let (revealed, reduced) = (crate::web::page_revealed(), crate::web::reduced_motion());
-    #[cfg(not(target_arch = "wasm32"))]
-    let (revealed, reduced) = (true, false);
-    intro::tick(now_ms, revealed, reduced)
-}
-
-/// Linear blend of two sRGB colours.
-fn mix(a: u32, b: u32, t: f32) -> Color {
-    let ch = |c: u32, shift: u32| ((c >> shift) & 0xff) as f32;
-    let blend = |shift: u32| (ch(a, shift) + (ch(b, shift) - ch(a, shift)) * t.clamp(0.0, 1.0)).round() as u32;
-    Color::srgb((blend(16) << 16) | (blend(8) << 8) | blend(0))
-}
-
-fn brand(s: &AppState, compact: bool) -> El {
-    let _ = s;
-    let mark_size = if compact { 19.0 } else { 28.0 };
-    let mark = intro::phase(intro::MARK.0, intro::MARK.1);
-    let turn = -std::f32::consts::FRAC_PI_2 * 1.5 * (1.0 - mark);
+/// The start page shows a picture of this at the same place (body/start_tests.rs), so it stands
+/// still from the first frame.
+fn brand(compact: bool) -> El {
     let font = if compact { sans(16.0, 500.0) } else { serif(23.4, 430.0) };
     // Cap height sits above the line box centre: nudge the wordmark onto the mark's centre.
     let optical = if compact { 0.5 } else { 1.5 };
-    let mut word = row().gap(0.0).center_y().mt(optical * 2.0);
-    let (l0, l_step, l_len) = intro::LETTERS;
-    let (s0, s_step, s_len) = intro::SWEEP;
-    for (i, letter) in "OCULUM".chars().enumerate() {
-        let k = i as f32;
-        let p = intro::phase(l0 + l_step * k, l_len);
-        let glow = intro::pulse(s0 + s_step * k, s_len);
-        word = word.child(
-            text(letter.to_string())
-                .font(font.clone())
-                .color(mix(0xf7f4ed, 0xf2c2a4, glow).alpha(p))
-                .single_line()
-                .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, 9.0 * (1.0 - p)]),
-        );
-    }
-    // The mark brightens with the sweep's first letters.
-    let mark_glow = intro::pulse(s0 - 160.0, s_len + 120.0);
+    let letters = "OCULUM".chars().map(|c| text(c.to_string()).font(font.clone()).color(Color::srgb(0xf7f4ed)).single_line());
     row()
         .key("brand")
         .role("button")
@@ -802,13 +688,8 @@ fn brand(s: &AppState, compact: bool) -> El {
         .gap(if compact { 6.0 } else { 11.0 })
         .center_y()
         .hover_fill(Color::srgb(0xfff2e4).alpha(0.08))
-        .child(
-            icon(&BRAND, mark_size)
-                .color(mix(0xf2c2a4, 0xffe3cc, mark_glow).alpha(mark))
-                .rotate(turn)
-                .scale(0.55 + 0.45 * mark),
-        )
-        .child(word)
+        .child(icon(&BRAND, if compact { 19.0 } else { 28.0 }).color(Color::srgb(0xf2c2a4)))
+        .child(letters.fold(row().gap(0.0).center_y().mt(optical * 2.0), |word, letter| word.child(letter)))
         .on_press(|s: &mut AppState| crate::body::atlas_home(s))
 }
 
@@ -909,10 +790,20 @@ fn top_bar(s: &AppState, w: f32, compact: bool) -> El {
         .h(if compact { 38.0 } else { 41.0 })
         .px(if compact { 10.0 } else { 0.0 })
         .center_y()
-        .child(brand(s, compact))
+        .child(brand(compact))
         .child(reference_switch(s, compact))
         .child(el().grow(1.0))
         .child(utility(s, w, compact))
+}
+
+/// The bar by itself, and where its logo begins: for the pictures of the start page.
+#[cfg(test)]
+pub(super) fn top_bar_alone(s: &AppState, w: f32) -> El {
+    top_bar(s, w, w < 760.)
+}
+#[cfg(test)]
+pub(super) fn logo_corner(w: f32) -> [f32; 2] {
+    if w < 760. { [10., 16.] } else { [side_inset(w), 22.5] }
 }
 
 /* ---------------------------------- rail ---------------------------------- */
@@ -1067,6 +958,11 @@ fn overview_rail(s: &AppState, w: f32, h: f32) -> El {
                         .single_line(),
                 )
                 .a11y_selected(active)
+                .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut rune::Tx| {
+                    if inside {
+                        super::thumbs::warm(s.body.variant, i);
+                    }
+                })
                 .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                     crate::body::atlas_open_system(s, i);
                     tx.instant();
@@ -1086,6 +982,7 @@ fn system_view_rail(s: &AppState, w: f32, h: f32) -> El {
     let idx = s.body.atlas_system.unwrap_or(0);
     let Some(sys) = ATLAS_SYSTEMS.get(idx) else { return overview_rail(s, w, h) };
     let entries = system_entries(s.body.variant, idx);
+    super::thumbs::warm(s.body.variant, idx);
     let mut list = col().w_full().gap(0.0).scroll(ScrollSpec { stick_bottom: false });
     for (entry, (title, group)) in entries.iter().enumerate() {
         list = list.child(entry_row(s, idx, entry, title, group, compact));
@@ -1992,6 +1889,7 @@ fn systems_tray(s: &AppState, w: f32, h: f32) -> El {
         let (_,sections)=inside_sections(s);
         list=list.children(sections);
     } else if let Some(idx) = current {
+        super::thumbs::warm(s.body.variant, idx);
         for (entry, (title, group)) in system_entries(s.body.variant, idx).iter().enumerate() {
             list = list.child(entry_row(s, idx, entry, title, group, true));
         }
@@ -2146,18 +2044,31 @@ fn rail_item(label: String, active: bool) -> El {
 
 /// The explore ladder: its scene fills the stage while the masthead, rail, card and controls
 /// keep the atlas layout, so diving from an organ into its cells stays in one place.
+/// Centres the scene of a level in the free column between the rail and the card.
+fn scene_offset(s: &AppState, w: f32, h: f32) -> f32 {
+    if w < 760. || s.ui.clean {
+        return 0.;
+    }
+    let (x, _, rw) = rail_frame(w, h);
+    let left = if s.ui.atlas_rail_folded { 0.0 } else { x + rw };
+    ((left + card_x(w)) * 0.5 / w) * 2.0 - 1.0
+}
+/// Shows the open level on the stage, for the camera of now. `false`: it is not there yet.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn show_scene(s: &AppState, w: f32, h: f32, density: f32, now: i64) -> bool {
+    let z = &s.body.zoom;
+    let Ok(Some(source)) = zoom::source(z, w, h, scene_offset(s, w, h), contrast_area(s, w, h)) else { return false };
+    let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
+    let hand = s.body.dragging || z.dragging || now < s.body.moving_until;
+    zoom::scene::show(z, &source, [w, h], density, playing, s.ui.atlas_labels, hand);
+    true
+}
+
 pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) -> El {
     use rune::{Drag, Phase, WheelEvent};
     let z = &s.body.zoom;
     let compact = w < 760.0;
-    // Centre the scene in the free column between the rail and the card.
-    let offset = if compact || s.ui.clean {
-        0.0
-    } else {
-        let (x, _, rw) = rail_frame(w, h);
-        let left = if s.ui.atlas_rail_folded { 0.0 } else { x + rw };
-        ((left + card_x(w)) * 0.5 / w) * 2.0 - 1.0
-    };
+    let offset = scene_offset(s, w, h);
     let wheel = cx.unix_ms() < s.body.moving_until;
     let field_centre = if compact && !s.ui.clean {
         let [_,shift]=mobile_stage(w,h);
@@ -2204,9 +2115,8 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         // the stage keeps what it showed before.
         #[cfg(target_arch="wasm32")]
         let stage = match zoom::source(z, w, h, offset, area) {
-            Ok(Some(source)) => {
-                let playing = !z.paused && !zoom::calm() && !z.ended() && s.ui.sheet.is_none();
-                zoom::scene::show(z, &source, [w, h], cx.env().scale, playing, s.ui.atlas_labels, s.body.dragging || z.dragging || wheel);
+            Ok(Some(_)) => {
+                show_scene(s, w, h, cx.env().scale, cx.unix_ms());
                 let stage = if z.chain().mesh.is_some() { stage.child(scrim(area)) } else { stage };
                 let middle = field_centre[0];
                 match slow {
@@ -2229,6 +2139,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
     };
     let stage = stage
         .on_drag(move |s: &mut AppState, d: &mut Drag, tx: &mut rune::Tx| {
+            let free = steer::free(s);
             let b = &mut s.body;
             let on_cut = b.zoom.current().cut.is_some();
             match d.phase {
@@ -2293,16 +2204,18 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             if d.phase==Phase::Move && !b.zoom.current().choose_field {
                 b.zoom.dragging=true;
             }
-            tx.instant();
+            if d.phase == Phase::Move { steer::moved(s, free, tx) } else { tx.instant() }
         })
         .on_magnify(move |s: &mut AppState, ev:rune::MagnifyEvent, tx:&mut rune::Tx| {
+            let free = steer::free(s);
             let b=&mut s.body;
             b.moving_until=tx.unix_ms()+150;
             zoom::zoom_at(b,1.+ev.delta,[ev.x,ev.y],field_centre,[w,h]);
-            tx.instant();
+            steer::moved(s, free, tx);
             true
         })
         .on_wheel(move |s: &mut AppState, ev: WheelEvent, tx: &mut rune::Tx| {
+            let free = steer::free(s);
             if ev.touch {
                 let b=&mut s.body;
                 b.moving_until=tx.unix_ms()+150;
@@ -2315,7 +2228,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                 }else if !b.zoom.current().choose_field {
                     b.zoom.pan=[b.zoom.pan[0]+ev.dx/w,b.zoom.pan[1]+ev.dy/h].map(|v|v.clamp(-0.45,0.45));
                 }
-                tx.instant();
+                steer::moved(s, free, tx);
                 return true;
             }
             let factor = wheel::factor(&ev);
@@ -2325,7 +2238,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             let b = &mut s.body;
             b.moving_until = tx.unix_ms() + 150;
             zoom::zoom_at(b, factor, [ev.x, ev.y], field_centre, [w, h]);
-            tx.instant();
+            steer::moved(s, free, tx);
             true
         });
     let root = el().key("app-root").w_full().h_full();

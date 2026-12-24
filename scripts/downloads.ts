@@ -49,8 +49,10 @@ const there = (page: any, name: string, timeout: number) =>
 
 {
   const { browser, page, rows } = await visit({ type: 'cellular', effectiveType: '4g', saveData: false });
-  const extra = data(rows).map(r => r.path).filter(p => !p.includes('survey-'));
-  check(extra.length === 0, `on a metered connection nothing is loaded ahead but the simplified models${extra.length ? `: ${extra.join(', ')}` : ''}`);
+  const extra = data(rows).map(r => r.path).filter(p => !p.includes('survey-') && !p.startsWith('anatomy/lists/'));
+  const lists = data(rows).filter(r => r.path.startsWith('anatomy/lists/'));
+  check(lists.length > 0 && lists.every(r => r.path.endsWith('-male.avif')) && sum(lists) <= 300_000, `the small pictures of the open body's lists: ${lists.length} files, ${(sum(lists) / 1000).toFixed(0)} KB`);
+  check(extra.length === 0, `on a metered connection nothing else is loaded ahead but the simplified models${extra.length ? `: ${extra.join(', ')}` : ''}`);
   await browser.close();
 }
 

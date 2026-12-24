@@ -113,11 +113,6 @@ struct Table {
     assignments: Vec<u32>,
     swatches: Vec<u32>,
 }
-/// Makes the table now, not at the first view.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(super) fn prepare() {
-    table();
-}
 fn table() -> &'static Table {
     derive(|_| {
         let groups: BTreeMap<_, _> = catalogue::<Group>()
@@ -217,6 +212,16 @@ pub(super) fn resolve_overlaps(ids: &mut Vec<usize>, subject: impl Fn(usize) -> 
 
 pub(super) fn group(key: &str) -> &'static [usize] {
     table().groups.get(key).map_or(&[], Vec::as_slice)
+}
+
+/// Corneas of an intact eye, through which the iris is seen, for `oculum_soft`; the GPU renderer
+/// does the same in `gpu::Studio::plan`. `colors`: a word per part, as in a job.
+pub(super) fn irises(colors: &[u32]) -> Vec<(usize, [f32; 4])> {
+    let parts = &catalog().parts;
+    let side = |i: usize| parts[i].bounds[0][0].signum();
+    let seen = |i: usize| group("sensory:iris").iter().any(|&iris| colors[iris + 1] == 0x916337 && side(iris) == side(i));
+    let corneas = group("sensory:cornea").iter().filter(|&&i| colors[i + 1] == 0x9caeb3 && seen(i));
+    corneas.map(|&i| (i + 1, oculum_soft::sheet::iris(parts[i].bounds))).collect()
 }
 
 /// One local frame per picking ID. The cornea uses its own bounds so that iris

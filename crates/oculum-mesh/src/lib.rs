@@ -7,6 +7,8 @@ pub const STRIDE: usize = 24;
 pub const RESPIRATORY_CONTEXT: usize = 61;
 pub const HOME: usize = 62;
 pub const SYSTEMS: usize = 63;
+pub mod compact;
+
 pub const SURVEYS: u64 = (1 << HOME) | (1 << SYSTEMS);
 pub const CATALOG: &str = include_str!(concat!(env!("OUT_DIR"), "/catalog.json"));
 

@@ -6,7 +6,7 @@ use super::{
     jobs::{Client, Id, Recovery, Remedy, Slot},
     wire::*,
 };
-use js_sys::{Uint8Array, Uint16Array, Uint32Array};
+use js_sys::{Uint16Array, Uint32Array};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -30,13 +30,7 @@ pub(super) enum Note {
     Body(super::Framing),
     Scene(super::zoom::scene::Shot),
 }
-/// What a job was for.
-#[derive(Clone)]
-enum Aim {
-    Thumb(u32),
-    Warm,
-}
-type Job = (Aim, Rc<Work>);
+type Job = Rc<Work>;
 
 /// News for the app.
 pub(super) enum Event {
@@ -46,8 +40,6 @@ pub(super) enum Event {
     Failed(String),
     /// It needs a GPU, and there is only a simulated one.
     Slow,
-    /// Pixels of a rail preview (RGBA), or `None` when it could not be drawn.
-    Thumb(u32, Option<(Vec<u8>, [u32; 2])>),
 }
 
 struct Port {
@@ -73,8 +65,6 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(false) };
     /// A worker has had a picture on the screen.
     static PAINTED: Cell<bool> = const { Cell::new(false) };
-    /// The first worker has got the page's survey model.
-    static GIVEN: Cell<bool> = const { Cell::new(false) };
     /// The stage of a worker that has ended.
     static OLD: RefCell<Option<HtmlElement>> = const { RefCell::new(None) };
     static STARTED: Cell<f64> = const { Cell::new(0.) };
@@ -116,6 +106,10 @@ pub(crate) fn set_waker(wake: impl Fn() + 'static) {
 }
 pub(super) fn wake() {
     CHANGED.set(true);
+    nudge();
+}
+/// Runs the app's `poll`, which decides whether anything on the page has changed.
+pub(super) fn nudge() {
     WAKER.with_borrow(|w| {
         if let Some(wake) = w {
             wake();
@@ -243,29 +237,20 @@ pub(super) fn any_picture() -> bool {
 pub(super) fn idle(slot: Slot) -> bool {
     CLIENT.with_borrow(|c| c.idle(slot))
 }
-pub(super) fn thumb(tag: u32, job: BodyJob) {
-    ask(Slot::Thumb, Aim::Thumb(tag), Work::Thumb(Box::new(job)));
-}
 /// Gets a shader or a guide ready before it is opened.
 pub(super) fn warm(key: u32) {
-    ask(Slot::Warm, Aim::Warm, Work::Warm { key, handheld: crate::web::handheld() });
+    ask(Slot::Warm, Work::Warm { key, handheld: crate::web::handheld() });
 }
-fn ask(slot: Slot, aim: Aim, work: Work) {
+fn ask(slot: Slot, work: Work) {
     let work = Rc::new(work);
-    if let Some(id) = CLIENT.with_borrow_mut(|c| c.request(slot, (aim, work.clone()), now())) {
+    if let Some(id) = CLIENT.with_borrow_mut(|c| c.request(slot, work.clone(), now())) {
         send_job(id, slot, &work);
     }
 }
 fn send_job(id: Id, slot: Slot, work: &Work) {
-    let choice = match work {
-        Work::Thumb(job) => Some(Whole(job.choice.clone())),
-        Work::Warm { key, .. } => {
-            send_kit(*key);
-            None
-        }
-    };
-    let parts: Vec<JsValue> = choice.iter().map(|c| colors(&c.0)).collect();
-    send(&ToWorker::Job { id, slot, work: work.clone(), choice }, &parts);
+    let Work::Warm { key, .. } = work;
+    send_kit(*key);
+    send(&ToWorker::Job { id, slot, work: work.clone() }, &[]);
 }
 
 /// Registers a shader once; views carry only its key.
@@ -362,10 +347,6 @@ pub(super) fn connect() {
     worker.set_onmessage(Some(message.as_ref().unchecked_ref()));
     worker.set_onerror(Some(error.as_ref().unchecked_ref()));
     let sent = worker.post_message(&wasm_bindgen::module()).is_ok();
-    // The page has only one copy to give away. A replacement downloads its own.
-    if sent && !GIVEN.replace(true) {
-        crate::web::hand_over_survey(&worker);
-    }
     PORT.set(Some(Port { worker, stage: None, _message: message, _error: error }));
     if !sent {
         failed("the module could not be sent");
@@ -505,7 +486,7 @@ fn receive(data: &JsValue) {
                     send_show(show);
                 }
             });
-            for (id, slot, (_, work)) in jobs {
+            for (id, slot, work) in jobs {
                 send_job(id, slot, &work);
             }
         }
@@ -545,6 +526,9 @@ fn receive(data: &JsValue) {
             // The page only changes when labels or picking do. The picture itself is there.
             let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));
             let subject = SHOW.with_borrow(|s| s.as_ref().filter(|_| id >= SINCE.get()).map(|s| s.subject));
+            // Another picture of what is on the stage already. The app looks at the news, and says
+            // itself whether they change the interface.
+            let plain = subject.is_some() && SUBJECT.get() == subject && WAITS.get().is_none();
             let waited = WAITS.get().is_some();
             if let Some(subject) = subject {
                 SUBJECT.set(Some(subject));
@@ -562,12 +546,19 @@ fn receive(data: &JsValue) {
             let again = NEWS.replace(id) == id && matches!(note, Note::Body(_)) && !ends;
             EVENTS.with_borrow_mut(|e| {
                 // One without a grid does not replace one that has it.
-                if again && ids.is_some() {
+                if (again || plain && matches!(note, Note::Body(_))) && ids.is_some() {
                     e.retain(|old| !matches!(old, Event::Shown { note: Note::Body(_), .. }));
                 }
                 e.push(Event::Shown { note, news, ids });
             });
             if again {
+                return;
+            }
+            if plain {
+                // During a movement the next look is early enough.
+                if !super::steer::active() {
+                    nudge();
+                }
                 return;
             }
         }
@@ -586,17 +577,8 @@ fn receive(data: &JsValue) {
                 EVENTS.with_borrow_mut(|e| e.push(Event::Failed(message)));
             }
         }
-        FromWorker::Done { id, outcome } => {
-            let Some((_, (aim, _))) = CLIENT.with_borrow_mut(|c| c.finish(id)) else { return };
-            if let Aim::Thumb(tag) = aim {
-                let pixels = match outcome {
-                    Outcome::Pixels(size) => parts.pop_front().map(|p| (Uint8Array::new(&p).to_vec(), size)),
-                    // It is asked for again.
-                    Outcome::Dropped | Outcome::Empty => return wake(),
-                    _ => None,
-                };
-                EVENTS.with_borrow_mut(|e| e.push(Event::Thumb(tag, pixels)));
-            }
+        FromWorker::Done { id, .. } => {
+            CLIENT.with_borrow_mut(|c| c.finish(id));
         }
     }
     wake();

@@ -12,9 +12,10 @@ fn piece(id: &'static str, version: impl Hash, build: impl FnOnce() -> El) -> El
         build()
     })
 }
-/// The size of the window, and whether panels blur what is behind them: every piece uses both.
-fn frame(w: f32, h: f32) -> [u32; 3] {
-    [w, h, quality::blur(1.)].map(f32::to_bits)
+/// The size of the window, whether panels blur what is behind them, and the texts: every piece
+/// uses them.
+fn frame(w: f32, h: f32) -> ([u32; 3], u64) {
+    ([w, h, quality::blur(1.)].map(f32::to_bits), oculum_content::registry().version())
 }
 
 /// Which system, structure, station or level is open and what is chosen in it, but not where it
@@ -33,13 +34,13 @@ fn open(s: &AppState) -> u64 {
     hash.finish()
 }
 
-/// Window, figure, and the opening animation of the name.
+/// Window and figure.
 pub(super) fn top_bar(s: &AppState, w: f32, compact: bool) -> El {
-    piece("atlas-top", (frame(w, 0.), compact, s.body.variant, intro::stamp()), || super::top_bar(s, w, compact))
+    piece("atlas-top", (frame(w, 0.), compact, s.body.variant), || super::top_bar(s, w, compact))
 }
 /// Window, figure, what is open, the pictures that have arrived for a system, the folded sections.
 pub(super) fn rail(s: &AppState, w: f32, h: f32) -> El {
-    let version = (frame(w, h), s.body.variant, open(s), s.ui.atlas_rail_folded, s.ui.atlas_sections, super::super::thumbs::arrived());
+    let version = (frame(w, h), s.body.variant, open(s), s.ui.atlas_rail_folded, s.ui.atlas_sections, super::super::thumbs::version());
     piece("atlas-rail", version, || {
         if s.body.zoom.active {
             ladder_rail(s, w, h)

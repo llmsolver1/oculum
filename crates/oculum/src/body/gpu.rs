@@ -116,10 +116,8 @@ thread_local! {
     static MAKING: Cell<bool> = const { Cell::new(false) };
     static BROKEN: RefCell<Option<String>> = const { RefCell::new(None) };
     static LAST_REQUEST: Cell<Option<(u64, bool, bool)>> = const { Cell::new(None) };
-    static LAST_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
     static WORKER_HOME: Cell<bool> = const { Cell::new(false) };
     static WORKER_HANDHELD: Cell<bool> = const { Cell::new(false) };
-    static WORKER_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
     /// The page's copy of the worker's pack state.
     static MIRROR: RefCell<Packs> = RefCell::default();
     static ADAPTER: RefCell<String> = const { RefCell::new(String::new()) };
@@ -160,15 +158,9 @@ pub(super) fn worker_ready() {
     if let Some((mask, home, handheld)) = LAST_REQUEST.get() {
         link::send(&ToWorker::Packs { mask, home, handheld }, &[]);
     }
-    if LAST_PREVIEW.get() != u64::MAX {
-        send_body_preview(LAST_PREVIEW.get());
-    }
 }
 pub(super) fn worker_gone() {
     MIRROR.set(Packs::default());
-}
-fn send_body_preview(mask: u64) {
-    link::send(&ToWorker::Preview { mask }, &[]);
 }
 pub(super) fn failed_detail() -> Option<&'static str> {
     let (view, failed) = MIRROR.with_borrow(|m| (m.view, m.failed));
@@ -197,11 +189,6 @@ pub(super) fn want(mask: u64, home: bool, handheld: bool) {
     WORKER_HOME.set(home);
     WORKER_HANDHELD.set(handheld);
     request_local(mask, home, handheld);
-    post_worker_status();
-}
-pub(super) fn want_preview(mask: u64) {
-    WORKER_PREVIEW.set(mask);
-    preview_ready_local(mask);
     post_worker_status();
 }
 pub(super) fn retry_local() {
@@ -495,15 +482,7 @@ fn show(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
     if job.choice.mask & (1<<source)==0 {return false;}
     // A genuine software adapter keeps the coarse survey even for a settled view:
     // the full layered geometry at 200k pixels still costs many seconds on SwiftShader.
-    // Rail previews use the same coarse survey: drawing the detailed organ packs at
-    // 30 pt on the shared CPU/GPU can monopolise the worker for over a minute.
-    let preview = job.preview;
-    let survey = if preview {
-        SOFTWARE.get() && job.view[8]==0.
-    } else {
-        (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0.
-            && job.view[3]>0.135
-    };
+    let survey = (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0. && job.view[3]>0.135;
     chosen(part, source, slot, ready, survey)
 }
 /// The same rule where the coarse models are for moving views only.
@@ -564,15 +543,11 @@ fn start(i: usize) {
                 install_arrived();
             }
             // The main thread only sends a pack plan when the desired mask changes.
-            // After each arrival/failure advance the active view and preview queues
+            // After each arrival/failure advance the queue of the open view
             // here, otherwise the first in-flight batch would be the last one loaded.
             let view = VIEW.get();
             if view != 0 {
                 request_local(view, WORKER_HOME.get(), WORKER_HANDHELD.get());
-            }
-            let preview = WORKER_PREVIEW.get();
-            if preview != u64::MAX {
-                preview_ready_local(preview);
             }
         }
         invalidate();
@@ -644,29 +619,6 @@ fn system_mask() -> u64 {
         .fold(0, |mask, m| mask | (1 << m.slot))
 }
 
-fn preview_ready_local(mask: u64) -> bool {
-    let ready = resident();
-    if mask & !ready == 0 {
-        return true;
-    }
-    if !loading_local() {
-        if mask & !(ready | FAILED.get()) & (1<<RESPIRATORY_CONTEXT)!=0 {
-            start(RESPIRATORY_CONTEXT);
-            return false;
-        }
-        for i in mesh::requests(mask, ready, INFLIGHT.get(), FAILED.get(), 1) {
-            start(i);
-        }
-    }
-    false
-}
-pub(super) fn preview_ready(mask: u64) -> bool {
-    if worker_thread() { return preview_ready_local(mask); }
-    let ready = MIRROR.with_borrow(|m| m.resident);
-    if mask & !ready == 0 { return true; }
-    if LAST_PREVIEW.replace(mask) != mask { send_body_preview(mask); }
-    false
-}
 /// See [`ALLOWED`].
 pub(super) fn allow(yes: bool) {
     if ALLOWED.replace(yes) != yes && yes {
@@ -807,7 +759,11 @@ async fn fetch_pack(pack: usize) -> Result<Arrival, String> {
         _ => return Err(format!("Unknown model {pack}")),
     };
     let failed = |reason: String| format!("{path}: {reason}");
-    let data = load(path, None).await.map_err(failed)?.into_vec();
+    let mut data = load(path, None).await.map_err(failed)?.into_vec();
+    // The home survey is published in a smaller form (scripts/build.ts).
+    if let Some(whole) = mesh::compact::unpack(&data) {
+        data = whole;
+    }
     let layout = mesh::survey(&data, catalog().parts.len()).ok_or_else(|| failed("invalid layout".into()))?;
     Ok(Arrival { pack, layout, mesh: Mesh::Wasm(data), surface: None })
 }
@@ -1239,10 +1195,8 @@ impl Studio {
         view[12] += shift[0] * 2. / width as f32;
         view[13] += shift[1] * 2. / height as f32;
         view[14] = if fine { 1. } else { 0. };
-        if !job.preview {
-            view[20] = t as f32;
-            view[21] = super::breath_at(t);
-        }
+        view[20] = t as f32;
+        view[21] = super::breath_at(t);
         if let Some(period) = period {
             // `idle.w` in model.wgsl: slow swaying never repeats.
             view[23] *= 2.;
@@ -1316,7 +1270,7 @@ impl Studio {
             height as f32,
             if job.dither { 1.0 } else { 0.0 },
             job.vignette.max(0.0),
-            if job.cutout { 1.0 } else { 0.0 },
+            0.0,
             job.grain.max(0.0),
             if coverage { 1.0 } else { 0.0 },
             0.0,
@@ -1363,9 +1317,7 @@ impl Studio {
         pieces.extend(inside.iter().enumerate().map(|(i, t)| Piece::Contacts(*t, i == 0)));
         pieces.extend(inside.iter().enumerate().map(|(i, t)| Piece::Lighting(*t, i == 0)));
         pieces.extend(tiles([width, height], pixels).iter().enumerate().map(|(i, t)| Piece::Present(*t, i == 0)));
-        if !job.preview {
-            pieces.push_back(Piece::Copies);
-        }
+        pieces.push_back(Piece::Copies);
         Painting {
             camera,
             table,
