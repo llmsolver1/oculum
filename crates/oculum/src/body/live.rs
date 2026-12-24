@@ -30,8 +30,6 @@ const FADE: f64 = 240.;
 const RESUME: f64 = 140.;
 /// A slow device replaces a picture that has been moved for a while. This hides the small jump.
 const REPLACE: f64 = 70.;
-/// Pictures in the performance report.
-const HISTORY: usize = 20;
 /// The last picture darkens after this long without one of the new subject.
 const DIM_AFTER: f64 = 250.;
 const DIM: f64 = 0.35;
@@ -421,6 +419,14 @@ fn middle_and_most(list: &std::collections::VecDeque<f32>) -> Option<[f32; 2]> {
     all.sort_by(f32::total_cmp);
     Some([*all.get(all.len() / 2)?, *all.last()?])
 }
+fn named(scene: &Scene) -> String {
+    match scene {
+        // Which system it is the page knows. The number of its structures tells them apart here.
+        Scene::Body(job) => format!("atlas, {} structures", job.choice.colors.iter().take(job.choice.colors.len() / 2).filter(|c| **c != 0).count()),
+        Scene::March { .. } => "explore scene".into(),
+        Scene::Guide { pose, .. } => format!("guide, step {}", pose.step + 1),
+    }
+}
 /// What the performance report says about this view, with its tests if it is a guide.
 pub(super) async fn facts() -> Facts {
     let show = LIVE.with_borrow(|l| l.show.clone());
@@ -428,11 +434,7 @@ pub(super) async fn facts() -> Facts {
     let Some(show) = show else { return facts };
     (facts.stage, facts.points, facts.detail) = (show.size, show.points, show.detail.0);
     facts.level = format!("{:?}", show.detail.level()).to_lowercase();
-    facts.scene = match &show.scene {
-        Scene::Body(_) => "atlas".into(),
-        Scene::March { .. } => "explore scene".into(),
-        Scene::Guide { pose, .. } => format!("guide, step {}", pose.step + 1),
-    };
+    facts.scene = named(&show.scene);
     let Ok(Some((dev, queue))) = gpu::device() else { return facts };
     let Scene::Guide { guide, pose } = &show.scene else { return facts };
     if let Ok(None) = guides::ready(&dev, &queue, *guide, None, pose.step as usize, show.handheld, show.detail.level(), Some(*guide)) {
@@ -624,11 +626,8 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
         if !draw.behind() {
             l.last = [draw.pixels / 1e3, draw.sample as f32];
         }
-        if l.history.len() == HISTORY {
-            l.history.pop_front();
-        }
         let moves = if draw.behind() { "behind" } else if show.hand { "turned" } else if show.clock.runs(now) { "plays" } else { "rests" };
-        l.history.push_back(Past { at: now as u64 % 10_000_000, kpx: draw.pixels / 1e3, sample: draw.sample, ms, wall: (now - begun) as f32, counted: timed, moves: moves.into() });
+        oculum_stage::report::keep(&mut l.history, Past { at: now as u64 % 10_000_000, kpx: draw.pixels / 1e3, sample: draw.sample, ms, wall: (now - begun) as f32, counted: timed, moves: moves.into(), view: named(&show.scene), t: draw.t * 1e3, late: draw.late(now) });
         if show.clock.runs(now) && draw.sample == 1 && !draw.behind() {
             l.moving.push_back((now, draw.pixels));
             while l.moving.front().is_some_and(|m| m.0 < now - 2_000.) {
@@ -711,6 +710,7 @@ impl Live {
     /// Returns whether the next display frame will look different by itself.
     fn draw_stage(&mut self, dev: &Device, queue: &Queue, now: f64) -> Result<bool, Fault> {
         let Live { screen: Some(screen), planner, show: Some(show), shown, fading, waiting, since, under, frames, steps, moment, hand, lag, .. } = self else { return Ok(false) };
+        planner.frame(now);
         let Some(blend) = planner.now(now) else { return Ok(false) };
         let picture = blend.picture;
         if let Some(old) = shown.as_ref().filter(|old| !Rc::ptr_eq(old, picture)) {
@@ -728,8 +728,10 @@ impl Live {
             // A motion is even when its moments are as far apart as the times they are shown at.
             let (t, at) = std::mem::replace(moment, (picture.t, now));
             if show.clock.runs(now) && now - at < 1_000. && shown.as_ref().is_some_and(|old| old.subject == picture.subject) {
-                steps[0] += 1;
-                steps[1] += u32::from(((picture.t - t) * 1e3 - (now - at)).abs() > 25.);
+                if let Some(uneven) = oculum_stage::report::uneven((picture.t - t) * 1e3, now - at) {
+                    steps[0] += 1;
+                    steps[1] += u32::from(uneven);
+                }
             }
         }
         if show.hand {

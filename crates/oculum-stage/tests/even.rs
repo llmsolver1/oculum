@@ -33,6 +33,10 @@ struct Sim {
     planner: Planner<Picture>,
     /// ms that do not depend on the size, and for all pixels of the stage.
     gpu: [f32; 2],
+    /// ms that a picture takes beside the GPU's work: planning, the way there and back.
+    way: f64,
+    /// Shaded points for a pixel of the body, at most.
+    points: f32,
     now: f64,
     run: Option<(Draw, f64, f64)>,
     camera: f64,
@@ -48,7 +52,7 @@ impl Sim {
             key,
             camera: key,
             kind: 1,
-            full: if atlas { FULL * 4. } else { FULL },
+            full: if atlas { FULL * self.points } else { FULL },
             kept: FULL,
             clock,
             cycle: atlas.then_some(Cycle { period: 4., rate: 6. }),
@@ -82,6 +86,7 @@ impl Sim {
                     self.show(view);
                 }
                 let (camera, at, direct) = (self.camera, self.now, self.planner.direct());
+                self.planner.frame(at);
                 if let Some(b) = self.planner.now(at) {
                     let picture = *b.picture;
                     let moved = !direct && (picture.camera - camera).abs() > 1e-6;
@@ -101,7 +106,7 @@ impl Sim {
                 // Nothing takes the same time twice.
                 let ms = f64::from(self.cost(draw.pixels)) * [1., 1.08, 0.94, 1.03, 0.97][self.count % 5];
                 self.busy += ms;
-                self.run = Some((draw, self.camera, self.now + ms));
+                self.run = Some((draw, self.camera, self.now + ms + self.way * [1., 1.4, 0.7, 1.1, 0.8][self.count % 5]));
                 continue;
             } else if let Next::Later(ms) = self.planner.next(self.now) {
                 self.now = (self.now + ms.max(0.1)).min(frame);
@@ -148,7 +153,7 @@ fn what_moves_is_drawn_for_its_camera_and_its_moment() {
     for atlas in [true, false] {
         for whole in [15f32, 30., 60., 120.] {
             let gpu = [whole * 0.25, whole * 0.75];
-            let mut sim = Sim { planner: Planner::new(), gpu, now: 1_000., run: None, camera: 0., seen: vec![], count: 0, busy: 0. };
+            let mut sim = Sim { planner: Planner::new(), gpu, way: 0., points: 4., now: 1_000., run: None, camera: 0., seen: vec![], count: 0, busy: 0. };
             sim.run(atlas, 8_000., None);
             for (what, speed) in [("turn", Some(60.)), ("rest", None), ("fast", Some(180.)), ("later", None)] {
                 (sim.seen, sim.busy, sim.count) = (vec![], 0., 0);
@@ -201,12 +206,48 @@ fn what_moves_is_drawn_for_its_camera_and_its_moment() {
 #[test]
 fn the_next_scene_begins_sharp_on_a_quick_device() {
     for (whole, sharp) in [(10., true), (400., false)] {
-        let mut sim = Sim { planner: Planner::new(), gpu: [whole * 0.25, whole * 0.75], now: 1_000., run: None, camera: 0., seen: vec![], count: 0, busy: 0. };
+        let mut sim = Sim { planner: Planner::new(), gpu: [whole * 0.25, whole * 0.75], way: 0., points: 4., now: 1_000., run: None, camera: 0., seen: vec![], count: 0, busy: 0. };
         sim.run(false, 6_000., None);
         sim.run = None;
         let view = View { kind: 2, subject: 2, key: 77, ..sim.view(false, false) };
         sim.show(view);
         let first = (0..200).find_map(|i| match sim.planner.next(sim.now + f64::from(i) * 5.) { Next::Draw(d) => Some(d.pixels), _ => None }).unwrap();
         assert_eq!(first >= FULL * 0.79, sharp, "{whole} ms: {first} pixels");
+    }
+}
+
+/// The laptop of a reader: 9.5 ms on the GPU, 15 in all, so says its report. It showed 9 % of the steps of a
+/// motion out of time.
+#[test]
+fn a_laptop_that_needs_longer_than_its_gpu_stays_even() {
+    for (atlas, gpu, way) in [(true, 9.5f32, 5.5), (true, 9.5, 5.5 + 1e-3), (false, 9.5, 5.5), (true, 14.5, 5.5), (true, 11.5, 5.5)] {
+        let mut sim = Sim { planner: Planner::new(), gpu: [gpu * 0.25, gpu * 0.75], way, points: 1., now: 1_000., run: None, camera: 0., seen: vec![], count: 0, busy: 0. };
+        sim.run(atlas, 12_000., None);
+        (sim.seen, sim.busy, sim.count) = (vec![], 0., 0);
+        sim.run(atlas, 20_000., None);
+        let seen = std::mem::take(&mut sim.seen);
+        let mut changes: Vec<&Seen> = vec![];
+        for s in &seen {
+            if changes.last().is_none_or(|l| l.picture != s.picture) {
+                changes.push(s);
+            }
+        }
+        let steps: Vec<f64> = changes[1..].windows(2).map(|w| ((w[1].picture.t - w[0].picture.t) * 1e3 - (w[1].at - w[0].at)).abs()).collect();
+        let off = steps.iter().filter(|s| **s > 12.).count() as f64 / steps.len() as f64 * 100.;
+        let rate = steps.len() as f64 / 20.;
+        let gaps: Vec<i64> = changes[1..].windows(2).map(|w| ((w[1].at - w[0].at) / FRAME).round() as i64).collect();
+        let turns = gaps.windows(2).filter(|g| g[0] != g[1]).count();
+        println!("{} {gpu} ms: {rate:.1} pictures a second, GPU {:.0} %, {off:.0} % of the steps more than 12 ms off, largest {:.0}, the pace changes {turns} times", if atlas { "body" } else { "guide" }, sim.busy / 200., steps.iter().copied().fold(0., f64::max));
+        // Turning by hand: with 15 ms in all one picture fits into each display frame, if nothing else happens.
+        sim.run(atlas, 2_000., Some(60.));
+        let (all, new) = (sim.seen.len(), sim.seen.windows(2).filter(|w| w[0].picture != w[1].picture).count());
+        println!("    turning: {new} of {all} display frames have a new picture");
+        if std::env::var("LAB").is_err() {
+            assert!(off <= 3., "{off:.0} % of the steps are out of time");
+            assert!(!atlas || turns <= steps.len() / 50 + 2, "the pace changes {turns} times");
+            let expected = if !atlas { 25. ..61. } else { 14. ..16. };
+            assert!(expected.contains(&rate), "{rate:.1} pictures a second at {gpu} ms");
+            assert!(!atlas || sim.busy / 200. <= 45., "the GPU works {:.0} %", sim.busy / 200.);
+        }
     }
 }
