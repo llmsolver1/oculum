@@ -171,6 +171,11 @@ impl Facts {
             line("Models on the GPU", format!("{:.0} MB of the body, {:.0} MB of guides", self.memory[0], self.memory[1]));
         }
         line("Stage", format!("{} x {} pixels for {} x {} points", self.stage[0], self.stage[1], self.points[0], self.points[1]));
+        if self.processor.is_some() {
+            // Nothing of the rest is known or true without a GPU.
+            line("Last picture", format!("{:.0} thousand pixels, {:.0} samples", self.picture[0], self.picture[1]));
+            return out;
+        }
         line("Detail", format!("{:.2}, {}", self.detail, self.level));
         if let Some([fixed, slope]) = self.line {
             line("Expected time", format!("{fixed:.1} ms and {slope:.1} ms for a megapixel"));
@@ -249,6 +254,7 @@ mod tests {
         assert_eq!((tablet("MacIntel", 0, [1512, 982]), tablet("Win32", 10, [1180, 820])), (None, None));
         let old = Facts { processor: Some(212.4), stage: [1640, 1180], points: [820, 590], ..Default::default() }.text(&[]);
         assert!(old.contains("Drawn by: the processor, without a GPU: 212 ms") && !old.contains("GPU notes times"), "{old}");
+        assert!(!old.contains("Mode") && !old.contains("Tests") && old.contains("Last picture"), "{old}");
         let new = Facts { adapter: "apple".into(), features: "(empty)".into(), hand: [120, 118], lag: Some([14., 31.]), memory: [88., 23.], ..Default::default() }.text(&[]);
         for part in ["Drawn by: the GPU", "GPU notes times: no", "120 display frames, 98 % with a new picture", "14 ms, 31 ms at most", "88 MB of the body, 23 MB of guides"] {
             assert!(new.contains(part), "{part}: {new}");
