@@ -25,6 +25,8 @@ mod steer;
 #[cfg(test)]
 mod start_tests;
 #[cfg(target_arch = "wasm32")]
+mod atlas_shader;
+#[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(target_arch = "wasm32")]
 mod guides;

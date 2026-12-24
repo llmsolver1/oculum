@@ -102,7 +102,10 @@ fn answer(id: Id, outcome: Outcome, parts: &[JsValue]) {
 pub fn render_message(data: JsValue) {
     let Some((message, mut parts)) = unpack::<ToWorker>(&data) else { return };
     match message {
-        ToWorker::Canvas => stage::open(parts.into_iter().filter_map(|c| c.dyn_into().ok())),
+        ToWorker::Canvas { edges } => {
+            gpu::set_edges(edges);
+            stage::open(parts.into_iter().filter_map(|c| c.dyn_into().ok()));
+        }
         ToWorker::Shader { key, source } => march::add(key, source),
         ToWorker::Guide { key, scene, script } => guides::add(key, scene, &script),
         ToWorker::Show(mut show) => {
@@ -609,8 +612,10 @@ pub(super) fn compile(dev: &Device, desc: &RenderPipelineDescriptor) -> impl Fut
     }
 }
 /// A full-screen pass of `look.wgsl`.
-pub(super) fn sampled_pass(dev: &Device, entry: &'static str, format: TextureFormat) -> impl Future<Output = Result<RenderPipeline, String>> + use<> {
-    let module = dev.create_shader_module(include_wgsl!("look.wgsl"));
+/// `edges`: the depths it reads have several samples for a pixel.
+pub(super) fn sampled_pass(dev: &Device, entry: &'static str, format: TextureFormat, edges: bool) -> impl Future<Output = Result<RenderPipeline, String>> + use<> {
+    let text = super::atlas_shader::variant(include_str!("look.wgsl"), edges);
+    let module = dev.create_shader_module(ShaderModuleDescriptor { label: Some("look"), source: ShaderSource::Wgsl(text.into()) });
     compile(dev, &RenderPipelineDescriptor {
         label: Some(entry),
         layout: None,

@@ -196,6 +196,11 @@ pub fn scale() -> f32 {
     web_sys::window().map_or(1., |w| w.device_pixel_ratio() as f32)
 }
 
+/// False only when the address says `?NAME=off`: for comparisons.
+pub fn wants(name: &str) -> bool {
+    let search = get(&js_sys::global(), "location").and_then(|l| get(&l, "search")).and_then(|s| s.as_string()).unwrap_or_default();
+    !search.trim_start_matches('?').split('&').any(|part| part.split_once('=') == Some((name, "off")))
+}
 /// The computer runs on its battery (as far as the browser tells: Chrome does), or another window has
 /// the focus. `watch_thrift` tells the page when that changes.
 #[cfg(target_arch = "wasm32")]

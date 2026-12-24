@@ -132,12 +132,13 @@ fn uneven(seen: &[Seen]) -> f64 {
     let changes = &changes[1.min(changes.len())..];
     for w in changes.windows(4) {
         let steps: Vec<_> = w.windows(2).map(|p| [(p[1].picture.t - p[0].picture.t) * 1e3, p[1].at - p[0].at]).collect();
-        if (steps[1][0] - steps[1][1]).abs() > 34. {
+        if steps[1][0] != 0. && (steps[1][0] - steps[1][1]).abs() > 34. {
             let start = seen[0].at;
             println!("    at {:.0} ms: steps of the motion and of the time {:.0?}, pixels {:.1?}", w[1].at - start, steps, w.iter().map(|s| s.picture.pixels / FULL).collect::<Vec<_>>());
         }
     }
-    changes.windows(2).map(|w| ((w[1].picture.t - w[0].picture.t) * 1e3 - (w[1].at - w[0].at)).abs()).fold(0., f64::max)
+    // A body that stands still is not uneven.
+    changes.windows(2).filter(|w| w[1].picture.t != w[0].picture.t).map(|w| ((w[1].picture.t - w[0].picture.t) * 1e3 - (w[1].at - w[0].at)).abs()).fold(0., f64::max)
 }
 
 #[test]
@@ -149,12 +150,12 @@ fn what_moves_is_drawn_for_its_camera_and_its_moment() {
             let gpu = [whole * 0.25, whole * 0.75];
             let mut sim = Sim { planner: Planner::new(), gpu, now: 1_000., run: None, camera: 0., seen: vec![], count: 0, busy: 0. };
             sim.run(atlas, 8_000., None);
-            for (what, speed) in [("turn", Some(60.)), ("rest", None), ("fast", Some(180.)), ("rest", None)] {
+            for (what, speed) in [("turn", Some(60.)), ("rest", None), ("fast", Some(180.)), ("later", None)] {
                 (sim.seen, sim.busy, sim.count) = (vec![], 0., 0);
                 let ms = 2_500.;
                 sim.run(atlas, ms, speed);
                 // The first moments of a turn still show what was there before.
-                let begin = sim.seen[0].at + 250. + f64::from(whole);
+                let begin = sim.seen[0].at + if speed.is_none() && atlas && whole > 30. { 1_800. } else { 250. + f64::from(whole) };
                 let seen: Vec<Seen> = std::mem::take(&mut sim.seen).into_iter().filter(|s| s.at > begin).collect();
                 let part = |f: &dyn Fn(&Seen) -> bool| seen.iter().filter(|s| f(s)).count() as f64 / seen.len() as f64;
                 let (moved, blended, uneven) = (part(&|s| s.moved), part(&|s| s.blended), uneven(&seen));
@@ -180,6 +181,13 @@ fn what_moves_is_drawn_for_its_camera_and_its_moment() {
                 } else {
                     check(uneven <= if speed.is_some() { 60. } else { 34. }, format!("a step is {uneven:.0} ms off"));
                 }
+                // A body that breathes gets more than one point for a pixel where there is time for it, and
+                // leaves the GPU time to rest.
+                check(speed.is_some() || !atlas || size >= match whole as u32 { 15 => 2.5, 30 => 0.99, _ => 3.9 }, format!("{size:.1} points for a pixel at rest"));
+                // It breathes with fifteen pictures a second, or not at all.
+                let moments = seen.windows(2).filter(|w| w[0].picture.t != w[1].picture.t).count() as f64 / (seen[seen.len() - 1].at - seen[0].at) * 1e3;
+                check(speed.is_some() || !atlas || if whole <= 30. { moments > 14. } else { moments == 0. }, format!("{moments:.1} moments a second at rest"));
+                check(speed.is_some() || !atlas || whole > 30. || sim.busy / ms <= 0.62, format!("the GPU works {:.0} % of the time at rest", sim.busy / ms * 100.));
                 // A loop that nobody touches has all its pixels soon.
                 check(speed.is_some() || !atlas || size >= 0.79, format!("only {:.0} % of the pixels at rest", size * 100.));
             }

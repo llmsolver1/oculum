@@ -373,7 +373,7 @@ fn give_canvas() {
             p.stage = Some(host);
         }
     });
-    send(&ToWorker::Canvas, &moved);
+    send(&ToWorker::Canvas { edges: crate::web::wants("edges") }, &moved);
 }
 
 /// Ends the worker. Its canvas keeps the last picture until the next worker has drawn one.

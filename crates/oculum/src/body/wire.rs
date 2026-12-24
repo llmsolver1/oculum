@@ -18,7 +18,8 @@ use std::rc::Rc;
 pub(crate) enum ToWorker {
     /// The two canvases behind the interface follow: for live pictures, and above it for film.
     /// Sent once, before anything is shown.
-    Canvas,
+    /// The two canvases follow. `edges`: several samples at the edges of structures.
+    Canvas { edges: bool },
     /// A scene shader, sent once per worker. Views name it by `key`.
     Shader { key: u32, source: String },
     /// A mesh guide: the URL of its scene and its script (JSON). Sent once per worker.

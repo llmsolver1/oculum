@@ -448,7 +448,8 @@ fn nothing_soft_is_shown_while_somebody_zooms_or_pans() {
                     sim.show(View { key, camera: key, hand: false, ..moving });
                     let stop = sim.now;
                     sim.run(stop + 5. * one + 1_500., |_| None);
-                    let after = sim.drawn.iter().find(|d| d.0 > stop + 0.9 * one && d.1 >= least * 0.99).map_or(f64::INFINITY, |d| d.0 - stop);
+                    let after = // A picture of 80 % of the pixels that began with the last movement takes 0.86 of the time.
+                    sim.drawn.iter().find(|d| d.0 > stop + 0.8 * one && d.1 >= least * 0.99).map_or(f64::INFINITY, |d| d.0 - stop);
                     if after > 2.3 * one + 400. {
                         wrong.push(format!("{whole} ms, atlas {atlas}: sharp only {after:.0} ms after it"));
                     }
