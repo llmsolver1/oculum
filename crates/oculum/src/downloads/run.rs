@@ -19,7 +19,7 @@ pub enum Kind {
     Deflate,
     /// RGB bytes, returned as RGBA.
     Rgb,
-    /// A JPEG, returned as RGBA.
+    /// A JPEG or AVIF, returned as RGBA.
     Image,
 }
 

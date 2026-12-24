@@ -1145,7 +1145,7 @@ pub fn key(b: &mut Body, k: &Key, tx: &mut Tx) -> bool {
 }
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Base colour of a part in the anatomy studio (low 24 bits RGB), shared by the main frame
-/// and rail thumbnails. `shell`: the overview's cool translucent body shell replaces skin.
+/// and the pictures of the lists. `shell`: the overview's cool translucent body shell replaces skin.
 fn part_color(p: &Part, shell: bool) -> u32 {
     if p.specimen() && let Some(rgb) = part_index(&p.id).and_then(material::swatch) {
         return rgb;
@@ -1371,11 +1371,9 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
         height: 0,
         scale: 1.,
         ids: Some(grid),
-        preview: false,
         vignette: if studio { 0.15 } else { 0.0 },
         contrast,
         dither: studio,
-        cutout: false,
         // A close-up of soft tissue reads as a photograph of the specimen: a little grain.
         grain: if studio && choice.mood[3] >= 0.99 { 0.55 } else { 0.0 },
         view,
@@ -1434,13 +1432,12 @@ pub(crate) fn rest() {
 
 /// Uses the answers of the worker. Returns whether anything on screen changed.
 #[cfg(target_arch = "wasm32")]
-fn receive(b: &mut Body) -> bool {
+fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
     link::watch();
-    let mut changed = link::changed();
+    let open = b.atlas_system.or(b.atlas_parent).map(|system| (b.variant.min(1), system));
+    let mut changed = link::changed() | thumbs::advance(open, t, tx);
     for event in link::events() {
         match event {
-            link::Event::Thumb(tag, Some((rgba, [w, h]))) => thumbs::store(tag, w, h, rgba),
-            link::Event::Thumb(tag, None) => thumbs::abandon(tag),
             link::Event::Failed(message) => b.error = Some(message),
             link::Event::Slow => zoom::scene::offer(),
             link::Event::Shown { note: link::Note::Body(framing), news, ids } => {
@@ -1511,7 +1508,7 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool) -> bool {
     // Before any way out of here: a guide can be open when the stage gets its first picture, and the
     // preview of the body would lie over it for good.
     #[cfg(target_arch="wasm32")]
-    let received = receive(b) | steer::ended(b, tx.unix_ms());
+    let received = receive(b, t, tx) | steer::ended(b, tx.unix_ms());
     #[cfg(not(target_arch="wasm32"))]
     let received = steer::ended(b, tx.unix_ms());
     // Look in on the worker while something is awaited; its messages wake the page earlier.

@@ -117,15 +117,11 @@ pub fn render_message(data: JsValue) {
         }
         ToWorker::Choice(choice) => CHOICE.set(Some(whole(choice, &mut parts))),
         ToWorker::Hide => stage::hide(),
-        ToWorker::Job { id, slot, mut work, choice } => {
-            if let (Work::Thumb(job), Some(choice)) = (&mut work, choice) {
-                job.choice = whole(choice, &mut parts);
-            }
+        ToWorker::Job { id, slot, work } => {
             QUEUE.with_borrow_mut(|q| q.push(id, slot, Some(work)));
         }
         ToWorker::Cancel { before } => QUEUE.with_borrow_mut(|q| q.cancel(before)),
         ToWorker::Packs { mask, home, handheld } => gpu::want(mask, home, handheld),
-        ToWorker::Preview { mask } => gpu::want_preview(mask),
         ToWorker::Report => REPORT.set(true),
         ToWorker::RetryPacks => {
             gpu::retry_local();
@@ -244,7 +240,6 @@ async fn beside() -> bool {
     let Some((id, work)) = next else { return false };
     let result = match &work {
         Work::Warm { key, handheld } => warm(*key, *handheld).await,
-        Work::Thumb(job) => thumb(job).await,
     };
     let done = match result {
         Ok(Some(done)) => done,
@@ -252,7 +247,7 @@ async fn beside() -> bool {
             QUEUE.with_borrow_mut(|q| q.put_back(id, work));
             return true;
         }
-        // The stage reports what is wrong with the device; a preview is only left out.
+        // The stage reports what is wrong with the device; a scene is then compiled when it is opened.
         Err(Fault::Device(message) | Fault::View(message)) => (Outcome::Failed(message), vec![]),
     };
     if QUEUE.with_borrow_mut(|q| q.remove(id)).is_some() {
@@ -280,33 +275,6 @@ async fn warm(key: u32, handheld: bool) -> Result3 {
     };
     Ok(ready.then(|| (Outcome::Warm, vec![])))
 }
-async fn thumb(job: &BodyJob) -> Result3 {
-    if cpu::on() {
-        let Some(pixels) = cpu::thumb(job).await else { return Ok(Some((Outcome::Empty, vec![]))) };
-        return Ok(Some((Outcome::Pixels([job.width, job.height]), vec![Uint8Array::from(pixels.as_slice()).buffer().into()])));
-    }
-    let Some((dev, queue)) = gpu::device()? else { return Ok(None) };
-    match gpu::prepare(job, true)? {
-        gpu::Ready::Yes => {}
-        gpu::Ready::Wait => return Ok(None),
-        gpu::Ready::Empty => return Ok(Some((Outcome::Empty, vec![]))),
-    }
-    let size = [job.width, job.height];
-    let mut painting = gpu::Painting::new(job, size, job.scale, 0., [0.; 2], true, false, None);
-    while !matches!(painting.step(&dev, &queue).await?, Slice::Done(_)) {
-        // The stage may want the GPU: a preview gives way between its slices.
-        let turn = live::step().await;
-        if let Err((_, fault)) = turn {
-            return Err(fault);
-        }
-    }
-    let mut enc = dev.create_command_encoder(&Default::default());
-    let read = Readback::new(&dev, &mut enc, painting.picture(), size, 4);
-    queue.submit([enc.finish()]);
-    let pixels = Uint8Array::from(read.bytes().await?.as_slice()).buffer().into();
-    Ok(Some((Outcome::Pixels(size), vec![pixels])))
-}
-
 /// Tells the page about a view that has no picture yet, at most every 60 ms.
 fn progress(phase: Phase) {
     thread_local! { static LAST: Cell<(Id, u8, f64)> = const { Cell::new((0, 0, 0.)) }; }

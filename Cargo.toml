@@ -20,6 +20,7 @@ members = [
     "crates/oculum-soft",
     "crates/oculum-bake",
     "crates/oculum-inspect",
+    "crates/oculum-lists",
     "crates/oculum-preview",
 ]
 

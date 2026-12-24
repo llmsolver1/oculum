@@ -47,8 +47,8 @@ export function fastGpu(ms: number) {
       }
       const m = JSON.parse(data[0]);
       if (m === 'Canvas') this.canvas = data[1];
-      else if (m.Packs || m.Preview) {
-        const view = (m.Packs ?? m.Preview).mask;
+      else if (m.Packs) {
+        const view = m.Packs.mask;
         setTimeout(() => this.tell({ Packs: { resident: Number.MAX_SAFE_INTEGER, generation: 1, failed: 0, view, progress: null, loading: false, downloading: false } }), ms);
       } else if (m.Show) {
         const { id, size: [w, h], scene } = m.Show, ids = scene.Body?.ids ?? null;
@@ -63,9 +63,7 @@ export function fastGpu(ms: number) {
           this.tell({ Shown: { id, news } }, ...(ids ? [new Uint16Array(ids[0] * ids[1]).fill(1).buffer] : []));
         }, ms);
       } else if (m.Job) {
-        const [kind, work] = Object.entries(m.Job.work)[0] as [string, any];
-        setTimeout(() => kind === 'Warm' ? this.tell({ Done: { id: m.Job.id, outcome: 'Warm' } })
-          : this.tell({ Done: { id: m.Job.id, outcome: { Pixels: [work.width, work.height] } } }, new Uint8Array(work.width * work.height * 4).fill(120).buffer), ms);
+        setTimeout(() => this.tell({ Done: { id: m.Job.id, outcome: 'Warm' } }), ms);
       }
     }
   }

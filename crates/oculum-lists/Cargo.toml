@@ -1,0 +1,19 @@
+[package]
+name = "oculum-lists"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Draws and packs the small pictures of the lists"
+
+[dependencies]
+oculum-mesh.workspace = true
+oculum-soft.workspace = true
+flate2 = "1"
+ravif = { version = "0.12", default-features = false, features = ["threading"] }
+rgb = "0.8"
+imgref = "1"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.10", default-features = false }

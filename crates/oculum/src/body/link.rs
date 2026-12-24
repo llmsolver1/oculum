@@ -30,13 +30,7 @@ pub(super) enum Note {
     Body(super::Framing),
     Scene(super::zoom::scene::Shot),
 }
-/// What a job was for.
-#[derive(Clone)]
-enum Aim {
-    Thumb(u32),
-    Warm,
-}
-type Job = (Aim, Rc<Work>);
+type Job = Rc<Work>;
 
 /// News for the app.
 pub(super) enum Event {
@@ -46,8 +40,6 @@ pub(super) enum Event {
     Failed(String),
     /// It needs a GPU, and there is only a simulated one.
     Slow,
-    /// Pixels of a rail preview (RGBA), or `None` when it could not be drawn.
-    Thumb(u32, Option<(Vec<u8>, [u32; 2])>),
 }
 
 struct Port {
@@ -245,29 +237,20 @@ pub(super) fn any_picture() -> bool {
 pub(super) fn idle(slot: Slot) -> bool {
     CLIENT.with_borrow(|c| c.idle(slot))
 }
-pub(super) fn thumb(tag: u32, job: BodyJob) {
-    ask(Slot::Thumb, Aim::Thumb(tag), Work::Thumb(Box::new(job)));
-}
 /// Gets a shader or a guide ready before it is opened.
 pub(super) fn warm(key: u32) {
-    ask(Slot::Warm, Aim::Warm, Work::Warm { key, handheld: crate::web::handheld() });
+    ask(Slot::Warm, Work::Warm { key, handheld: crate::web::handheld() });
 }
-fn ask(slot: Slot, aim: Aim, work: Work) {
+fn ask(slot: Slot, work: Work) {
     let work = Rc::new(work);
-    if let Some(id) = CLIENT.with_borrow_mut(|c| c.request(slot, (aim, work.clone()), now())) {
+    if let Some(id) = CLIENT.with_borrow_mut(|c| c.request(slot, work.clone(), now())) {
         send_job(id, slot, &work);
     }
 }
 fn send_job(id: Id, slot: Slot, work: &Work) {
-    let choice = match work {
-        Work::Thumb(job) => Some(Whole(job.choice.clone())),
-        Work::Warm { key, .. } => {
-            send_kit(*key);
-            None
-        }
-    };
-    let parts: Vec<JsValue> = choice.iter().map(|c| colors(&c.0)).collect();
-    send(&ToWorker::Job { id, slot, work: work.clone(), choice }, &parts);
+    let Work::Warm { key, .. } = work;
+    send_kit(*key);
+    send(&ToWorker::Job { id, slot, work: work.clone() }, &[]);
 }
 
 /// Registers a shader once; views carry only its key.
@@ -590,17 +573,8 @@ fn receive(data: &JsValue) {
                 EVENTS.with_borrow_mut(|e| e.push(Event::Failed(message)));
             }
         }
-        FromWorker::Done { id, outcome } => {
-            let Some((_, (aim, _))) = CLIENT.with_borrow_mut(|c| c.finish(id)) else { return };
-            if let Aim::Thumb(tag) = aim {
-                let pixels = match outcome {
-                    Outcome::Pixels(size) => parts.pop_front().map(|p| (Uint8Array::new(&p).to_vec(), size)),
-                    // It is asked for again.
-                    Outcome::Dropped | Outcome::Empty => return wake(),
-                    _ => None,
-                };
-                EVENTS.with_borrow_mut(|e| e.push(Event::Thumb(tag, pixels)));
-            }
+        FromWorker::Done { id, .. } => {
+            CLIENT.with_borrow_mut(|c| c.finish(id));
         }
     }
     wake();

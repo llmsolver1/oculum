@@ -1956,6 +1956,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "oculum-lists"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "imgref",
+ "oculum-mesh",
+ "oculum-soft",
+ "png",
+ "ravif",
+ "rgb",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "oculum-mesh"
 version = "0.1.0"
 dependencies = [

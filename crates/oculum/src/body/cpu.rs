@@ -209,22 +209,6 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
     };
     Some(Painter::new(job, spans))
 }
-/// Corneas of an intact eye, through which the iris is seen, as in `gpu::Studio::plan`.
-fn irises(job: &BodyJob) -> Vec<(usize, [f32; 4])> {
-    if job.view[8] != 0. || job.view[11] != 0. {
-        return vec![];
-    }
-    let parts = &super::catalog().parts;
-    let side = |i: usize| parts[i].bounds[0][0].signum();
-    let seen = |i: usize| super::material::group("sensory:iris").iter().any(|&iris| job.choice.colors[iris + 1] == 0x916337 && side(iris) == side(i));
-    let corneas = super::material::group("sensory:cornea").iter().filter(|&&i| job.choice.colors[i + 1] == 0x9caeb3 && seen(i));
-    corneas
-        .map(|&i| {
-            let [lo, hi] = parts[i].bounds;
-            (i + 1, [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, 1. / (hi[0] - lo[0]).max(1e-6), 1. / (hi[1] - lo[1]).max(1e-6)])
-        })
-        .collect()
-}
 /// The spans of the packs that are here, by pack: for [`gpu::spans`].
 pub(super) fn draws_of(slot: usize, mut each: impl FnMut(usize, std::ops::Range<u32>)) {
     CPU.with_borrow(|c| {
@@ -295,43 +279,4 @@ pub(super) fn paint(to: &OffscreenCanvas, context: &OffscreenCanvasRenderingCont
         let [w, h] = size.map(f64::from);
         let _ = context.draw_image_with_offscreen_canvas_and_dw_and_dh(&shown.canvas, 0., 0., w, h);
     });
-}
-
-/// A small picture for a list, with a transparent background.
-pub(super) async fn thumb(job: &BodyJob) -> Option<Vec<u8>> {
-    gpu::hand_over();
-    let size = [job.width as usize, job.height as usize].map(|v| v.min(quality::MAX_SIDE as usize));
-    // Twice as large and then averaged: smooth edges for one pass over the triangles.
-    let mut painter = plan(job, size.map(|v| v * 2), false, 1)?;
-    loop {
-        // The view goes first: a list has many of these.
-        match step().await {
-            Ok(Did::Worked(_)) => continue,
-            Ok(_) => {}
-            Err((id, message)) => tell(&FromWorker::Failed { id, message, fatal: false }, &[]),
-        }
-        let began = wall();
-        let share = CPU.with_borrow(|c| painter.step(|slot| c.packs.get(&slot), || wall() - began > STEP));
-        if share >= 1. {
-            return Some(halve(&painter.rgba, size));
-        }
-        crate::web::breathe().await;
-    }
-}
-/// Averages four pixels each, by how opaque they are.
-fn halve(from: &[u8], [w, h]: [usize; 2]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(w * h * 4);
-    for y in 0..h {
-        for x in 0..w {
-            let at = (y * 2 * w * 2 + x * 2) * 4;
-            let four = [at, at + 4, at + w * 8, at + w * 8 + 4].map(|i| &from[i..i + 4]);
-            let alpha: u32 = four.iter().map(|p| u32::from(p[3])).sum();
-            for i in 0..3 {
-                let sum: u32 = four.iter().map(|p| u32::from(p[i]) * u32::from(p[3])).sum();
-                out.push(sum.checked_div(alpha).unwrap_or(0) as u8);
-            }
-            out.push((alpha / 4) as u8);
-        }
-    }
-    out
 }
