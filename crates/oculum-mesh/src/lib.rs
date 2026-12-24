@@ -1,6 +1,6 @@
 //! Mesh metadata, binary layouts and progressive selection shared by native tools and WebGPU.
 mod width;
-pub use width::width;
+pub use width::{string, width};
 use sha2::{Digest, Sha256};
 use std::ops::Range;
 

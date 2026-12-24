@@ -18,7 +18,8 @@ const PAINT: u32 = 0xff_ffff;
 const SHELL: u32 = 0x5b7c95;
 const BONE: u32 = 0xf4deb5;
 const KEY: V3 = [-0.385, 0.567, 0.728];
-/// Vessels thinner than a pixel grow by this share of one, so that they do not fall apart.
+/// Vessels thinner than a pixel grow by this share of one, so that they do not fall apart. Muscles and
+/// sheets of tendon do not: at a sharp crease both sides would move apart, and what lies behind shows.
 const GROWTH: f32 = 0.3;
 
 type V3 = [f32; 3];
@@ -72,6 +73,25 @@ pub struct Job {
 pub struct Pack {
     pub data: Vec<u8>,
     pub layout: Layout,
+    /// The parts that are strings (`oculum_mesh::string`), once somebody asks.
+    strings: std::cell::OnceCell<Vec<usize>>,
+}
+impl Pack {
+    pub fn new(data: Vec<u8>, layout: Layout) -> Self {
+        Self { data, layout, strings: Default::default() }
+    }
+    fn string(&self, part: usize) -> bool {
+        let strings = self.strings.get_or_init(|| {
+            let (vertices, indices) = (&self.data[self.layout.vertices.clone()], &self.data[self.layout.indices.clone()]);
+            let is = |range: &Range<u32>| indices.get(range.start as usize * 4..range.end as usize * 4).is_some_and(|i| oculum_mesh::string(vertices, i).is_some());
+            self.layout.draws.iter().filter(|d| is(&d.1)).map(|d| d.0).collect()
+        });
+        strings.contains(&part)
+    }
+}
+/// Muscle, tendon and band, by their paint: `fibrous` of model.wgsl.
+fn fibrous(word: u32) -> bool {
+    matches!(word & PAINT, 0xd56855 | 0xe7d8c5)
 }
 /// Triangles of one part of a pack.
 #[derive(Clone, Debug)]
@@ -257,6 +277,7 @@ impl Painter {
             return;
         }
         let ghost = word & GHOST != 0;
+        let grow = !ghost && (!fibrous(word) || pack.string(span.part));
         let (bytes, table) = (&pack.data[pack.layout.vertices.clone()], &pack.data[pack.layout.indices.clone()]);
         let Some(table) = table.get(span.indices.start as usize * 4..span.indices.end as usize * 4) else { return };
         let word_at = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
@@ -270,14 +291,14 @@ impl Painter {
         }
         self.points.clear();
         if high - low < table.len() {
-            self.points.extend(bytes[low * STRIDE..(high + 1) * STRIDE].as_chunks::<STRIDE>().0.iter().map(|v| self.camera.point(v, !ghost)));
+            self.points.extend(bytes[low * STRIDE..(high + 1) * STRIDE].as_chunks::<STRIDE>().0.iter().map(|v| self.camera.point(v, grow)));
         }
         let direct = self.points.is_empty();
         let paint = Paint { id: span.part as u32, word, ghost, opacity };
         for t in table.as_chunks::<12>().0 {
             let corners = [0, 4, 8].map(|o| {
                 let i = word_at(&t[o..]);
-                if direct { self.camera.point(&bytes[i * STRIDE..][..STRIDE], !ghost) } else { self.points[i - low] }
+                if direct { self.camera.point(&bytes[i * STRIDE..][..STRIDE], grow) } else { self.points[i - low] }
             });
             self.triangle(corners, &paint);
         }

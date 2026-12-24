@@ -112,7 +112,7 @@ fn model(slot: usize) -> Pack {
     let files: Vec<Vec<u8>> = m.files().iter().map(|f| unpack(f.mesh.path)).collect();
     let (mut data, layout) = m.join(&files).expect("a valid model");
     m.rebase(&mut data).expect("valid ids");
-    Pack { data, layout }
+    Pack::new(data, layout)
 }
 /// One picture, `CELL` pixels a side. Colours are averaged by how much each pixel is covered.
 fn draw(p: &Picture, female: bool, catalog: &Catalog, models: &BTreeMap<usize, Pack>) -> Vec<u8> {

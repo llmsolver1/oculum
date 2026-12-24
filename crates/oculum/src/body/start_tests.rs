@@ -84,7 +84,7 @@ fn body(variant: u8, scale: usize, samples: usize) -> ([usize; 2], Vec<u8>) {
         .map(|(id, range)| oculum_soft::Span { pack: 0, part: *id, indices: range.clone() })
         .collect();
     assert!(spans.len() > 200, "{} parts", spans.len());
-    let pack = oculum_soft::Pack { data, layout };
+    let pack = oculum_soft::Pack::new(data, layout);
     let [h, w] = PICTURE.map(|v| v / scale);
     let mut view = [0f32; 24];
     (view[1], view[3], view[6], view[14], view[15], view[22], view[23]) = (0.88, HALF, w as f32 / h as f32, 1., s.body.bone_opacity, f32::from(variant), 1.);
