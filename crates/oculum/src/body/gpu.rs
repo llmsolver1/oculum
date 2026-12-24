@@ -631,8 +631,32 @@ pub(super) fn allow(yes: bool) {
         worker::wake();
     }
 }
+thread_local! {
+    static NONE: Cell<bool> = const { Cell::new(false) };
+    /// When devices were lost.
+    static LOSSES: RefCell<Vec<f64>> = const { RefCell::new(vec![]) };
+}
+/// The page knows that no GPU works.
+pub(super) fn without() {
+    NONE.set(true);
+}
+/// The worker has found out itself.
+fn fell() {
+    without();
+    cpu::start();
+    stage::adapter(Adapter::None);
+    worker::tell(&FromWorker::Fell, &[]);
+    worker::wake();
+}
+/// A device that does not come at all, in ms.
+const SILENCE: i32 = 15_000;
 /// `None`: the GPU is simulated, and nobody asked for it.
 async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
+    if NONE.get() {
+        cpu::start();
+        stage::adapter(Adapter::None);
+        return Err("there is no GPU that works".into());
+    }
     let mut desc = InstanceDescriptor::new_without_display_handle();
     desc.backends = Backends::BROWSER_WEBGPU;
     let instance = Instance::new(desc);
@@ -666,14 +690,23 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
     if software && !ALLOWED.get() {
         return Ok(None);
     }
-    let (dev, queue) = adapter
+    let asked = Rc::new(Cell::new(true));
+    let still = asked.clone();
+    spawn_local(async move {
+        crate::web::sleep(SILENCE).await;
+        if still.get() {
+            fell();
+        }
+    });
+    let made = adapter
         .request_device(&DeviceDescriptor {
             // Timestamps measure drawing without compiling and queueing.
             required_features: adapter.features() & Features::TIMESTAMP_QUERY,
             ..Default::default()
         })
-        .await
-        .map_err(|e| e.to_string())?;
+        .await;
+    asked.set(false);
+    let (dev, queue) = made.map_err(|e| e.to_string())?;
     // A lost device (driver reset, memory pressure) is replaced at the next step.
     let number = MADE.get() + 1;
     MADE.set(number);
@@ -681,6 +714,14 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
         // One that has been replaced already is of no interest.
         if MADE.get() == number {
             LOST.set(true);
+            // One after the other: the next one would not last either.
+            let last = LOSSES.with_borrow_mut(|l| {
+                l.push(worker::wall());
+                l.len().checked_sub(3).map(|i| l[i])
+            });
+            if last.is_some_and(|at| worker::wall() - at < 20_000.) {
+                fell();
+            }
             worker::device_lost();
         }
     });

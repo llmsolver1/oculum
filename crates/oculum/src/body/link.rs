@@ -373,7 +373,7 @@ fn give_canvas() {
             p.stage = Some(host);
         }
     });
-    send(&ToWorker::Canvas { edges: crate::web::wants("edges") }, &moved);
+    send(&ToWorker::Canvas { edges: crate::web::wants("edges"), cpu: crate::web::no_gpu() || crate::web::fell() }, &moved);
 }
 
 /// Ends the worker. Its canvas keeps the last picture until the next worker has drawn one.
@@ -480,6 +480,7 @@ fn receive(data: &JsValue) {
     }
     let Some((message, mut parts)) = unpack::<FromWorker>(data) else { return };
     CLIENT.with_borrow_mut(|c| c.heard(at));
+    crate::web::alive();
     match message {
         FromWorker::Ready => {
             READY.set(true);
@@ -499,6 +500,7 @@ fn receive(data: &JsValue) {
                 send_job(id, slot, &work);
             }
         }
+        FromWorker::Fell => crate::web::set_fell(),
         FromWorker::Adapter { label, software } => gpu::adapter(label, software),
         FromWorker::Packs(packs) => {
             gpu::mirror(packs);
@@ -586,6 +588,10 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Failed { id, message, fatal } => {
             if fatal {
+                // The GPU failed twice before the first picture: the next worker does without.
+                if !PAINTED.get() {
+                    crate::web::set_fell();
+                }
                 return failed(&message);
             }
             if open_subject(id) {

@@ -19,7 +19,12 @@ pub(crate) enum ToWorker {
     /// The two canvases behind the interface follow: for live pictures, and above it for film.
     /// Sent once, before anything is shown.
     /// The two canvases follow. `edges`: several samples at the edges of structures.
-    Canvas { edges: bool },
+    /// `cpu`: there is no GPU that works, so do not ask for one.
+    Canvas {
+        edges: bool,
+        #[serde(default)]
+        cpu: bool,
+    },
     /// A scene shader, sent once per worker. Views name it by `key`.
     Shader { key: u32, source: String },
     /// A mesh guide: the URL of its scene and its script (JSON). Sent once per worker.
@@ -217,6 +222,8 @@ pub(crate) enum FromWorker {
     /// The module is loaded; jobs may be sent.
     Ready,
     Adapter { label: String, software: bool },
+    /// There is a GPU, but it does not work. The CPU draws from now on.
+    Fell,
     Packs(Packs),
     /// The worker is busy but not stuck.
     Alive,
