@@ -240,9 +240,15 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
     // Phone-wire antialiasing: grow opaque surfaces by a fixed fraction of a delivered pixel
     // so vessels and nerves narrower than a pixel stay continuous instead of breaking into
     // dashes. Organs grow by well under a millimetre; context and sections stay exact.
+    var thin=0.0;
     if (!ghost && camera.options.x==0.0 && camera.frame.z>0.0 && (parts[id]&0xffffffu)!=LASH) {
-        let pixel=2.0*camera.centre.w/camera.frame.z;
-        posed+=normalize(n+vec3f(0.0,0.0,1e-6))*camera.frame.w*pixel;
+        let pixel=delivered_pixel();
+        let wide=width_of(id)/pixel;
+        // A tube of known width grows only to what it needs, and fades by as much (`resolved`).
+        let grow=select(camera.frame.w,0.5*max(0.0,LEAST_WIDTH-wide),wide>0.0 && SAMPLES>1);
+        posed+=normalize(n+vec3f(0.0,0.0,1e-6))*grow*pixel;
+        // Too thin to have a bright and a dark side: a pixel would show one of them by chance.
+        if (SAMPLES>1 && wide>0.0) { thin=1.0-smoothstep(1.2,3.5,wide); }
     }
     let v = rotate(posed-camera.centre.xyz);
     var xy = v.xy / (camera.centre.w * vec2f(camera.angles.z, 1.0)) + camera.pan.xy;
@@ -265,7 +271,8 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
                     0.118*frame.origin.w)*(1000.0/spacing);
     }
     let depth=DEPTH_CENTRE-v.z*DEPTH_SCALE+select(0.0,0.5,ghost);
-    return Vertex(vec4f(xy,depth,1.0),rotate(n),point,id,normal.w,fibre,surface);
+    let turned=mix(rotate(n),vec3f(0.0,0.0,length(n)),0.9*thin);
+    return Vertex(vec4f(xy,depth,1.0),turned,point,id,normal.w,fibre,surface);
 }
 // Bundles, finer strands and sparse pale connective septa; suppress detail
 // progressively as it falls below two pixels, including on grazing surfaces.
@@ -595,11 +602,26 @@ fn hex_linear(hex: u32) -> vec3f {
 /// Tissue by catalogue colour (to become a material id per part).
 struct Material { base:vec4f, surface:vec4f }
 @group(0) @binding(11) var<storage, read> materials: array<Material>;
+// The word also has the width of thin tubes, in steps of 0.02 mm: bits 12 to 27, 0 if not known.
+const WIDTH_UNIT = 0.00002;
+fn width_of(id: u32) -> f32 {
+    return f32((material_word(id)>>12u)&0xffffu)*WIDTH_UNIT;
+}
+fn delivered_pixel() -> f32 { return 2.0*camera.centre.w/max(camera.frame.z,1.0); }
+// Tubes are drawn at least so many pixels wide: then a line has a shaded pixel in every row.
+const LEAST_WIDTH = 1.5;
+// How much of its colour a tube keeps that is drawn wider than it is.
+fn fade_of(id: u32) -> f32 {
+    // On a section nothing is widened.
+    if (camera.options.x!=0.0) { return 1.0; }
+    let wide = width_of(id)/delivered_pixel();
+    return select(1.0,clamp(wide/LEAST_WIDTH,0.0,1.0),wide>0.0);
+}
 fn material_word(id:u32)->u32 {
     return parts[(arrayLength(&parts)/3u)*2u+id];
 }
 fn tissue_of(id: u32, packed: u32) -> Tissue {
-    let slot=material_word(id)&0x7fffffffu;
+    let slot=material_word(id)&0xfffu;
     if (slot==0u || slot>=arrayLength(&materials)) {
         return Tissue(hex_linear(packed)*0.8,0.4,0.5,200.0,0u);
     }
@@ -1080,9 +1102,29 @@ struct Delivered {
 fn lit_at(p: vec2i) -> vec3f { return pow(textureLoad(lit,p,0).rgb,vec3f(2.2)); }
 // Each sample of a pixel takes the finished colour of what covers it: from this pixel, or from a
 // neighbour whose first sample shows the same. Without one it takes the pixel's own.
+// A tube that is drawn wider than it is lets through what is beside it.
+fn faded(colour: vec3f, key: u32, p: vec2i, last: vec2i) -> vec3f {
+    if (SAMPLES==1 || key==0u || key>=BEHIND) { return colour; }
+    let keep = fade_of(key);
+    if (keep>=1.0) { return colour; }
+    var beside = vec3f(0.0);
+    var found = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = clamp(p+vec2i(x,y),vec2i(0),last);
+            let other = textureLoad(ids,q,0).x;
+            // Not another thin one: it would shine through twice.
+            if (other==key || (other!=0u && other<BEHIND && fade_of(other)<1.0)) { continue; }
+            beside += lit_at(q);
+            found += 1.0;
+        }
+    }
+    if (found==0.0) { return colour; }
+    return mix(beside/found,colour,keep);
+}
 fn resolved(p: vec2i, last: vec2i) -> vec3f {
     let own = textureLoad(ids,p,0).x;
-    let colour = lit_at(p);
+    let colour = faded(lit_at(p),own,p,last);
     var sum = colour;
     for (var s = 1; s < SAMPLES; s++) {
         let key = textureLoad(ids,p,s).x;
@@ -1095,7 +1137,7 @@ fn resolved(p: vec2i, last: vec2i) -> vec3f {
                 let corner = vec2i((turn&1)*2-1,(turn&2)-1);
                 let q = p+select(corner,side,k<4);
                 if (any(q<vec2i(0)) || any(q>last)) { continue; }
-                if (textureLoad(ids,q,0).x == key) { one = lit_at(q); break; }
+                if (textureLoad(ids,q,0).x == key) { one = faded(lit_at(q),key,q,last); break; }
             }
         }
         sum += one;

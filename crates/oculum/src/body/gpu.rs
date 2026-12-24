@@ -70,6 +70,8 @@ impl Drop for Targets {
 struct Studio {
     /// For each pixel of the geometry pass.
     samples: u32,
+    /// Widths of tubes by structure, in steps of 0.02 mm, 0 if not known. See `width_of` in model.wgsl.
+    widths: Vec<u16>,
     dev: Device,
     queue: Queue,
     /// Geometry pass for packs with a surface sidecar (second vertex buffer per vertex) and
@@ -129,6 +131,7 @@ pub(super) fn software() -> bool { SOFTWARE.get() }
 pub(in crate::body) fn adapter_info() -> String { ADAPTER.with_borrow(|s| s.clone()) }
 /// Adds what is known about the device to a performance report.
 pub(super) fn describe(facts: &mut Facts) {
+    facts.edges = if edges() { EDGE_SAMPLES } else { 1 };
     facts.adapter = adapter_info();
     RAW.with_borrow(|raw| {
         let Some((dev, _)) = raw else { return };
@@ -688,6 +691,34 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
     }));
     Ok(Some((dev, queue)))
 }
+/// Tubes above this width (m) are never thinner than a pixel, not even with the whole body in view.
+const TUBE: f32 = 0.006;
+impl Studio {
+    /// Notes how thick the thin tubes of a pack are.
+    fn measure(&mut self, mesh: &Mesh, layout: &Layout, coarse: bool) {
+        if self.samples == 1 {
+            return;
+        }
+        let copy;
+        let data: &[u8] = match mesh {
+            Mesh::Js(b) => {
+                copy = b.to_vec();
+                &copy
+            }
+            Mesh::Wasm(b) => b,
+        };
+        let (vertices, indices) = (&data[layout.vertices.clone()], &data[layout.indices.clone()]);
+        for (id, range) in &layout.draws {
+            // Coarse models say it only until the full ones are here.
+            if self.widths.get(*id).is_none_or(|w| coarse && *w > 0) {
+                continue;
+            }
+            let part = indices.get(range.start as usize * 4..range.end as usize * 4);
+            let width = part.and_then(|part| mesh::width(vertices, part)).filter(|w| *w < TUBE);
+            self.widths[*id] = width.map_or(0, |w| (w / 2e-5).round().clamp(1., 65_535.) as u16);
+        }
+    }
+}
 impl Mesh {
     fn into_vec(self) -> Vec<u8> {
         match self {
@@ -821,6 +852,7 @@ fn install_arrived() {
             layout,
         } in arrived
         {
+            g.measure(&mesh, &layout, SURVEYS & (1 << i) != 0);
             let vertices = mesh.upload(g, layout.vertices, BufferUsages::VERTEX);
             let indices = mesh.upload(g, layout.indices, BufferUsages::INDEX);
             let surface = surface.map(|s| match &s {
@@ -1062,6 +1094,7 @@ impl Studio {
         let finishing = uniform(FINISH_FLOATS);
         Ok(Self {
             samples,
+            widths: vec![0; super::material::assignments().len()],
             fibres,
             materials,
             dev,
@@ -1188,6 +1221,8 @@ impl Studio {
             group(
                 &self.present,
                 &[
+                    cam(),
+                    table(),
                     entry(3, bound(&ids)),
                     entry(7, bound(&lit)),
                     entry(9, self.finishing.as_entire_binding()),
@@ -1250,8 +1285,8 @@ impl Studio {
         let section = [slope[0], slope[1], slope[2], heart.map_or(0., |_| (oculum_physiology::HEART_RATE_BPM / 60.0) as f32)];
         let mut table: Vec<u8> = colors
             .iter()
-            .chain(super::material::assignments())
             .copied()
+            .chain(super::material::assignments().iter().enumerate().map(|(i, word)| word | u32::from(self.widths.get(i).copied().unwrap_or(0)) << 12))
             .flat_map(u32::to_le_bytes)
             .collect();
         for id in &job.choice.dimmed {

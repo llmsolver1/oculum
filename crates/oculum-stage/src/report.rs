@@ -58,6 +58,8 @@ pub struct Facts {
     pub picture: [f32; 2],
     /// While something moved lately: pictures a second, thousand pixels, share of time at work.
     pub playing: Option<[f32; 3]>,
+    /// Coverage samples at the edges of the atlas's structures. `?edges=off` compares with one.
+    pub edges: u32,
     /// Every picture is drawn for the camera and the moment it is shown at.
     pub direct: bool,
     /// Expected ms at full size, and at the size of pictures that move.
@@ -118,6 +120,11 @@ impl Facts {
         let share = |part: u32, of: u32| 100. * part as f32 / of.max(1) as f32;
         let expected = self.expects.map_or(String::new(), |[full, moving]| format!(", {full:.0} ms at full size, {moving:.0} ms while it moves"));
         line("Mode", format!("{}{expected}", if self.direct { "direct" } else { "bridge" }));
+        line("Edges of the atlas", match self.edges {
+            0 => String::new(),
+            1 => "one sample (?edges=off)".into(),
+            n => format!("{n} samples; open the address with ?edges=off for the time with one"),
+        });
         line("Display frames", format!("{}, {:.0} % with a moved picture, {:.0} % with several", self.frames[0], share(self.frames[1], self.frames[0]), share(self.frames[2], self.frames[0])));
         line("Steps of motion", format!("{}, {:.0} % uneven", self.steps[0], share(self.steps[1], self.steps[0])));
         line("Last picture", format!("{:.0} thousand pixels, {:.0} samples", self.picture[0], self.picture[1]));

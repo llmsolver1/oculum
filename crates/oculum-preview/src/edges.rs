@@ -10,13 +10,14 @@ const MODEL: &str = concat!(include_str!("../../oculum/src/body/legibility.wgsl"
 const PARTS: usize = 16;
 const PART: u32 = 5;
 
-/// A flat ribbon that faces the camera: its middle and half its length in pixels, its width, its angle.
+/// A flat ribbon that faces the camera, or a tube of six sides: its middle and half its length in pixels, its width, its angle.
 #[derive(Clone, Copy)]
 pub struct Ribbon {
     pub at: [f32; 2],
     pub half: f32,
     pub width: f32,
     pub angle: f32,
+    pub tube: bool,
 }
 pub struct Picture {
     pub rgba: Vec<u8>,
@@ -78,11 +79,11 @@ impl Lab {
         }
     }
     /// `scale`: shaded pixels along each side of one of the picture. `growth`: of thin structures. The
-    /// view is 2.56 cm high whatever the size, so that the backdrop is the same.
+    /// view is 25.6 cm high whatever the size, so that the backdrop is the same.
     pub fn draw(&self, [w, h]: [u32; 2], scale: u32, growth: f32, ribbons: &[Ribbon]) -> Picture {
         let dev = &self.dev;
         let (iw, ih) = (w * scale, h * scale);
-        let half = 0.0128f32;
+        let half = 0.128f32;
         let pixel = half * 2. / h as f32;
         let mut camera = [0f32; 36];
         (camera[3], camera[6]) = (half, w as f32 / h as f32);
@@ -91,11 +92,27 @@ impl Lab {
         for i in 1..PARTS {
             (parts[i], parts[PARTS + i]) = (0xe0e0e0, 1f32.to_bits());
         }
+        if let Some(tube) = ribbons.iter().find(|r| r.tube) {
+            // As `Studio::measure` in the app notes it.
+            parts[PARTS * 2 + PART as usize] = ((tube.width * pixel / 2e-5).round() as u32) << 12;
+        }
         let mut vertices: Vec<u8> = vec![];
         let mut indices: Vec<u32> = vec![];
         for r in ribbons {
             let (s, c) = r.angle.sin_cos();
             let first = vertices.len() as u32 / 24;
+            if r.tube {
+                for k in 0..12 {
+                    let (z, q) = ((k / 2) as f32 * std::f32::consts::TAU / 6.).sin_cos();
+                    let (l, wide) = (if k % 2 == 0 { -r.half } else { r.half }, r.width * 0.5);
+                    let at = [r.at[0] - w as f32 * 0.5 + c * l - s * q * wide, h as f32 * 0.5 - r.at[1] + s * l + c * q * wide, z * wide];
+                    at.iter().for_each(|v| vertices.extend((v * pixel).to_le_bytes()));
+                    [-s * q, c * q, z, 0.].iter().for_each(|v| vertices.extend(((v * 32_767.) as i16).to_le_bytes()));
+                    vertices.extend(PART.to_le_bytes());
+                }
+                indices.extend((0..6u32).flat_map(|k| { let (a, b) = (k * 2, (k + 1) % 6 * 2); [a, a + 1, b, b, a + 1, b + 1] }).map(|i| first + i));
+                continue;
+            }
             for [along, across] in [[-1f32, -1f32], [1., -1.], [1., 1.], [-1., 1.]] {
                 let (l, q) = (along * r.half, across * r.width * 0.5);
                 let at = [r.at[0] - w as f32 * 0.5 + c * l - s * q, h as f32 * 0.5 - r.at[1] + s * l + c * q];
@@ -105,6 +122,7 @@ impl Lab {
             }
             indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
         }
+        let count = indices.len() as u32;
         let buffer = |contents: &[u8], usage| dev.create_buffer_init(&util::BufferInitDescriptor { label: None, contents, usage });
         let floats = |v: &[f32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
         let words = |v: &[u32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
@@ -141,7 +159,7 @@ impl Lab {
                 entry(0, camera.as_entire_binding()), entry(1, table.as_entire_binding()), entry(2, view(&normal)), entry(3, view(&ids)), entry(4, view(&depth)),
                 entry(6, view(&contacts)), entry(10, view(&surface)), entry(11, nothing.as_entire_binding()),
             ]),
-            group(&self.present, &[entry(3, view(&ids)), entry(7, view(&lit)), entry(9, finish.as_entire_binding())]),
+            group(&self.present, &[entry(0, camera.as_entire_binding()), entry(1, table.as_entire_binding()), entry(3, view(&ids)), entry(7, view(&lit)), entry(9, finish.as_entire_binding())]),
         ];
         let mut enc = dev.create_command_encoder(&Default::default());
         let clear = |view, color| Some(RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(color), store: StoreOp::Store } });
@@ -157,7 +175,7 @@ impl Lab {
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_vertex_buffer(1, neutral.slice(..));
             pass.set_index_buffer(indices.slice(..), IndexFormat::Uint32);
-            pass.draw_indexed(0..(ribbons.len() * 6) as u32, 0, 0..1);
+            pass.draw_indexed(0..count, 0, 0..1);
         }
         // Nothing near throws a shadow.
         drop(enc.begin_render_pass(&RenderPassDescriptor { color_attachments: &[clear(&contacts, Color::WHITE)], ..Default::default() }));
@@ -199,7 +217,7 @@ pub fn outline(dev: &Device, queue: &Queue) -> [[f32; 2]; 2] {
         let (lab, plain) = (Lab::new(dev, queue, edges), Lab::new(dev, queue, false));
         let (mut worst, mut sum, mut count) = (0f32, 0f32, 0);
         for i in 0..12 {
-            let ribbon = [Ribbon { at: [128.3, 127.6], half: 90., width: 41.3, angle: i as f32 * 0.2618 + 0.05 }];
+            let ribbon = [Ribbon { at: [128.3, 127.6], half: 90., width: 41.3, angle: i as f32 * 0.2618 + 0.05, tube: false }];
             // The same view with 4 x 4 shaded pixels for each, averaged here in linear light.
             let fine = linear(&plain.draw(size.map(|v| v * 4), 1, 0., &ribbon.map(|r| Ribbon { at: r.at.map(|v| v * 4.), half: r.half * 4., width: r.width * 4., ..r })).rgba);
             let ours = linear(&lab.draw(size, 1, 0., &ribbon).rgba);
@@ -218,13 +236,63 @@ pub fn outline(dev: &Device, queue: &Queue) -> [[f32; 2]; 2] {
         [worst, sum / count.max(1) as f32]
     })
 }
+/// A tube at one angle: the brightness across it at each step along it, as a share of a wide tube's for
+/// each pixel of width, the least and the mean; and the share of its middle line that a tap finds.
+fn line(lab: &Lab, width: f32, angle: f32) -> [f32; 3] {
+    const N: usize = 256;
+    let tube = |width| [Ribbon { at: [128.37, 127.61], half: 100., width, angle, tube: true }];
+    let full = linear(&lab.draw([N as u32; 2], 1, 0.3, &tube(40.)).rgba)[127 * N + 128];
+    let picture = lab.draw([N as u32; 2], 1, 0.3, &tube(width));
+    let empty = linear(&lab.draw([N as u32; 2], 1, 0.3, &[Ribbon { at: [-900., -900.], half: 1., width: 1., angle: 0., tube: false }]).rgba);
+    let light: Vec<f32> = linear(&picture.rgba).iter().zip(&empty).map(|(a, b)| (a - b).max(0.)).collect();
+    let (s, c) = angle.sin_cos();
+    let (mut least, mut sum, mut found) = (f32::MAX, 0., 0);
+    const STEPS: usize = 160;
+    for i in 0..STEPS {
+        let l = i as f32 - STEPS as f32 * 0.5;
+        let at = |q: f32| [128.37 + c * l + s * q, 127.61 - s * l + c * q];
+        // All light within two pixels of the line and half a pixel along it.
+        let mut across = 0.;
+        for k in -8..=8 {
+            let p = at(k as f32 * 0.25);
+            let [x, y] = p.map(|v| v - 0.5);
+            let (fx, fy) = (x - x.floor(), y - y.floor());
+            let pixel = |dx: usize, dy: usize| light[(y as usize + dy) * N + x as usize + dx];
+            across += 0.25 * ((pixel(0, 0) * (1. - fx) + pixel(1, 0) * fx) * (1. - fy) + (pixel(0, 1) * (1. - fx) + pixel(1, 1) * fx) * fy);
+        }
+        let [x, y] = at(0.).map(|v| v as usize);
+        found += usize::from(picture.ids[y * N + x] == PART);
+        least = least.min(across / full);
+        sum += across / full;
+    }
+    [least, sum / STEPS as f32, found as f32 / STEPS as f32]
+}
+/// Thin tubes at many angles: none may break, their light has to follow their width, a tap finds them.
+fn lines(dev: &Device, queue: &Queue) -> Result<(), String> {
+    let mut wrong = vec![];
+    for edges in [false, true] {
+        let lab = Lab::new(dev, queue, edges);
+        for width in [0.3f32, 0.5, 0.7, 1.] {
+            let all: Vec<[f32; 3]> = (0..13).map(|i| line(&lab, width, i as f32 * 0.1309 + 0.013)).collect();
+            let least = all.iter().map(|l| l[0] / l[1]).fold(f32::MAX, f32::min);
+            let (low, high) = all.iter().fold((f32::MAX, 0f32), |(a, b), l| (a.min(l[1]), b.max(l[1])));
+            let found = all.iter().map(|l| l[2]).fold(1., f32::min);
+            println!("{} a tube of {width} pixels: light as of {low:.2} to {high:.2} pixels, its darkest place has {:.0} % of the mean, a tap finds {:.0} %", if edges { "four samples," } else { "one sample,  " }, least * 100., found * 100.);
+            if edges && (least < 0.6 || low < width * 0.7 || high > width * 1.35 || found < 0.99) {
+                wrong.push(format!("{width} pixels"));
+            }
+        }
+    }
+    if wrong.is_empty() { Ok(()) } else { Err(format!("thin tubes are wrong: {}", wrong.join(", "))) }
+}
 pub fn run() -> Result<(), String> {
     let studio = super::draw::Studio::new();
+    let thin = lines(&studio.dev, &studio.queue);
     let [plain, edges] = outline(&studio.dev, &studio.queue);
     println!("outline against 16 samples, share of the brightness: one sample at most {:.2}, {:.3} on average; {EDGE_SAMPLES} samples at most {:.2}, {:.3}", plain[0], plain[1], edges[0], edges[1]);
     // Four samples know coverage in quarters. The worst pixels are the corners.
     if edges[0] > 0.5 || edges[1] > 0.11 || edges[1] > plain[1] * 0.4 {
         return Err("the edges are too far from 16 samples".into());
     }
-    Ok(())
+    thin
 }
