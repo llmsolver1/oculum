@@ -8,7 +8,6 @@ pub(super) mod related;
 mod location;
 pub(super) mod annotations;
 mod board;
-mod detail_control;
 mod pieces;
 mod signs;
 use crate::shell::icons::{
@@ -65,27 +64,9 @@ pub(super) fn contrast_area(s: &AppState, w: f32, h: f32) -> [f32; 4] {
     [w, h, rail, card]
 }
 
-/// Size of the control for detail, on a desktop and on a phone.
-pub(super) const DETAIL_CONTROL: [[f32; 2]; 2] = [[220., 40.], [40., 40.]];
-/// The controls at the bottom right: where the row is, and the control for detail in it or above.
-#[derive(Clone, Copy, Debug)]
-struct BottomRow {
-    /// Without the control for detail.
-    width: f32,
-    right: f32,
-    gap: f32,
-    detail: DetailPlace,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum DetailPlace {
-    /// Left of the button for labels.
-    InRow,
-    /// Above the row, with the same right edge: left and top.
-    Above([f32; 2]),
-}
-fn bottom_row(s: &AppState, w: f32, h: f32, compact: bool) -> BottomRow {
+/// Width of the row of controls at the bottom right.
+fn bottom_row(s: &AppState, compact: bool) -> f32 {
     let z = &s.body.zoom;
-    let open = z.active || s.body.selected.is_some() || s.body.only.is_some();
     let gap = if compact { 6. } else { 9. };
     let round = if compact { 38. } else { 42. };
     let walks = !z.active && s.body.specimen_view().is_some_and(|v| v.walk) && !zoom::calm();
@@ -101,32 +82,7 @@ fn bottom_row(s: &AppState, w: f32, h: f32, compact: bool) -> BottomRow {
     if !compact && annotations::pages(s).1 > 1 {
         width += 80. + gap;
     }
-    let right = if compact { w - 10. } else { w - side_inset(w) };
-    // What the row must not touch: the list on the left, and the hint in the middle.
-    let [_, _, rail, _] = contrast_area(s, w, h);
-    let hint = !open && s.body.atlas_system.is_none();
-    let free = (rail + 12.).max(if hint { w * 0.5 + 165. } else { 0. });
-    let [dw, dh] = DETAIL_CONTROL[usize::from(compact)];
-    let detail = if !compact && right - width - gap - dw >= free {
-        DetailPlace::InRow
-    } else {
-        // The ruler, or the sheet of a phone, is part of what it stands on.
-        let top = match (compact, z.active) {
-            (true, true) => h - mobile_card_height(h) - 52.,
-            (true, false) => mobile_card_top(s, h).map_or(h - 20., |top| top - 10.) - 42.,
-            _ if open => h - 114.,
-            _ => h - 77.,
-        };
-        DetailPlace::Above([right - dw, top - gap - dh])
-    };
-    BottomRow { width, right, gap, detail }
-}
-/// The corner that labels keep out of. In the row the control is below all of them.
-fn detail_corner(s: &AppState, w: f32, h: f32, compact: bool) -> [f32; 4] {
-    match bottom_row(s, w, h, compact).detail {
-        DetailPlace::Above([x, y]) => [x - 8., y - 8., f32::MAX, f32::MAX],
-        DetailPlace::InRow => [w, h, w, h],
-    }
+    width
 }
 
 /// Dark edges under the rail, the card and the header of a mesh guide, whose pictures can be
@@ -1752,12 +1708,10 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .center_y()
         .children(playback)
         .children(pager)
-        .children(detail_control::in_row(s, w, h, compact))
         .child(annotations::toggle(s, toggle_size))
         .child(zoom_pill)
         .child(recenter);
-    let place = bottom_row(s, w, h, compact);
-    let width = place.width + if detail_control::shown_in_row(s, &place) { DETAIL_CONTROL[0][0] + place.gap } else { 0. };
+    let width = bottom_row(s, compact);
     content = content.child(controls);
     if compact {
         // Reference phone layout: ruler on the left and zoom on the right, both resting on
@@ -1768,11 +1722,11 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             layer = layer.child(mobile_ruler(w,scale));
         }
         if let Some(pager) = compact_pager {
-            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0 - if detail_control::useful(s) { 46. } else { 0. }, -43.0).child(pager));
+            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0, -43.0).child(pager));
         }
         layer.child(content.w(width).absolute(w - 10.0 - width, 0.0))
     } else {
-        content.w(width).absolute(place.right - width, if inside { h - 114.0 } else { h - 77.0 })
+        content.w(width).absolute(w - side_inset(w) - width, if inside { h - 114.0 } else { h - 77.0 })
     }
 }
 
@@ -2289,11 +2243,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
             .inert();
         root = root.child(bar);
     }
-    let drawn = photo.is_none();
     root = annotations::overlay(root, s, w, h, transition);
-    if drawn {
-        root = detail_control::overlay(root, s, w, h);
-    }
     if s.ui.sheet.is_none() && !s.ui.atlas_tray {
         root=root.children(location::expanded(z,w,h));
     }
@@ -2638,11 +2588,9 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .child(if z.current().photograph.is_some(){el().size(round_size,round_size)}else{pause})
         .children(replay)
         .children(pager)
-        .children(detail_control::in_row(s, w, h, compact))
         .child(annotations::toggle(s, toggle_size))
         .child(zoom_pill).child(recenter);
-    let place = bottom_row(s, w, h, compact);
-    let width = place.width + if detail_control::shown_in_row(s, &place) { DETAIL_CONTROL[0][0] + place.gap } else { 0. };
+    let width = bottom_row(s, compact);
     if compact {
         let bottom = h - mobile_card_height(h) - 10.0;
         let mut layer = el()
@@ -2652,11 +2600,11 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             .h(42.0)
             .child(mobile_ruler(w,scale));
         if let Some(pager) = compact_pager {
-            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0 - if detail_control::useful(s) { 46. } else { 0. }, -43.0).child(pager));
+            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0, -43.0).child(pager));
         }
         return layer.child(controls.absolute(w - 10.0 - width, 0.0));
     }
-    col().w(width).gap(8.0).items_center().child(scale).child(controls).absolute(place.right - width, h - 114.0)
+    col().w(width).gap(8.0).items_center().child(scale).child(controls).absolute(w - side_inset(w) - width, h - 114.0)
 }
 
 /// What stopped the 3D view, with a button to try again.
@@ -2730,7 +2678,6 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     }
     stack = stack.child(pieces::controls(s, w, h, compact));
     stack = annotations::overlay(stack, s, w, h, s.body.flight.is_some());
-    stack = detail_control::overlay(stack, s, w, h);
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {
             stack = stack.child(tip);
@@ -3275,52 +3222,34 @@ mod tests {
         }
     }
 
-    /// The control for detail belongs to the row at the bottom right: in it where there is room,
-    /// else above it with the same right edge.
+    /// Nobody chooses how fine pictures are any more: not in the row, not above it, in no view.
     #[test]
-    fn the_detail_control_lines_up_with_the_bottom_row() {
-        let mut in_row = 0;
-        for (w, h) in [(320., 568.), (390., 844.), (760., 700.), (900., 700.), (1024., 690.), (1280., 800.), (1440., 900.), (1920., 1080.)] {
-            for place in ["home", "system", "organ", "guide"] {
+    fn there_is_no_control_for_detail() {
+        for (w, h) in [(390., 844.), (900., 700.), (1280., 800.)] {
+            for place in ["home", "system", "guide"] {
                 let mut rt = desktop();
                 rt.set_viewport((w, h), 1.);
-                atlas_home(&mut rt.state);
                 match place {
                     "system" => atlas_open_system(&mut rt.state, 1),
-                    "organ" => {
-                        let (title, group) = &system_entries(0, 1)[0];
-                        atlas_open_system(&mut rt.state, 1);
-                        atlas_open_group(&mut rt.state, group.clone(), title.clone(), group.first().copied());
-                    }
                     "guide" => zoom::jump(&mut rt.state, zoom::chain_index("knee-surgery").unwrap(), 6),
-                    _ => {}
+                    _ => atlas_home(&mut rt.state),
                 }
-                rt.state.body.flight = None;
-                rt.state.body.zoom.dive = None;
+                (rt.state.body.flight, rt.state.body.zoom.dive) = (None, None);
                 settle(&mut rt);
                 let elements = rt.elements();
-                let of = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{w} {place}: no {key}"));
-                let button = |label: &str| elements.iter().find(|e| !e.exiting && e.label.as_deref() == Some(label)).map(|e| e.rect).unwrap_or_else(|| panic!("{w} {place}: no {label}"));
-                let (detail, last) = (of("detail-control"), button("Recenter this view"));
-                let right = last[0] + last[2];
-                let label = elements.iter().find(|e| !e.exiting && e.label.as_deref().is_some_and(|l| l.ends_with("annotations") && !l.starts_with("Next"))).map(|e| e.rect);
-                let zoom = of("zoom-pill");
-                assert!(detail[0] >= 0. && detail[1] >= 60., "{w} {place}: {detail:?}");
-                if (detail[1] + detail[3] * 0.5 - (zoom[1] + zoom[3] * 0.5)).abs() < 0.6 {
-                    in_row += 1;
-                    assert_eq!(detail[3], zoom[3], "{w} {place}: another height");
-                    let next = label.unwrap_or(zoom);
-                    assert!((next[0] - (detail[0] + detail[2]) - 9.).abs() < 0.6, "{w} {place}: {detail:?} beside {next:?}");
-                } else {
-                    assert!((detail[0] + detail[2] - right).abs() < 0.6, "{w} {place}: it ends at {} and the row at {right}", detail[0] + detail[2]);
-                    assert!(detail[1] + detail[3] < zoom[1], "{w} {place}: not above");
-                }
-                // The row itself stays where it was.
+                assert!(!elements.iter().any(|e| e.role == "slider" && e.label.as_deref().is_some_and(|l| l.contains("etail")) || e.key.as_deref() == Some("detail-control")), "{w} {place}");
+                let last = elements.iter().find(|e| !e.exiting && e.label.as_deref() == Some("Recenter this view")).unwrap().rect;
                 let edge = if w < 760. { w - 10. } else { w - side_inset(w) };
-                assert!((right - edge).abs() < 1.1, "{w} {place}: the row ends at {right} instead of {edge}");
+                assert!((last[0] + last[2] - edge).abs() < 1.1, "{w} {place}: the row ends at {}", last[0] + last[2]);
             }
         }
-        assert!(in_row >= 10, "only {in_row} times in the row");
+        // The report has its entry in "More options".
+        let mut rt = desktop();
+        rt.state.ui.sheet = Some(SheetKind::More);
+        settle(&mut rt);
+        rt.click_by_role("button", "Copy performance report");
+        settle(&mut rt);
+        assert!(crate::body::detail::report_state().unwrap().starts_with("Testing"));
     }
 
     #[test]

@@ -150,7 +150,6 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             handheld,
             points: [w as u32, h as u32],
             detail: detail::current(),
-            auto: detail::chosen().is_none(),
             hand: hand && !turning,
             clock,
             cycle,
@@ -159,6 +158,7 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             busy: quality::busy(hand || turning),
             labels,
             calm: super::calm(),
+            thrift: crate::web::thrift(),
             subject: hash(Some(z.level)),
             // Both renderers draw the way from one level to the next themselves.
             joins: z.dive.is_some_and(|d| d.from.is_some()),

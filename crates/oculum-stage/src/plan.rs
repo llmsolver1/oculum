@@ -1,6 +1,10 @@
 //! What the worker draws next, and what it shows meanwhile. Pure rules over a clock and
 //! measured times; the same code runs in the tests on simulated devices.
 //!
+//! - Direct: where a picture is ready in time, each is drawn whole for the camera and the moment it is
+//!   shown at. Nothing is moved, stored or blended. If it takes too long at full size, pictures of
+//!   something that moves have fewer pixels, down to 60 % along each side.
+//! - The rest of this list is for slower devices, where the last picture bridges the time.
 //! - Only the very first picture of something newly opened may be small. After that none has fewer
 //!   pixels than [`View::least`], however slow the device is and however fast the view moves: the
 //!   last picture, moved to the new camera, is better than a new one that is soft.
@@ -20,7 +24,16 @@ use std::collections::HashMap;
 /// A view that has come to rest gets its best picture if that takes no longer than this (ms).
 const BEST: f32 = 9_000.;
 /// Pixels of the very first picture, before anything is known about the device.
-const FIRST: f32 = 40_000.;
+const FIRST: f32 = 60_000.;
+/// Direct: ms for a picture of something that moves; the smallest share of the pixels for that; and the
+/// ms that this smallest one may take, to begin with it and to go on.
+const IN_TIME: f32 = 33.;
+const SMALLER: f32 = 0.36;
+const DIRECT: [f32; 2] = [60., 72.];
+/// Time between two frames of most displays.
+const DISPLAY: f64 = 1_000. / 60.;
+/// Whoever opens something new sees a small, smooth picture of it when a sharp one takes longer (ms).
+const PATIENCE: f32 = 800.;
 /// A view has to stay this long (ms) before better pictures are worth starting.
 pub(crate) const SETTLE: f64 = 50.;
 /// Moving things are drawn at most this often (ms).
@@ -101,6 +114,8 @@ pub struct Draw {
     pub key: u64,
     kind: u32,
     subject: u64,
+    /// When to show it, or 0 for at once.
+    due: f64,
     pub pixels: f32,
     /// Seconds on the view's clock.
     pub t: f64,
@@ -117,10 +132,6 @@ impl Draw {
     pub fn behind(&self) -> bool {
         self.home == Home::Behind
     }
-    /// The next one takes its place. Every other picture is kept, and more samples are added to it.
-    fn passes(&self) -> bool {
-        matches!(self.home, Home::Live | Home::Behind)
-    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Home {
@@ -129,6 +140,14 @@ enum Home {
     Behind,
     Still(Task),
     Cycle(Task),
+}
+
+/// Which models of the body a picture is drawn from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Models {
+    Full,
+    /// Few triangles: vessels have corners.
+    Coarse,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,6 +164,9 @@ struct Cost {
     fit: Fit,
     /// Size of the pictures of whatever moves, by itself or under a hand.
     play: Steady,
+    /// The same for direct pictures, and whether they are.
+    quick: Steady,
+    direct: bool,
     /// The subject that has had its small first picture, and whether there has been a sharp one.
     opened: Option<u64>,
     good: bool,
@@ -192,6 +214,12 @@ pub struct Planner<T> {
     gave: bool,
     /// Start and duration of the last picture.
     live: (f64, f32),
+    /// A motion goes in even steps: when the last picture of it is due, and the time to the next.
+    beat: (f64, f64),
+    /// The first small picture of something is on the stage: the next one is not to wait.
+    soft: bool,
+    /// It is finished, and will be shown at this time.
+    coming: Option<(T, f64)>,
     /// The motion is drawn live now, not shown from the pictures of its period.
     is_live: bool,
     /// Sharp pictures take very long.
@@ -212,7 +240,7 @@ impl<T: Clone> Default for Planner<T> {
 }
 impl<T: Clone> Planner<T> {
     pub fn new() -> Self {
-        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), is_live: false, late: false, rested: false }
+        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), beat: (0., 0.), soft: false, coming: None, is_live: false, late: false, rested: false }
     }
     pub fn view(&self) -> Option<&View> {
         self.view.as_ref()
@@ -224,7 +252,11 @@ impl<T: Clone> Planner<T> {
         if std::mem::take(&mut self.rested) {
             // The last pictures show another moment, perhaps from another side.
             self.hide();
+            // What it was too slow for may be over.
+            self.late = false;
+            self.costs.values_mut().for_each(|c| c.fit = Fit::default());
         }
+        self.arrive(now);
         let old = self.view.replace(view);
         let same = old.is_some_and(|o| (o.key, o.kind, o.full) == (view.key, view.kind, view.full));
         if !same || old.is_some_and(|o| o.clock != view.clock) {
@@ -246,7 +278,8 @@ impl<T: Clone> Planner<T> {
         }
         self.freeze();
         let v = &view;
-        let plan = v.cycle.and_then(|c| c.plan(v.kept, v.memory)).map(|(n, kept)| (n, v.full * kept / v.kept.max(1.)));
+        // Neighbouring moments of a stored loop had to be blended, which shows two bodies at once.
+        let plan = v.cycle.filter(|_| !v.single).and_then(|c| c.plan(v.kept, v.memory)).map(|(n, kept)| (n, v.full * kept / v.kept.max(1.)));
         if let Some((count, most)) = plan
             && self.cycle.as_ref().is_none_or(|(p, _)| p.len() != count)
         {
@@ -295,6 +328,7 @@ impl<T: Clone> Planner<T> {
     pub fn hide(&mut self) {
         (self.view, self.last, self.cycle, self.still_at) = (None, None, None, None);
         (self.behind, self.strays, self.filled, self.gave) = (None, false, false, false);
+        self.coming = None;
         self.still = Phases::new(1);
     }
     /// The device was lost, and every picture with it.
@@ -314,6 +348,28 @@ impl<T: Clone> Planner<T> {
                 Home::Still(_) => self.still_at == Some(draw.t) && self.still_time(v, now).is_some_and(|s| s.0 == draw.t),
                 Home::Cycle(_) => self.runs(now),
             }
+    }
+    /// The next picture of a motion is there, and it is time for it.
+    fn arrive(&mut self, now: f64) {
+        if self.coming.as_ref().is_some_and(|c| c.1 <= now) {
+            self.last = self.coming.take().map(|c| c.0);
+        }
+    }
+    /// The one place that decides on the models. Full ones whatever the size of the picture: at rest and
+    /// breathing always, and under a hand where pictures are drawn directly with them. Elsewhere the
+    /// coarse ones only for as long as the hand moves, and for the first quick look.
+    pub fn level(&self, draw: &Draw) -> Models {
+        let Some(v) = &self.view else { return Models::Full };
+        let good = self.costs.get(&v.kind).is_some_and(|c| c.good);
+        if draw.behind() || draw.urgent && (!good || v.hand && !self.direct()) { Models::Coarse } else { Models::Full }
+    }
+    /// A finished picture waits for its time.
+    pub fn waits(&self) -> bool {
+        self.coming.is_some()
+    }
+    /// Every picture is drawn for the camera and the moment it is shown at: none is to be moved.
+    pub fn direct(&self) -> bool {
+        self.view.as_ref().is_some_and(|v| v.single && self.costs.get(&v.kind).is_some_and(|c| c.direct))
     }
     /// The picture behind the sharp one.
     pub fn behind(&self) -> Option<&T> {
@@ -371,11 +427,6 @@ impl<T: Clone> Planner<T> {
     pub fn sharp(&self, pixels: f32) -> bool {
         self.view.as_ref().is_some_and(|v| pixels >= v.least.min(v.full) * 0.99)
     }
-    /// Whether to draw from the full models. The coarse ones are for a device that cannot follow a
-    /// motion otherwise, and for a first small picture. `whole`: a point for each pixel of the stage.
-    pub fn fine(&self, draw: &Draw, whole: bool) -> bool {
-        whole || !draw.urgent || !draw.passes() && self.sharp(draw.pixels)
-    }
     /// Expected ms of a picture of so many pixels, or 0.
     pub fn takes(&self, pixels: f32) -> f32 {
         let cost = self.view.as_ref().and_then(|v| self.costs.get(&v.kind));
@@ -385,14 +436,8 @@ impl<T: Clone> Planner<T> {
     pub fn expects(&self) -> Option<[f32; 2]> {
         let v = self.view.as_ref()?;
         let cost = self.costs.get(&v.kind).filter(|c| c.fit.tested(v.least))?;
-        Some([v.full, v.full.min(cost.play.size())].map(|pixels| cost.fit.predict(pixels).unwrap_or(0.)))
-    }
-    /// How many samples of so many ms the finished picture of the open view will have.
-    pub fn affords(&self, ms: f32) -> u32 {
-        self.view.as_ref().map_or(1, |v| match (v.finish / ms.max(0.1)) as u32 {
-            n if n < FEW => 1,
-            n => n.min(v.samples),
-        })
+        let moving = if cost.direct && v.single { cost.quick.size() } else { cost.play.size() };
+        Some([v.full, v.full.min(moving)].map(|pixels| cost.fit.predict(pixels).unwrap_or(0.)))
     }
     /// Expected ms that no picture of the open view goes below, and for a megapixel.
     pub fn line(&self) -> Option<[f32; 2]> {
@@ -420,6 +465,7 @@ impl<T: Clone> Planner<T> {
     /// What to draw now.
     pub fn next(&mut self, now: f64) -> Next {
         let Some(v) = self.view else { return Next::Nothing };
+        self.arrive(now);
         let runs = v.clock.runs(now);
         let fit = self.costs.entry(v.kind).or_default().fit;
         self.is_live = runs
@@ -434,8 +480,17 @@ impl<T: Clone> Planner<T> {
         // More than one shaded point for a pixel is for still views, and for fast devices.
         let easy = fit.predict(v.full).is_some_and(|ms| ms <= v.live);
         let sharp = if easy { v.full } else { v.full.min(v.kept) };
-        let quick = if !cost.good && cost.opened != Some(v.subject) {
+        let long = !cost.good || !fit.learning() && fit.tested(v.least) && fit.predict(v.least.min(sharp)).is_some_and(|ms| ms > PATIENCE);
+        // A loop that nobody touches has time for all pixels.
+        let moves = v.hand || runs && v.cycle.is_none();
+        let direct = cost.direct && v.single;
+        let quick = if long && cost.opened != Some(v.subject) {
             FIRST.min(sharp)
+        } else if direct && !moves {
+            sharp
+        } else if direct {
+            let fresh = self.sized.replace(v.subject) != Some(v.subject);
+            cost.quick.pixels(&fit, sharp, v.kept * SMALLER, IN_TIME, fresh, now)
         } else {
             let fresh = self.sized.replace(v.subject) != Some(v.subject);
             cost.play.pixels(&fit, sharp, v.least, 1_000. * SHARE / v.rate.max(1.), fresh, now)
@@ -448,23 +503,38 @@ impl<T: Clone> Planner<T> {
         };
         let ahead = |pixels: f32| now + f64::from(fit.predict(pixels).unwrap_or(0.).min(1_500.));
         let draw = |pixels, t, sample, urgent, home| {
-            Next::Draw(Draw { key: v.key, kind: v.kind, subject: v.subject, pixels, t, sample, urgent, looped: matches!(home, Home::Cycle(_)), home })
+            Next::Draw(Draw { key: v.key, kind: v.kind, subject: v.subject, due: 0., pixels, t, sample, urgent, looped: matches!(home, Home::Cycle(_)), home })
         };
 
         // Not where it would take nearly as long as a sharp one.
         let pays = fit.predict(FIRST).zip(fit.predict(v.least)).is_none_or(|(small, sharp)| small < 0.8 * sharp);
-        if self.strays && !self.filled && cost.good && pays && v.least > 2. * FIRST {
+        if self.strays && !direct && !self.filled && cost.good && pays && v.least > 2. * FIRST {
             self.live = (now, 0.);
             let t = still.map_or_else(|| v.clock.time(ahead(FIRST)), |s| s.0);
             return draw(FIRST, t, 1, true, Home::Behind);
         }
 
         if live {
-            if let Some(later) = pause {
-                return later;
+            let ms = f64::from(fit.predict(quick).unwrap_or(0.)).min(1_500.);
+            let mut due = now + ms;
+            if !v.hand {
+                // Even steps of whole display frames. A slow loop needs no more than some a second.
+                let most = v.cycle.map_or(0., |c| 400. / f64::from(c.rate));
+                let step = (ms / f64::from(share(&v, cost.heat)) / DISPLAY - 0.05).ceil().max((most / DISPLAY).round()).max(1.) * DISPLAY;
+                let (last, old) = self.beat;
+                // Fewer pictures at once; more only when there is clearly room for them.
+                let step = if step > old || step < old * 0.85 && step < old - 1.5 * DISPLAY { step } else { old };
+                if last + step - ms > now + 0.5 && last <= now + 2. * step {
+                    return Next::Later((last + step - ms - now).min(step));
+                }
+                due = due.max(last + step);
+                self.beat = (due, step);
+            } else {
+                self.beat = (due, 0.);
             }
             self.live = (now, 0.);
-            return draw(quick, v.clock.time(ahead(quick)), 1, true, Home::Live);
+            let Next::Draw(d) = draw(quick, v.clock.time(due), 1, true, Home::Live) else { unreachable!() };
+            return Next::Draw(Draw { due: if v.hand { 0. } else { due }, ..d });
         }
         let cycle = self.cycle.as_ref().filter(|_| kept);
         let most = cycle.map_or(v.full, |c| c.1);
@@ -491,7 +561,7 @@ impl<T: Clone> Planner<T> {
                 self.still_at = Some(t);
                 (self.goal, self.rested_at) = (None, now);
             }
-            // As many samples as fit into the time that the reader wants to wait.
+            // As many samples as fit into the time that the detail allows.
             let (_, have) = self.still.quality();
             if self.goal.is_none()
                 && have > 0
@@ -562,15 +632,23 @@ impl<T: Clone> Planner<T> {
                 self.late = sharp > LATE;
                 cost.frozen = !cost.fit.learning() && sharp > if cost.frozen { THAWED } else { FROZEN };
             }
+            if let Some(v) = self.view.as_ref().filter(|v| v.kind == draw.kind && v.single)
+                && cost.good
+            {
+                // Pictures that are far too small say little about this.
+                cost.direct = cost.fit.predict(v.kept * SMALLER).is_some_and(|ms| ms <= DIRECT[usize::from(cost.direct)]);
+            }
             self.freeze();
         }
         self.live.1 = ms.map_or(0., |ms| ms.min(took));
+        self.arrive(now);
         let same = self.view.is_some_and(|v| v.subject == draw.subject);
         if !draw.behind() && self.sharp(draw.pixels) && same {
             // It is newer than the one behind the picture before it.
             (self.behind, self.strays, self.filled, self.gave) = (None, false, false, false);
         }
         let current = self.view.is_some_and(|v| v.key == draw.key);
+        let soft = if draw.behind() { self.soft } else { std::mem::replace(&mut self.soft, draw.pixels <= FIRST * 1.01) };
         match draw.home {
             Home::Behind => (self.behind, self.strays, self.filled) = (Some(picture).filter(|_| same), false, true),
             // Each is also the newest there is: the motion may begin before it has one of its own.
@@ -588,13 +666,28 @@ impl<T: Clone> Planner<T> {
                     phases.drop_below(least);
                 }
             }
+            // Planned for a much slower device: nobody has to wait for that.
+            Home::Live if soft || draw.due > now + self.beat.1.max(50.) => {
+                self.beat.0 = now;
+                self.coming = None;
+                self.last = Some(picture);
+            }
+            Home::Live if draw.due > now + 1. => {
+                if let Some((before, _)) = self.coming.take() {
+                    self.last = Some(before);
+                }
+                self.coming = Some((picture, draw.due));
+            }
             // Late, but still the newest there is.
-            _ => self.last = Some(picture),
+            _ => {
+                self.coming = None;
+                self.last = Some(picture);
+            }
         }
     }
     /// What to show now.
     pub fn now(&self, now: f64) -> Option<Blend<'_, T>> {
-        self.at(now, self.view.as_ref()).or(self.last.as_ref().map(|picture| Blend { picture, next: None }))
+        self.at(now, self.view.as_ref()).or(self.coming.as_ref().filter(|c| c.1 <= now).map(|c| &c.0).or(self.last.as_ref()).map(|picture| Blend { picture, next: None }))
     }
     fn at(&self, now: f64, view: Option<&View>) -> Option<Blend<'_, T>> {
         let v = view?;
@@ -639,8 +732,6 @@ mod tests {
     struct Log {
         /// (start, end, picture, urgent)
         drawn: Vec<(f64, f64, Picture, bool)>,
-        /// When each was finished.
-        draws: Vec<(f64, Draw)>,
         longest_slice: f64,
         /// Time from each change of view to the first display frame that shows it moved.
         response: Vec<f64>,
@@ -711,7 +802,6 @@ mod tests {
                         let ms = (a + b * draw.pixels * 1e-6) * load(start);
                         self.planner.done(draw, picture.clone(), Some(ms), self.now);
                         self.log.drawn.push((start, self.now, picture, draw.urgent));
-                        self.log.draws.push((self.now, draw));
                     }
                 }
             }
@@ -751,41 +841,6 @@ mod tests {
         ("software GPU", Device(40., 2_500., steady)),
     ];
 
-
-    /// Every picture that a breathing system keeps comes from the full models, from its first sample
-    /// on. Otherwise the coarse outline stays in the mean of the samples as a shadow.
-    #[test]
-    fn a_kept_picture_is_not_drawn_from_the_coarse_models() {
-        let stage = 3.2e6f32;
-        let v = View {
-            full: 3.6e6, kept: stage, least: 1.037e6, rate: 18.75, finish: 566., single: true, samples: 4,
-            cycle: Some(Cycle { period: 4., rate: 6. }), ..playing(1, None)
-        };
-        for (name, device) in [("card", Device(1., 1.5, steady)), ("good integrated", Device(6., 10., steady)), ("integrated", Device(12., 25., steady)), ("weak integrated", Device(25., 60., steady))] {
-            let mut sim = Sim::new(device);
-            sim.run(91_000., |now| (now <= 1_000.).then_some(v));
-            let rules: [(&str, fn(&Sim, &Draw) -> bool); 2] =
-                [("before", |_, d| !d.urgent || d.pixels >= 3.2e6), ("now", |s, d| s.planner.fine(d, d.pixels >= 3.2e6))];
-            for (rule, fine) in rules {
-                print!("{name:16} {rule:7} coarse {:4} of {:4} |", sim.log.draws.iter().filter(|d| !fine(&sim, &d.1)).count(), sim.log.draws.len());
-                for t in [1., 3., 5., 10., 20., 40., 80.] {
-                    // Share of the coarse models in what each moment of the breath shows.
-                    let mut shows = [None; 24];
-                    for (_, d) in sim.log.draws.iter().filter(|d| d.0 - 1_000. <= t * 1_000.) {
-                        let k = (d.t.rem_euclid(4.) * 6.).round() as usize % 24;
-                        let c = f32::from(u8::from(!fine(&sim, d)));
-                        let was = shows[k].unwrap_or(0.);
-                        shows[k] = Some(was + (c - was) / d.sample as f32);
-                    }
-                    let there: Vec<f32> = shows.into_iter().flatten().collect();
-                    let left = there.iter().sum::<f32>() / there.len().max(1) as f32;
-                    print!(" {t} s {:.0} %", left * 100.);
-                    assert!(rule == "before" || t < 80. || left == 0.);
-                }
-                println!();
-            }
-        }
-    }
 
     /// The numbers the owner asked for, on five devices. Run with `--nocapture` to see them.
     #[test]
@@ -839,11 +894,11 @@ mod tests {
         let of = |subject: u64| View { subject, hand: false, ..view(subject) };
         p.show(of(1), 1_000., None);
         let Next::Draw(one) = p.next(1_000.) else { panic!("nothing to draw") };
-        assert!(one.pixels <= 40_000., "{}", one.pixels);
+        assert!(one.pixels <= 60_000., "{}", one.pixels);
         assert!(!p.show(of(2), 1_100., Some(&one)), "a picture that somebody waits for is finished");
         p.done(one, 1, None, 5_000.);
         let Next::Draw(two) = p.next(5_100.) else { panic!("nothing to draw") };
-        assert!(two.key == 2 && two.pixels <= 40_000., "{two:?}");
+        assert!(two.key == 2 && two.pixels <= 60_000., "{two:?}");
         p.done(two, 2, None, 9_000.);
         let Next::Draw(sharp) = p.next(9_100.) else { panic!("nothing to draw") };
         assert!(sharp.pixels >= FULL * 0.5, "{sharp:?}");
@@ -957,6 +1012,31 @@ mod tests {
         assert!(p.leaves(&draw, 0.1) && !p.leaves(&draw, 0.6));
     }
 
+    /// Vessels had five sides in every picture that was not at full size.
+    #[test]
+    fn a_body_that_nobody_moves_is_never_drawn_from_coarse_models() {
+        for (name, device) in DEVICES {
+            let mut sim = Sim::new(device);
+            let v = View { single: true, ..playing(3, Some(Cycle { period: 4., rate: 6. })) };
+            let mut first = true;
+            sim.run(20_000., |_| std::mem::take(&mut first).then_some(v));
+            let level = |sim: &mut Sim, hand: bool| {
+                sim.planner.show(View { hand, ..v }, sim.now, None);
+                loop {
+                    match sim.planner.next(sim.now) {
+                        Next::Draw(d) => return sim.planner.level(&d),
+                        Next::Later(ms) => sim.now += ms.max(0.1),
+                        Next::Nothing => return Models::Full,
+                    }
+                }
+            };
+            sim.running = None;
+            assert_eq!(level(&mut sim, false), Models::Full, "{name}");
+            let direct = sim.planner.direct();
+            assert_eq!(level(&mut sim, true) == Models::Full, direct, "{name}, under a hand");
+        }
+    }
+
     #[test]
     fn a_beating_heart_becomes_sharp_and_then_costs_nothing() {
         for (name, device) in DEVICES {
@@ -1064,19 +1144,16 @@ mod tests {
         assert!((sim.planner.now(sim.now).unwrap().picture.t - 4.).abs() < 0.05);
     }
 
-    /// The body breathes: a fast device draws it live at its best, a slower one keeps a
-    /// picture for each moment.
+    /// A body or a guide that moves is drawn anew for every moment, on every device. Stored moments
+    /// had to be blended, and were for other times than those they were shown at.
     #[test]
-    fn moments_are_kept_only_where_live_pictures_would_be_soft() {
-        let breath = Cycle { period: 4., rate: 6. };
-        for (device, live) in [(DEVICES[0].1, true), (DEVICES[2].1, false)] {
+    fn moments_of_a_body_are_not_kept() {
+        for (name, device) in DEVICES {
             let mut sim = Sim::new(device);
             let mut first = true;
-            let v = View { single: true, samples: 4, ..playing(3, Some(breath)) };
-            sim.run(60_000., |_| std::mem::take(&mut first).then_some(v));
-            let late = sim.log.drawn.iter().filter(|d| d.0 > 55_000.).count();
-            assert_eq!(late > 200, live, "{late} pictures in the last 5 s");
-            assert!(sim.planner.now(sim.now).unwrap().picture.pixels >= FULL * 0.99);
+            sim.run(6_000., |_| std::mem::take(&mut first).then(|| View { single: true, ..playing(7, Some(HEART)) }));
+            assert!(sim.planner.now(sim.now).is_none_or(|b| b.next.is_none()), "{name}");
+            assert!(sim.log.drawn.iter().all(|d| d.2.samples == 1), "{name}: samples of a moment");
         }
     }
 
@@ -1107,7 +1184,8 @@ mod tests {
         sim.show(View { busy: true, ..playing(1, None) });
         let before = sim.log.busy_ms;
         sim.run(5_000., |_| None);
-        assert!((sim.log.busy_ms - before) / 2_000. < calm * 0.8);
+        // Even steps are whole display frames, so not every share is possible.
+        assert!((sim.log.busy_ms - before) / 2_000. < calm * 0.85);
         assert_eq!(sim.log.drawn.last().unwrap().2.pixels, size, "fewer pictures, not softer ones");
     }
 }

@@ -492,8 +492,8 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Adapter { label, software } => gpu::adapter(label, software),
         FromWorker::Packs(packs) => gpu::mirror(packs),
-        FromWorker::Speed(speed) => {
-            if !detail::told(speed) {
+        FromWorker::Suits(suits) => {
+            if !detail::suits(suits) {
                 return;
             }
         }

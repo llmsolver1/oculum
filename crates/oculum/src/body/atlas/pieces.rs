@@ -74,20 +74,17 @@ pub(super) fn hint(s: &AppState, w: f32, h: f32, compact: bool) -> El {
 }
 /// Window, whether something is open and can move, the level of a guide, the ruler (it changes with
 /// zoom, not with a turn), the pages of labels, a paused motion, an open sheet, the layout of the
-/// row, the chosen detail.
+/// row.
 pub(super) fn controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let z = &s.body.zoom;
     let ruler = if z.active { ladder_ruler(s, w, h, compact) } else { scale_readout(s, w, h) };
     let b = &s.body;
     let walks = b.specimen_view().is_some_and(|v| v.walk);
-    let place = bottom_row(s, w, h, compact);
     let version = (
         (b.selected.is_some(), b.only.is_some(), walks, z.active.then_some((z.chain, z.level, z.field as u8))),
         (frame(w, h), compact, ruler.0, ruler.1, ruler.2.to_bits()),
         (s.ui.atlas_labels, annotations::pages(s), s.ui.sheet.is_some()),
-        // The list on the left and the hint decide this too, but only the result counts.
-        (place.width.to_bits(), detail_control::shown_in_row(s, &place)),
-        super::super::detail::stamp(),
+        bottom_row(s, compact).to_bits(),
         (s.body.motion_paused, zoom::calm(), z.active && z.paused, z.active && z.replays()),
     );
     let id = if compact { "atlas-mobile-controls" } else { "atlas-controls" };

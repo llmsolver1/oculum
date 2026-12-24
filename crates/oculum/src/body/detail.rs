@@ -1,16 +1,16 @@
-//! How much detail the reader wants, kept on this device, and the performance report. The control
-//! for it is in `atlas/detail_control.rs`; what follows from the number is in `oculum_stage::detail`.
-use super::wire::Speed;
-use oculum_stage::detail::{Detail, promise};
+//! How much detail suits this device, as the worker has measured it, and the performance report. What
+//! follows from the number is in `oculum_stage::detail`.
+use oculum_stage::detail::Detail;
 use std::cell::{Cell, RefCell};
 
-const CHOICE: &str = "oculum-detail";
 /// What suited this device last time.
 const SUITED: &str = "oculum-detail-auto";
+/// The choice of an earlier version, which had a control for it.
+const OLD: &str = "oculum-detail";
 
-/// What the button for the report says.
+/// How far the report is.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) enum Report {
+enum Report {
     #[default]
     None,
     Testing,
@@ -18,75 +18,53 @@ pub(super) enum Report {
     /// The browser did not take it by itself: another press copies it.
     Ready(String),
 }
-#[derive(Clone, Copy, Debug, Default)]
-struct State {
-    /// `None`: the device decides.
-    chosen: Option<Detail>,
-    suits: Detail,
-    speed: Speed,
-}
 thread_local! {
-    static STATE: Cell<Option<State>> = const { Cell::new(None) };
+    static SUITS: Cell<Option<Detail>> = const { Cell::new(None) };
     static REPORT: RefCell<Report> = const { RefCell::new(Report::None) };
-    static OPEN: Cell<bool> = const { Cell::new(false) };
 }
-fn state() -> State {
-    STATE.get().unwrap_or_else(|| {
-        let known = |key: &str| read(key).and_then(|v| v.parse().ok()).map(Detail::new);
-        let state = State { chosen: known(CHOICE), suits: known(SUITED).unwrap_or_default(), speed: Speed::default() };
-        STATE.set(Some(state));
-        state
+
+/// The detail that pictures are drawn with.
+pub(super) fn current() -> Detail {
+    SUITS.get().unwrap_or_else(|| {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::storage_remove(OLD);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = OLD;
+        let suits = read(SUITED).and_then(|v| v.parse().ok()).map(Detail::new).unwrap_or_default();
+        SUITS.set(Some(suits));
+        suits
     })
 }
 
-/// The reader's own choice.
-pub(super) fn chosen() -> Option<Detail> {
-    state().chosen
-}
-/// The detail that pictures are drawn with.
-pub(super) fn current() -> Detail {
-    let s = state();
-    s.chosen.unwrap_or(s.suits)
-}
-pub(super) fn choose(detail: Option<f32>) {
-    // In twentieths: each other value would be another picture.
-    let chosen = detail.map(|v| Detail::new((v * 20.).round() / 20.));
-    STATE.set(Some(State { chosen, ..state() }));
-    write(CHOICE, &chosen.map_or("auto".into(), |d| d.0.to_string()));
-}
-/// "Sharp in 0.4 s, 28 pictures a second", once pictures have been measured.
-pub(super) fn line() -> Option<String> {
-    let s = state().speed;
-    (s.picture > 0.).then(|| promise(s.picture, s.samples, s.rate))
-}
-pub(super) fn open() -> bool {
-    OPEN.get()
-}
-pub(super) fn set_open(open: bool) {
-    OPEN.set(open);
-    if !open {
-        REPORT.with_borrow_mut(|r| {
-            if *r == Report::Copied {
-                *r = Report::None;
-            }
-        });
-    }
-}
-/// Changes with everything that the control shows, apart from its open panel.
-pub(super) fn stamp() -> (Option<u32>, u32, bool) {
-    (chosen().map(|d| d.0.to_bits()), current().0.to_bits(), open())
-}
-pub(super) fn copy_state() -> Report {
-    REPORT.with_borrow(Clone::clone)
-}
-pub(super) fn copied() {
-    REPORT.set(Report::Copied);
-}
-/// The reader asks for the report. Tests take some seconds; the text is copied after them.
-pub(super) fn ask() {
-    REPORT.set(Report::Testing);
+/// What the entry for the report says, or `None` where no pictures are drawn on a GPU.
+pub(crate) fn report_state() -> Option<&'static str> {
     #[cfg(target_arch = "wasm32")]
-    browser::ask();
+    if super::gpu::software() || crate::web::no_gpu() {
+        return None;
+    }
+    Some(REPORT.with_borrow(|r| match r {
+        Report::None => "Speed of this device, for a problem report. Nothing is sent.",
+        Report::Testing => "Testing for some seconds…",
+        Report::Copied => "Copied to the clipboard",
+        Report::Ready(_) => "Ready: press again to copy it",
+    }))
+}
+/// The reader presses that entry. Tests take some seconds; the text is copied after them.
+pub(crate) fn copy_report() {
+    match REPORT.with_borrow(Clone::clone) {
+        Report::Testing => {}
+        Report::Ready(text) => {
+            #[cfg(target_arch = "wasm32")]
+            browser::copy(&text);
+            let _ = text;
+            REPORT.set(Report::Copied);
+        }
+        Report::None | Report::Copied => {
+            REPORT.set(Report::Testing);
+            #[cfg(target_arch = "wasm32")]
+            browser::ask();
+        }
+    }
 }
 
 fn read(key: &str) -> Option<String> {
@@ -105,17 +83,15 @@ fn write(key: &str, value: &str) {
     let _ = (key, value);
 }
 
-/// News from the worker. Returns whether something on the page has to change.
+/// The worker has found what suits the device. Returns whether that is new.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(super) fn told(speed: Speed) -> bool {
-    let old = state();
-    let suits = speed.auto.unwrap_or(old.suits);
-    STATE.set(Some(State { speed, suits, ..old }));
-    let other = suits != old.suits;
-    if other {
-        write(SUITED, &suits.0.to_string());
+pub(super) fn suits(detail: Detail) -> bool {
+    let new = current() != detail;
+    if new {
+        SUITS.set(Some(detail));
+        write(SUITED, &detail.0.to_string());
     }
-    other && old.chosen.is_none() || OPEN.get()
+    new
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -138,6 +114,7 @@ export async function ocCopyLater() {
         return true;
     } catch (_) { return false; }
 }
+export function ocCopyNow(text) { navigator.clipboard?.writeText(text).catch(() => {}); }
 export function ocCopyGive(text) { if (give) give(text); give = null; }
 export function ocMachine() {
     const boot = window.__oculumBoot;
@@ -147,6 +124,8 @@ export function ocMachine() {
     extern "C" {
         #[wasm_bindgen(js_name = ocCopyLater)]
         async fn copy_later() -> JsValue;
+        #[wasm_bindgen(js_name = ocCopyNow)]
+        pub(super) fn copy(text: &str);
         #[wasm_bindgen(js_name = ocCopyGive)]
         fn give(text: &str);
         /// Build, browser, pixel ratio and CPU threads, a line each.
@@ -208,16 +187,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_device_decides_until_the_reader_does() {
-        assert_eq!((chosen(), current()), (None, Detail::default()));
-        let speed = Speed { auto: Some(Detail::new(0.5)), picture: 24., samples: 16, rate: 28.2 };
-        assert!(told(speed) && !told(speed));
+    fn the_device_decides_by_itself() {
+        assert_eq!(current(), Detail::default());
+        assert!(suits(Detail::new(0.5)) && !suits(Detail::new(0.5)));
         assert_eq!(current(), Detail::new(0.5));
-        assert_eq!(line().as_deref(), Some("Sharp in 0.4 s, 28 pictures a second"));
-        choose(Some(0.82));
-        assert_eq!((chosen(), current()), (Some(Detail::new(0.8)), Detail::new(0.8)));
-        assert!(!told(Speed { auto: Some(Detail::new(0.1)), ..speed }), "nothing changes on the page");
-        choose(None);
+        assert!(suits(Detail::new(0.1)));
         assert_eq!(current(), Detail::new(0.1));
+    }
+
+    #[test]
+    fn the_report_says_how_far_it_is() {
+        assert!(report_state().unwrap().starts_with("Speed of this device"));
+        copy_report();
+        assert!(report_state().unwrap().starts_with("Testing"));
+        copy_report();
+        assert!(report_state().unwrap().starts_with("Testing"), "one at a time");
+        REPORT.set(Report::Ready("text".into()));
+        assert!(report_state().unwrap().starts_with("Ready"));
+        copy_report();
+        assert!(report_state().unwrap().starts_with("Copied"));
     }
 }

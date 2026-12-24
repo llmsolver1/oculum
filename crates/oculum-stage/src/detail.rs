@@ -1,6 +1,5 @@
-//! How much detail the reader wants against how long it may take: one number, from 0 (faster) to
-//! 1 (finer), and everything that follows from it. Without a choice of the reader the device
-//! decides, by the time its own pictures take.
+//! How fine pictures are against how long they may take: one number, from 0 (fast) to 1 (fine), and
+//! everything that follows from it. The device decides, by the time its own pictures take.
 
 /// How well light, shadow and shaded corners are drawn. Another level needs other shaders.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -114,18 +113,6 @@ impl Auto {
     const BEST: Detail = Detail::HIGH;
 }
 
-/// Pictures a second of a motion whose pictures take `ms`.
-pub fn rate(ms: f32) -> f32 {
-    (1_000. * crate::plan::SHARE / ms.max(1.)).min(60.)
-}
-/// "Sharp in 0.4 s, 28 pictures a second": what a reader gets for the detail. `ms`: one picture
-/// at full size. `samples`: how many the finished one has.
-pub fn promise(ms: f32, samples: u32, rate: f32) -> String {
-    let sharp = (crate::plan::SETTLE as f32 + ms * samples.max(1) as f32) / 1000.;
-    let sharp = if sharp < 0.95 { format!("{:.1}", sharp.max(0.1)) } else { format!("{sharp:.0}") };
-    format!("Sharp in {sharp} s, {:.0} pictures a second", rate.clamp(1., 60.))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,12 +144,5 @@ mod tests {
             assert_eq!(auto.detail().level(), wanted, "{high} ms");
             assert!(changes <= 2, "{high} ms: {changes} changes in ten minutes");
         }
-    }
-
-    #[test]
-    fn the_promise_is_plain() {
-        assert_eq!(promise(24., 16, 28.2), "Sharp in 0.4 s, 28 pictures a second");
-        assert_eq!(promise(300., 17, 3.), "Sharp in 5 s, 3 pictures a second");
-        assert_eq!(promise(1., 1, 400.), "Sharp in 0.1 s, 60 pictures a second");
     }
 }

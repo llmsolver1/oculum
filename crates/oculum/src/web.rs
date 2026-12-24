@@ -142,6 +142,13 @@ pub fn storage_get(key: &str) -> Option<String> {
     web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
 }
 
+/// Forgets a stored value.
+pub fn storage_remove(key: &str) {
+    if let Some(store) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = store.remove_item(key);
+    }
+}
+
 /// Stores a value for the next visit. The error says why it could not.
 pub fn storage_set(key: &str, value: &str) -> Result<(), String> {
     let store = web_sys::window()
@@ -189,6 +196,30 @@ pub fn scale() -> f32 {
     web_sys::window().map_or(1., |w| w.device_pixel_ratio() as f32)
 }
 
+/// The computer runs on its battery (as far as the browser tells: Chrome does), or another window has
+/// the focus. `watch_thrift` tells the page when that changes.
+#[cfg(target_arch = "wasm32")]
+pub fn thrift() -> bool {
+    let battery = get(&js_sys::global(), "__oculumBattery").and_then(|b| get(&b, "charging")).is_some_and(|c| c.as_bool() == Some(false));
+    let away = web_sys::window().and_then(|w| w.document()).and_then(|d| call(&d, "hasFocus", &[])).is_some_and(|f| f.as_bool() == Some(false));
+    battery || away
+}
+#[cfg(target_arch = "wasm32")]
+pub fn watch_thrift(changed: fn()) {
+    use wasm_bindgen::{JsCast, prelude::Closure};
+    let Some(window) = web_sys::window() else { return };
+    let tell = Closure::<dyn FnMut()>::new(changed).into_js_value();
+    for event in ["focus", "blur"] {
+        let _ = window.add_event_listener_with_callback(event, tell.unchecked_ref());
+    }
+    let Some(asked) = call(&window.navigator(), "getBattery", &[]).and_then(|p| p.dyn_into::<js_sys::Promise>().ok()) else { return };
+    wasm_bindgen_futures::spawn_local(async move {
+        let Ok(battery) = wasm_bindgen_futures::JsFuture::from(asked).await else { return };
+        let _ = call(&battery, "addEventListener", &[&"chargingchange".into(), &tell]);
+        let _ = Reflect::set(&js_sys::global(), &"__oculumBattery".into(), &battery);
+        changed();
+    });
+}
 /// The system asks for less motion (`prefers-reduced-motion: reduce`).
 pub fn reduced_motion() -> bool {
     thread_local! { static QUERY: Option<JsValue> = media("(prefers-reduced-motion: reduce)"); }
