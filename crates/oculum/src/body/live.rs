@@ -262,7 +262,9 @@ fn view(show: &Show) -> View {
             0u8.hash(&mut kind);
             // Four shaded points per pixel, as far as the detail and the device class allow.
             let most = 1e6 * super::quality::budget_ceiling(show.handheld) * (show.detail.0 * 2.).min(1.);
-            ((kept * 4.).min(most.max(kept)), true, 10., 4)
+            // Four samples at every edge do what four points for each pixel did, without the memory.
+            let points = if gpu::edges() { 1. } else { 4. };
+            ((kept * points).min(most.max(kept)), true, 10., 4)
         }
         Scene::March { shader, params } => {
             (1u8, shader, params[0][2].to_bits()).hash(&mut kind);
