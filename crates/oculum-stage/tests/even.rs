@@ -195,3 +195,18 @@ fn what_moves_is_drawn_for_its_camera_and_its_moment() {
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
+
+/// The scenes of a guide are views of different kinds. On a device that is quick the first picture of the
+/// next one is whole; a slow one still begins with a small one.
+#[test]
+fn the_next_scene_begins_sharp_on_a_quick_device() {
+    for (whole, sharp) in [(10., true), (400., false)] {
+        let mut sim = Sim { planner: Planner::new(), gpu: [whole * 0.25, whole * 0.75], now: 1_000., run: None, camera: 0., seen: vec![], count: 0, busy: 0. };
+        sim.run(false, 6_000., None);
+        sim.run = None;
+        let view = View { kind: 2, subject: 2, key: 77, ..sim.view(false, false) };
+        sim.show(view);
+        let first = (0..200).find_map(|i| match sim.planner.next(sim.now + f64::from(i) * 5.) { Next::Draw(d) => Some(d.pixels), _ => None }).unwrap();
+        assert_eq!(first >= FULL * 0.79, sharp, "{whole} ms: {first} pixels");
+    }
+}
