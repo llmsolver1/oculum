@@ -545,6 +545,7 @@ fn receive(data: &JsValue) {
             // The page only changes when labels or picking do. The picture itself is there.
             let ids = news.ids.and_then(|_| Some(Uint16Array::new(&parts.pop_front()?).to_vec()));
             let subject = SHOW.with_borrow(|s| s.as_ref().filter(|_| id >= SINCE.get()).map(|s| s.subject));
+            let waited = WAITS.get().is_some();
             if let Some(subject) = subject {
                 SUBJECT.set(Some(subject));
                 // The note goes when the picture is sharp, not when there is any.
@@ -556,9 +557,12 @@ fn receive(data: &JsValue) {
             }
             // While the body only breathes, news about it is a newer grid for taps. That changes
             // nothing on the page, so it waits for the next frame, and only the newest is kept.
-            let again = NEWS.replace(id) == id && matches!(note, Note::Body(_));
+            // The first sharp picture ends the note, which is on the page.
+            let ends = subject.is_some() && news.sharp && waited;
+            let again = NEWS.replace(id) == id && matches!(note, Note::Body(_)) && !ends;
             EVENTS.with_borrow_mut(|e| {
-                if again {
+                // One without a grid does not replace one that has it.
+                if again && ids.is_some() {
                     e.retain(|old| !matches!(old, Event::Shown { note: Note::Body(_), .. }));
                 }
                 e.push(Event::Shown { note, news, ids });
