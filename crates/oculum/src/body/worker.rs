@@ -189,6 +189,9 @@ pub(super) fn idle() -> bool {
 pub(super) fn run() {
     pulse();
     if LOOPING.replace(true) {
+        // The loop may wait for the GPU for long. What is made ready for the next view does not wait
+        // with it: each of its steps is short, and says itself when it wants the next.
+        beside();
         return;
     }
     spawn_local(async {
@@ -213,11 +216,6 @@ pub(super) fn run() {
             match live::step().await {
                 Ok(Did::Worked(phase)) => {
                     progress(phase);
-                    // What is made ready for the next view gets a turn after every picture. It takes
-                    // some ms at most once in a display frame.
-                    if phase == Phase::Drawing(1.) {
-                        beside();
-                    }
                     continue;
                 }
                 Ok(Did::Wait(phase)) => progress(phase),

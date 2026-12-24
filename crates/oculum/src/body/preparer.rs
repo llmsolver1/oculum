@@ -59,7 +59,8 @@ pub(super) fn start(url: &str, script: &str, noise: bool, tell: impl Fn(News) + 
     options.set_name(NAME);
     // Beside the program of this worker.
     let Ok(worker) = Worker::new_with_options("render.js", &options) else {
-        return tell(News::Failed("a worker could not be started".into()));
+        // Not now: the caller may be holding what the answer changes.
+        return spawn_local(async move { tell(News::Failed("a worker could not be started".into())) });
     };
     let message = Closure::new({
         let tell = tell.clone();
