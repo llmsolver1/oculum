@@ -59,7 +59,7 @@ fn bind(binding: u32, buffer: &Buffer) -> BindGroupEntry<'_> {
 }
 
 impl SceneGpu {
-    pub(super) fn new(dev: &Device, queue: &Queue, pipes: &Pipelines, scene: &Scene) -> Self {
+    pub(super) fn new(dev: &Device, queue: &Queue, pipes: &Pipelines, scene: &Scene, [vertex_bytes, index_bytes]: [usize; 2]) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let buffer = |label, size: u64, usage| {
             dev.create_buffer(&BufferDescriptor {
@@ -69,8 +69,6 @@ impl SceneGpu {
                 mapped_at_creation: false,
             })
         };
-        let vertex_bytes = scene.vertices.len();
-        let index_bytes = scene.indices.len() * 4;
         let rows: Vec<MaterialRow> = scene
             .materials
             .iter()
@@ -116,6 +114,12 @@ impl SceneGpu {
             vertex_bytes,
         }
     }
+    /// The parts were measured somewhere else.
+    pub(super) fn measured(&mut self, scene: &Scene, reaches: Vec<Reach>) {
+        for reach in reaches.into_iter().take(scene.parts.len()) {
+            self.add(scene, reach);
+        }
+    }
     /// Uploads about `bytes` more of `scene`, which must be the scene this was made from.
     /// Returns the fraction done.
     pub fn feed(&mut self, queue: &Queue, scene: &Scene, bytes: usize) -> f32 {
@@ -145,15 +149,37 @@ impl SceneGpu {
             if (p.first_vertex + p.vertices) as usize > vertices {
                 break;
             }
-            self.parts.push(PartInfo {
-                first_index: p.first_index,
-                indices: p.indices,
-                first_vertex: p.first_vertex as i32,
-                kind: scene.materials[p.material as usize].surface as u32,
-                material: p.material as u32,
-                reach: reach(scene, self.parts.len()),
-            });
+            self.add(scene, reach(scene, self.parts.len()));
         }
+    }
+    fn add(&mut self, scene: &Scene, reach: Reach) {
+        let p = &scene.parts[self.parts.len()];
+        self.parts.push(PartInfo {
+            first_index: p.first_index,
+            indices: p.indices,
+            first_vertex: p.first_vertex as i32,
+            kind: scene.materials[p.material as usize].surface as u32,
+            material: p.material as u32,
+            reach,
+        });
+    }
+    /// The bytes that are missing next, at most `most`: whether they are indices, and which. For a scene
+    /// whose data is not in this memory (see [`super::Prepared`]).
+    pub fn wants(&self, most: usize) -> Option<(bool, std::ops::Range<usize>)> {
+        let (from, end, past) = match self.sent {
+            sent if sent < self.vertex_bytes => (sent, self.vertex_bytes, 0),
+            sent if sent < self.total => (sent, self.total, self.vertex_bytes),
+            _ => return None,
+        };
+        let to = end.min(from + (most.max(4) & !3));
+        Some((past > 0 || self.vertex_bytes == 0, from - past..to - past))
+    }
+    /// Uploads what [`Self::wants`] asked for. Returns the fraction done.
+    pub fn put(&mut self, queue: &Queue, bytes: &[u8]) -> f32 {
+        let (buffer, at) = if self.sent < self.vertex_bytes { (&self.vertices, self.sent) } else { (&self.indices, self.sent - self.vertex_bytes) };
+        queue.write_buffer(buffer, at as u64, bytes);
+        self.sent += bytes.len();
+        self.sent as f32 / self.total.max(1) as f32
     }
     /// Pose, cut and opacity of a part as one number: equal numbers throw the same shadow.
     pub(super) fn state(&self, part: usize, frame: &crate::script::Frame, opacity: f32) -> u64 {

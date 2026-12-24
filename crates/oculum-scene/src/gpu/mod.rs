@@ -6,6 +6,7 @@ mod noise;
 mod pipelines;
 mod plan;
 mod pose;
+mod prepared;
 mod readback;
 pub mod reuse;
 pub mod shaders;
@@ -17,9 +18,11 @@ pub use canvas::Canvas;
 pub use ids::{Anchor, Hit, IdMap, Spot};
 pub use job::{IdRead, Job, Progress};
 pub use plan::Piece;
+pub use prepared::{Look, Prepared};
 pub use readback::TimeRead;
 pub use reuse::Lamp;
 pub use shaders::Counts;
+pub use stock::volumes as noise;
 pub use upload::SceneGpu;
 
 use crate::format::Scene;
@@ -186,16 +189,45 @@ impl Renderer {
     pub fn error(&self) -> Option<String> {
         self.core.pipes.error()
     }
-    /// Makes the buffers and starts compiling the shaders this scene needs at `quality`.
-    pub fn upload(&self, dev: &Device, queue: &Queue, scene: &Scene, quality: &Quality) -> SceneGpu {
-        let kinds: Vec<u32> = scene.materials.iter().map(|m| m.surface as u32).collect();
-        self.core.pipes.want(dev, &job::keys(&kinds, quality));
-        SceneGpu::new(dev, queue, &self.core.pipes, scene)
+    /// Makes the buffers. [`Renderer::begin`] asks for the shaders that a picture needs.
+    pub fn upload(&self, dev: &Device, queue: &Queue, scene: &Scene) -> SceneGpu {
+        SceneGpu::new(dev, queue, &self.core.pipes, scene, [scene.vertices.len(), scene.indices.len() * 4])
     }
-    /// Starts compiling what a scene needs at another `quality`. True when all of it is ready.
-    pub fn prepare(&self, dev: &Device, scene: &Scene, quality: &Quality) -> bool {
-        let kinds: Vec<u32> = scene.materials.iter().map(|m| m.surface as u32).collect();
-        self.core.pipes.want(dev, &job::keys(&kinds, quality))
+    /// The same for a scene whose data is not in this memory: see [`SceneGpu::wants`].
+    pub fn take(&self, dev: &Device, queue: &Queue, ready: &Prepared) -> SceneGpu {
+        let mut gpu = SceneGpu::new(dev, queue, &self.core.pipes, &ready.scene, ready.sizes);
+        gpu.measured(&ready.scene, ready.reaches.clone());
+        gpu
+    }
+    /// Compiles what a picture with these looks needs, before anything else. Returns how many
+    /// pipelines are ready, and how many it takes.
+    pub fn prepare(&self, dev: &Device, looks: &[Look], quality: &Quality) -> [usize; 2] {
+        let keys = job::keys(looks, quality, false);
+        self.core.pipes.want(dev, &keys);
+        [keys.len() - self.core.pipes.missing(&keys), keys.len()]
+    }
+    /// Compiles what later pictures need, one by one, while nothing waits for a shader. Goes on with
+    /// every [`Renderer::poll`].
+    pub fn expect(&self, looks: &[Look], quality: &Quality) {
+        self.core.pipes.expect(&job::keys(looks, quality, true));
+    }
+    /// A clock in ms, to notice a browser that compiles slowly.
+    pub fn clock(&self, now: fn() -> f64) {
+        self.core.pipes.clock.set(now);
+    }
+    /// Textures that never change are made.
+    pub fn stocked(&self) -> bool {
+        self.core.stock.borrow().ready()
+    }
+    /// The noise comes from another thread, with [`Renderer::give_noise`].
+    pub fn wait_for_noise(&self) {
+        self.core.stock.borrow_mut().wait_for_noise();
+    }
+    pub fn needs_noise(&self) -> bool {
+        self.core.stock.borrow().needs_noise()
+    }
+    pub fn give_noise(&self, bytes: Vec<u8>) {
+        self.core.stock.borrow_mut().give(bytes);
     }
     /// Plans one picture into `canvas`. `None` until the scene is uploaded and its shaders are
     /// compiled; call [`Renderer::poll`] and try again. A new job ends the one before it. The

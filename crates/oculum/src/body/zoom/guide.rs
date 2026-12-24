@@ -120,6 +120,11 @@ pub(super) fn request(chain: &'static Chain) -> Result<bool, ()> {
         Some(State::Loading) => Ok(false),
     })
 }
+/// Where the script has the step of this level.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn step(chain: &Chain, level: usize) -> usize {
+    script(chain).and_then(|s| s.step(chain.levels.get(level)?.key)).unwrap_or(0)
+}
 pub(super) fn retry(chain: &Chain) {
     if let Some(files) = &chain.mesh {
         SCRIPTS.with_borrow_mut(|s| {

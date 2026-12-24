@@ -59,8 +59,8 @@ impl Studio {
         let renderer = Renderer::new(&dev, &queue);
         Studio { dev, queue, renderer, times: Default::default(), cpu: Default::default(), seconds: Default::default(), number: Default::default() }
     }
-    pub fn upload(&self, scene: &Scene, view: &View) -> SceneGpu {
-        let mut gpu = self.renderer.upload(&self.dev, &self.queue, scene, &view.quality);
+    pub fn upload(&self, scene: &Scene, _: &View) -> SceneGpu {
+        let mut gpu = self.renderer.upload(&self.dev, &self.queue, scene);
         while gpu.feed(&self.queue, scene, 4 << 20) < 1. {}
         gpu
     }

@@ -169,7 +169,7 @@ pub(super) fn sections(s: &AppState, system: usize) -> Vec<El> {
         sections.push(rail_section(s, 7, tr(&labels.more), false, rest));
     }
     sections.push(rail_link(tr(&labels.all), false, move |s| {
-        crate::body::atlas_open_system(s, system)
+        crate::body::atlas_go_system(s, system)
     }));
     sections
 }
