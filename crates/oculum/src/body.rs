@@ -31,6 +31,8 @@ mod atlas_shader;
 mod gpu;
 #[cfg(target_arch = "wasm32")]
 mod guides;
+#[cfg(target_arch = "wasm32")]
+mod preparer;
 mod imaging;
 mod landmarks;
 mod material;
@@ -89,6 +91,8 @@ pub(crate) use link::set_waker;
 pub(crate) fn refresh() {
     link::wake();
 }
+#[cfg(test)]
+mod wanted_tests;
 #[cfg(test)]
 #[path = "body/tests/navigation.rs"]
 mod navigation_tests;
@@ -213,6 +217,8 @@ pub struct Body {
     slice: slice::State,
     micro: micro::Study,
     zoom: zoom::Ladder,
+    /// A scene that is made ready while this view stays.
+    wanted: Option<zoom::Wanted>,
     /// A rail row under the pointer: its parts (sorted) stay lit, the rest dims, and its
     /// name floats beside it on the stage.
     spotlight: Option<(Vec<usize>, String)>,
@@ -335,6 +341,7 @@ impl Body {
             sections: Default::default(),
             micro: Default::default(),
             zoom: Default::default(),
+            wanted: None,
             spotlight: None,
             focused: None,
             voxels: Default::default(),
@@ -1320,7 +1327,8 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
     let choice = choice::of(b);
     let walking = choice.walk;
     // Seen from near, the home view needs its full models like any other.
-    gpu::request(choice.mask, home && b.half > 0.6, handheld);
+    let next = b.wanted.map_or(0, |w| w.packs(b.variant));
+    gpu::request(choice.mask | next, home && next == 0 && b.half > 0.6, handheld);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     if walking {
@@ -1506,6 +1514,10 @@ pub(crate) fn downloading() -> bool {
     gpu::downloading() || link::waits().is_some()
 }
 
+/// Opens what the reader has asked for once it is ready. Returns whether the view changes.
+pub(crate) fn arrive(s: &mut AppState, tx: &mut Tx) -> bool {
+    zoom::arrive(s, tx)
+}
 /// Lets the names on the picture follow it. Returns whether that takes a view of the page.
 pub(crate) fn labels(s: &AppState, tx: &mut Tx) -> bool {
     steer::labels(s, tx)
@@ -2907,6 +2919,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             steer::moved(s, free, tx);
             true
         })
+        .touch_drags_at_once()
         .on_drag(|s: &mut AppState, d: &mut Drag, tx: &mut Tx| {
             let free = steer::free(s);
             let b = &mut s.body;
@@ -2919,16 +2932,24 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                     } else {
                         0.0
                     };
+                    b.start = if d.data > 0.0 { b.pan } else { b.angles };
                 }
                 Phase::Move => {
-                    if d.dx.abs() + d.dy.abs() > 3.0 {
-                        if !b.dragging {
-                            // Only a real drag stops a flight; a click leaves it alone.
+                    let real = !steer::tap(d);
+                    if real && !b.dragging {
+                        // Only a real drag stops a flight; a click leaves it alone.
+                        if b.flight.is_some() {
                             b.interrupt();
                             b.start = if d.data > 0.0 { b.pan } else { b.angles };
                         }
                         b.dragging = true;
                         b.hover = None;
+                    }
+                    // The body follows a finger from its first point on, while it can still be a tap.
+                    if b.dragging || d.touch() && b.flight.is_none() {
+                        if !real {
+                            b.moving_until = tx.unix_ms() + 150;
+                        }
                         if d.data > 0.0 {
                             b.pan = [b.start[0] + 2.0 * d.dx / d.w, b.start[1] - 2.0 * d.dy / d.h];
                         } else {
@@ -2945,6 +2966,10 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                     // A second finger cancels the first finger's press: that is
                     // the start of a pinch or two-finger pan, never a tap.
                     if !b.dragging && d.data == 0.0 && !d.cancelled() {
+                        if d.touch() && b.flight.is_none() {
+                            // It was a tap: the little that the finger has turned goes back.
+                            b.angles = b.start;
+                        }
                         let hit = b.hit(d.x, d.y, d.w, d.h);
                         if b.overview {
                             b.dragging = false;
@@ -3427,6 +3452,16 @@ pub(crate) fn atlas_open_system(s: &mut AppState, index: usize) {
     s.ui.atlas_tray = false;
 }
 
+/// The same for a reader who looks at something else now: that stays, and can be turned, until the
+/// models of the system are here.
+pub(crate) fn atlas_go_system(s: &mut AppState, index: usize) {
+    if zoom::waits_for_system(&mut s.body, index) {
+        s.ui.atlas_tray = false;
+    } else {
+        atlas_open_system(s, index);
+    }
+}
+
 /// Which body the reader chose last. The start page shows its picture (index.html).
 #[cfg(target_arch = "wasm32")]
 const VARIANT_KEY: &str = "oculum.body";
@@ -3808,7 +3843,7 @@ pub(crate) fn shell_systems() -> &'static [(&'static str, u32, &'static str)] {
 
 /// Open the whole-body workspace on a system from the shell rail/search.
 pub(crate) fn shell_open_system(s: &mut AppState, index: usize) {
-    atlas_open_system(s, index);
+    atlas_go_system(s, index);
 }
 
 /// Reference-style organ/system label for a body layer.

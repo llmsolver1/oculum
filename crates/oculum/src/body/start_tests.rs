@@ -3,11 +3,11 @@
 //! Then make them anew, look at them, and commit them:
 //!     OCULUM_WRITE_START=1 cargo test -p oculum --lib start_tests
 //!     bun scripts/start-pictures.ts
+//!     bun scripts/start-logos.ts DIR
 use super::*;
 
 mod woff2;
 
-use rune::render::cpu_boot::{CpuPainter, Scene as Painting, Target};
 use serde_json::{Value, json};
 use std::{io::Read, path::PathBuf};
 
@@ -23,13 +23,12 @@ fn first_view(variant: u8) -> AppState {
     s
 }
 
-/// Pixels per point of the logo pictures.
-const FINE: f32 = 4.;
 /// Around the logo, in points from its corner.
 const EDGE: f32 = 4.;
 
-/// The logo as the app draws it in a window: where it is, and its pixels.
-fn logo(w: f32) -> ([f32; 4], [usize; 2], Vec<u8>) {
+/// Where the app has its logo in a window. Its pictures come from the app in a browser
+/// (scripts/start-logos.ts), and scripts/startpage.ts compares them there.
+fn logo(w: f32) -> [f32; 4] {
     let size = (w, 90.);
     // Without them another font would silently take their place.
     let fonts: Vec<&'static [u8]> = crate::FONTS.iter().map(|f| &*woff2::unpack(f).leak()).collect();
@@ -37,31 +36,16 @@ fn logo(w: f32) -> ([f32; 4], [usize; 2], Vec<u8>) {
         AppState::new(),
         |s: &AppState, cx: &mut Cx<AppState>| el().w_full().h_full().child(atlas::top_bar_alone(s, cx.window_size().0)),
         size,
-        rune::Env::new(true, FINE),
+        rune::Env::new(true, 1.),
         rune::text::TextSystem::new(&fonts, ("Geist", "ui-monospace")),
     );
     rt.frame(1. / 60.);
     rt.settle_all();
     rt.frame(1. / 60.);
     let brand = rt.elements().into_iter().find(|e| e.label.as_deref().is_some_and(|l| l.starts_with("OCULUM"))).expect("the logo").rect;
-    let area = [brand[0] - EDGE, brand[1] - EDGE, brand[2] + EDGE, brand[3] + 2. * EDGE];
-    let (cols, rows) = ((w * FINE) as usize, (size.1 * FINE) as usize);
-    let mut pixels = vec![0; cols * rows * 4];
-    let mut painter = CpuPainter::new(1);
-    painter.fill_masks(&mut rt.text.atlas);
-    let scene = Painting::new(&rt.instances, &rt.text.atlas, &rt.images, (cols as u32, rows as u32), [0.; 4]).lcd(false);
-    painter.paint(&scene, &mut Target::new(&mut pixels, cols as u32, rows as u32)).expect("the CPU can draw it");
-    let [x, y, aw, ah] = area.map(|v| (v * FINE).round() as usize);
-    let mut out = Vec::with_capacity(aw * ah * 4);
-    for row in y..y + ah {
-        for p in pixels[(row * cols + x) * 4..][..aw * 4].as_chunks::<4>().0 {
-            // Blue first, multiplied by the opacity.
-            let a = u32::from(p[3]);
-            let whole = |v: u8| (u32::from(v) * 255 + a / 2).checked_div(a).unwrap_or(0).min(255) as u8;
-            out.extend([whole(p[2]), whole(p[1]), whole(p[0]), p[3]]);
-        }
-    }
-    (area, [aw, ah], out)
+    // On whole points, or the page would blur it.
+    let [left, top] = [0, 1].map(|i| (brand[i] - EDGE).floor());
+    [left, top, (brand[0] + brand[2] + EDGE).ceil() - left, (brand[1] + brand[3] + EDGE).ceil() - top]
 }
 
 /// Where everything is, by the width of the window: `from` this width on.
@@ -75,7 +59,7 @@ fn places() -> Value {
         assert_eq!(s.body.camera(w, 500.)[3..], s.body.camera(w, h)[3..], "the height does not matter");
         let row = json!({
             "half": (f64::from(half) * 1e4).round() / 1e4, "drop": (f64::from(-py / 2.) * 1e4).round() / 1e4,
-            "logo": if w < 760. { "phone" } else { "wide" }, "x": atlas::logo_corner(w)[0] - EDGE, "y": atlas::logo_corner(w)[1] - EDGE,
+            "logo": if w < 760. { "phone" } else { "wide" }, "x": (atlas::logo_corner(w)[0] - EDGE).floor(), "y": (atlas::logo_corner(w)[1] - EDGE).floor(),
         });
         if out.last().is_none_or(|last| last["at"] != row) {
             out.push(json!({ "from": w, "at": row }));
@@ -154,11 +138,11 @@ fn png(name: &str, [w, h]: [usize; 2], rgba: &[u8]) {
 
 #[test]
 fn the_start_page_shows_logo_and_body_where_the_app_does() {
-    let (wide, wide_size, wide_pixels) = logo(1280.);
-    let (phone, phone_size, phone_pixels) = logo(390.);
-    for (area, w) in [(wide, 1280.), (phone, 390.)] {
-        assert_eq!([area[0] + EDGE, area[1] + EDGE], atlas::logo_corner(w), "{w}");
-    }
+    let [wide, phone] = [1280., 390.].map(|w| {
+        let area = logo(w);
+        assert_eq!([area[0], area[1]], atlas::logo_corner(w).map(|v| (v - EDGE).floor()), "{w}");
+        area
+    });
     let outlines = [0, 1].map(|v| { let (size, rgba) = body(v, 3, 1); outline(size, &rgba) });
     let now = json!({
         "places": places(),
@@ -167,8 +151,6 @@ fn the_start_page_shows_logo_and_body_where_the_app_does() {
     });
     let file = folder().join("start.json");
     if writes() {
-        png("logo-wide.png", wide_size, &wide_pixels);
-        png("logo-phone.png", phone_size, &phone_pixels);
         for (v, name) in ["male", "female"].into_iter().enumerate() {
             let (size, rgba) = body(v as u8, 1, 4);
             png(&format!("{name}.png"), size, &rgba);
@@ -188,13 +170,5 @@ fn the_start_page_shows_logo_and_body_where_the_app_does() {
         a.into_iter().zip(b)
     }) {
         assert!((a - b).abs() * 800. * PICTURE[1] as f64 / PICTURE[0] as f64 <= 1., "{a} {b}: {hint}");
-    }
-    // The committed pictures of the logo are those of the app.
-    for (name, pixels) in [("logo-wide.png", wide_pixels), ("logo-phone.png", phone_pixels)] {
-        let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(folder().join(name)).unwrap())).read_info().unwrap();
-        let mut old = vec![0; reader.output_buffer_size().unwrap()];
-        reader.next_frame(&mut old).unwrap();
-        let far = old.iter().zip(&pixels).filter(|(a, b)| a.abs_diff(**b) > 24).count();
-        assert!(old.len() == pixels.len() && far * 200 < pixels.len(), "{name}: {far} values differ, {hint}");
     }
 }

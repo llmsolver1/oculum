@@ -88,6 +88,11 @@ thread_local! {
     /// Shaders and guides by key, as the worker is told about them, and which it has.
     static KITS: RefCell<HashMap<u32, Rc<ToWorker>>> = RefCell::default();
     static GIVEN_TO: RefCell<Given> = const { RefCell::new(Given::new()) };
+    /// What is made ready for the reader, and whether that has ended.
+    /// The bar of what was made ready goes on for the view that opens now.
+    static GOES_ON: Cell<bool> = const { Cell::new(false) };
+    static BESIDE: Cell<Option<bool>> = const { Cell::new(None) };
+    static ASKED: Cell<Option<(u32, usize, bool)>> = const { Cell::new(None) };
     static WAKER: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
     static CHANGED: Cell<bool> = const { Cell::new(false) };
     static TICKED: Cell<f64> = const { Cell::new(0.) };
@@ -153,7 +158,9 @@ pub(super) fn show(note: Note, mut show: Show) {
     if SHOW.with_borrow(|old| old.as_ref().is_none_or(|old| old.subject != show.subject)) && SUBJECT.get() != Some(show.subject) {
         WAITS.set(Some((Phase::Preparing, now())));
         super::steer::stage(None);
-        waiting::begin();
+        if !GOES_ON.take() {
+            waiting::begin();
+        }
     }
     if SHOW.with_borrow(Option::is_none) {
         visible(true);
@@ -225,8 +232,9 @@ fn visible(on: bool) {
 }
 /// The open subject no longer waits. `sharp`: because its picture is there.
 fn arrived(sharp: bool) {
-    WAITS.set(None);
-    waiting::end(sharp);
+    if WAITS.take().is_some() && BESIDE.get().is_none() {
+        waiting::end(sharp);
+    }
 }
 /// While the open subject has no picture: what the worker does, and for how long, in ms.
 pub(super) fn waits() -> Option<(Phase, f64)> {
@@ -248,8 +256,42 @@ pub(super) fn idle(slot: Slot) -> bool {
     CLIENT.with_borrow(|c| c.idle(slot))
 }
 /// Gets a shader or a guide ready before it is opened.
-pub(super) fn warm(key: u32) {
-    ask(Slot::Warm, Work::Warm { key, handheld: crate::web::handheld() });
+pub(super) fn warm(key: u32, step: usize) {
+    ASKED.set(None);
+    ask(Slot::Warm, Work::Warm { key, step, handheld: crate::web::handheld() });
+}
+/// Makes the view ready that the reader has asked for, while the open one stays. `None`: not yet.
+/// Whether it worked says the view itself, when it is opened.
+pub(super) fn ready(key: u32, step: usize) -> Option<()> {
+    match ASKED.get() {
+        Some((k, s, done)) if (k, s) == (key, step) => done.then_some(()),
+        _ => {
+            warm(key, step);
+            ASKED.set(Some((key, step, false)));
+            None
+        }
+    }
+}
+/// The reader does not want it any more.
+pub(super) fn drop_ready() {
+    if ASKED.take().is_some_and(|(.., done)| !done) && let Some(before) = CLIENT.with_borrow_mut(Client::cancel) {
+        send(&ToWorker::Cancel { before }, &[]);
+    }
+}
+/// Another view is made ready beside the open one, and has the bar. `Some(true)`: it waits for models
+/// of the body.
+pub(super) fn beside(what: Option<bool>) {
+    BESIDE.set(what);
+}
+/// What was made ready opens now. Its bar stays until the sharp picture.
+pub(super) fn go_on() {
+    GOES_ON.set(true);
+}
+/// The stage shows a live picture, which need not be sharp, and another view can be made ready beside
+/// it. A scene that has no picture itself is not kept: there is nothing to see of it.
+pub(super) fn can_wait() -> bool {
+    let there = SHOW.with_borrow(|s| s.as_ref().is_some_and(|s| matches!(s.scene, Scene::Body(_)) || SUBJECT.get() == Some(s.subject)));
+    state() == 2 && PAINTED.get() && SUBJECT.get().is_some() && there && visible_stage() && !gpu::software()
 }
 fn ask(slot: Slot, work: Work) {
     let work = Rc::new(work);
@@ -505,7 +547,7 @@ fn receive(data: &JsValue) {
         FromWorker::Adapter { label, software } => gpu::adapter(label, software),
         FromWorker::Packs(packs) => {
             gpu::mirror(packs);
-            if WAITS.get().is_some() {
+            if WAITS.get().is_some() && BESIDE.get().is_none() || BESIDE.get() == Some(true) {
                 waiting::arrives(gpu::progress());
             }
         }
@@ -544,7 +586,11 @@ fn receive(data: &JsValue) {
             let Some((_, since)) = WAITS.get().filter(|_| open) else { return };
             WAITS.set(Some((phase, since)));
             let soft = SHOW.with_borrow(|s| s.as_ref().map(|s| s.subject)) == SUBJECT.get();
-            waiting::report(phase, part, soft);
+            if BESIDE.get().is_none() {
+                waiting::report(phase, part, soft);
+            }
+            // The bar is not part of the interface. A view of the page for each of these held it up.
+            return;
         }
         FromWorker::Shown { id, news } => {
             worked();
@@ -607,8 +653,17 @@ fn receive(data: &JsValue) {
                 EVENTS.with_borrow_mut(|e| e.push(Event::Failed(message)));
             }
         }
-        FromWorker::Done { id, .. } => {
-            CLIENT.with_borrow_mut(|c| c.finish(id));
+        FromWorker::Done { id, outcome } => {
+            if CLIENT.with_borrow_mut(|c| c.finish(id)).is_some() {
+                // One that was dropped is asked for again.
+                ASKED.set(ASKED.get().filter(|_| outcome != Outcome::Dropped).map(|(k, s, _)| (k, s, true)));
+            }
+        }
+        FromWorker::Warming { phase, part } => {
+            if ASKED.get().is_some() {
+                waiting::report(phase, part, false);
+            }
+            return;
         }
     }
     wake();

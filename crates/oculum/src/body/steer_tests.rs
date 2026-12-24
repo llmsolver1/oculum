@@ -206,3 +206,131 @@ fn nothing_on_the_screen_is_stale_after_a_quiet_movement() {
         assert!(rt.live_only_warnings().is_empty(), "labels {labels}: {:?}", rt.live_only_warnings());
     }
 }
+
+/// One finger: down, some places, up.
+fn finger(rt: &mut rune::Runtime<AppState>, way: &[(f32, f32)], up: bool) {
+    use rune::TouchPhase::*;
+    thread_local! { static TIME: std::cell::Cell<f64> = const { std::cell::Cell::new(10.) }; }
+    let time = || TIME.replace(TIME.get() + 0.02);
+    // Two taps in a row are not a double tap.
+    TIME.set(TIME.get() + 2.);
+    rt.touch(1, Started, way[0].0, way[0].1, time());
+    for p in &way[1..] {
+        rt.touch(1, Moved, p.0, p.1, time());
+        rt.frame(1. / 60.);
+    }
+    if up {
+        let end = way[way.len() - 1];
+        rt.touch(1, Ended, end.0, end.1, time());
+        rt.frame(1. / 60.);
+    }
+}
+
+/// The body follows a finger from the first point it moves, not only after the eight that tell a tap
+/// from a drag.
+#[test]
+fn a_finger_turns_the_body_from_its_first_point() {
+    for size in [(1180., 820.), (820., 1180.), (390., 844.)] {
+        for guide in [false, true] {
+            let mut rt = runtime(size);
+            rt.update(move |s, _| {
+                if guide {
+                    zoom::jump(s, zoom::chain_index("knee-surgery").unwrap(), 6);
+                    (s.body.zoom.dive, s.body.zoom.paused) = (None, true);
+                }
+                s.body.flight = None;
+            });
+            settle(&mut rt);
+            let seen = |rt: &rune::Runtime<AppState>| if guide { rt.state.body.zoom.yaw } else { rt.state.body.angles[0] };
+            let at = (size.0 * 0.5, size.1 * 0.4);
+            let mut last = seen(&rt);
+            finger(&mut rt, &[at, (at.0 + 1., at.1)], false);
+            for i in 2..14 {
+                assert_ne!(seen(&rt), last, "{size:?} guide {guide}: no turn at point {}", i - 1);
+                last = seen(&rt);
+                rt.touch(1, rune::TouchPhase::Moved, at.0 + i as f32, at.1, 100. + i as f64 * 0.016);
+                rt.frame(1. / 60.);
+            }
+        }
+    }
+}
+
+/// A fingertip rolls a little in a tap. It still opens what it touches, and the body stays.
+#[test]
+fn a_tap_that_rolls_is_still_a_tap() {
+    let mut rt = runtime((1180., 820.));
+    let part = catalog().parts.iter().position(|p| p.layer == 5).unwrap();
+    rt.update(move |s, _| {
+        picture(s);
+        s.body.ids = vec![part as u16 + 1];
+    });
+    settle(&mut rt);
+    let (at, before) = ((590., 330.), rt.state.body.angles);
+    let hit = rt.state.body.hit(at.0, at.1, 1180., 820.);
+    assert_eq!(hit, Some(part), "the test points at it: {:?} {:?}", rt.state.body.ids, rt.state.body.current_frame());
+    finger(&mut rt, &[at, (at.0 + 3., at.1 + 1.), (at.0 + 5., at.1 + 2.)], true);
+    assert!(rt.state.body.only.is_some(), "the structure is open: {before:?} {:?}", rt.state.body.angles);
+    assert!(!rt.state.body.dragging);
+}
+
+/// Two fingers zoom as before, also when the first has begun to turn, and nothing opens.
+#[test]
+fn a_pinch_after_the_first_finger_has_moved() {
+    use rune::TouchPhase::*;
+    let mut rt = runtime((1180., 820.));
+    let (half, only) = (rt.state.body.half, rt.state.body.only.clone());
+    rt.touch(1, Started, 560., 400., 1.);
+    rt.touch(1, Moved, 556., 400., 1.02);
+    rt.touch(2, Started, 640., 400., 1.03);
+    for i in 1..12 {
+        let d = i as f32 * 10.;
+        rt.touch(1, Moved, 556. - d, 400., 1.03 + i as f64 * 0.02);
+        rt.touch(2, Moved, 640. + d, 400., 1.04 + i as f64 * 0.02);
+        rt.frame(1. / 60.);
+    }
+    rt.touch(1, Ended, 446., 400., 2.);
+    rt.touch(2, Ended, 750., 400., 2.01);
+    rt.frame(1. / 60.);
+    assert!(rt.state.body.half < half * 0.8, "{} of {half}", rt.state.body.half);
+    assert_eq!(rt.state.body.only, only);
+    assert!(!rt.state.body.dragging);
+}
+
+/// A finger on a list or on the text of a card scrolls that, and the picture behind it stays.
+#[test]
+fn a_finger_scrolls_the_lists_beside_the_stage() {
+    // The left rail with the systems, in a window too low for all of them.
+    let mut rt = runtime((1180., 420.));
+    let row = |rt: &rune::Runtime<AppState>, i: usize| rt.find_all_by_role("button", ATLAS_SYSTEMS[i].title).first().unwrap().rect;
+    let (before, angles) = (row(&rt, 1), rt.state.body.angles);
+    let at = |r: [f32; 4]| (r[0] + 40., r[1] + r[3] * 0.5);
+    let (x, y) = at(row(&rt, 3));
+    finger(&mut rt, &[(x, y), (x, y - 6.), (x, y - 20.), (x, y - 50.), (x, y - 80.)], true);
+    settle(&mut rt);
+    assert!(row(&rt, 1)[1] < before[1] - 12., "the rail scrolls: {before:?} {:?}", row(&rt, 1));
+    assert_eq!(rt.state.body.angles, angles, "the body does not turn");
+    assert_eq!(rt.state.body.atlas_system, None, "nothing is opened by scrolling");
+
+    // The text of a step of a guide.
+    let mut rt = runtime((1180., 420.));
+    rt.update(|s, _| {
+        zoom::jump(s, zoom::chain_index("knee-surgery").unwrap(), 6);
+        (s.body.zoom.dive, s.body.zoom.paused) = (None, true);
+    });
+    settle(&mut rt);
+    let text = |rt: &rune::Runtime<AppState>| {
+        let mut long: Vec<_> = rt.elements().into_iter().filter(|e| !e.inert && e.visible[2] > 120. && e.visible[3] > 14. && e.visible[0] > 760. && e.text.as_ref().is_some_and(|t| t.len() > 40)).collect();
+        long.sort_by_key(|e| std::cmp::Reverse(e.text.as_ref().unwrap().len()));
+        long.into_iter().next().expect("the card has text")
+    };
+    let card = text(&rt);
+    let yaw = (rt.state.body.zoom.yaw, rt.state.body.zoom.pitch);
+    let (x, y) = (card.visible[0] + card.visible[2] * 0.5, card.visible[1] + card.visible[3] * 0.5);
+    let words = card.text.clone();
+    let top = |rt: &rune::Runtime<AppState>| rt.elements().into_iter().find(|e| e.text == words).unwrap().rect[1];
+    let before = top(&rt);
+    finger(&mut rt, &[(x, y), (x, y - 6.), (x, y - 20.), (x, y - 50.), (x, y - 80.)], true);
+    settle(&mut rt);
+    assert!(top(&rt) < before - 12., "the card scrolls: {before} {}, {:?} {:?} {words:?}", top(&rt), card.rect, card.visible);
+    assert_eq!((rt.state.body.zoom.yaw, rt.state.body.zoom.pitch), yaw, "the guide does not turn");
+}

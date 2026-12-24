@@ -86,7 +86,7 @@ fn guide_labels_belong_to_the_picture_on_the_stage() {
                 .filter(|&p| first.label[p] != 0 && first.opacity[p] > 0.5)
                 .filter_map(|p| {
                     let v = model.vertex(&model.parts[p], model.parts[p].vertices / 2);
-                    Some((first.label[p] as usize, moves.hold(&model, p, first.joints[v.joints[0] as usize].apply(v.pos))?))
+                    Some((first.label[p] as usize, moves.hold(&model, &model.vertices[model.parts[p].bytes()], p, first.joints[v.joints[0] as usize].apply(v.pos))?))
                 })
                 .collect()
         };

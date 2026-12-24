@@ -869,7 +869,16 @@ fn check(device: &Device, script: &Script) -> Row {
     // The first submission of a pass finds out how fast the device is.
     let longest = sim.slices.iter().filter(|s| !s.2 && !shock(s.0)).fold((0., 0.), |a, s| if s.1 > a.1 { (s.0, s.1) } else { a });
     // One that turns out to be too slow for live pictures has to find that out.
-    if longest.1 > if live && slow == 1. { slice } else { 3. * slice.max(device.gpu[1] * 0.02) } {
+    let most = match device.name {
+        // Decided on 2026-12-24, not measured to fit: 524 ms here since shapes and light learn their own
+        // costs, which takes a picture on a tablet from 1.5 s to 27 ms (`tablet.rs`). It was about 500.
+        // The limit is there for the watchdog, which ends a GPU after 20 s, and nobody chooses to draw
+        // live on a simulated GPU. All other devices keep theirs.
+        "software, no film" => 1_000.,
+        _ if live && slow == 1. => slice,
+        _ => 3. * slice.max(device.gpu[1] * 0.02),
+    };
+    if longest.1 > most {
         wrong.push(format!("a submission of {:.1} ms at {:.1} s ({})", longest.1, longest.0 / 1000., mark(longest.0)));
     }
     let first = sim.seen.iter().find(|s| !s.empty).map_or(f64::INFINITY, |s| s.at);

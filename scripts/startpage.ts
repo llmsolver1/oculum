@@ -18,7 +18,7 @@ if (opt.pictures) await mkdir(opt.pictures, { recursive: true });
 const plain = await launch(false), judge = await plain.newPage();
 
 type Box = [number, number, number, number];
-/** Compares two pictures of the window: the edges of the logo, and the outline of the body row by row. */
+/** Compares two pictures of the window: the edges of the logo, and the place of the body. */
 const compare = (a: Buffer, b: Buffer, logo: Box, body: Box, scale: number) => judge.evaluate(async ([a, b, logo, body, scale]: [string, string, Box, Box, number]) => {
   const pixels = async (data: string) => {
     const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());
@@ -35,29 +35,21 @@ const compare = (a: Buffer, b: Buffer, logo: Box, body: Box, scale: number) => j
     }
     return [l, t, r, d].map(v => v / scale);
   });
-  // First and last clearly red pixel of a row: skin and muscle, not the background.
-  const outline = ({ data, width }: ImageData, y: number) => {
-    const from = Math.max(0, Math.floor(body[0] * scale)), to = Math.min(width, Math.ceil((body[0] + body[2]) * scale));
-    const red = (x: number) => { const i = (y * width + x) * 4; return data[i]! - data[i + 2]! > 40; };
-    let l = from, r = to - 1;
-    while (l < to && !red(l)) l++;
-    while (r > l && !red(r)) r--;
-    return l < to ? [l / scale, r / scale] : null;
-  };
-  const off: number[] = [];
-  for (let i = 4; i < 88; i++) {
-    const y = Math.round((body[1] + body[3] * i / 100) * scale);
-    const [p, q] = both.map(p => outline(p, y));
-    if (p && q) off.push(Math.abs(p[0]! - q[0]!), Math.abs(p[1]! - q[1]!));
+  // The shift at which the body of the app fits the still one best, in pixels of the screen.
+  let best = Infinity, shift = [99, 99];
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    let sum = 0;
+    for (let y = Math.floor((body[1] + body[3] * .1) * scale); y < (body[1] + body[3] * .9) * scale; y += 3) for (let x = Math.floor((body[0] + body[2] * .1) * scale); x < (body[0] + body[2] * .9) * scale; x += 3)
+      sum += Math.abs(both[0]!.data[(y * both[0]!.width + x) * 4]! - both[1]!.data[((y + dy) * both[1]!.width + x + dx) * 4]!);
+    if (sum < best) { best = sum; shift = [dx, dy]; }
   }
-  off.sort((x, y) => x - y);
   // Mean difference of colour inside the body picture.
   let sum = 0, n = 0;
   const [p, q] = both as [ImageData, ImageData];
   for (let y = Math.floor(Math.max(0, body[1]) * scale); y < Math.min(p.height, (body[1] + body[3]) * scale); y += 2)
     for (let x = Math.floor(Math.max(0, body[0]) * scale); x < Math.min(p.width, (body[0] + body[2]) * scale); x += 2, n += 3)
       for (let c = 0; c < 3; c++) sum += Math.abs(p.data[(y * p.width + x) * 4 + c]! - q.data[(y * q.width + x) * 4 + c]!);
-  return { logo: Math.max(...edges[0]!.map((v, i) => Math.abs(v - edges[1]![i]!))), middle: off[off.length >> 1] ?? 99, most: off[Math.floor(off.length * .95)] ?? 99, rows: off.length / 2, colour: sum / n };
+  return { shift, logo: Math.max(...edges[0]!.map((v, i) => Math.abs(v - edges[1]![i]!))), colour: sum / n };
 }, [a.toString('base64'), b.toString('base64'), logo, body, scale]);
 
 /** The longest time in which the lower strip of the window stayed the same. */
@@ -86,6 +78,16 @@ for (const [i, size] of opt.sizes!.split(',').entries()) {
     page.on('pageerror', (e: Error) => errors.push(e.message.slice(0, 200)));
     await page.addInitScript((sex: string) => {
       localStorage.setItem('oculum.body', sex);
+      // Every number of the progress bar, and when it came.
+      const numbers: [number, number, string][] = (window as any).__numbers = [];
+      const follow = () => {
+        const bar = document.getElementById('bar');
+        if (!bar) return void requestAnimationFrame(follow);
+        const note = () => { const n = Number(bar.getAttribute('aria-valuenow')); if (numbers.at(-1)?.[1] !== n) numbers.push([Math.round(performance.now()), n, document.getElementById('boot-status')?.textContent ?? '']); };
+        new MutationObserver(note).observe(bar, { attributes: true });
+        note();
+      };
+      follow();
       // Hold the page above the app in the middle of its fade until the check lets it go.
       const w = window as any, remove = Element.prototype.remove;
       Element.prototype.remove = function () { if (this.id === 'boot' && !w.__go) w.__waiting = () => remove.call(this); else remove.call(this); };
@@ -110,6 +112,8 @@ for (const [i, size] of opt.sizes!.split(',').entries()) {
     const logo = await box('#logo'), body = await box('#body');
     await page.waitForFunction(() => (window as any).__held, undefined, { timeout: 240000, polling: 50 });
     await cdp.send('Page.stopScreencast');
+    await Bun.sleep(400);  // For the run to 100.
+    const numbers = await page.evaluate(() => (window as any).__numbers) as [number, number, string][];
     const during = [await box('#logo'), await box('#body')];
     const fade = await page.screenshot();
     const times = await page.evaluate(() => ({ revealed: Math.round(performance.getEntriesByName('revealed')[0]!.startTime), program: Math.round(performance.getEntriesByName('program')[0]!.startTime), picture: (window as any).__oculum.firstBodyMs, sharp: !!(window as any).__oculum.summary?.sharp }));
@@ -119,18 +123,27 @@ for (const [i, size] of opt.sizes!.split(',').entries()) {
     const button = await page.getByRole('button', { name: /^OCULUM/ }).first().boundingBox({ timeout: 10000 });
     if (opt.pictures) for (const [name, data] of Object.entries({ loading, fade, app })) await Bun.write(join(opt.pictures, `${size}-${opt.sex}-${name}.png`), data);
     const found = await compare(loading, app, logo, body, scale), gap = await still(frames);
-    // The picture of the logo has an edge of 4 points on each side.
-    const moved = button ? Math.max(...[logo[0] + 4 - button.x, logo[1] + 4 - button.y, logo[2] - 8 - button.width, logo[3] - 8 - button.height].map(Math.abs)) : 99;
+    // The picture of the logo begins 4 points before it, on a whole point.
+    const moved = button ? Math.max(...[logo[0] - Math.floor(button.x - 4), logo[1] - Math.floor(button.y - 4)].map(Math.abs)) : 99;
+    // The bar: never back, over 97 only with the app, and how long it stood at one number.
+    const revealed = times.revealed, steps = numbers.map(([at, n], i) => ({ n, ms: Math.min(numbers[i + 1]?.[0] ?? revealed, revealed) - at }));
+    const stay = steps.reduce((a, b) => b.ms > a.ms ? b : a, { n: 0, ms: 0 }), back = numbers.some(([, n], i) => i > 0 && n < numbers[i - 1]![1]);
+    const early = numbers.find(([at, n]) => n > 97 && at < revealed - 50), leap = Math.max(0, ...numbers.slice(1).map(([at, n], i) => at > revealed - 50 ? 0 : n - numbers[i]![1]));
+    if (opt.pictures) await Bun.write(join(opt.pictures, `${size}-${opt.sex}-numbers.json`), JSON.stringify(numbers));
     const why = [
       ...errors,
+      ...back ? ['the number went back'] : [],
+      ...early ? [`${early[1]} % while the app was not there`] : [],
+      ...numbers.at(-1)?.[1] !== 100 ? ['the bar did not end at 100 %'] : [],
+      ...stay.ms > 2000 ? [`the number stood at ${stay.n} % for ${stay.ms} ms`] : [],
       ...moved > .5 ? [`the box of the logo is off by ${moved.toFixed(2)} px`] : [],
-      ...found.logo > .5 + 1 / scale ? [`the logo is drawn ${found.logo.toFixed(2)} px off`] : [],
-      ...found.rows < 40 || found.middle > 1 || found.most > 2 ? ['the outline of the body is off'] : [],
+      ...found.logo > .5 ? [`the logo is drawn ${found.logo.toFixed(2)} px off`] : [],
+      ...found.shift.some(Boolean) ? [`the body is off by ${found.shift.join(', ')} pixels`] : [],
       ...JSON.stringify(during) !== JSON.stringify([logo, body]) ? ['something moved while the page faded'] : [],
       ...!times.sharp ? ['the app was uncovered without a sharp picture'] : [],
     ];
-    console.log(`${size.padEnd(9)} logo ${moved.toFixed(2)} px (drawn ${found.logo.toFixed(2)})  outline ${found.middle.toFixed(2)} px, 95% ${found.most.toFixed(2)} (${found.rows} rows)  colour ${found.colour.toFixed(1)}/255  `
-      + `program ${(times.program / 1000).toFixed(2)} s  first picture ${(times.picture / 1000).toFixed(2)} s  visible ${(times.revealed / 1000).toFixed(2)} s  longest without progress ${Math.round(gap.most)} ms  ${why.length ? 'FAILED' : 'ok'}`);
+    console.log(`${size.padEnd(9)} logo ${moved.toFixed(2)} px (drawn ${found.logo.toFixed(2)})  body off by ${found.shift.join(', ')}  colour ${found.colour.toFixed(1)}/255  `
+      + `program ${(times.program / 1000).toFixed(2)} s  first picture ${(times.picture / 1000).toFixed(2)} s  visible ${(times.revealed / 1000).toFixed(2)} s  longest without progress ${Math.round(gap.most)} ms  number: longest ${stay.ms} ms at ${stay.n} %, largest step ${leap}  ${why.length ? 'FAILED' : 'ok'}`);
     for (const line of why) console.error(`  ${line}`);
     bad ||= why.length > 0;
   } finally {

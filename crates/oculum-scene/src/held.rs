@@ -86,11 +86,12 @@ impl<'a> Moves<'a> {
     fn of(&self, joints: [u8; 4], weights: [f32; 4]) -> Affine {
         blend(&self.pose, &self.stretch, joints, weights)
     }
-    /// Holds the part at a point of the world, in the pose of this frame.
-    pub fn hold(&self, scene: &Scene, part: usize, world: V3) -> Option<Held> {
+    /// Holds the part at a point of the world, in the pose of this frame. `vertices`: the bytes of
+    /// this part, which a renderer may keep somewhere else than in the scene.
+    pub fn hold(&self, scene: &Scene, vertices: &[u8], part: usize, world: V3) -> Option<Held> {
         let p = scene.parts.get(part)?;
         let step = (p.vertices / LOOK).max(1) as usize;
-        let nearest = (0..p.vertices).step_by(step).map(|i| scene.vertex(p, i)).min_by(|a, b| {
+        let nearest = (0..p.vertices).step_by(step).map(|i| p.vertex(vertices, i)).min_by(|a, b| {
             let far = |v: &crate::Vertex| {
                 let d = self.of(v.joints, v.weights).apply(v.pos) - world;
                 d.dot(d)
@@ -148,7 +149,7 @@ mod tests {
                 .map(|&(p, i)| {
                     let v = scene.vertex(&scene.parts[p], i);
                     let at = start.of(v.joints, v.weights).apply(v.pos);
-                    (v, start.hold(&scene, p, at).unwrap(), first.joints[v.joints[0] as usize].undo(at))
+                    (v, start.hold(&scene, &scene.vertices[scene.parts[p].bytes()], p, at).unwrap(), first.joints[v.joints[0] as usize].undo(at))
                 })
                 .collect();
             for i in 0..=24 {
@@ -177,7 +178,7 @@ mod tests {
         let v = scene.vertex(&scene.parts[part], 0);
         let held = {
             let m = Moves::new(&scene, &frame);
-            m.hold(&scene, part, m.of(v.joints, v.weights).apply(v.pos)).unwrap()
+            m.hold(&scene, &scene.vertices[scene.parts[part].bytes()], part, m.of(v.joints, v.weights).apply(v.pos)).unwrap()
         };
         assert!(Moves::new(&scene, &frame).place(&held).is_some());
         frame.cut[part] = frame.cuts.len() as u32;

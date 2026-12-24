@@ -177,14 +177,18 @@ pub(super) async fn step() -> Result<Did, (Id, String)> {
         CPU.with_borrow_mut(|c| c.run = Some(Run { painter, show: show.clone(), fine, ms: 0. }));
     }
     let began = wall();
-    let done = CPU.with_borrow_mut(|c| {
+    let share = CPU.with_borrow_mut(|c| {
         let Cpu { packs, run, .. } = c;
         let run = run.as_mut()?;
         let share = run.painter.step(|slot| packs.get(&slot), || wall() - began > STEP);
         run.ms += wall() - began;
-        (share >= 1.).then_some(())
+        // The page listens only while it waits for a sharp picture.
+        if c.samples == 0 {
+            super::worker::tell_progress(show.id, Phase::Drawing(share), None);
+        }
+        Some(share)
     });
-    if done.is_some() {
+    if share.is_some_and(|s| s >= 1.) {
         finish();
     }
     // Messages and display frames come between two steps.

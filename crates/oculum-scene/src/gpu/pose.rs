@@ -25,7 +25,7 @@ pub fn rows_of(joints: &[Affine], parents: &[Option<u8>]) -> Vec<JointRow> {
     dual_quats(joints, parents).into_iter().zip(joints).map(row).collect()
 }
 /// Which joints move a part, and the rest-pose box of the vertices each one moves.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reach {
     pub joints: Vec<(u8, V3, V3)>,
     /// The four joints with the most weight in the part, heaviest first. Repeats when there are

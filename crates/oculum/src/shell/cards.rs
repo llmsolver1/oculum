@@ -103,7 +103,8 @@ pub fn menu_row(
             text(sub)
                 .font(style(10.2, 430.0))
                 .color(MUTED)
-                .single_line(),
+                .w_full()
+                .wrap(),
         );
     }
     let mut r = row()
@@ -132,7 +133,8 @@ pub fn menu_row(
 
 /// Divider line used between menu groups.
 pub fn menu_rule() -> El {
-    el().w_full().h(1.0).py(4.0).fill(BORDER)
+    // The space around the line is not part of the line.
+    el().w_full().py(4.0).child(el().w_full().h(1.0).fill(BORDER))
 }
 
 /// Two-column desktop-style info row (term + description) like the site's "How to explore".

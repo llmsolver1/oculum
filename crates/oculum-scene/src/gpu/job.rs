@@ -7,7 +7,7 @@ use super::pose::{Bounds, Mat4, fit_light, rows_of, view_projection};
 use super::readback::{Readback, TimeRead};
 use super::targets::{Shape, Targets};
 use super::upload::{FRAME_BYTES, MAX_CUTS, PART_BYTES, SceneGpu};
-use super::{Core, Quality, View, ids};
+use super::{Core, Look, Quality, View, ids};
 use crate::math::{Affine, V3, v3};
 use crate::script::{FLOW_PERIOD, Frame, FrameCut};
 use crate::spray::{MAX_MOTES, SprayKind};
@@ -113,16 +113,10 @@ fn common_keys(q: &Quality, gather: bool) -> Vec<Key> {
     out.extend(posts.into_iter().map(|p| Key::Post(p, q.counts)));
     out
 }
-/// Every pipeline a scene with these surface kinds can need, the usual ones first.
-pub fn keys(kinds: &[u32], q: &Quality) -> Vec<Key> {
-    let mut kinds = kinds.to_vec();
-    kinds.sort_unstable();
-    kinds.dedup();
-    let mut out = common_keys(q, false);
-    for (cut, ghost) in [(false, false), (false, true), (true, false), (true, true)] {
-        out.extend(kinds.iter().map(|&kind| surface(kind, cut, ghost, q)));
-    }
-    out.extend(common_keys(q, true));
+/// Every pipeline of pictures with these looks. `rest`: also of those that gather samples.
+pub fn keys(looks: &[Look], q: &Quality, rest: bool) -> Vec<Key> {
+    let mut out = common_keys(q, rest);
+    out.extend(looks.iter().map(|&(kind, cut, ghost)| surface(kind, cut, ghost, q)));
     out
 }
 fn surface(kind: u32, cut: bool, ghost: bool, q: &Quality) -> Key {
