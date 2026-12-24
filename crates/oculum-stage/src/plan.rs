@@ -35,6 +35,10 @@ const DIRECT: [f32; 2] = [66., 78.];
 /// where they do not fit, the body stands still, and gets one picture as good as it can be.
 const BREATH: f32 = 1_000. / 15.;
 const CALM: f32 = 0.5;
+/// Twice as many pictures where one of them takes at most this share of the time between two, for so many
+/// ms on end. Above the second share it goes back, so that it does not change to and fro.
+const EASY: [f32; 2] = [0.33, 0.45];
+const EASY_AFTER: f64 = 3_000.;
 /// Time between two frames of most displays.
 const DISPLAY: f64 = 1_000. / 60.;
 /// Whoever opens something new sees a small, smooth picture of it when a sharp one takes longer (ms).
@@ -231,6 +235,9 @@ pub struct Planner<T> {
     gap: f64,
     /// ms from the beginning of a picture to its end that the GPU did not work: the way there and back.
     way: f32,
+    /// Breathing has twice as many pictures, and since when it could.
+    easy: bool,
+    easy_since: Option<f64>,
     /// A device too slow for the breathing: the moment at which the body stands still.
     held: Option<f64>,
     /// The first small picture of something is on the stage: the next one is not to wait.
@@ -257,7 +264,7 @@ impl<T: Clone> Default for Planner<T> {
 }
 impl<T: Clone> Planner<T> {
     pub fn new() -> Self {
-        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), beat: (0., 0.), soft: false, came: None, framed: 0., gap: DISPLAY, way: 0., held: None, coming: None, is_live: false, late: false, rested: false }
+        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), beat: (0., 0.), soft: false, came: None, framed: 0., gap: DISPLAY, way: 0., easy: false, easy_since: None, held: None, coming: None, is_live: false, late: false, rested: false }
     }
     pub fn view(&self) -> Option<&View> {
         self.view.as_ref()
@@ -413,6 +420,12 @@ impl<T: Clone> Planner<T> {
             return;
         }
         let ms = cost.fit.predict(v.kept.min(v.full)).unwrap_or(0.);
+        // Not on a hot device, nor where the page asks to spare the battery.
+        let calm = v.cycle.is_some_and(|c| c.rate >= 6.) && cost.heat.share() > 0.99;
+        let share = ms / (BREATH * 0.5);
+        let since = if calm && share <= EASY[usize::from(self.easy)] { Some(*self.easy_since.get_or_insert(now)) } else { None };
+        self.easy_since = since;
+        self.easy = since.is_some_and(|since| self.easy || now - since >= EASY_AFTER);
         let t = v.clock.time(now).rem_euclid(period);
         match self.held {
             None if !v.hand && ms > BREATH * CALM * 1.15 => self.held = Some(t),
@@ -585,7 +598,7 @@ impl<T: Clone> Planner<T> {
             let mut due = now + whole;
             if !v.hand {
                 // Even steps of whole display frames. A slow loop needs no more than some a second.
-                let most = v.cycle.map_or(0., |c| 6. * f64::from(BREATH) / f64::from(c.rate));
+                let most = v.cycle.map_or(0., |c| 6. * f64::from(BREATH) / f64::from(c.rate)) * if self.easy { 0.5 } else { 1. };
                 let part = if direct && slowly { CALM * cost.heat.share() } else { share(&v, cost.heat) };
                 let step = (ms / f64::from(part) / DISPLAY - 0.05).ceil().max((most / DISPLAY).round()).max(1.) * DISPLAY;
                 let (last, old) = self.beat;

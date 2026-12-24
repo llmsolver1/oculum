@@ -245,7 +245,7 @@ fn a_laptop_that_needs_longer_than_its_gpu_stays_even() {
         if std::env::var("LAB").is_err() {
             assert!(off <= 3., "{off:.0} % of the steps are out of time");
             assert!(!atlas || turns <= steps.len() / 50 + 2, "the pace changes {turns} times");
-            let expected = if !atlas { 25. ..61. } else { 14. ..16. };
+            let expected = if !atlas { 25. ..61. } else if gpu <= 11. { 28. ..31. } else { 14. ..16. };
             assert!(expected.contains(&rate), "{rate:.1} pictures a second at {gpu} ms");
             assert!(!atlas || sim.busy / 200. <= 45., "the GPU works {:.0} %", sim.busy / 200.);
         }
