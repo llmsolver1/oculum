@@ -138,6 +138,7 @@ fn draw(p: &Picture, female: bool, catalog: &Catalog, models: &BTreeMap<usize, P
             contrast: [0.; 4],
             irises: irises.clone(),
             cutout: true,
+            veil: false,
             shift,
             sample: i as u32 + 1,
         };
