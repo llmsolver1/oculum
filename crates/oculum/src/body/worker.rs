@@ -11,7 +11,7 @@ use super::{
     live, march, stage,
     wire::*,
 };
-use js_sys::{Uint8Array, Uint32Array};
+use js_sys::Uint32Array;
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,

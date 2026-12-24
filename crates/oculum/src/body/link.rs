@@ -6,7 +6,7 @@ use super::{
     jobs::{Client, Id, Recovery, Remedy, Slot},
     wire::*,
 };
-use js_sys::{Uint8Array, Uint16Array, Uint32Array};
+use js_sys::{Uint16Array, Uint32Array};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -486,7 +486,7 @@ fn receive(data: &JsValue) {
                     send_show(show);
                 }
             });
-            for (id, slot, (_, work)) in jobs {
+            for (id, slot, work) in jobs {
                 send_job(id, slot, &work);
             }
         }
