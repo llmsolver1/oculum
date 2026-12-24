@@ -29,10 +29,11 @@ const FIRST: f32 = 60_000.;
 /// ms that this smallest one may take, to begin with it and to go on.
 const IN_TIME: f32 = 33.;
 const SMALLER: f32 = 0.36;
-const DIRECT: [f32; 2] = [60., 72.];
+const DIRECT: [f32; 2] = [66., 78.];
 /// A body that only breathes: ms between two pictures, and the share of the GPU's time for them. What is
-/// left of that goes into more shaded points for a pixel: thin vessels are dashed with one.
-const BREATH: f32 = 125.;
+/// left of that goes into more shaded points for a pixel. Fewer than fifteen a second look like jerks:
+/// where they do not fit, the body stands still, and gets one picture as good as it can be.
+const BREATH: f32 = 1_000. / 15.;
 const CALM: f32 = 0.5;
 /// Time between two frames of most displays.
 const DISPLAY: f64 = 1_000. / 60.;
@@ -220,6 +221,8 @@ pub struct Planner<T> {
     live: (f64, f32),
     /// A motion goes in even steps: when the last picture of it is due, and the time to the next.
     beat: (f64, f64),
+    /// A device too slow for the breathing: the moment at which the body stands still.
+    held: Option<f64>,
     /// The first small picture of something is on the stage: the next one is not to wait.
     soft: bool,
     /// It is finished, and will be shown at this time.
@@ -244,7 +247,7 @@ impl<T: Clone> Default for Planner<T> {
 }
 impl<T: Clone> Planner<T> {
     pub fn new() -> Self {
-        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), beat: (0., 0.), soft: false, coming: None, is_live: false, late: false, rested: false }
+        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), beat: (0., 0.), soft: false, held: None, coming: None, is_live: false, late: false, rested: false }
     }
     pub fn view(&self) -> Option<&View> {
         self.view.as_ref()
@@ -304,6 +307,9 @@ impl<T: Clone> Planner<T> {
     /// The time of the picture that a view shows as long as nothing in it moves, and how many
     /// seconds that will last.
     fn still_time(&self, v: &View, now: f64) -> Option<(f64, f64)> {
+        if let Some(t) = self.held {
+            return Some((t, f64::INFINITY));
+        }
         let t = v.clock.time(now);
         if !v.clock.runs(now) {
             return Some((t, f64::INFINITY));
@@ -366,6 +372,26 @@ impl<T: Clone> Planner<T> {
         let Some(v) = &self.view else { return Models::Full };
         let good = self.costs.get(&v.kind).is_some_and(|c| c.good);
         if draw.behind() || draw.urgent && (!good || v.hand && !self.direct()) { Models::Coarse } else { Models::Full }
+    }
+    /// Stops the breathing where it cannot be shown evenly, and lets it go on where it can: when it comes
+    /// past the moment at which it was stopped, so that nothing jumps.
+    fn breathe(&mut self, v: &View, now: f64) {
+        let period = v.cycle.filter(|c| v.single && c.rate <= 6. && v.clock.runs(now)).map(|c| f64::from(c.period).max(0.1));
+        let (Some(period), Some(cost)) = (period, self.costs.get(&v.kind)) else { return self.held = None };
+        if !cost.good || cost.fit.learning() {
+            return;
+        }
+        let ms = cost.fit.predict(v.kept.min(v.full)).unwrap_or(0.);
+        let t = v.clock.time(now).rem_euclid(period);
+        match self.held {
+            None if !v.hand && ms > BREATH * CALM * 1.15 => self.held = Some(t),
+            Some(at) if ms <= BREATH * CALM && (t - at).rem_euclid(period) < 0.1 => self.held = None,
+            _ => {}
+        }
+    }
+    /// The body stands still although its clock runs.
+    pub fn held(&self) -> bool {
+        self.held.is_some()
     }
     /// A finished picture waits for its time.
     pub fn waits(&self) -> bool {
@@ -477,6 +503,7 @@ impl<T: Clone> Planner<T> {
     pub fn next(&mut self, now: f64) -> Next {
         let Some(v) = self.view else { return Next::Nothing };
         self.arrive(now);
+        self.breathe(&v, now);
         let runs = v.clock.runs(now);
         let fit = self.costs.entry(v.kind).or_default().fit;
         self.is_live = runs
@@ -532,7 +559,7 @@ impl<T: Clone> Planner<T> {
             let mut due = now + ms;
             if !v.hand {
                 // Even steps of whole display frames. A slow loop needs no more than some a second.
-                let most = v.cycle.map_or(0., |c| 400. / f64::from(c.rate));
+                let most = v.cycle.map_or(0., |c| 6. * f64::from(BREATH) / f64::from(c.rate));
                 let part = if direct && slowly { CALM * cost.heat.share() } else { share(&v, cost.heat) };
                 let step = (ms / f64::from(part) / DISPLAY - 0.05).ceil().max((most / DISPLAY).round()).max(1.) * DISPLAY;
                 let (last, old) = self.beat;
@@ -1034,7 +1061,8 @@ mod tests {
             let mut first = true;
             sim.run(20_000., |_| std::mem::take(&mut first).then_some(v));
             let level = |sim: &mut Sim, hand: bool| {
-                sim.planner.show(View { hand, ..v }, sim.now, None);
+                let key = v.key + u64::from(hand);
+                sim.planner.show(View { hand, key, camera: key, ..v }, sim.now, None);
                 loop {
                     match sim.planner.next(sim.now) {
                         Next::Draw(d) => return sim.planner.level(&d),
