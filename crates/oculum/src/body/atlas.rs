@@ -2691,6 +2691,42 @@ mod tests {
         assert!(rt.state.body.half < before, "wheel forward must magnify a section level");
     }
 
+    /// A sheet that is higher than the window scrolls: its last button comes into view and can be pressed.
+    #[test]
+    fn the_end_of_every_sheet_can_be_reached() {
+        use SheetKind::*;
+        let mut wrong = vec![];
+        for (w, h) in [(1920., 951.), (1280., 620.), (1024., 420.), (390., 844.), (320., 568.)] {
+            for sheet in [More, Help, Controls, Graphics, Reference, Credits, Reader, Explore, Saved, Blocks, About, BodyLayers] {
+                let mut rt = desktop();
+                rt.set_viewport((w, h), 1.);
+                rt.state.ui.sheet = Some(sheet);
+                settle(&mut rt);
+                let last = |rt: &rune::Runtime<AppState>| {
+                    let all = rt.elements().into_iter().filter(|e| !e.exiting && (e.role == "button" && e.label.is_some() || e.text.is_some()) && e.path.contains("sheet-layer"));
+                    all.max_by(|a, b| (a.rect[1] + a.rect[3]).total_cmp(&(b.rect[1] + b.rect[3])))
+                };
+                let from = last(&rt).unwrap_or_else(|| panic!("{sheet:?} is empty"));
+                let x = from.rect[0] + from.rect[2] * 0.5;
+                // Until nothing moves any more: the credits are long.
+                for _ in 0..200 {
+                    let before = last(&rt).unwrap().rect;
+                    rt.wheel(x, if w < 760. { h * 0.75 } else { 150. }, -1800.);
+                    settle(&mut rt);
+                    if last(&rt).unwrap().rect == before {
+                        break;
+                    }
+                }
+                assert_eq!(rt.state.ui.sheet, Some(sheet), "{w}x{h}: the wheel closed it");
+                let end = last(&rt).unwrap();
+                if end.rect[1] < 0. || end.rect[1] + end.rect[3] > h - 4. {
+                    wrong.push(format!("{w}x{h} {sheet:?}: {:?} ends at {:.0}", end.label.or(end.text), end.rect[1] + end.rect[3]));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "out of reach:\n{}", wrong.join("\n"));
+    }
+
     #[test]
     fn document_scroll_stays_open_and_does_not_move_the_underlying_camera() {
         for (w,h) in [(320.,568.),(390.,844.),(1280.,800.)] {
