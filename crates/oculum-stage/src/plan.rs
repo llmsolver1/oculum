@@ -30,6 +30,10 @@ const FIRST: f32 = 60_000.;
 const IN_TIME: f32 = 33.;
 const SMALLER: f32 = 0.36;
 const DIRECT: [f32; 2] = [60., 72.];
+/// A body that only breathes: ms between two pictures, and the share of the GPU's time for them. What is
+/// left of that goes into more shaded points for a pixel: thin vessels are dashed with one.
+const BREATH: f32 = 125.;
+const CALM: f32 = 0.5;
 /// Time between two frames of most displays.
 const DISPLAY: f64 = 1_000. / 60.;
 /// Whoever opens something new sees a small, smooth picture of it when a sharp one takes longer (ms).
@@ -491,10 +495,12 @@ impl<T: Clone> Planner<T> {
         // A loop that nobody touches has time for all pixels.
         let moves = v.hand || runs && v.cycle.is_none();
         let direct = cost.direct && v.single;
+        let slowly = v.cycle.is_some_and(|c| c.rate <= 6.);
         let quick = if long && cost.opened != Some(v.subject) {
             FIRST.min(sharp)
         } else if direct && !moves {
-            sharp
+            let time = if live && slowly { fit.reach(BREATH * CALM).unwrap_or(sharp) } else { sharp };
+            time.clamp(sharp, v.full.max(sharp))
         } else if direct {
             let fresh = self.sized.replace(v.subject) != Some(v.subject);
             cost.quick.pixels(&fit, sharp, v.kept * SMALLER, IN_TIME, fresh, now)
@@ -527,7 +533,8 @@ impl<T: Clone> Planner<T> {
             if !v.hand {
                 // Even steps of whole display frames. A slow loop needs no more than some a second.
                 let most = v.cycle.map_or(0., |c| 400. / f64::from(c.rate));
-                let step = (ms / f64::from(share(&v, cost.heat)) / DISPLAY - 0.05).ceil().max((most / DISPLAY).round()).max(1.) * DISPLAY;
+                let part = if direct && slowly { CALM * cost.heat.share() } else { share(&v, cost.heat) };
+                let step = (ms / f64::from(part) / DISPLAY - 0.05).ceil().max((most / DISPLAY).round()).max(1.) * DISPLAY;
                 let (last, old) = self.beat;
                 // Fewer pictures at once; more only when there is clearly room for them.
                 let step = if step > old || step < old * 0.85 && step < old - 1.5 * DISPLAY { step } else { old };

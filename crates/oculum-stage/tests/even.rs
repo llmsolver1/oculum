@@ -180,6 +180,10 @@ fn what_moves_is_drawn_for_its_camera_and_its_moment() {
                 } else {
                     check(uneven <= if speed.is_some() { 60. } else { 34. }, format!("a step is {uneven:.0} ms off"));
                 }
+                // A body that breathes gets more than one point for a pixel where there is time for it, and
+                // leaves the GPU time to rest.
+                check(speed.is_some() || !atlas || size >= match whole as u32 { 15 => 3.9, 30 => 2., _ => 0.99 }, format!("{size:.1} points for a pixel at rest"));
+                check(speed.is_some() || !atlas || sim.busy / ms <= 0.62, format!("the GPU works {:.0} % of the time at rest", sim.busy / ms * 100.));
                 // A loop that nobody touches has all its pixels soon.
                 check(speed.is_some() || !atlas || size >= 0.79, format!("only {:.0} % of the pixels at rest", size * 100.));
             }
