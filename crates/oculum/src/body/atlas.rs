@@ -2706,11 +2706,12 @@ mod tests {
                     let all = rt.elements().into_iter().filter(|e| !e.exiting && (e.role == "button" && e.label.is_some() || e.text.is_some()) && e.path.contains("sheet-layer"));
                     all.max_by(|a, b| (a.rect[1] + a.rect[3]).total_cmp(&(b.rect[1] + b.rect[3])))
                 };
-                let from = last(&rt).unwrap_or_else(|| panic!("{sheet:?} is empty"));
-                let x = from.rect[0] + from.rect[2] * 0.5;
+                assert!(last(&rt).is_some(), "{sheet:?} is empty");
                 // Until nothing moves any more: the credits are long.
                 for _ in 0..200 {
+                    // Over the entry that is lowest now: the credits have two columns that scroll.
                     let before = last(&rt).unwrap().rect;
+                    let x = before[0] + before[2] * 0.5;
                     rt.wheel(x, if w < 760. { h * 0.75 } else { 150. }, -1800.);
                     settle(&mut rt);
                     if last(&rt).unwrap().rect == before {
