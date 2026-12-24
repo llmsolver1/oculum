@@ -216,6 +216,10 @@ pub(super) fn run() {
             match live::step().await {
                 Ok(Did::Worked(phase)) => {
                     progress(phase);
+                    // A guide that plays on a slow device never leaves the loop.
+                    if phase == Phase::Drawing(1.) && let Ok(Some((dev, queue))) = gpu::device() {
+                        guides::ahead(&dev, &queue);
+                    }
                     continue;
                 }
                 Ok(Did::Wait(phase)) => progress(phase),
@@ -252,7 +256,7 @@ fn beside() -> bool {
     let next = QUEUE.with_borrow_mut(|q| q.next().and_then(|e| Some((e.id, e.work.take()?))));
     let Some((id, work)) = next else { return false };
     let result = match &work {
-        Work::Warm { key, step, handheld } => warm(*key, *step, *handheld),
+        Work::Warm { key, from, step, handheld } => warm(*key, *from, *step, *handheld),
     };
     let done = match result {
         Ok(Some(done)) => done,
@@ -269,13 +273,13 @@ fn beside() -> bool {
     true
 }
 type Result3 = Result<Option<(Outcome, Vec<JsValue>)>, Fault>;
-fn warm(key: u32, step: usize, handheld: bool) -> Result3 {
+fn warm(key: u32, from: Option<usize>, step: usize, handheld: bool) -> Result3 {
     if cpu::on() {
         return Ok(Some((Outcome::Warm, vec![])));
     }
     let Some((dev, queue)) = gpu::device()? else { return Ok(None) };
     let ready = if guides::knows(key) {
-        let did = guides::ready(&dev, &queue, key, step, handheld, live::level(), live::guide())?;
+        let did = guides::ready(&dev, &queue, key, from, step, handheld, live::level(), live::guide())?;
         if let Some(Did::Wait(phase)) = did {
             warming(phase);
         }

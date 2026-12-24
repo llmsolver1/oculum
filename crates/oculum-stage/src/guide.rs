@@ -42,6 +42,20 @@ impl Pose {
     }
 }
 
+/// The steps to prepare while one is shown, the likeliest first: the next, the one after it, the one
+/// before, then the nearest. `few`: only the two beside it.
+pub fn order(step: usize, count: usize, few: bool) -> Vec<usize> {
+    let mut steps: Vec<usize> = (0..count).filter(|&i| i != step && (!few || i.abs_diff(step) == 1)).collect();
+    let rank = |i: usize| match i as i64 - step as i64 {
+        1 => 0,
+        2 => 1,
+        -1 => 2,
+        d => 2 * d.unsigned_abs() + u64::from(d < 0),
+    };
+    steps.sort_by_key(|&i| rank(i));
+    steps
+}
+
 /// The same camera for moving pictures.
 pub fn eye(camera: &Camera, aspect: f32) -> Eye {
     let back = (camera.eye - camera.target).unit_or(V3::Z);

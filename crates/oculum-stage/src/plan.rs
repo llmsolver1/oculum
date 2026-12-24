@@ -283,6 +283,13 @@ impl<T: Clone> Planner<T> {
             (self.behind, self.strays, self.filled, self.gave) = (None, false, false, false);
             self.quiet = None;
         }
+        // A device that draws one kind of view in time needs no small first look at another kind.
+        if let Some(o) = old.filter(|o| o.kind != view.kind)
+            && !self.costs.contains_key(&view.kind)
+            && self.costs.get(&o.kind).is_some_and(|c| c.good && !c.fit.learning() && c.fit.predict(o.kept.min(o.full)).is_some_and(|ms| ms <= IN_TIME))
+        {
+            self.costs.insert(view.kind, Cost { good: true, ..Cost::default() });
+        }
         self.freeze();
         let v = &view;
         // Neighbouring moments of a stored loop had to be blended, which shows two bodies at once.

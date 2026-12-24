@@ -50,7 +50,8 @@ pub(crate) enum ToWorker {
 pub(crate) enum Work {
     /// Get a scene shader or a guide ready before it is opened.
     /// `step`: the one a guide opens with.
-    Warm { key: u32, step: usize, handheld: bool },
+    /// `from`: the step that is left for it.
+    Warm { key: u32, from: Option<usize>, step: usize, handheld: bool },
 }
 
 /// What the stage shows.
@@ -239,6 +240,8 @@ pub(crate) enum FromWorker {
         #[serde(default)]
         part: Option<Part>,
     },
+    /// The steps of a guide, a bit for each, that can follow step `from` at once.
+    Steps { key: u32, from: usize, ready: u64 },
     /// The same for a view that is made ready while another one is shown.
     Warming { phase: Phase, part: Option<Part> },
     /// A picture of view `id` is on the stage. Sent for the first one, and when structures

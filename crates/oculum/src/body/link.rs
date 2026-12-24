@@ -91,6 +91,10 @@ thread_local! {
     /// What is made ready for the reader, and whether that has ended.
     /// The bar of what was made ready goes on for the view that opens now.
     static GOES_ON: Cell<bool> = const { Cell::new(false) };
+    /// See `FromWorker::Steps`.
+    static STEPS: Cell<(u32, usize, u64)> = const { Cell::new((0, 0, 0)) };
+    /// The next step of a guide opens without a bar, unless that takes long. Since when.
+    static SILENT: Cell<Option<f64>> = const { Cell::new(None) };
     static BESIDE: Cell<Option<bool>> = const { Cell::new(None) };
     static ASKED: Cell<Option<(u32, usize, bool)>> = const { Cell::new(None) };
     static WAKER: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
@@ -158,7 +162,10 @@ pub(super) fn show(note: Note, mut show: Show) {
     if SHOW.with_borrow(|old| old.as_ref().is_none_or(|old| old.subject != show.subject)) && SUBJECT.get() != Some(show.subject) {
         WAITS.set(Some((Phase::Preparing, now())));
         super::steer::stage(None);
-        if !GOES_ON.take() {
+        // A step that is ready is there within a moment.
+        let step = SHOW.with_borrow(|old| matches!((old.as_ref().map(|o| &o.scene), &show.scene), (Some(Scene::Guide { guide: a, .. }), Scene::Guide { guide: b, .. }) if a == b));
+        SILENT.set((step && !GOES_ON.get()).then(now));
+        if !GOES_ON.take() && !step {
             waiting::begin();
         }
     }
@@ -232,7 +239,7 @@ fn visible(on: bool) {
 }
 /// The open subject no longer waits. `sharp`: because its picture is there.
 fn arrived(sharp: bool) {
-    if WAITS.take().is_some() && BESIDE.get().is_none() {
+    if WAITS.take().is_some() && BESIDE.get().is_none() && SILENT.take().is_none() {
         waiting::end(sharp);
     }
 }
@@ -256,21 +263,26 @@ pub(super) fn idle(slot: Slot) -> bool {
     CLIENT.with_borrow(|c| c.idle(slot))
 }
 /// Gets a shader or a guide ready before it is opened.
-pub(super) fn warm(key: u32, step: usize) {
+pub(super) fn warm(key: u32, from: Option<usize>, step: usize) {
     ASKED.set(None);
-    ask(Slot::Warm, Work::Warm { key, step, handheld: crate::web::handheld() });
+    ask(Slot::Warm, Work::Warm { key, from, step, handheld: crate::web::handheld() });
 }
 /// Makes the view ready that the reader has asked for, while the open one stays. `None`: not yet.
 /// Whether it worked says the view itself, when it is opened.
-pub(super) fn ready(key: u32, step: usize) -> Option<()> {
+pub(super) fn ready(key: u32, from: Option<usize>, step: usize) -> Option<()> {
     match ASKED.get() {
         Some((k, s, done)) if (k, s) == (key, step) => done.then_some(()),
         _ => {
-            warm(key, step);
+            warm(key, from, step);
             ASKED.set(Some((key, step, false)));
             None
         }
     }
+}
+/// Whether this step of a guide can follow step `from` at once.
+pub(super) fn step_ready(key: u32, from: usize, step: usize) -> bool {
+    let (k, f, ready) = STEPS.get();
+    (k, f) == (key, from) && step < 64 && ready >> step & 1 == 1
 }
 /// The reader does not want it any more.
 pub(super) fn drop_ready() {
@@ -586,7 +598,11 @@ fn receive(data: &JsValue) {
             let Some((_, since)) = WAITS.get().filter(|_| open) else { return };
             WAITS.set(Some((phase, since)));
             let soft = SHOW.with_borrow(|s| s.as_ref().map(|s| s.subject)) == SUBJECT.get();
-            if BESIDE.get().is_none() {
+            if SILENT.get().is_some_and(|since| now() - since > 700.) {
+                SILENT.set(None);
+                waiting::begin();
+            }
+            if BESIDE.get().is_none() && SILENT.get().is_none() {
                 waiting::report(phase, part, soft);
             }
             // The bar is not part of the interface. A view of the page for each of these held it up.
@@ -658,6 +674,10 @@ fn receive(data: &JsValue) {
                 // One that was dropped is asked for again.
                 ASKED.set(ASKED.get().filter(|_| outcome != Outcome::Dropped).map(|(k, s, _)| (k, s, true)));
             }
+        }
+        FromWorker::Steps { key, from, ready } => {
+            STEPS.set((key, from, ready));
+            return;
         }
         FromWorker::Warming { phase, part } => {
             if ASKED.get().is_some() {

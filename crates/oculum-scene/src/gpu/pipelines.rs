@@ -277,13 +277,18 @@ impl Pipelines {
         self.start(dev);
         ready
     }
-    /// Asks for pipelines that may be needed later. They are compiled one by one, when no picture
-    /// waits for any. Goes on with [`Pipelines::poll`].
+    /// The pipelines that may be needed later, in this order, instead of those expected before. They are
+    /// compiled one by one, when no picture waits for any. Goes on with [`Pipelines::poll`].
     pub fn expect(&self, keys: &[Key]) {
+        let mut slots = self.slots.borrow_mut();
+        let mut line = self.line.borrow_mut();
+        for key in line.later.drain(..) {
+            slots.remove(&key);
+        }
         for &key in keys {
-            if let Entry::Vacant(slot) = self.slots.borrow_mut().entry(key) {
+            if let Entry::Vacant(slot) = slots.entry(key) {
                 slot.insert(Slot::Waiting);
-                self.line.borrow_mut().later.push_back(key);
+                line.later.push_back(key);
             }
         }
     }

@@ -206,8 +206,12 @@ impl Renderer {
         self.core.pipes.want(dev, &keys);
         [keys.len() - self.core.pipes.missing(&keys), keys.len()]
     }
-    /// Compiles what later pictures need, one by one, while nothing waits for a shader. Goes on with
-    /// every [`Renderer::poll`].
+    /// Whether a picture with these looks could be drawn now.
+    pub fn can(&self, looks: &[Look], quality: &Quality) -> bool {
+        self.core.pipes.missing(&job::keys(looks, quality, false)) == 0
+    }
+    /// Compiles what later pictures need, in this order and one by one, while nothing waits for a shader,
+    /// instead of what was expected before. Goes on with every [`Renderer::poll`].
     pub fn expect(&self, looks: &[Look], quality: &Quality) {
         self.core.pipes.expect(&job::keys(looks, quality, true));
     }
