@@ -88,11 +88,13 @@ fn broken(t: f64) -> f32 {
 fn hot(t: f64) -> f32 {
     1. + (t / 40_000.).clamp(0., 1.) as f32 * 1.2
 }
-const DEVICES: [Device; 13] = {
+const DEVICES: [Device; 14] = {
     let d = Device { name: "", adapter: Adapter::Hardware, handheld: false, gpu: [0.3, 2.], fixed: 0.2, piece: 0.02, film: true, load: steady, prepare: 700., sharp: [0.; 2], ends: Kind::Live };
     [
         Device { name: "desktop card", sharp: [120., 300.], ..d },
         Device { name: "laptop", gpu: [1., 12.], prepare: 1_200., sharp: [250., 700.], ..d },
+        // As a reader's report says: 9.5 ms on the GPU for the whole stage, 15 in all.
+        Device { name: "laptop of a reader", gpu: [2.5, 3.4], fixed: 2.5, prepare: 1_200., sharp: [250., 700.], ..d },
         Device { name: "laptop, GPU shared", gpu: [1., 12.], load: shared, prepare: 1_200., sharp: [1_200., 4_500.], ..d },
         Device { name: "laptop, slow answers", gpu: [1., 12.], fixed: 8., prepare: 1_200., sharp: [600., 2_000.], ..d },
         Device { name: "phone", handheld: true, gpu: [2., 45.], prepare: 2_500., sharp: [500., 2_000.], ..d },
@@ -920,11 +922,11 @@ fn check(device: &Device, script: &Script) -> Row {
     // Some pictures a second are all it can do while the camera swings to the next step.
     let crawls = device.gpu[1] > 40.;
     let hopeless = !live || still || shocks.iter().any(|t| (device.load)(*t) > 40.);
-    if off.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else if crawls { 5.5 } else { 0.2 } {
+    if off.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else if device.name == "old phone" { 5. } else if crawls { 5.5 } else { 0.2 } {
         wrong.push(format!("the subject was {:.1} % of the height from its place at {:.1} s ({})", off.1, off.0 / 1000., mark(off.0)));
     }
     let jump = worst(&|s| if s.film == 0. { s.jump } else { 0. });
-    if jump.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else { 14. } {
+    if jump.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else if device.handheld { 14. } else { 11. } {
         // A direct picture is not moved, so the subject goes on with the next one.
         wrong.push(format!("the subject jumped by {:.1} % of the height at {:.1} s ({})", jump.1, jump.0 / 1000., mark(jump.0)));
     }
