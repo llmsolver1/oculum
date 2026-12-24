@@ -2092,6 +2092,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         stage
     };
     let stage = stage
+        .touch_drags_at_once()
         .on_drag(move |s: &mut AppState, d: &mut Drag, tx: &mut rune::Tx| {
             let free = steer::free(s);
             let b = &mut s.body;
@@ -2105,7 +2106,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                     }
                 }
                 Phase::Move if b.zoom.current().choose_field => {}
-                Phase::Move if on_cut && !b.dragging && d.dx.abs() + d.dy.abs() <= 3. => {}
+                Phase::Move if on_cut && !b.dragging && steer::tap(d) && (!d.touch() || b.flight.is_some()) => {}
                 Phase::Move if on_cut => {
                     if !b.dragging {
                         // Only a real drag stops a flight.
@@ -2129,7 +2130,7 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                     b.zoom.pitch = (b.zoom.drag_from[1] + d.dy * 0.005).clamp(-1.0, 1.0);
                 }
                 Phase::Up => {
-                    if b.zoom.current().choose_field && !d.cancelled() && d.dx.hypot(d.dy)<7. {
+                    if b.zoom.current().choose_field && !d.cancelled() && d.dx.hypot(d.dy)<8. {
                         let x=d.x-field_centre[0];
                         let y=d.y-field_centre[1];
                         let side=if compact {mobile_stage(w,h)[0]}else{h.min(w)};
@@ -2137,13 +2138,13 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
                             b.zoom.select(usize::from(x<0.)+2*usize::from(y>0.));
                         }
                     }
-                    if let Some(view) = photo && !d.cancelled() && d.dx.hypot(d.dy)<5. {
+                    if let Some(view) = photo && !d.cancelled() && d.dx.hypot(d.dy)<steer::reach(d).max(5.) {
                         let hit = view.nearest(&b.zoom,d.x,d.y);
                         b.zoom.part = hit.filter(|i| Some(*i) != b.zoom.part);
                         b.zoom.show_detail = false;
                     }
                     #[cfg(target_arch = "wasm32")]
-                    if b.zoom.chain().mesh.is_some() && b.zoom.dive.is_none() && !d.cancelled() && d.dx.hypot(d.dy) < 5. {
+                    if b.zoom.chain().mesh.is_some() && b.zoom.dive.is_none() && !d.cancelled() && d.dx.hypot(d.dy) < steer::reach(d).max(5.) {
                         let at = [d.x / w.max(1.), d.y / h.max(1.)];
                         let reach = if crate::web::handheld() { 20. } else { 8. };
                         match zoom::scene::pick(&b.zoom, at, reach, w) {

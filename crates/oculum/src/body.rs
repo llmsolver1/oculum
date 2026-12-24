@@ -2906,6 +2906,7 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
             steer::moved(s, free, tx);
             true
         })
+        .touch_drags_at_once()
         .on_drag(|s: &mut AppState, d: &mut Drag, tx: &mut Tx| {
             let free = steer::free(s);
             let b = &mut s.body;
@@ -2918,16 +2919,24 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                     } else {
                         0.0
                     };
+                    b.start = if d.data > 0.0 { b.pan } else { b.angles };
                 }
                 Phase::Move => {
-                    if d.dx.abs() + d.dy.abs() > 3.0 {
-                        if !b.dragging {
-                            // Only a real drag stops a flight; a click leaves it alone.
+                    let real = !steer::tap(d);
+                    if real && !b.dragging {
+                        // Only a real drag stops a flight; a click leaves it alone.
+                        if b.flight.is_some() {
                             b.interrupt();
                             b.start = if d.data > 0.0 { b.pan } else { b.angles };
                         }
                         b.dragging = true;
                         b.hover = None;
+                    }
+                    // The body follows a finger from its first point on, while it can still be a tap.
+                    if b.dragging || d.touch() && b.flight.is_none() {
+                        if !real {
+                            b.moving_until = tx.unix_ms() + 150;
+                        }
                         if d.data > 0.0 {
                             b.pan = [b.start[0] + 2.0 * d.dx / d.w, b.start[1] - 2.0 * d.dy / d.h];
                         } else {
@@ -2944,6 +2953,10 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                     // A second finger cancels the first finger's press: that is
                     // the start of a pinch or two-finger pan, never a tap.
                     if !b.dragging && d.data == 0.0 && !d.cancelled() {
+                        if d.touch() && b.flight.is_none() {
+                            // It was a tap: the little that the finger has turned goes back.
+                            b.angles = b.start;
+                        }
                         let hit = b.hit(d.x, d.y, d.w, d.h);
                         if b.overview {
                             b.dragging = false;
