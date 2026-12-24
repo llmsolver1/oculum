@@ -2,7 +2,9 @@
 //! Counted on the CPU from the moved vertices, without drawing: what a renderer could keep if it
 //! kept finished tiles, and what it would have to store to keep a whole step.
 use oculum_scene::format::VERTEX_BYTES;
-use oculum_scene::{Frame, Scene, Script, V3, v3};
+use oculum_scene::gpu;
+use oculum_scene::math::v3;
+use oculum_scene::{Frame, Scene, Script, V3};
 
 /// Pixels of a cell of the coarse depth picture.
 const CELL: usize = 8;
@@ -88,7 +90,8 @@ struct Look<'a> {
     lamp: V3,
 }
 impl Look<'_> {
-    fn compare(&self, a: &Frame, b: &Frame) -> New {
+    /// Also gives the depths of the first moment, at half size as the renderer has them.
+    fn compare(&self, a: &Frame, b: &Frame) -> (New, Vec<f32>) {
         let [w, h] = self.size.map(|v| v.div_ceil(CELL));
         let moved: Vec<bool> = a
             .joints
@@ -194,7 +197,12 @@ impl Look<'_> {
         let near = grow(&own, &|i| (radius * scale[i]).min(220.));
         let occluded: Vec<bool> = with_shadow.iter().zip(&near).map(|(a, b)| *a || *b).collect();
         let blurred = grow(&occluded, &|i| (5. * scale[i]).min(125.));
-        New { own: share(&own), shadow: share(&with_shadow), occlusion: share(&occluded), blur: share(&blurred), triangles: fresh as f32 / all.max(1) as f32 }
+        let depth = {
+            let half = self.size.map(|v| v.div_ceil(2));
+            let cell = |i: usize| (i / half[0] * 2 / CELL) * w + i % half[0] * 2 / CELL;
+            (0..half[0] * half[1]).map(|i| seen[0][cell(i)].0).map(|d| if d < f32::MAX { d } else { 0. }).collect()
+        };
+        (New { own: share(&own), shadow: share(&with_shadow), occlusion: share(&occluded), blur: share(&blurred), triangles: fresh as f32 / all.max(1) as f32 }, depth)
     }
 }
 
@@ -202,24 +210,35 @@ pub fn run(scene: &Scene, script: &Script, (width, height): (u32, u32), tile: us
     let model = model(scene);
     let size = [width as usize, height as usize];
     println!("{width}x{height}, tiles of {tile}, {} triangles in {} groups; shares of the tiles that change between two moments 1/{RATE:.0} s apart", scene.indices.len() / 3, model.groups.len());
-    println!("{:<18}{:>7}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}{:>11}{:>10}", "step", "s", "nothing", "camera", "own", "+shadow", "+corners", "+blur", "triangles", "to keep");
+    println!("{:<18}{:>7}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}{:>11}{:>10}{:>10}", "step", "s", "nothing", "camera", "own", "+shadow", "+corners", "+blur", "triangles", "to keep", "renderer");
     let (mut sum, mut time) = (New::default(), 0.);
     let (mut idle, mut turns) = (0., 0.);
+    let shapes = gpu::reuse::Shapes::new(scene);
     for (i, step) in script.steps.iter().enumerate().filter(|s| s.1.seconds > 0.) {
         let c = step.camera_at(0.);
         let [right, up, back] = oculum_scene::gpu::ids::basis(&c);
         let look = Look { scene, model: &model, size, tile, lamp: (right * -0.60 + up * 0.70 + back * 0.68).unit() };
         let count = (step.seconds * LOOKS) as usize;
+        let lamp = gpu::Lamp::of_step(&shapes, scene, script, i, width as f32 / height as f32);
+        // What the renderer takes for new: it knows boxes, not pixels.
+        let mut boxes = 0.;
         let (mut all, mut still, mut turning) = (New::default(), 0, 0);
         for k in 0..count {
             let t = (k as f32 + 0.5) / LOOKS;
             let [a, b] = [t, t + 1. / RATE].map(|t| script.frame(look.scene, i, t, None));
-            let new = if (a.camera.eye - b.camera.eye).len() + (a.camera.target - b.camera.target).len() > 1e-3 {
+            let (new, depth) = if (a.camera.eye - b.camera.eye).len() + (a.camera.target - b.camera.target).len() > 1e-3 {
                 turning += 1;
-                New { own: 1., shadow: 1., occlusion: 1., blur: 1., triangles: 1. }
+                (New { own: 1., shadow: 1., occlusion: 1., blur: 1., triangles: 1. }, vec![])
             } else {
                 look.compare(&a, &b)
             };
+            boxes += {
+                let near = |f: &Frame, d: Option<&gpu::reuse::Depths>| gpu::reuse::facts(&shapes, f, &gpu::View { camera: f.camera, lamp: Some(lamp), ..Default::default() }, [width, height], tile as u32, d);
+                if depth.is_empty() { 1. } else {
+                    let depths = gpu::reuse::Depths::new(&depth, [width, height], tile as u32, &near(&a, None));
+                    let (a, b) = (near(&a, Some(&depths)).tiles, near(&b, Some(&depths)).tiles);
+                    a.iter().zip(&b).filter(|(a, b)| a != b).count() as f32 / a.len() as f32 }
+            } / count as f32;
             still += usize::from(new.blur == 0.);
             for (sum, v) in [(&mut all.own, new.own), (&mut all.shadow, new.shadow), (&mut all.occlusion, new.occlusion), (&mut all.blur, new.blur), (&mut all.triangles, new.triangles)] {
                 *sum += v / count as f32;
@@ -230,8 +249,8 @@ pub fn run(scene: &Scene, script: &Script, (width, height): (u32, u32), tile: us
         let bytes = (width * height * 4) as f32 * (1. + all.blur * step.seconds * RATE);
         let p = |v: f32| format!("{:.0} %", v * 100.);
         println!(
-            "{:<18}{:>7.1}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}{:>11}{:>7.0} MB",
-            step.key, step.seconds, p(part(still)), p(part(turning)), p(all.own), p(all.shadow), p(all.occlusion), p(all.blur), p(all.triangles), bytes / 1e6
+            "{:<18}{:>7.1}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}{:>11}{:>7.0} MB{:>10}",
+            step.key, step.seconds, p(part(still)), p(part(turning)), p(all.own), p(all.shadow), p(all.occlusion), p(all.blur), p(all.triangles), bytes / 1e6, p(boxes)
         );
         let s = step.seconds;
         time += s;

@@ -17,14 +17,29 @@ fn wait<T>(f: impl Future<Output = T>) -> T {
     }
 }
 
+/// ms of CPU that this program has used on all its threads. A software driver does its work there, so
+/// this says what a piece costs even while other programs use the machine.
+fn used() -> f32 {
+    // Nanoseconds at work, for each thread.
+    let one = |t: std::io::Result<std::fs::DirEntry>| {
+        let text = std::fs::read_to_string(t.ok()?.path().join("schedstat")).ok()?;
+        text.split(' ').next()?.parse::<f64>().ok()
+    };
+    std::fs::read_dir("/proc/self/task").map_or(0., |all| all.filter_map(one).sum::<f64>() / 1e6) as f32
+}
+
 pub struct Studio {
     pub dev: Device,
     pub queue: Queue,
     pub renderer: Renderer,
     /// Pieces of the last picture and their GPU time in ms.
     pub times: std::cell::RefCell<Vec<(Piece, f32)>>,
+    /// The same in CPU time, for pictures drawn in steps on a software driver.
+    pub cpu: std::cell::RefCell<Vec<(Piece, f32)>>,
     /// Time the last picture took, without start-up.
     pub seconds: std::cell::Cell<f32>,
+    /// Number of the last job.
+    pub number: std::cell::Cell<u64>,
 }
 impl Studio {
     pub fn new() -> Studio {
@@ -42,7 +57,7 @@ impl Studio {
         let (dev, queue) = wait(adapter.request_device(&desc)).expect("a device");
         eprintln!("device: {}", adapter.get_info().name);
         let renderer = Renderer::new(&dev, &queue);
-        Studio { dev, queue, renderer, times: Default::default(), seconds: Default::default() }
+        Studio { dev, queue, renderer, times: Default::default(), cpu: Default::default(), seconds: Default::default(), number: Default::default() }
     }
     pub fn upload(&self, scene: &Scene, view: &View) -> SceneGpu {
         let mut gpu = self.renderer.upload(&self.dev, &self.queue, scene, &view.quality);
@@ -73,10 +88,18 @@ impl Studio {
             };
             compile += waiting.elapsed();
             let names: Vec<_> = job.pieces().collect();
-            while !job.step(&self.dev, &self.queue).finished() {
+            self.number.set(job.number());
+            let mut costs = vec![];
+            for piece in &names {
+                let before = used();
+                let finished = job.step(&self.dev, &self.queue).finished();
                 self.settle();
+                costs.push((*piece, used() - before));
+                if finished {
+                    break;
+                }
             }
-            self.settle();
+            *self.cpu.borrow_mut() = costs;
             if let Some(Ok(times)) = job.take_times().and_then(|read| read.get()) {
                 *self.times.borrow_mut() = names.into_iter().zip(times).map(|(p, (_, ms))| (p, ms)).collect();
             }

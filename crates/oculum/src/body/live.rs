@@ -28,6 +28,10 @@ use wgpu::*;
 const FADE: f64 = 240.;
 /// The same for the first picture after a pause in a motion: the one before it has more samples.
 const RESUME: f64 = 140.;
+/// A slow device replaces a picture that has been moved for a while. This hides the small jump.
+const REPLACE: f64 = 90.;
+/// Pictures in the performance report.
+const HISTORY: usize = 20;
 /// The last picture darkens after this long without one of the new subject.
 const DIM_AFTER: f64 = 250.;
 const DIM: f64 = 0.35;
@@ -60,6 +64,9 @@ struct Running {
     show: Rc<Show>,
     painting: Painting,
     ms: f32,
+    begun: f64,
+    /// The share of it that is there.
+    share: f32,
 }
 
 pub(super) struct Live {
@@ -73,7 +80,10 @@ pub(super) struct Live {
     /// The picture on the stage, and one that is fading out below it.
     shown: Option<Rc<Picture>>,
     /// Since when, and for how long.
-    fading: Option<(Rc<Picture>, f64, f64)>,
+    /// The picture before, what lay behind it, since when, and for how long.
+    fading: Option<(Rc<Picture>, Option<Rc<Picture>>, f64, f64)>,
+    /// What lies behind the picture on the stage.
+    under: Option<Rc<Picture>>,
     /// Since when the stage waits for a picture of the open subject.
     waiting: f64,
     /// When the page last said something.
@@ -82,8 +92,8 @@ pub(super) struct Live {
     meshes: u64,
     /// Labels were last looked up for this view, at this time.
     looked: (u64, f64),
-    /// The last view whose picture the page knows of.
-    told: Id,
+    /// The last view whose picture the page knows of, and whether that was a sharp one.
+    told: (Id, bool),
     /// This view failed. It waits for another one, or for Retry.
     blocked: Option<Id>,
     /// The detail that suits the device, and one whose shaders are still being compiled.
@@ -95,6 +105,9 @@ pub(super) struct Live {
     moving: std::collections::VecDeque<(f64, f32)>,
     played: Option<[f32; 3]>,
     last: [f32; 2],
+    /// The last pictures that came on the stage, and since when the one there is.
+    history: std::collections::VecDeque<Past>,
+    since: f64,
 }
 
 thread_local! {
@@ -111,7 +124,7 @@ thread_local! {
         heard: 0.,
         meshes: 0,
         looked: (0, 0.),
-        told: 0,
+        told: (0, false),
         blocked: None,
         auto: None,
         next: None,
@@ -119,6 +132,9 @@ thread_local! {
         moving: Default::default(),
         played: None,
         last: [0.; 2],
+        history: Default::default(),
+        under: None,
+        since: 0.,
     });
 }
 pub(super) fn with<T>(f: impl FnOnce(&mut Live) -> T) -> T {
@@ -133,7 +149,7 @@ pub(super) fn canvas(canvas: OffscreenCanvas) {
 }
 pub(super) fn hide() {
     // The pictures are kept for the way back.
-    LIVE.with_borrow_mut(|l| (l.show, l.draw, l.running, l.fading) = (None, None, None, None));
+    LIVE.with_borrow_mut(|l| (l.show, l.draw, l.running, l.fading, l.under) = (None, None, None, None, None));
 }
 pub(super) fn retry() {
     LIVE.with_borrow_mut(|l| l.blocked = None);
@@ -143,11 +159,35 @@ pub(super) fn forget_device() {
     LIVE.with_borrow_mut(|l| {
         l.planner.forget_pictures();
         (l.screen, l.draw, l.running, l.shown, l.fading) = (None, None, None, None, None);
+        l.under = None;
     });
     super::screen::forget_spares();
 }
 
 impl Live {
+    /// Tells the planner how far the view has turned away from the pictures there are of it, and gives
+    /// up a picture that is hardly begun and already shows another side.
+    fn follow(&mut self) {
+        let now = wall();
+        let Some(show) = self.show.clone() else { return };
+        if self.running.as_ref().is_some_and(|run| self.planner.leaves(&run.draw, run.share)) {
+            (self.draw, self.running) = (None, None);
+        }
+        let Some(eye) = camera(&show, now) else { return self.planner.strays(false) };
+        let far = |p: &Rc<Picture>| p.camera.misses(&eye);
+        let ours = |p: &Rc<Picture>| p.space.is_some() && p.space == show.space && p.subject == show.subject;
+        let front = self.planner.now(now).map(|b| b.picture.clone()).filter(ours);
+        let strays = show.hand && front.is_some_and(|p| far(&p)) && self.planner.behind().is_none_or(far);
+        self.planner.strays(strays);
+        if let Some(run) = &self.running
+            && show.hand
+            && run.show.subject == show.subject
+            && camera(&run.show, run.begun).is_some_and(|from| from.outdated(&eye))
+            && self.planner.gives_up(&run.draw, run.share)
+        {
+            (self.draw, self.running) = (None, None);
+        }
+    }
     fn arrived(&mut self, show: &Show) {
         let meshes = gpu::resident();
         if std::mem::replace(&mut self.meshes, meshes) != meshes
@@ -267,22 +307,23 @@ fn camera(show: &Show, now: f64) -> Option<Eye> {
 
 /// Finds the detail that suits the device, while nothing is drawn, and tells the page.
 fn suit(dev: &Device, queue: &Queue, show: &Show) {
-    let Scene::Guide { guide, .. } = show.scene else { return };
+    let guide = if let Scene::Guide { guide, .. } = show.scene { Some(guide) } else { None };
     let now = wall();
     let news = LIVE.with_borrow_mut(|l| {
         let [ms, plays] = l.planner.expects()?;
         // Never during a step, and not for a size or a level that is only on its way.
         let rests = !l.planner.runs(now) && !show.hand && l.next.is_none();
-        if show.auto {
+        // Only the shaders of guides know levels.
+        if show.auto && guide.is_some() {
             let auto = l.auto.get_or_insert_with(|| Auto::new(Some(show.detail)));
-            if rests && auto.detail() == show.detail && auto.judge(ms, now) {
+            if rests && l.planner.sure() && auto.detail() == show.detail && auto.judge(ms, now) {
                 l.next = Some(auto.detail());
             }
         }
         let speed = Speed { auto: None, picture: ms, samples: l.planner.affords(ms), rate: detail::rate(plays) };
         if let Some(next) = l.next {
             // Another level needs other shaders. They are compiled first.
-            if !guides::prepare(dev, queue, guide, show.handheld, next.level()) {
+            if guide.is_some_and(|guide| !guides::prepare(dev, queue, guide, show.handheld, next.level())) {
                 super::worker::wake_in(60.);
                 return None;
             }
@@ -310,7 +351,7 @@ pub(super) fn level() -> Level {
 /// What the performance report says about this view, with its tests if it is a guide.
 pub(super) async fn facts() -> Facts {
     let show = LIVE.with_borrow(|l| l.show.clone());
-    let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, ..Default::default() });
+    let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, history: l.history.iter().cloned().collect(), ..Default::default() });
     let Some(show) = show else { return facts };
     (facts.stage, facts.points, facts.detail, facts.auto) = (show.size, show.points, show.detail.0, show.auto);
     facts.level = format!("{:?}", show.detail.level()).to_lowercase();
@@ -344,6 +385,7 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
         return Ok(Did::Later(250.));
     }
     let Some((dev, queue)) = gpu::device().map_err(failed)? else { return Ok(Did::Wait(Phase::Preparing)) };
+    LIVE.with_borrow_mut(Live::follow);
     if LIVE.with_borrow(|l| l.screen.is_none()) {
         let Some(canvas) = LIVE.with_borrow(|l| l.canvas.clone()) else { return Ok(Did::Nothing) };
         let screen = Screen::new(&dev, canvas).await.map_err(|e| failed(Fault::Device(e)))?;
@@ -397,7 +439,7 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
                 Next::Later(ms) => return Ok(Did::Later(ms)),
                 Next::Nothing => return Ok(Did::Nothing),
             };
-            Running { painting: begin(&dev, &show, &draw), draw, show: show.clone(), ms: 0. }
+            Running { painting: begin(&dev, &show, &draw), draw, show: show.clone(), ms: 0., begun: wall(), share: 0. }
         }
     };
     let failed = |fault| (run.show.id, fault);
@@ -423,6 +465,7 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
     };
     run.ms += ms;
     if let Some(share) = share {
+        run.share = share;
         LIVE.with_borrow_mut(|l| l.running = Some(run));
         return Ok(Did::Worked(Phase::Drawing(share)));
     }
@@ -440,7 +483,7 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
         let (key, at) = l.looked;
         // Without names this is only for taps.
         let every = if show.labels { LOOK } else { 2. * LOOK };
-        draw.sample == 1 && (key != draw.key || (show.clock.playing && wall() - at > every))
+        draw.sample == 1 && !draw.behind() && (key != draw.key || (show.clock.playing && wall() - at > every))
     });
     match &show.scene {
         Scene::Body(job) => {
@@ -453,14 +496,16 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
             Painting::March(March::new(dev, *shader, &params, size, shift, show.labels && look))
         }
         Scene::Guide { guide, pose } => {
-            let base = LIVE.with_borrow(|l| l.planner.base(draw).and_then(|p| p.canvas()));
-            Painting::Guide(Box::new(guides::Drawing::new(dev, *guide, pose, draw.t, size, base, guides::quality(show.handheld, show.detail.level()), draw.brief, show.labels, look)))
+            let (base, takes) = LIVE.with_borrow(|l| (l.planner.base(draw).and_then(|p| p.canvas()), l.planner.takes(draw.pixels)));
+            let later = (wall() - show.clock.at) as f32 + takes;
+            let pose = &pose.ahead(later / 1_000., super::zoom::STEP_S);
+            Painting::Guide(Box::new(guides::Drawing::new(dev, *guide, pose, draw.t, size, base, guides::quality(show.handheld, show.detail.level()), show.labels, look)))
         }
     }
 }
 
 async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fault)> {
-    let Running { draw, show, mut painting, ms } = run;
+    let Running { draw, show, mut painting, ms, begun, .. } = run;
     let timed = painting.timed();
     let ms = match &painting {
         Painting::Guide(p) => p.gpu_ms().unwrap_or(ms),
@@ -492,8 +537,15 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
         };
         let now = wall();
         l.planner.done(draw, picture, timed.then_some(ms), now);
-        l.last = [draw.pixels / 1e3, draw.sample as f32];
-        if show.clock.runs(now) && draw.sample == 1 {
+        if !draw.behind() {
+            l.last = [draw.pixels / 1e3, draw.sample as f32];
+        }
+        if l.history.len() == HISTORY {
+            l.history.pop_front();
+        }
+        let moves = if draw.behind() { "behind" } else if show.hand { "turned" } else if show.clock.runs(now) { "plays" } else { "rests" };
+        l.history.push_back(Past { at: now as u64 % 10_000_000, kpx: draw.pixels / 1e3, sample: draw.sample, ms, wall: (now - begun) as f32, counted: timed, moves: moves.into() });
+        if show.clock.runs(now) && draw.sample == 1 && !draw.behind() {
             l.moving.push_back((now, draw.pixels));
             while l.moving.front().is_some_and(|m| m.0 < now - 2_000.) {
                 l.moving.pop_front();
@@ -507,7 +559,8 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
         }
         l.draw = None;
         super::worker::worked();
-        Some(l.told != show.id)
+        // The page need not know of one that only fills gaps.
+        Some(!draw.behind() && l.told != (show.id, l.planner.sharp(draw.pixels)) && !(l.told.0 == show.id && l.told.1))
     });
     if draw.urgent {
         stage::measured(LIVE.with_borrow(|l| l.planner.late()));
@@ -528,13 +581,17 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
         LIVE.with_borrow_mut(|l| l.looked = (draw.key, wall()));
     }
     if news == Some(true) || grid.is_some() || anchors.is_some() {
-        LIVE.with_borrow_mut(|l| l.told = show.id);
+        let sharp = LIVE.with_borrow_mut(|l| {
+            let sharp = l.planner.sharp(draw.pixels);
+            l.told = (show.id, sharp || l.told == (show.id, true));
+            sharp
+        });
         let mut parts: Vec<JsValue> = Vec::new();
         let ids = grid.map(|(ids, size)| {
             parts.push(Uint16Array::from(ids.as_slice()).buffer().into());
             size
         });
-        let news = News { t: draw.t, ids, anchors, pixels: draw.pixels, samples: draw.sample, gpu_ms: timed.then_some(ms) };
+        let news = News { t: draw.t, ids, anchors, pixels: draw.pixels, sharp, samples: draw.sample, gpu_ms: timed.then_some(ms) };
         tell(&FromWorker::Shown { id: show.id, news }, &parts);
     }
     Ok(())
@@ -551,7 +608,7 @@ pub(super) fn block(id: Id) {
 pub(super) fn waits() -> Option<Id> {
     LIVE.with_borrow(|l| {
         let show = l.show.as_ref()?;
-        l.shown.as_ref().is_none_or(|p| p.subject != show.subject).then_some(show.id)
+        l.shown.as_ref().is_none_or(|p| p.subject != show.subject || !l.planner.sharp((p.size[0] * p.size[1]) as f32)).then_some(show.id)
     })
 }
 
@@ -564,36 +621,57 @@ fn smooth(t: f64) -> f64 {
 impl Live {
     /// Returns whether the next display frame will look different by itself.
     fn draw_stage(&mut self, dev: &Device, queue: &Queue, now: f64) -> Result<bool, Fault> {
-        let Live { screen: Some(screen), planner, show: Some(show), shown, fading, waiting, .. } = self else { return Ok(false) };
+        let Live { screen: Some(screen), planner, show: Some(show), shown, fading, waiting, since, under, .. } = self else { return Ok(false) };
         let Some(blend) = planner.now(now) else { return Ok(false) };
         let picture = blend.picture;
         if let Some(old) = shown.as_ref().filter(|old| !Rc::ptr_eq(old, picture)) {
             // A picture of something else fades in over the last one.
             if old.subject != picture.subject && !picture.joins && !show.calm {
-                *fading = Some((old.clone(), now, FADE));
+                *fading = Some((old.clone(), under.take(), now, FADE));
             } else if old.subject == picture.subject && old.refined() && !picture.refined() && show.clock.runs(now) && !show.hand {
-                *fading = Some((old.clone(), now, RESUME));
+                *fading = Some((old.clone(), under.take(), now, RESUME));
+            } else if old.subject == picture.subject && show.hand && now - *since > 100. && !show.calm {
+                *fading = Some((old.clone(), under.take(), now, REPLACE));
             }
+            *since = now;
         }
         *shown = Some(picture.clone());
-        let (camera, bears) = (camera(show, now), planner.bears(now));
+        let (camera, bears) = (camera(show, now), planner.bears());
         let stage = show.size.map(|v| v as f32);
-        let change = |p: &Picture| camera.as_ref().filter(|_| p.space.is_some() && p.space == show.space).and_then(|now| p.camera.to(now, stage, bears));
-        let mut layers = Vec::with_capacity(2);
+        // With something behind it a picture is moved the whole way: it belongs exactly there, and what
+        // it does not show is left out.
+        let change = |p: &Picture, over: bool| {
+            let now = camera.as_ref().filter(|_| p.space.is_some() && p.space == show.space)?;
+            p.camera.to(now, stage, if over { f32::INFINITY } else { bears })
+        };
+        let layer = |p: &Picture, over: bool| {
+            let change = change(p, over);
+            (change, over.then(|| change.map_or(1., |c| p.camera.zoom(&c))))
+        };
+        *under = planner.behind().filter(|b| b.subject == picture.subject && b.subject == show.subject).cloned();
+        let mut layers = Vec::with_capacity(4);
         let mut opacity = 1.;
-        if let Some((old, since, time)) = &*fading {
+        if let Some((old, below, since, time)) = &*fading {
             let t = (now - since) / time;
             if t < 1. {
                 opacity = smooth(t) as f32;
-                layers.push(Layer { blend: Blend { picture: old, next: None }, change: change(old), opacity: 1., brightness: 1. });
+                for (p, over) in below.iter().map(|b| (b, false)).chain([(old, below.is_some())]) {
+                    let (change, over) = layer(p, over);
+                    layers.push(Layer { blend: Blend { picture: p, next: None }, change, opacity: 1., brightness: 1., over });
+                }
             }
         }
         let fades = !layers.is_empty();
         let strange = picture.subject != show.subject;
         let dim = if strange { smooth((now - *waiting - DIM_AFTER) / 300.) } else { 0. };
         let dims = strange && dim < 1.;
-        let (change, runs) = (change(picture), planner.runs(now) && planner.has_own(now));
-        layers.push(Layer { blend, change, opacity, brightness: (1. - DIM * dim) as f32 });
+        let runs = planner.runs(now) && planner.has_own(now);
+        if let Some(below) = under.as_ref() {
+            let (change, over) = layer(below, false);
+            layers.push(Layer { blend: Blend { picture: below, next: None }, change, opacity, brightness: 1., over });
+        }
+        let (change, over) = layer(picture, under.is_some());
+        layers.push(Layer { blend, change, opacity, brightness: (1. - DIM * dim) as f32, over });
         screen.show(dev, queue, show.size, &layers)?;
         if !fades {
             *fading = None;

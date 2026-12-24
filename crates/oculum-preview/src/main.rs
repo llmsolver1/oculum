@@ -1,8 +1,12 @@
 //! Renders scenes to PNG. See the README.
 #[cfg(not(target_arch = "wasm32"))]
+mod coarse;
+#[cfg(not(target_arch = "wasm32"))]
 mod draw;
 #[cfg(not(target_arch = "wasm32"))]
 mod film;
+#[cfg(not(target_arch = "wasm32"))]
+mod kept;
 #[cfg(not(target_arch = "wasm32"))]
 mod reuse;
 #[cfg(not(target_arch = "wasm32"))]
@@ -23,7 +27,7 @@ fn main() {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use crate::{draw, film, reuse, scenes};
+    use crate::{coarse, draw, film, kept, reuse, scenes};
     use oculum_scene::gpu::{Quality, Slice, View};
     use oculum_scene::{Scene, Script};
     use std::collections::HashMap;
@@ -35,8 +39,10 @@ oculum-preview test  NAME STEP TIME WxH OUT.png [options]            built-in: m
 oculum-preview materials OUT.png [options]
 oculum-preview film  SCENE.osc SCRIPT.json OUTDIR [options]          pictures for devices without a GPU
 oculum-preview cost [--phone | --light]                             cost of every material per pixel
-oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH           what each pass and each kind of detail costs
+oculum-preview passes SCENE.osc SCRIPT.json STEP TIME WxH [--triangles SHARE] [--only 'TEXT;TEXT'] [--runs 4]   what each pass and each kind of detail costs
 oculum-preview reuse SCENE.osc SCRIPT.json WxH [--tile 64]          how much of the picture is new from moment to moment
+oculum-preview kept SCENE.osc SCRIPT.json STEP WxH [--looks 21] [--out NAME]   draws only new tiles, and compares with full pictures
+oculum-preview pieces SCENE.osc SCRIPT.json STEP TIME WxH           triangles that a picture draws when it is cut into tiles
 oculum-preview shaders DIR                                           every shader module as text
 options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --exposure STOPS --samples N --phone --light --film --msaa 1|4 --presets --slices --ids --times --warp DEG";
 
@@ -199,12 +205,92 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 }
                 Ok(())
             }
-            "passes" => {
+            "pieces" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
                 let i = step(&script, args.at(3)?)?;
                 let time = if args.at(4)? == "still" { script.steps[i].still } else { args.at(4)?.parse().map_err(|_| "bad time")? };
-                passes(&scene, &script.frame(&scene, i, time, None), &view(&args, &script, i, time)?, size(args.at(5)?)?);
+                let (w, h) = size(args.at(5)?)?;
+                let (studio, view) = (draw::Studio::new(), view(&args, &script, i, time)?);
+                let (gpu, canvas, frame) = (studio.upload(&scene, &view), studio.canvas(w, h), script.frame(&scene, i, time, None));
+                for pixels in [4_096, 16_384, 65_536, 262_144, 1_048_576, 100_000_000] {
+                    let view = View { slice: Some(Slice { triangles: 200_000, pixels }), ..view.clone() };
+                    let job = loop {
+                        match studio.renderer.begin(&studio.dev, &gpu, &frame, &view, &canvas) {
+                            Some(job) => break job,
+                            None => studio.renderer.poll(&studio.dev, &studio.queue),
+                        }
+                    };
+                    let of = |pass: &str| job.pieces().filter(|p| p.pass == pass).fold((0, 0u64), |s, p| (s.0 + 1, s.1 + u64::from(p.triangles)));
+                    let (count, main) = of("main");
+                    let others: u64 = job.pieces().filter(|p| p.pass != "main").map(|p| u64::from(p.triangles)).sum();
+                    println!("tiles of {pixels:>9} pixels: {count:>5} tiles, {:>8.1} million triangles in the main pass, {:.1} in all others", main as f64 / 1e6, others as f64 / 1e6);
+                }
                 Ok(())
+            }
+            // The first pictures on an unknown device, cut and sent by the rules of the worker.
+            "first" => {
+                use oculum_stage::tiles::{Load, Pieces, step_ms};
+                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let i = step(&script, args.at(3)?)?;
+                let budget = step_ms(args.named.contains_key("software"));
+                let studio = draw::Studio::new();
+                let base = view(&args, &script, i, 0.)?;
+                let (gpu, frame) = (studio.upload(&scene, &base), script.frame(&scene, i, 0., None));
+                let mut pieces = Pieces::default();
+                println!("{} triangles, {budget} ms for a submission", scene.indices.len() / 3);
+                for text in args.at(4)?.split(',') {
+                    let (w, h) = size(text)?;
+                    let [triangles, pixels] = pieces.limits(budget, w * h);
+                    let view = View { slice: Some(Slice { triangles, pixels }), ..base.clone() };
+                    let (canvas, begun) = (studio.canvas(w, h), std::time::Instant::now());
+                    let mut job = loop {
+                        match studio.renderer.begin(&studio.dev, &gpu, &frame, &view, &canvas) {
+                            Some(job) => break job,
+                            None => studio.renderer.poll(&studio.dev, &studio.queue),
+                        }
+                    };
+                    let (made, all) = (begun.elapsed().as_secs_f32(), job.pieces().count());
+                    let (start, mut sent, mut longest) = (std::time::Instant::now(), 0, 0f32);
+                    let mut by: Vec<(&str, u32, f32)> = vec![];
+                    while !job.progress().finished() && start.elapsed().as_secs() < 240 {
+                        let mut loads: Vec<Load> = job.pieces().map(|p| Load { pass: p.pass, triangles: p.triangles, pixels: p.pixels * p.samples.max(1) }).take(64).collect();
+                        loads.truncate(pieces.batch(loads.iter().copied(), budget));
+                        let at = std::time::Instant::now();
+                        for _ in &loads {
+                            job.step(&studio.dev, &studio.queue);
+                        }
+                        studio.dev.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
+                        let ms = at.elapsed().as_secs_f32() * 1e3;
+                        pieces.observe(&loads, ms);
+                        (sent, longest) = (sent + 1, longest.max(ms));
+                        for l in &loads {
+                            let k = by.iter().position(|b| b.0 == l.pass).unwrap_or_else(|| { by.push((l.pass, 0, 0.)); by.len() - 1 });
+                            (by[k].1, by[k].2) = (by[k].1 + 1, by[k].2 + ms / loads.len() as f32);
+                        }
+                    }
+                    let done = job.progress();
+                    println!("{w}x{h}: cut at {triangles} triangles and {pixels} pixels, {all} pieces, {sent} submissions, {}/{} done in {:.1} s (shaders before that {made:.1} s), longest {longest:.0} ms", done.done, done.total, start.elapsed().as_secs_f32());
+                    println!("    {}", by.iter().map(|b| format!("{} {} pieces {:.1} s", b.0, b.1, b.2 / 1e3)).collect::<Vec<_>>().join(", "));
+                }
+                Ok(())
+            }
+            "passes" => {
+                let (mut scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let share = args.number("triangles", 1.)?;
+                if share < 1. {
+                    coarse::reduce(&mut scene, share);
+                }
+                let only = args.named.get("only").map_or("", String::as_str);
+                let i = step(&script, args.at(3)?)?;
+                let time = if args.at(4)? == "still" { script.steps[i].still } else { args.at(4)?.parse().map_err(|_| "bad time")? };
+                passes(&scene, &script.frame(&scene, i, time, None), &view(&args, &script, i, time)?, size(args.at(5)?)?, only, args.number("runs", 4.)? as u32);
+                Ok(())
+            }
+            "kept" => {
+                let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
+                let (i, (w, h)) = (step(&script, args.at(3)?)?, size(args.at(4)?)?);
+                let same = kept::run(&scene, &script, i, &view(&args, &script, i, 0.)?, [w, h], args.number("looks", 21.)? as u32, args.named.get("out").map(String::as_str));
+                if same { Ok(()) } else { Err("the pictures differ".into()) }
             }
             "reuse" => {
                 let (scene, script) = load(args.at(1)?, args.at(2)?, false)?;
@@ -262,7 +348,7 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         }
     }
     /// The same picture with one thing changed at a time: ms of each pass, the least of some runs.
-    fn passes(scene: &Scene, frame: &oculum_scene::Frame, view: &View, (w, h): (u32, u32)) {
+    fn passes(scene: &Scene, frame: &oculum_scene::Frame, view: &View, (w, h): (u32, u32), only: &str, runs: u32) {
         let high = Quality::DESKTOP;
         let counts = |f: &dyn Fn(&mut oculum_scene::gpu::Counts)| {
             let mut q = high;
@@ -286,19 +372,19 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
         // Another picture in between, so that the shadow map is drawn again.
         let mut other = frame.clone();
         if let Some(j) = other.joints.last_mut() {
-            *j = oculum_scene::Rigid::about(oculum_scene::V3::ZERO, oculum_scene::Quat::ID, oculum_scene::v3(0.01, 0., 0.)).into();
+            *j = oculum_scene::Rigid::about(oculum_scene::V3::ZERO, oculum_scene::Quat::ID, oculum_scene::math::v3(0.01, 0., 0.)).into();
         }
-        println!("{w}x{h}, {} triangles, ms", scene.indices.len() / 3);
+        println!("{w}x{h}, {} triangles, ms of CPU on a software driver", scene.indices.len() / 3);
         println!("{:<24}{:>9}{}", "", "all", PASSES.map(|p| format!("{p:>15}")).concat());
-        for (name, quality, brief, [w, h]) in ways {
+        for (name, quality, brief, [w, h]) in ways.into_iter().filter(|w| only.is_empty() || only.split(';').any(|o| o == w.0)) {
             let view = View { quality, brief, slice: Some(Slice { triangles: 20_000_000, pixels: 100_000_000 }), ..view.clone() };
             let gpu = studio.upload(scene, &view);
             let canvas = studio.canvas(w, h);
             let mut best = [f32::MAX; PASSES.len()];
-            for run in 0..5 {
+            for run in 0..runs {
                 studio.draw(&gpu, if run % 2 == 0 { frame } else { &other }, &view, &canvas, 1);
                 for (pass, best) in PASSES.iter().zip(&mut best) {
-                    *best = best.min(studio.times.borrow().iter().filter(|t| t.0.pass == *pass).map(|t| t.1).sum());
+                    *best = best.min(studio.cpu.borrow().iter().filter(|t| t.0.pass == *pass).map(|t| t.1).sum());
                 }
             }
             println!("{name:<24}{:>9.0}{}", best.iter().sum::<f32>(), best.map(|b| format!("{b:>15.0}")).concat());

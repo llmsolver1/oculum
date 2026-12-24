@@ -109,6 +109,14 @@ impl<T> Phases<T> {
             *s = Slot { picture: Some(picture), pixels: task.pixels, samples: task.sample };
         }
     }
+    /// Leaves out every picture of fewer than `pixels`: its neighbours stand in for it.
+    pub fn drop_below(&mut self, pixels: f32) {
+        for s in &mut self.slots {
+            if s.picture.is_some() && s.pixels < pixels {
+                *s = Slot { picture: None, pixels: 0., samples: 0 };
+            }
+        }
+    }
     /// The smallest size and the fewest samples of any moment.
     pub fn quality(&self) -> (f32, u32) {
         let samples = self.slots.iter().map(|s| s.samples).min().unwrap_or(0);

@@ -45,14 +45,17 @@ pub struct Draw {
 }
 #[derive(Clone, Debug)]
 pub enum Work {
-    Shadow { draws: Vec<Draw>, first: bool, last: bool },
+    /// `rest`: into the map of the parts that rest.
+    Shadow { draws: Vec<Draw>, first: bool, last: bool, rest: bool },
+    /// The map of the resting parts becomes the start of the map.
+    ShadowCopy,
     Normals { draws: Vec<Draw>, first: bool },
     /// A filter at half size.
     Screen { pass: Post, tile: Rect, first: bool },
     Bloom { shrink: bool, level: usize },
     Depth { draws: Vec<Draw>, first: bool },
-    /// Shades a tile. `whole` also draws the depth, in the same pass.
-    Main { tile: Rect, whole: bool, first: bool, last: bool },
+    /// Shades some tiles. `whole` also draws the depth, in the same pass.
+    Main { tiles: Vec<Rect>, whole: bool, first: bool, last: bool },
     Ids,
     /// Writes the canvas: running average, picture and depth.
     Finish { refine: bool },
@@ -98,6 +101,46 @@ pub fn tiles(size: [u32; 2], pixels: Option<u32>) -> Vec<Rect> {
 }
 pub fn overlaps(a: Rect, b: Rect) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// Tiles of `side` pixels, in a grid of so many, that a rectangle touches.
+pub fn tiles_of([x, y, w, h]: Rect, grid: [u32; 2], side: u32) -> impl Iterator<Item = usize> {
+    let columns = x / side..(x + w).div_ceil(side).min(grid[0]);
+    let rows = y / side..(y + h).div_ceil(side).min(grid[1]);
+    rows.flat_map(move |r| columns.clone().map(move |c| (r * grid[0] + c) as usize))
+}
+/// Few rectangles that cover the chosen tiles exactly: runs in a row, joined over equal rows.
+pub fn join_tiles(chosen: &[bool], grid: [u32; 2], side: u32, size: [u32; 2]) -> Vec<Rect> {
+    let mut out: Vec<Rect> = vec![];
+    let mut open: Vec<usize> = vec![];
+    for y in 0..grid[1] {
+        let mut now = vec![];
+        let mut x = 0;
+        while x < grid[0] {
+            let from = x;
+            while x < grid[0] && chosen[(y * grid[0] + x) as usize] {
+                x += 1;
+            }
+            if x == from {
+                x += 1;
+                continue;
+            }
+            let (l, r) = (from * side, (x * side).min(size[0]));
+            let (t, b) = (y * side, ((y + 1) * side).min(size[1]));
+            match open.iter().find(|&&i| out[i][0] == l && out[i][2] == r - l) {
+                Some(&i) => {
+                    out[i][3] = b - out[i][1];
+                    now.push(i);
+                }
+                None => {
+                    out.push([l, t, r - l, b - t]);
+                    now.push(out.len() - 1);
+                }
+            }
+        }
+        open = now;
+    }
+    out
 }
 
 /// Orders see-through parts from back to front. Parts of the same material and opacity belong
@@ -158,6 +201,15 @@ pub struct Piece {
     /// Samples per pixel at edges.
     pub samples: u32,
 }
+/// How the shadow map is made.
+#[derive(Clone, Copy)]
+pub enum Shadows<'a> {
+    /// It is there already.
+    Ready,
+    All,
+    /// `resting`: draw the map of the resting parts first. `rests`: which parts are in it.
+    Split { resting: bool, rests: &'a dyn Fn(u32) -> bool },
+}
 /// Everything the planner looks at.
 pub struct Order<'a> {
     pub solid: &'a [Draw],
@@ -166,7 +218,9 @@ pub struct Order<'a> {
     pub quality: Quality,
     pub slice: Option<Slice>,
     /// The shadow map must be drawn.
-    pub shadow: bool,
+    pub shadow: Shadows<'a>,
+    /// Only these rectangles of the picture are new. Everything else is still in the targets.
+    pub only: Option<&'a [Rect]>,
     pub ids: bool,
     pub refine: bool,
 }
@@ -181,15 +235,32 @@ impl Order<'_> {
         let all = |from: f32| {
             self.solid.iter().chain(self.ghosts).filter(move |d| d.opacity >= from && has_body(d.kind))
         };
-        if self.shadow {
-            let casters: Vec<Draw> = all(FAINT).filter(|d| d.in_light).cloned().collect();
-            let parts = batches(&casters, triangles);
+        let cast = |work: &mut Vec<Work>, draws: Vec<Draw>, clear: bool, end: bool, rest: bool| {
+            let parts = batches(&draws, triangles);
             let last = parts.len() - 1;
-            work.extend(
-                parts.into_iter().enumerate().map(|(i, draws)| Work::Shadow { draws, first: i == 0, last: i == last }),
-            );
+            work.extend(parts.into_iter().enumerate().map(|(i, draws)| Work::Shadow { draws, first: clear && i == 0, last: end && i == last, rest }));
+        };
+        let casters = all(FAINT).filter(|d| d.in_light).cloned();
+        match self.shadow {
+            Shadows::Ready => {}
+            Shadows::All => cast(&mut work, casters.collect(), true, true, false),
+            Shadows::Split { resting, rests } => {
+                let (still, moving): (Vec<Draw>, Vec<Draw>) = casters.partition(|d| rests(d.part));
+                if resting {
+                    cast(&mut work, still, true, true, true);
+                }
+                work.push(Work::ShadowCopy);
+                cast(&mut work, moving, false, true, false);
+            }
         }
-        let seen: Vec<Draw> = all(FIRM).filter(|d| d.in_view).cloned().collect();
+        // Around new tiles nothing else needs its depth again.
+        let region = self.only.map(|r| {
+            let edge = |k: usize| (r.iter().map(|r| r[k]).min().unwrap_or(0), r.iter().map(|r| r[k] + r[k + 2]).max().unwrap_or(0));
+            let ((l, r_), (t, b)) = (edge(0), edge(1));
+            [l, t, r_ - l, b - t]
+        });
+        let here = |d: &Draw| d.in_view && region.is_none_or(|r| overlaps(r, d.rect));
+        let seen: Vec<Draw> = all(FIRM).filter(|d| here(d)).cloned().collect();
         for (i, draws) in batches(&seen, triangles).into_iter().enumerate() {
             work.push(Work::Normals { draws, first: i == 0 });
         }
@@ -199,18 +270,52 @@ impl Order<'_> {
                 work.push(Work::Screen { pass, tile, first: i == 0 });
             }
         };
-        screen(&mut work, Post::Occlusion);
-        screen(&mut work, Post::OcclusionBlur);
-        if self.slice.is_some() {
-            let front: Vec<Draw> = self.solid.iter().filter(|d| d.in_view).cloned().collect();
+        match self.only {
+            None => {
+                screen(&mut work, Post::Occlusion);
+                screen(&mut work, Post::OcclusionBlur);
+            }
+            // The second one looks at its neighbours, and shading at those of its result.
+            Some(rects) => {
+                for (pass, edge) in [(Post::Occlusion, 8), (Post::OcclusionBlur, 4)] {
+                    work.extend(rects.iter().map(|&[x, y, w, h]| {
+                        let (l, t) = ((x / 2).saturating_sub(edge), (y / 2).saturating_sub(edge));
+                        let (r, b) = (((x + w).div_ceil(2) + edge).min(half[0]), ((y + h).div_ceil(2) + edge).min(half[1]));
+                        Work::Screen { pass, tile: [l, t, r - l, b - t], first: false }
+                    }));
+                }
+            }
+        }
+        let whole = self.slice.is_none() && self.only.is_none();
+        if !whole {
+            let front: Vec<Draw> = self.solid.iter().filter(|d| here(d)).cloned().collect();
             for (i, draws) in batches(&front, triangles).into_iter().enumerate() {
                 work.push(Work::Depth { draws, first: i == 0 });
             }
         }
-        let areas = tiles(shape.size, pixels);
+        let areas: Vec<Vec<Rect>> = match self.only {
+            None => tiles(shape.size, pixels).into_iter().map(|t| vec![t]).collect(),
+            Some(rects) => {
+                // Small ones together, large ones in pieces.
+                let mut out: Vec<Vec<Rect>> = vec![vec![]];
+                let most = pixels.unwrap_or(u32::MAX);
+                let mut room = most;
+                for &[x, y, w, h] in rects {
+                    for [tx, ty, tw, th] in tiles([w, h], pixels) {
+                        if tw * th > room && !out.last().unwrap().is_empty() {
+                            out.push(vec![]);
+                            room = most;
+                        }
+                        out.last_mut().unwrap().push([x + tx, y + ty, tw, th]);
+                        room = room.saturating_sub(tw * th);
+                    }
+                }
+                out
+            }
+        };
         let last = areas.len() - 1;
-        for (i, tile) in areas.into_iter().enumerate() {
-            work.push(Work::Main { tile, whole: self.slice.is_none(), first: i == 0, last: i == last });
+        for (i, tiles) in areas.into_iter().enumerate() {
+            work.push(Work::Main { tiles, whole, first: i == 0 && self.only.is_none(), last: i == last });
         }
         if self.quality.counts.scatter {
             screen(&mut work, Post::SoftenX);
@@ -236,14 +341,15 @@ impl Order<'_> {
             Work::Depth { draws, .. } => (0, count(draws), self.shape.samples),
             Work::Screen { tile, .. } => (area(tile), 0, 1),
             Work::Bloom { level, .. } => (all(self.shape.size) >> (2 * level + 4), 0, 1),
-            Work::Main { tile, whole, .. } => {
+            Work::ShadowCopy => (0, 0, 1),
+            Work::Main { tiles, whole, .. } => {
                 let drawn = |draws: &[Draw], times: u32| {
-                    let here = draws.iter().filter(|d| d.in_view && overlaps(d.rect, *tile));
-                    here.map(|d| d.index.len() as u32 / 3).sum::<u32>() * times
+                    let count = |t: &Rect| draws.iter().filter(|d| d.in_view && overlaps(d.rect, *t)).map(|d| d.index.len() as u32 / 3).sum::<u32>();
+                    tiles.iter().map(count).sum::<u32>() * times
                 };
                 // Depth first where it is in the same pass; always for see-through parts.
                 let triangles = drawn(self.solid, 1 + *whole as u32) + drawn(self.ghosts, 2);
-                (area(tile), triangles, self.shape.samples)
+                (tiles.iter().map(area).sum(), triangles, self.shape.samples)
             }
             Work::Ids => (all(self.shape.ids), count(self.solid), 1),
             Work::Finish { .. } => (all(self.shape.output), 0, 1),
@@ -255,6 +361,7 @@ impl Work {
     pub fn name(&self) -> &'static str {
         match self {
             Work::Shadow { .. } => "shadow",
+            Work::ShadowCopy => "shadow copy",
             Work::Normals { .. } => "normals",
             Work::Depth { .. } => "depth",
             Work::Main { .. } => "main",
@@ -319,7 +426,8 @@ mod tests {
             shape: Shape::new([1280, 720], &quality),
             quality,
             slice,
-            shadow: true,
+            shadow: Shadows::All,
+            only: None,
             ids: true,
             refine: false,
         };
@@ -345,7 +453,44 @@ mod tests {
         for pass in ["shadow", "normals", "occlusion", "diffusion", "finish"] {
             assert_eq!(sum(&whole, pass), sum(&sliced, pass), "{pass}");
         }
-        assert!(Order { shadow: false, ..order(None) }.work().iter().all(|w| w.name() != "shadow"));
+        assert!(Order { shadow: Shadows::Ready, ..order(None) }.work().iter().all(|w| w.name() != "shadow"));
+    }
+    #[test]
+    fn joined_tiles_cover_the_chosen_ones_and_no_others() {
+        let (grid, side, size) = ([7, 5], 64, [430, 300]);
+        for seed in 0..200u32 {
+            let chosen: Vec<bool> = (0..35).map(|i| (seed.wrapping_mul(2_654_435_761).rotate_left(i) ^ (i * seed)) & 3 == 0).collect();
+            let rects = join_tiles(&chosen, grid, side, size);
+            assert!(rects.iter().enumerate().all(|(i, a)| rects[..i].iter().all(|b| !overlaps(*a, *b))));
+            let mut covered = vec![false; 35];
+            rects.iter().for_each(|&r| tiles_of(r, grid, side).for_each(|t| covered[t] = true));
+            assert_eq!(covered, chosen, "{rects:?}");
+        }
+        assert_eq!(join_tiles(&[true; 35], grid, side, size), [[0, 0, 430, 300]]);
+    }
+    #[test]
+    fn a_picture_with_few_new_tiles_does_little() {
+        let solid = [Draw { rect: [0, 0, 100, 100], ..draw(0, 0, 30_000) }, Draw { rect: [600, 300, 200, 200], ..draw(1, 30_000, 36_000) }];
+        let quality = Quality::DESKTOP;
+        let rects = [[640, 320, 64, 64], [704, 320, 64, 128]];
+        let order = Order {
+            solid: &solid,
+            ghosts: &[],
+            shape: Shape::new([1280, 720], &quality),
+            quality,
+            slice: None,
+            shadow: Shadows::Split { resting: false, rests: &|part| part == 0 },
+            only: Some(&rects),
+            ids: false,
+            refine: false,
+        };
+        let work = order.work();
+        let sum = |pass: &str| work.iter().map(|w| order.piece(w)).filter(|p| p.pass == pass).fold([0, 0], |s, p| [s[0] + p.triangles, s[1] + p.pixels]);
+        assert_eq!(sum("shadow"), [2_000, 0], "only what moves");
+        assert_eq!(sum("depth"), [2_000, 0], "only what is there");
+        assert_eq!(sum("main")[1], 64 * 64 + 64 * 128);
+        // Half size, and eight pixels around each rectangle.
+        assert_eq!(sum("occlusion")[1], 48 * 48 + 48 * 80);
     }
     #[test]
     fn see_through_parts_of_one_kind_form_one_layer() {

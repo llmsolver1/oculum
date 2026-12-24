@@ -196,7 +196,7 @@ function simulate(setup: Setup) {
         for (let i = 0; i < cells.length; i++) { const x = ((i % 160) + 0.5) / 160; if (x > 0.3 && x < 0.7) cells[i] = 1 + Math.floor(((x - 0.3) / 0.4) * n); }
         ids = [160, 100]; parts.push(cells.buffer);
       }
-      this.tell({ Shown: { id: show.id, news: { t, ids, anchors, pixels: show.size[0] * show.size[1], samples, gpu_ms: null } } }, parts);
+      this.tell({ Shown: { id: show.id, news: { t, ids, anchors, pixels: show.size[0] * show.size[1], sharp: true, samples, gpu_ms: null } } }, parts);
     }
   }
   g.Worker = function (url: string, options: any) {
@@ -470,6 +470,43 @@ await scenario('first-pixel', { sceneMs: 4000, bodyMs: 900, compileMs: 2500 }, a
   return out;
 });
 
+// What the page does for a visit, not how long that takes: this can be compared between two builds on
+// a busy machine. Only asked for by name (--only work).
+if (opt.only?.split(',').includes('work')) await scenario('work', { sceneMs: 40 }, async s => {
+  await s.revealed(); await sleep(2500);
+  const cdp = await s.page.context().newCDPSession(s.page); await cdp.send('Performance.enable');
+  const state = async () => {
+    const all = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m: any) => [m.name, m.value]));
+    const own = await s.page.evaluate(() => {
+      const log = (globalThis as any).__log as Entry[], n = (what: string) => log.filter(e => e.what === what).length;
+      return { frames: (globalThis as any).__oculum.frames, messages: n('show') + n('job') + n('cancel') + n('hide'), pictures: n('picture') };
+    });
+    return { script: all.ScriptDuration * 1e3, task: all.TaskDuration * 1e3, layout: (all.LayoutDuration + all.RecalcStyleDuration) * 1e3, ...own };
+  };
+  type State = Awaited<ReturnType<typeof state>>;
+  const out: Record<string, State> = {};
+  const during = async (name: string, act: () => Promise<unknown>) => {
+    const a = await state(); await act(); const b = await state();
+    out[name] = Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round((v - (a as any)[k]) * 10) / 10])) as State;
+  };
+  for (const name of ['Urinary', 'Left kidney', 'Renal cortex']) {
+    await s.button(name).waitFor({ state: 'attached' }); await sleep(1500);
+    await during(name, async () => {
+      const from = await s.now(); await s.press(name);
+      await s.until('a picture of it', async () => (await s.drawn(from)).some(e => e.first), 60_000);
+      await sleep(1000);
+    });
+  }
+  // The same 100 moves for every build, however slow the machine is.
+  await during('drag', async () => {
+    await s.page.mouse.move(420, 300); await s.page.mouse.down();
+    for (let i = 1; i <= 100; i++) { await s.page.mouse.move(420 + 60 * Math.sin(i / 8), 300 + i * 0.3); await sleep(20); }
+    await s.page.mouse.up(); await sleep(400);
+  });
+  await during('Back', async () => { await s.press('Back'); await sleep(1500); });
+  return out;
+});
+
 // RENDER-9: a breathing body costs the page nothing: news about the same view draws no frame. The
 // limit leaves room for a view or two that are sent late, and their frames.
 await scenario('quiet-page', {}, async s => {
@@ -561,6 +598,31 @@ async function openGuide(s: Session) {
   await s.until('a first guide picture', async () => (await s.drawn(0, 'Guide')).length, 15_000);
 }
 const goStep = (s: Session, key: string) => s.press(new RegExp(`^Step ${at(key) + 1} of `));
+
+// The preview of the body lies behind the interface, in front of the stage. Whatever is open when the
+// stage gets its first picture: the preview goes, and does not lie on a guide for good.
+const preview = (s: Session) => s.page.evaluate(() => !!document.getElementById('first-body'));
+async function uncovered(s: Session, kind: string, from: number) {
+  await s.until(`a picture of the ${kind}`, async () => (await s.drawn(from, kind)).length, 25_000);
+  await s.until('the preview of the body goes', async () => !(await preview(s)), 3_000);
+}
+for (const way of ['search', 'early', 'back', 'again'] as const) await guided(`guide-uncovered-${way}`, { startMs: 12_000, sceneMs: 8 }, async s => {
+  // The app has no address for a guide. The nearest thing is a press before the app runs.
+  if (way === 'early') await s.page.evaluate(() => (document.querySelector('#entry .search') as HTMLElement).click());
+  await s.page.waitForFunction(() => (globalThis as any).__oculumRevealed);
+  const find = async (opened = false) => {
+    if (!opened) { await s.page.keyboard.press('/'); await sleep(400); }
+    await s.page.keyboard.type('knee replacement'); await sleep(600);
+    await s.press(/knee replacement/i); await sleep(500);
+  };
+  await sleep(500); await find(way === 'early');
+  check(await preview(s) && (await s.drawn()).length === 0, 'the stage already had a picture, so this tests nothing');
+  // Back to the body before the stage has shown anything, and into the guide once more.
+  if (way === 'back' || way === 'again') { await s.press('Back'); await sleep(500); }
+  if (way === 'again') await find();
+  await uncovered(s, way === 'back' ? 'Body' : 'Guide', 0);
+  return {};
+});
 
 // A change of step is one movement, and Back during it turns round where it is.
 await guided('guide-steps', { sceneMs: 8 }, async s => {

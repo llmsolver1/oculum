@@ -541,7 +541,7 @@ impl PartSelector {
 /// Seconds a dive between levels takes.
 const DIVE_S: f32 = 0.64;
 /// Seconds a mesh guide takes to move from one step to the next.
-const STEP_S: f32 = 0.9;
+pub(super) const STEP_S: f32 = 0.9;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Dive {
