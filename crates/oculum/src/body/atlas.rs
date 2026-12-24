@@ -2691,13 +2691,14 @@ mod tests {
         assert!(rt.state.body.half < before, "wheel forward must magnify a section level");
     }
 
-    /// A sheet that is higher than the window scrolls: its last button comes into view and can be pressed.
+    /// A sheet that is higher than the window scrolls until its last entry is in view. The credits have their
+    /// own test below: only their text scrolls.
     #[test]
     fn the_end_of_every_sheet_can_be_reached() {
         use SheetKind::*;
         let mut wrong = vec![];
         for (w, h) in [(1920., 951.), (1280., 620.), (1024., 420.), (390., 844.), (320., 568.)] {
-            for sheet in [More, Help, Controls, Graphics, Reference, Credits, Reader, Explore, Saved, Blocks, About, BodyLayers] {
+            for sheet in [More, Help, Controls, Graphics, Reference, Reader, Explore, Saved, Blocks, About, BodyLayers] {
                 let mut rt = desktop();
                 rt.set_viewport((w, h), 1.);
                 rt.state.ui.sheet = Some(sheet);
@@ -2709,7 +2710,7 @@ mod tests {
                 assert!(last(&rt).is_some(), "{sheet:?} is empty");
                 // Until nothing moves any more: the credits are long.
                 for _ in 0..200 {
-                    // Over the entry that is lowest now: the credits have two columns that scroll.
+                    // Over the entry that is lowest now.
                     let before = last(&rt).unwrap().rect;
                     let x = before[0] + before[2] * 0.5;
                     rt.wheel(x, if w < 760. { h * 0.75 } else { 150. }, -1800.);
