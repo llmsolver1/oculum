@@ -9,7 +9,7 @@ export const LAYERS: Record<string, { crates: string[]; uses: string[] }> = {
   // What a thing is made of and how it moves: formats, materials, time line.
   parts: { crates: ["mesh", "scene", "material"], uses: [] },
   // Makes parts from open data, ahead of time.
-  makers: { crates: ["bake", "import", "first", "unpack"], uses: ["facts", "parts"] },
+  makers: { crates: ["bake", "import", "unpack"], uses: ["facts", "parts"] },
   // Turns parts into pictures.
   drawers: { crates: ["soft", "stage"], uses: ["parts"] },
   // Finds flaws in parts and pictures. Nothing may depend on a judge.

@@ -2,7 +2,6 @@ use super::*;
 use crate::work;
 
 fn runtime(size: (f32, f32)) -> rune::Runtime<AppState> {
-    intro::finish();
     let mut rt = rune::Runtime::new(AppState::new(), crate::view, size, rune::Env::new(true, 1.0));
     settle(&mut rt);
     rt

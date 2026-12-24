@@ -805,7 +805,11 @@ async fn fetch_pack(pack: usize) -> Result<Arrival, String> {
         _ => return Err(format!("Unknown model {pack}")),
     };
     let failed = |reason: String| format!("{path}: {reason}");
-    let data = load(path, None).await.map_err(failed)?.into_vec();
+    let mut data = load(path, None).await.map_err(failed)?.into_vec();
+    // The home survey is published in a smaller form (scripts/build.ts).
+    if let Some(whole) = mesh::compact::unpack(&data) {
+        data = whole;
+    }
     let layout = mesh::survey(&data, catalog().parts.len()).ok_or_else(|| failed("invalid layout".into()))?;
     Ok(Arrival { pack, layout, mesh: Mesh::Wasm(data), surface: None })
 }

@@ -20,9 +20,9 @@ mod controls;
 mod exams;
 #[cfg(target_arch = "wasm32")]
 mod cpu;
-#[cfg(target_arch = "wasm32")]
-mod first;
 mod choice;
+#[cfg(test)]
+mod start_tests;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(target_arch = "wasm32")]
@@ -981,11 +981,10 @@ impl Body {
         hash.finish()
     }
 
-    /// The stage has shown something: the worker, or before it the CPU preview. (Neither a film
-    /// nor the preview has ids.)
+    /// The stage has shown something. (A film has no ids.)
     fn on_stage(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
-        if link::any_picture() || first::ready() {
+        if link::any_picture() {
             return true;
         }
         !self.ids.is_empty()
@@ -993,7 +992,7 @@ impl Body {
     /// The open view is not on the stage yet.
     fn awaits_picture(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
-        return !first::ready() && link::waits().is_some_and(|(_, ms)| ms > 250.);
+        return link::waits().is_some_and(|(_, ms)| ms > 250.);
         #[cfg(not(target_arch = "wasm32"))]
         !self.current_frame()
     }
@@ -1294,7 +1293,6 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
     let walking = choice.walk;
     // Seen from near, the home view needs its full models like any other.
     gpu::request(choice.mask, home && b.half > 0.6, handheld);
-    first::draw(b, w, h, cx.env().scale, b.dragging || b.flight.is_some(), choice.layers);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     if walking {
@@ -1435,8 +1433,6 @@ fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
         match event {
             link::Event::Thumb(tag, Some((rgba, [w, h]))) => thumbs::store(tag, w, h, rgba),
             link::Event::Thumb(tag, None) => thumbs::abandon(tag),
-            // Without a GPU and without a film the CPU preview goes on showing the whole body.
-            link::Event::Failed(_) if crate::web::no_gpu() && !b.zoom.active && b.only.is_none() => {}
             link::Event::Failed(message) => b.error = Some(message),
             link::Event::Slow => zoom::scene::offer(),
             link::Event::Shown { note: link::Note::Body(framing), news, ids } => shown(b, &framing, &news, ids),
@@ -1452,6 +1448,11 @@ fn shown(b: &mut Body, framing: &Framing, news: &wire::News, ids: Option<Vec<u16
     let first = b.ids.is_empty();
     crate::perf::mark("body-frame-worker", f64::from(news.gpu_ms.unwrap_or(0.)));
     crate::perf::mark("body-frame-kpx", f64::from(news.pixels) / 1e3);
+    // Large enough for this screen: the page may uncover the app (index.html).
+    let points = framing.stage[0] * framing.stage[1];
+    if news.pixels >= 0.95 * (points * crate::web::scale().powi(2)).min(1.3e6) {
+        crate::perf::mark("sharp", 1.);
+    }
     let (Some(ids), Some(size)) = (ids, news.ids) else { return };
     if first {
         crate::perf::mark("first-body", crate::perf::now());
@@ -1526,10 +1527,6 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
     }
     changed |= fly_on(b, t, tx);
     b.last_frame = t;
-    #[cfg(target_arch = "wasm32")]
-    {
-        changed |= first::poll(b, tx);
-    }
     changed
 }
 
@@ -2970,9 +2967,6 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         return root.child(plates::overlay(s, w, h));
     }
     if b.overview {
-        if let Some(wait) = atlas::intro_tick(cx.unix_ms()) {
-            cx.wake_at_unix(cx.unix_ms() + wait);
-        }
         if s.ui.clean {
             return root;
         }
@@ -3387,11 +3381,24 @@ pub(crate) fn atlas_open_system(s: &mut AppState, index: usize) {
     s.ui.atlas_tray = false;
 }
 
+/// Which body the reader chose last. The start page shows its picture (index.html).
+#[cfg(target_arch = "wasm32")]
+const VARIANT_KEY: &str = "oculum.body";
+pub(crate) fn recall_variant(s: &mut AppState) {
+    #[cfg(target_arch = "wasm32")]
+    if crate::web::storage_get(VARIANT_KEY).as_deref() == Some("female") {
+        s.body.set_variant(1);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = s;
+}
 pub(crate) fn atlas_set_variant(s: &mut AppState, variant: u8) {
     let v = variant.min(1);
     if s.body.variant == v {
         return;
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = crate::web::storage_set(VARIANT_KEY, if v == 1 { "female" } else { "male" });
     s.body.set_variant(v);
     // Reset the scene cache key so the female/male layer set renders immediately.
     let elsewhere = |i: usize| catalog().parts.get(i).is_some_and(|p| !p.fits(v));
@@ -3926,19 +3933,6 @@ pub struct AtlasMoment {
     pub section: (i32, f32),
     /// Time of the breathing and beating body, in seconds.
     pub clock: f64,
-}
-
-/// The tables every view of the body needs, one at a time. `false`: there are no more.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn prepare(step: u32) -> bool {
-    match step {
-        0 => drop(oculum_content::registry()),
-        1 => _ = catalog(),
-        2 => _ = ATLAS_SYSTEMS.iter().count(),
-        3 => material::prepare(),
-        _ => return false,
-    }
-    true
 }
 
 pub(crate) fn atlas_system_index(key: &str) -> Option<usize> {

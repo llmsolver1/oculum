@@ -45,7 +45,6 @@ export function fastGpu(ms: number) {
         setTimeout(() => { this.tell('Ready'); this.tell({ Adapter: { label: 'Simulated GPU', software: false } }); }, ms);
         return;
       }
-      if (data[0] === 'file') return; // The survey of the page.
       const m = JSON.parse(data[0]);
       if (m === 'Canvas') this.canvas = data[1];
       else if (m.Packs || m.Preview) {

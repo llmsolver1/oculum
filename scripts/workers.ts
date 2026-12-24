@@ -86,7 +86,6 @@ function simulate(setup: Setup) {
         else setTimeout(() => { this.tell('Ready'); this.tell({ Adapter: { label: 'Simulated GPU', software: false } }); }, g.__setup.startMs ?? 20);
         return;
       }
-      if (data[0] === 'file') return; // the page's survey model
       const m = JSON.parse(data[0]);
       if (m === 'Canvas') this.canvas = data[1];
       else if (m === 'Hide') { this.show = null; note('hide'); }

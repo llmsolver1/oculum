@@ -9,56 +9,40 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%2305070a'/%3E%3Cg fill='none' stroke='%23fff9f0' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2.4 12.6C5.5 7.3 9 5.5 12 5.5s6.5 1.8 9.6 7.1'/%3E%3Cpath d='M4.2 13.9c2.6 3.1 5.2 4.6 7.8 4.6s5.2-1.5 7.8-4.6'/%3E%3Ccircle cx='12' cy='12.1' r='3.9'/%3E%3C/g%3E%3Ccircle cx='12' cy='12.1' r='1.7' fill='%23edb694'/%3E%3C/svg%3E" />
   <script>
     window.__oculumStart = performance.now();
-    // Start the downloads of the first view before the rest of the page is read. The survey has the
-    // line to itself, so the body can be turned soon; the program is asked for just before the
-    // survey ends. A worker unpacks its Brotli copy and compiles it while it arrives (program.js).
+    // Start the downloads before the rest of the page is read: the program, its scripts and the
+    // simplified body of the first view. A worker unpacks the program's Brotli copy and compiles it
+    // while it arrives (program.js).
     window.__oculumBoot = (() => {
-      const get = (url, options) => fetch(url, { priority: 'high', ...options })
+      const small = Number('__WASM_BR_BYTES__'), survey = Number('__SURVEY_BYTES__');
+      const boot = { build: '__BUILD_ID__', program: 'app_bg.wasm' + (small ? '.br' : ''), total: (small || Number('__WASM_BYTES__')) + survey, parts: [0, 0] };
+      const counted = part => new TransformStream({ transform(chunk, out) { boot.parts[part] += chunk.byteLength; out.enqueue(chunk); } });
+      const get = (url, options) => fetch(url, options)
         .then(r => r.ok ? r : Promise.reject(Object.assign(new Error('HTTP ' + r.status + ' for ' + url), { status: r.status })));
-      const boot = { build: '__BUILD_ID__', received: 0, total: Number('__WASM_BYTES__'), first: false };
-      const small = Number('__WASM_BR_BYTES__');
-      if (small) boot.total = small;
-      boot.program = 'app_bg.wasm' + (small ? '.br' : '');
-      let next;
-      boot.free = new Promise(resolve => { next = resolve; });
-      // All scripts of the program at once, not one after the other as they name each other.
-      boot.free.then(() => {
-        for (const name of '__MODULES__'.split(' ')) {
-          const link = document.createElement('link');
-          link.rel = 'modulepreload';
-          link.href = 'b/__BUILD_ID__/' + name;
-          document.head.append(link);
-        }
-      });
-      boot.survey = get('__SURVEY__').then(async r => {
-        const bytes = new Uint8Array(Number('__SURVEY_BYTES__')), reader = r.body.getReader();
-        for (let at = 0;;) {
-          const { value, done } = await reader.read();
-          if (done) { if (at !== bytes.length) throw new Error('Survey cut short'); return bytes.buffer; }
-          bytes.set(value, at);
-          at += value.length;
-          if (bytes.length - at < 100000) next();
-        }
-      });
-      boot.survey.catch(() => {}).then(next);
-      boot.module = boot.free.then(() => new Promise((resolve, reject) => {
+      for (const name of '__MODULES__'.split(' ')) {
+        const link = document.createElement('link');
+        link.rel = 'modulepreload';
+        link.href = 'b/__BUILD_ID__/' + name;
+        document.head.append(link);
+      }
+      boot.module = new Promise((resolve, reject) => {
         const worker = new Worker('b/__BUILD_ID__/program.js', { name: 'OCULUM program' });
         worker.onerror = e => { e.preventDefault(); reject(new Error(e.message || 'No worker')); };
         worker.onmessage = ({ data }) => {
           if (data.failed) reject(new Error(data.failed));
-          boot.received = data.received ?? boot.received;
+          boot.parts[0] = data.received ?? boot.parts[0];
           if (data.module) resolve(data.module);
         };
         worker.postMessage({ file: boot.program, brotli: !!small });
-      }));
+      });
+      boot.module.catch(() => {});
       // Without the worker: the copy that every browser unpacks.
       boot.plain = () => {
-        Object.assign(boot, { program: 'app_bg.wasm', received: 0, total: Number('__WASM_BYTES__') });
-        const count = new TransformStream({ transform(chunk, out) { boot.received += chunk.byteLength; out.enqueue(chunk); } });
-        return get('b/__BUILD_ID__/app_bg.wasm', { cache: 'reload' })
-          .then(r => WebAssembly.compileStreaming(new Response(r.body.pipeThrough(count), { headers: { 'Content-Type': 'application/wasm' } })));
+        Object.assign(boot, { program: 'app_bg.wasm', parts: [0, boot.parts[1]], total: Number('__WASM_BYTES__') + survey });
+        return get('b/__BUILD_ID__/app_bg.wasm', { cache: 'reload', priority: 'high' })
+          .then(r => WebAssembly.compileStreaming(new Response(r.body.pipeThrough(counted(0)), { headers: { 'Content-Type': 'application/wasm' } })));
       };
-      boot.module.catch(() => {});
+      // The renderer asks for it later and finds it in the browser's cache.
+      boot.survey = get('__SURVEY__').then(r => r.body.pipeThrough(counted(1)).pipeTo(new WritableStream())).catch(() => {});
       return boot;
     })();
   </script>
@@ -66,280 +50,62 @@
     :root { --stage:#05070a; --ink:#fff9f0; --soft:#ded5cb; --muted:#bdb2a8; --peach:#edb694; --ivory:#f2c2a4; --dim:rgba(255,239,216,.16); }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--stage); color: var(--ink); font-family: Geist, "Geist", system-ui, -apple-system, "Segoe UI", sans-serif; }
-    #boot {
-      position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
-      background:
-        radial-gradient(ellipse 85% 65% at 50% 42%, #131a24 0%, #0a0d12 46%, #05070a 78%),
-        radial-gradient(ellipse 40% 40% at 78% 18%, rgba(237,182,148,.08), transparent 70%);
-      pointer-events: none; user-select: none; opacity: 1; transition: opacity .55s cubic-bezier(.24,.78,.23,1);
-    }
-    #boot.gone { opacity: 0; }
-    .boot-card { width: min(640px, 92vw); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px; }
-    .boot-strip { display: none; }
-    .boot-eye { width: 58px; height: 58px; display: grid; place-items: center; margin-bottom: 2px; }
-    .boot-name {
-      font-family: Newsreader, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-      font-size: clamp(28px, 5.4vw, 46px); font-weight: 400; letter-spacing: -0.035em; color: var(--ink); line-height: 1.05;
-    }
-    .boot-sub { font-size: 10.5px; font-weight: 550; letter-spacing: .22em; color: var(--muted); text-transform: uppercase; margin-top: 2px; }
-    .boot-rule { width: 42px; height: 1px; background: linear-gradient(90deg, transparent, var(--ivory), transparent); margin: 14px 0 6px; }
-    .boot-status { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 13.5px; letter-spacing: -.01em; min-height: 20px; }
-    .dot-pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--peach); animation: pulse 1.4s ease-in-out infinite; flex: none; box-shadow: 0 0 18px rgba(237,182,148,.55); }
-    @keyframes pulse { 0%, 100% { opacity: .35; transform: scale(.82); } 50% { opacity: 1; transform: scale(1.12); } }
-    .boot-progress { width: min(300px, 76vw); height: 2px; background: rgba(255,239,216,.14); border-radius: 2px; overflow: hidden; margin-top: 6px; }
-    #boot-fill { height: 100%; width: 6%; background: linear-gradient(90deg, #c99570, var(--ivory)); border-radius: 2px; transition: width .4s cubic-bezier(.24,.78,.23,1); }
-    .boot-meta { display: flex; justify-content: space-between; width: min(300px, 76vw); font-size: 9.2px; letter-spacing: .14em; color: var(--muted); font-variant-numeric: tabular-nums; text-transform: uppercase; }
-    .boot-note { margin-top: auto; font-size: 10.2px; color: rgba(189,178,168,.72); line-height: 1.55; max-width: 420px; }
-    .boot-note b { color: var(--ivory); font-weight: 550; }
-    /* The poster is the first frame of the preview: same survey, same camera (vh = view height). */
-    #poster { --k: 1; --c: .5; position: absolute; left: calc(50% + __POSTER_LEFT__ * var(--k) * 100vh); top: calc((var(--c) + (__POSTER_TOP__ - .5) * var(--k)) * 100vh);
-      width: calc(__POSTER_WIDTH__ * var(--k) * 100vh); height: calc(__POSTER_HEIGHT__ * var(--k) * 100vh); mix-blend-mode: lighten; }
-    @media (max-width: 759.98px) { #poster { --k: .86207; --c: .52; } }
-    #first-body { position: absolute; inset: 0; touch-action: none; }
-    #boot.preview { background: radial-gradient(ellipse 75% 82% at 50% 45%, #272a2e, #0d0f12 78%, #07090c); }
-    #boot.turns:not(.gone) #first-body { cursor: grab; pointer-events: auto; }
-    #first-body:active { cursor: grabbing; }
-    #boot.preview .boot-card { position: absolute; left: 2.5vw; top: 21px; padding: 0; width: auto; flex-direction: row; }
-    #boot.preview .boot-eye { width: 30px; height: 30px; margin: 0; }
-    #boot.preview .boot-eye svg { width: 100%; height: 100%; }
-    #boot.preview .boot-name { font-size: 23px; }
-    #boot.preview .boot-rule, #boot.preview .boot-note, #boot.preview .boot-meta, #boot.preview .boot-sub { display: none; }
-    /* What a reader can press before the app is here, where the app will draw the same. */
-    #entry button { position: absolute; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: 400 15px/1.2 "Source Sans 3", system-ui, sans-serif; cursor: pointer; border-radius: 12px; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-    #boot.gone #entry button { pointer-events: none; }
-    #entry button:hover, #entry button:focus-visible { background: rgba(255,239,216,.07); }
-    #entry button:active, #entry button[aria-pressed=true] { background: rgba(237,182,148,.2); box-shadow: inset 0 0 0 1px var(--peach); }
-    #entry .icon { width: 39px; height: 39px; top: 21px; border-radius: 50%; display: grid; place-items: center; }
-    #entry svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-    #entry .search { right: 160px; top: 20px; width: 205px; height: 41px; border-radius: 21px; border: 1px solid var(--dim); display: flex; align-items: center; gap: 10px; padding-left: 14px; font-size: 14px; }
-    #entry .help { right: 117px; } #entry .more { right: 31px; }
-    #entry .male { left: 207px; top: 24px; width: 40px; height: 34px; } #entry .female { left: 257px; top: 24px; width: 56px; height: 34px; color: var(--soft); }
-    #entry .open { display: none; }
-    #entry .list { position: absolute; left: 26px; top: 120px; width: 212px; max-height: calc(100vh - 150px); overflow: hidden; pointer-events: auto; }
-    #entry .list button { position: static; display: flex; align-items: center; gap: 19px; width: 212px; height: 41.6px; padding-left: 17px; text-align: left; }
-    #entry .list i { width: 14px; height: 14px; border-radius: 50%; border: 1.6px solid; flex: none; margin-right: 2px; }
-    #tapped { position: absolute; width: 34px; height: 34px; margin: -17px; border-radius: 50%; border: 2px solid var(--peach); animation: pulse 1.4s ease-in-out infinite; }
-    #boot-error { pointer-events: auto; user-select: text; }
-    #boot.preview .boot-status { position: fixed; bottom: 31px; right: 3vw; font-size: 13px; color: var(--ink); }
-    #boot.preview .boot-progress { position: fixed; bottom: 20px; right: 3vw; width: 200px; }
-    #first-hint { display: none; }
-    #boot.turns #first-hint { display: block; position: absolute; left: 3vw; bottom: 24px; color: var(--ink); font-size: 14px; }
-    @media (max-width: 760px), (max-height: 490px) {
-      #boot.preview .boot-status { bottom: 47px; right: 0; left: 0; justify-content: center; text-align: center; font-size: 12px; }
-      #boot.preview .boot-progress { bottom: 39px; right: 29vw; width: 42vw; }
-      #entry .icon { width: 34px; height: 34px; top: 16px; } #entry .help { right: 46px; } #entry .more { right: 10px; }
-      #entry .search { right: 82px; top: 16px; width: 34px; height: 34px; border: 0; padding: 0; justify-content: center; } #entry .search span { display: none; }
-      #entry .male { left: 110px; top: 16px; width: 31px; font-size: 13px; } #entry .female { left: 146px; top: 16px; width: 44px; font-size: 13px; }
-      #entry .open { display: block; left: 10px; top: 52px; width: 106px; height: 36px; border-radius: 18px; border: 1px solid var(--dim); font-size: 14px; }
-      #entry .list { display: none; left: 10px; top: 94px; max-height: calc(100vh - 170px); overflow: auto; background: rgba(12,14,18,.96); border: 1px solid var(--dim); border-radius: 14px; }
-      #entry.listed .list { display: block; }
-      #boot.preview .boot-card { top: 16px; }
-      #boot.preview .boot-name { font-size: 18px; }
-      #boot.preview #first-hint { bottom: 13px; left: 50%; transform: translateX(-50%); }
-    }
-    #boot-error { display: none; margin-top: 8px; padding: 10px 12px; border: 1px solid rgba(255,123,114,.4); background: rgba(28,25,25,.92); color: #ff9b93; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; max-width: 460px; text-align: left; width: 100%; border-radius: 12px; }
-    @media (max-width: 610px) {
-      .boot-card { padding: 18px 16px env(safe-area-inset-bottom); gap: 8px; }
-      .boot-name { font-size: 30px; }
-      .boot-sub { font-size: 9.4px; }
-      .boot-note { font-size: 9.4px; }
-    }
+    /* The first view of the atlas, still: the same logo, the same body, the same light. Their places
+       come from the app (scripts/start.ts). The app is uncovered as a whole and nothing moves. */
+    #boot { position: fixed; inset: 0; z-index: 50; overflow: hidden; cursor: default; user-select: none; background: __STUDIO__; transition: opacity .25s linear; }
+    #boot.gone { opacity: 0; pointer-events: none; }
+    #logo { position: absolute; background-size: 100% 100%; background-repeat: no-repeat; }
+    #body { position: absolute; left: 50%; transform: translateX(-50%); aspect-ratio: __ASPECT__; }
+    #body img { display: block; width: 100%; height: 100%; }
+    __PLACES__
+    #progress { position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); text-align: center; color: var(--soft); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; text-shadow: 0 0 6px var(--stage), 0 0 2px var(--stage); }
+    #bar { position: relative; width: 200px; height: 2px; margin: 6px auto 0; border-radius: 2px; overflow: hidden; background: rgba(255,239,216,.16); }
+    /* Only transforms: they go on while the page is busy starting the program. */
+    #fill, #glint { position: absolute; inset: 0; will-change: transform; }
+    #fill { background: var(--ivory); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s linear; }
+    #glint { background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); animation: glint 1.5s linear infinite; }
+    @keyframes glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+    #failed { display: none; pointer-events: auto; user-select: text; position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(460px, 92vw); padding: 14px 16px; border: 1px solid rgba(255,123,114,.4); border-radius: 12px; background: rgba(28,25,25,.96); color: var(--ink); font-size: 13.5px; line-height: 1.5; }
+    #failed pre { margin: 6px 0 10px; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #ff9b93; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #failed button { font: inherit; border: 0; border-radius: 14px; padding: 6px 14px; min-height: 34px; background: var(--peach); color: #1c1919; cursor: pointer; }
     #update { position: fixed; bottom: calc(14px + env(safe-area-inset-bottom)); right: 14px; z-index: 30; display: flex; gap: 8px; align-items: center; max-width: calc(100vw - 28px); padding: 7px 8px 7px 14px;
       font: 500 12px/1.35 Geist, system-ui, sans-serif; color: var(--ivory); background: rgba(20,19,20,.95); border: 1px solid var(--dim); border-radius: 18px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
     #update[hidden] { display: none; }
     #update button { font: inherit; border: 0; border-radius: 14px; padding: 6px 12px; min-height: 30px; background: var(--peach); color: #1c1919; cursor: pointer; }
     #update .later { background: transparent; color: var(--muted); }
-    @media (prefers-reduced-motion: reduce) { .dot-pulse { animation: none; opacity: .85; } #boot, #boot-fill { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { #glint { animation: calm 1.6s ease-in-out infinite alternate; background: rgba(255,255,255,.5); } #boot { transition: none; } }
+    @keyframes calm { from { opacity: 0; } to { opacity: 1; } }
   </style>
 </head>
 <body>
-  <div id="boot" class="preview" aria-live="polite">
-    <img id="poster" alt="" src="b/__BUILD_ID__/poster.jpg" fetchpriority="high" decoding="sync" />
-    <div id="first-body" aria-hidden="true"></div>
-    <div id="first-hint">Drag to rotate</div>
-    <nav id="entry" aria-label="Atlas">
-      <button class="male" data-wish="male">Male</button><button class="female" data-wish="female">Female</button>
-      <button class="search" data-wish="search" aria-label="Search anatomy"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Search anatomy</span></button>
-      <button class="icon help" data-wish="help" aria-label="How to explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.6c-.8.4-1.2.9-1.2 1.9M12 17h.01"/></svg></button>
-      <button class="icon more" data-wish="more" aria-label="More options"><svg viewBox="0 0 24 24"><path stroke-width="2.7" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
-      <button class="open" aria-expanded="false">Systems</button>
-      <div class="list">__SYSTEMS__</div>
-    </nav>
-    <div class="boot-card">
-      <div class="boot-strip"><span class="dot"></span>OCULUM · STARTUP<span class="right">RUST + RUNE + WEBGPU</span></div>
-      <div class="boot-eye" aria-hidden="true">
-        <svg width="56" height="56" viewBox="0 0 24 24" fill="none">
-          <g stroke="#fff9f0" stroke-width="1" stroke-linecap="round">
-            <path d="M2.4 12.6C5.5 7.3 9 5.5 12 5.5s6.5 1.8 9.6 7.1"/>
-            <path d="M4.2 13.9c2.6 3.1 5.2 4.6 7.8 4.6s5.2-1.5 7.8-4.6" opacity=".7"/>
-            <circle cx="12" cy="12.1" r="3.9"/>
-          </g>
-          <circle cx="12" cy="12.1" r="1.7" fill="#edb694"/>
-        </svg>
-      </div>
-      <div class="boot-name">OCULUM</div>
-      <div class="boot-sub">Anatomy atlas</div>
-      <div class="boot-rule"></div>
-      <div class="boot-status"><span class="dot-pulse" id="boot-dot"></span><span id="boot-status">Preparing the anatomy</span></div>
-      <div class="boot-progress"><div id="boot-fill"></div></div>
-      <div class="boot-meta"><span id="boot-step">PREPARING</span><span id="boot-pct">6%</span></div>
-      <div class="boot-note"><b>Educational visualization only</b> · not a medical device · not a diagnosis<br/>BodyParts3D © The Database Center for Life Science · CC BY 4.0</div>
-      <div id="boot-error" role="alert"></div>
-    </div>
+  <div id="boot">
+    <div id="logo" role="img" aria-label="OCULUM · anatomy atlas"></div>
+    <div id="body"></div>
+    <script>
+      // The body the reader chose last. After an update the last view comes back instead: no body.
+      try {
+        if (!sessionStorage.getItem('oculum.resume')) {
+          const name = localStorage.getItem('oculum.body') === 'female' ? 'female' : 'male';
+          document.getElementById('body').innerHTML = `<picture><source type="image/avif" srcset="b/__BUILD_ID__/${name}.avif"><img alt="" src="b/__BUILD_ID__/${name}.webp" fetchpriority="high" decoding="async"></picture>`;
+        }
+      } catch {}
+    </script>
+    <div id="progress"><div id="boot-status" role="status">Loading the atlas</div><div id="bar"><div id="fill"></div><div id="glint"></div></div></div>
+    <div id="failed" role="alert">The atlas could not start.<pre id="boot-error"></pre><button type="button" onclick="location.reload()">Try again</button></div>
+    <noscript><style>#progress { display: none; }</style><div id="failed" style="display:block">The atlas is a program that runs in the browser. Please allow JavaScript for this page.</div></noscript>
   </div>
   <script type="module">
     const BUILD = '__BUILD_ID__';
     const start = window.__oculumBoot;
     const boot = document.getElementById('boot');
-    const err = document.getElementById('boot-error');
-    const fill = document.getElementById('boot-fill');
-    const pct = document.getElementById('boot-pct');
-    const step = document.getElementById('boot-step');
     const statusText = document.getElementById('boot-status');
-    // The preview: a CPU renderer in a worker. Until the app draws, the page turns it. After that
-    // the app asks for frames itself (web.rs) until its GPU renderer has one.
-    const first = window.__oculumFirst = { frames: 0, yaw: 0, pitch: 0, moved: false, latest: null };
-    first.survey = new Promise(resolve => { first.give = resolve; });
-    function preview() {
-      if (!window.Worker || !window.DecompressionStream) throw new Error('No preview');
-      const host = document.getElementById('first-body');
-      // A closed shadow root keeps Rune from taking this canvas for its own.
-      const canvas = document.createElement('canvas');
-      canvas.style.cssText = 'width:100%;height:100%;display:block';
-      const context = canvas.getContext('2d');
-      host.attachShadow({ mode: 'closed' }).append(canvas);
-      const worker = new Worker('b/__BUILD_ID__/first.js');
-      // Busy until the worker has the survey: a request before that, from a resize, waits.
-      let active = true, busy = true, wanted = null, drag = null, byApp = false;
-      const send = () => {
-        if (!active || busy || !wanted) return;
-        busy = true;
-        worker.postMessage(wanted);
-        wanted = null;
-      };
-      const home = () => {
-        if (byApp) return;
-        const w = innerWidth, h = innerHeight, phone = w < 760;
-        const scale = Math.min(drag ? 1 : 2, devicePixelRatio || 1, 2048 / Math.max(1, w, h), Math.sqrt((drag ? 680000 : 2050000) / Math.max(1, w * h)));
-        wanted = {
-          width: Math.max(1, Math.floor(w * scale)), height: Math.max(1, Math.floor(h * scale)),
-          view: [0, .88, 0, phone ? 1.02 * 1.16 : 1.02, first.yaw, first.pitch, 0, phone ? -.04 : 0], layers: -1,
-        };
-        send();
-      };
-      first.draw = (width, height, view, layers) => { byApp = true; wanted = { width, height, view: Array.from(view), layers }; send(); return active; };
-      first.stop = () => {
-        active = false;
-        first.latest = null;
-        first.give(null);
-        worker.terminate();
-        if (first.behind) host.remove();
-        window.removeEventListener('resize', home);
-        host.onpointerdown = host.onpointermove = host.onpointerup = host.onpointercancel = null;
-      };
-      worker.onerror = e => { e.preventDefault(); first.stop(); };
-      worker.onmessage = ({ data }) => {
-        if (data.survey) { first.give(data.survey); return; }
-        if (!active) return;
-        if (data.failed) { first.stop(); return; }
-        busy = false;
-        const { pixels, w, h } = data;
-        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-        context.putImageData(new ImageData(pixels, w, h), 0, 0);
-        if (byApp) first.latest = { w, h };
-        if (!first.frames++) {
-          document.getElementById('poster')?.remove();
-          boot.classList.add('turns');
-          first.firstMs = Math.round(performance.now() - window.__oculumStart);
-          worker.postMessage({ hand: true });
-        }
-        send();
-      };
-      host.onpointerdown = e => {
-        if (!e.isPrimary || e.button !== 0 || !active) return;
-        host.setPointerCapture(e.pointerId);
-        drag = { x: e.clientX, y: e.clientY, id: e.pointerId, yaw: first.yaw, pitch: first.pitch };
-      };
-      host.onpointermove = e => {
-        if (!drag || drag.id !== e.pointerId) return;
-        const k = Math.max(.0054, Math.PI / Math.max(1, innerWidth * .86));
-        first.yaw = drag.yaw - (e.clientX - drag.x) * k;
-        first.pitch = Math.max(-1.52, Math.min(1.52, drag.pitch + (e.clientY - drag.y) * k));
-        first.moved = true;
-        home();
-      };
-      host.onpointerup = host.onpointercancel = e => {
-        if (drag?.id !== e.pointerId) return;
-        if (e.type === 'pointerup' && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) first.tapped(e.clientX, e.clientY);
-        drag = null;
-        home();
-      };
-      window.addEventListener('resize', home);
-      const sha = new URL('__SURVEY__', location.href).searchParams.get('v');
-      start.survey.then(bytes => { worker.postMessage({ bytes, sha }, [bytes]); busy = false; home(); }).catch(first.stop);
-    }
-    try { preview(); } catch { first.draw = null; first.stop ??= () => {}; first.give(null); }
-    const setProgress = (p, label, stepName) => {
-      fill.style.width = p + '%';
-      pct.textContent = p + '%';
-      if (label) statusText.textContent = start.wished ? `${start.wished} · ${label}` : label;
-      if (stepName) step.textContent = stepName;
-    };
-    // What the reader pressed before the app is ready. The last press counts: it is shown at once,
-    // and the app carries it out with its first frame (`grant` in lib.rs).
-    const entry = document.getElementById('entry');
-    const wish = (what, label, button) => {
-      start.wish = what;
-      start.wished = `Opening ${label}`;
-      for (const b of entry.querySelectorAll('[aria-pressed]')) b.removeAttribute('aria-pressed');
-      button?.setAttribute('aria-pressed', 'true');
-      document.getElementById('tapped')?.remove();
-      statusText.textContent = start.wished + ' …';
-      // The app runs but may be at rest: it looks for a wish when something moves.
-      if (window.__oculum?.frames) document.querySelector('canvas')?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, isPrimary: true, clientX: 1, clientY: 1 }));
-    };
-    entry.addEventListener('click', e => {
-      const button = e.target.closest('button');
-      if (!button) return;
-      const open = entry.querySelector('.open');
-      if (button === open) entry.classList.toggle('listed');
-      else {
-        wish(button.dataset.wish, button.getAttribute('aria-label') ?? button.textContent, button);
-        entry.classList.remove('listed');
-      }
-      open.setAttribute('aria-expanded', String(entry.classList.contains('listed')));
-    });
-    first.tapped = (x, y) => {
-      wish(null, 'what you tapped');
-      start.tap = [x, y];
-      const ring = document.createElement('div');
-      ring.id = 'tapped';
-      ring.style.cssText = `left:${x}px;top:${y}px`;
-      boot.append(ring);
-    };
-    // A tap on the body needs the app's own picture of it. Then it is pressed again, there.
-    const replay = () => {
-      if (!start.tap || start.wish) return;
-      const [clientX, clientY] = start.tap, until = performance.now() + 20000;
-      const go = () => {
-        if (!(window.__oculum?.firstBodyMs > 0)) { if (performance.now() < until) setTimeout(go, 100); return; }
-        const canvas = document.elementFromPoint(clientX, clientY);
-        for (const [type, buttons] of [['pointerdown', 1], ['pointerup', 0]]) {
-          canvas?.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX, clientY, button: 0, buttons, pressure: buttons / 2 }));
-        }
-      };
-      setTimeout(go, 700);  // The cover has gone.
-    };
-    // The preview stays usable under a message: only the full app could not start.
-    const fail = (e) => {
+    const fill = document.getElementById('fill');
+    const say = text => { if (statusText.textContent !== text) statusText.textContent = text; };
+    const fail = e => {
       console.error(e);
-      document.getElementById('boot-dot').style.background = '#b42318';
-      boot.querySelector('.boot-progress').style.display = 'none';
-      statusText.textContent = 'The atlas could not start';
-      err.style.display = 'block';
-      err.textContent = e && e.message ? e.message : String(e);
-      boot.append(err);
-      err.style.cssText += ';position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(460px,92vw)';
+      document.getElementById('progress').style.display = 'none';
+      document.getElementById('boot-error').textContent = e && e.message ? e.message : String(e);
+      document.getElementById('failed').style.display = 'block';
     };
     window.addEventListener('error', (e) => { if (window.__oculum?.frames) return; fail(e.error || e.message); });
     window.addEventListener('unhandledrejection', (e) => { if (window.__oculum?.frames) return; fail(e.reason); });
@@ -427,18 +193,6 @@
       location.reload();
       return true;
     };
-    // Compiling the program's functions as they are first called would hold the page for a second.
-    // A worker calls them first (warm.rs). Its later steps go on while the app runs.
-    const rehearsal = module => new Promise(resolve => {
-      let worker;
-      const end = () => { worker?.terminate(); resolve([]); };
-      try {
-        worker = new Worker('b/__BUILD_ID__/warm.js', { type: 'module', name: 'OCULUM rehearsal' });
-        worker.onerror = e => { e.preventDefault(); console.warn('Rehearsal:', e.message); end(); };
-        worker.onmessage = ({ data }) => resolve(data);
-        worker.postMessage({ module, width: innerWidth, height: innerHeight, scale: devicePixelRatio || 1, cpu: window.__oculumGpu !== 'some' });
-      } catch { end(); }
-    });
     try {
       // What draws the interface: a GPU, or the CPU when there is none or only one that is simulated
       // in software (`start` in lib.rs).
@@ -449,61 +203,49 @@
         return isFallbackAdapter || adapter.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|softpipe|basic render/i.test([vendor, architecture, device, description].join(' ')) ? 'software' : 'some';
       };
       const gpu = kind().catch(() => 'none');
-      setProgress(8, 'Loading the atlas', 'LOADING');
+      let slow = false;
       const watch = setInterval(() => {
-        const part = Math.min(1, start.received / (start.total || 1));
-        setProgress(8 + Math.round(80 * part), part < 1 ? `Loading the atlas · ${(start.received / 1e6).toFixed(1)} of ${(start.total / 1e6).toFixed(1)} MB` : 'Starting the atlas', 'LOADING');
+        const received = Math.min(start.parts[0] + start.parts[1], start.total);
+        fill.style.transform = `scaleX(${received / start.total})`;
+        say(received < start.total ? `Loading the atlas · ${(received / 1e6).toFixed(1)} of ${(start.total / 1e6).toFixed(1)} MB` : slow ? 'This is taking longer than usual' : 'Preparing the first view');
       }, 120);
       let mod, module;
       try {
         [mod, module] = await Promise.all([
-          start.free.then(() => import('./b/__BUILD_ID__/app.js')).catch(async () => { await sleep(400); return import('./b/__BUILD_ID__/app.js?r=1'); }),
+          import('./b/__BUILD_ID__/app.js').catch(async () => { await sleep(400); return import('./b/__BUILD_ID__/app.js?r=1'); }),
           start.module.catch(async () => { await sleep(400); return start.plain(); }),
         ]);
       } catch (error) {
         if (await outdated()) await new Promise(() => {});  // The page is about to go.
         throw error;
-      } finally { clearInterval(watch); }
-      setProgress(90, 'Starting the atlas', 'STARTING');
+      }
       // Slow devices answer late, so the wait begins only when everything else is here.
       window.__oculumGpu = await Promise.race([gpu, sleep(4000).then(() => 'some')]);
-      const fonts = await rehearsal(module);
-      // Each step is a task of its own, so that a press is noticed between them.
-      const pause = () => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(0); });
-      await pause();
+      performance.mark('program');
       await mod.default({ module_or_path: module });
-      for (let step = 0; await pause(), mod.prepare(step); step++);
-      mod.open(fonts);
-      // The page is covered only until the app has drawn. It shows the body itself from then on.
+      // The app is uncovered when it shows a picture of the body as sharp as this screen allows. A
+      // view that comes back after an update may have none: then when it has drawn for a while.
+      const straight = !document.querySelector('#body img');
       const done = () => {
-        setProgress(100, 'Ready', 'READY');
-        // The app's brand intro starts from this moment, so it plays where it can be seen.
+        clearInterval(watch);
         window.__oculumRevealed = true;
-        // The preview goes on behind the app, in its own canvas, which the browser scales.
-        const host = document.getElementById('first-body');
-        if (host) {
-          host.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none';
-          document.body.style.background = 'transparent';
-          document.body.prepend(host);
-          first.behind = true;
-        }
+        performance.mark('revealed');
         boot.classList.add('gone');
-        replay();
-        setTimeout(() => boot.remove(), 600);
+        setTimeout(() => boot.remove(), 400);
         whenQuiet();
       };
       // Count visible time only: a hidden tab draws nothing.
-      let visible = 0, last = performance.now(), drawn = 0;
+      let visible = 0, last = performance.now(), drawn = null, body = null;
       const tick = () => {
         const now = performance.now();
         if (!document.hidden) visible += Math.min(Math.max(now - last, 0), 1000);
         last = now;
-        const state = window.__oculum || {};
-        if (state.frames > 0) {
-          // Its stage normally has the body in the next frame. Do not wait long for it.
-          drawn ||= visible;
-          if (state.summary?.['first-stage'] || visible - drawn > 600) { done(); return; }
-        } else if (visible > 20000) statusText.textContent = 'This is taking longer than usual';
+        const state = window.__oculum ?? {};
+        if (state.frames > 0) drawn ??= visible;
+        if (state.firstBodyMs > 0) body ??= visible;
+        const since = from => from === null ? -1 : visible - from;
+        if (state.frames > 0 && (state.summary?.sharp || state.shaderFailed || since(body) > 4000 || since(drawn) > (straight ? 1200 : 30000))) { done(); return; }
+        slow = visible > 20000;
         again();
       };
       // Not only on animation frames: a busy GPU holds those back while the page is ready.

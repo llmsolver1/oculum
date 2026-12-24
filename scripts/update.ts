@@ -28,8 +28,7 @@ if (stub) {
   const folder = join(site, 'b', old), list = await Bun.file(join(folder, 'files.json')).json();
   const wasm = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
   const button = (label: string) => `<button style="position:fixed;left:40px;top:90px;z-index:5" onclick="show(1)">${label}</button>`;
-  const app = `export const prepare = () => false, open = () => {};
-  export default async ({ module_or_path }) => {
+  const app = `export default async ({ module_or_path }) => {
     await WebAssembly.instantiate(module_or_path, {});
     const host = document.body.appendChild(document.createElement('div'));
     let inside = !!sessionStorage.getItem('oculum.resume');
@@ -37,7 +36,7 @@ if (stub) {
     window.show = on => { inside = !!on; host.innerHTML = on ? ${JSON.stringify(button('← Whole body'))} : ${JSON.stringify(button('Cardiovascular'))}; };
     show(inside);
     window.__oculumKeep = () => { if (inside) sessionStorage.setItem('oculum.resume', '1'); };
-    window.__oculum = { frames: 1, summary: { 'first-stage': {} } };
+    window.__oculum = { frames: 1, summary: { sharp: {} } };
   };`;
   for (const [name, bytes] of [['app.js', new TextEncoder().encode(app)], ['app_bg.wasm', wasm], ['app_bg.wasm.br', brotliCompressSync(wasm)]] as [string, Uint8Array][]) {
     await Bun.write(join(folder, name), bytes);
@@ -80,7 +79,7 @@ try {
     } catch {
       const state = await page.evaluate(() => {
         const w = window as any;
-        return { build: w.__oculumBoot?.build, received: w.__oculumBoot?.received, frames: w.__oculum?.frames, first: w.__oculumFirst?.frames,
+        return { build: w.__oculumBoot?.build, received: w.__oculumBoot?.parts, frames: w.__oculum?.frames, body: w.__oculum?.firstBodyMs,
           status: document.getElementById('boot-status')?.textContent, error: document.getElementById('boot-error')?.textContent, marks: Object.keys(w.__oculum?.summary ?? {}) };
       }).catch((e: Error) => e.message);
       throw new Error(`the page did not start: ${JSON.stringify(state)}`);
@@ -117,7 +116,7 @@ try {
   // The first visit stores what it loaded, the program last. Then a system is opened, so there is a view to keep.
   const wasmFile = await a.evaluate(() => (window as any).__oculumBoot.program);
   const program = Object.entries((await Bun.file(join(site, 'b', old, 'files.json')).json()).files as Record<string, [string, number]>)
-    .filter(([path]) => ['index.html', 'app.js', wasmFile, 'first.js'].includes(path)).map(([path, [sha]]) => [path, sha]);
+    .filter(([path]) => ['index.html', 'app.js', wasmFile].includes(path)).map(([path, [sha]]) => [path, sha]);
   if (!await until(async () => (await stored(a)).filter(p => p !== 'files.json').length === program.length, 120000)) {
     const have = await stored(a);
     check(false, `the first visit keeps its program; missing: ${program.filter(([p]) => !have.includes(p)).map(([p]) => p).join(', ')}`);

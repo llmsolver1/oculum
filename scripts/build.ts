@@ -19,6 +19,7 @@ import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { dataFiles, namedFiles } from './files.ts';
 import { LIMITS } from './limits.ts';
+import { css, type Start, studio } from './start.ts';
 
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
@@ -118,19 +119,15 @@ async function program(stage: string) {
   }
 }
 
-/** The preview renderer, the compact home survey and the poster. */
-async function first(stage: string, data: string) {
+/** The unpacker of the program and the smaller form of the home survey. */
+async function small_parts(stage: string, data: string) {
   const folder = small ?? target, env = { ...process.env, CARGO_TARGET_DIR: folder };
-  await cargo(['build', '--locked', '--profile', 'first', '-p', 'oculum-first', '--lib', '--target', 'wasm32-unknown-unknown'], env,
-    join(folder, 'wasm32-unknown-unknown/first/oculum_first.wasm'), join(stage, 'first.wasm'));
   await cargo(['build', '--locked', '--profile', 'first', '-p', 'oculum-unpack', '--lib', '--target', 'wasm32-unknown-unknown'], env,
     join(folder, 'wasm32-unknown-unknown/first/oculum_unpack.wasm'), join(stage, 'unpack.wasm'));
-  const prepare = join(next, 'prepare-first');
-  await cargo(['build', '--locked', '--release', '-p', 'oculum-first', '--bin', 'prepare-first'], env, join(folder, 'release/prepare-first'), prepare);
+  const compact = join(next, 'compact');
+  await cargo(['build', '--locked', '--release', '-p', 'oculum-mesh', '--example', 'compact'], env, join(folder, 'release/examples/compact'), compact);
   await mkdir(join(data, 'anatomy'), { recursive: true });
-  const place = await $`${prepare} ${web}/anatomy/survey-home.mesh ${join(data, 'anatomy')}`.text();
-  await rename(join(data, 'anatomy/poster.jpg'), join(stage, 'poster.jpg'));
-  return place.trim().split(' ').map(Number);
+  await $`${compact} ${web}/anatomy/survey-home.mesh ${join(data, 'anatomy/survey-home.mesh')}`;
 }
 
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('base64');
@@ -168,9 +165,11 @@ const absent = (await namedFiles(web)).filter(p => !paths.includes(p));
 if (absent.length) throw new Error(`Named by a pack but not there: ${absent.join(', ')}`);
 await mkdir(stage, { recursive: true });
 await program(stage);
-for (const file of ['first.js', 'render.js', 'vision.js', 'warm.js', 'program.js', 'loader.js']) await cp(join(web, file), join(stage, file));
+for (const file of ['render.js', 'vision.js', 'program.js', 'loader.js']) await cp(join(web, file), join(stage, file));
+for (const sex of ['male', 'female']) for (const kind of ['avif', 'webp']) await cp(join(web, 'start', `${sex}.${kind}`), join(stage, `${sex}.${kind}`));
 if (release) await minify(stage);
-const place = await first(stage, data);
+await small_parts(stage, data);
+const start: Start = await Bun.file(join(web, 'start/start.json')).json();
 
 // The list of files with their hashes. It decides the name of the build.
 const files: Record<string, [string, number]> = {};
@@ -188,20 +187,16 @@ for (const path of paths) {
 }
 const page = await Bun.file(join(web, 'index.html')).text();
 const worker = await Bun.file(join(web, 'sw.js')).text();
-const build = createHash('sha256').update(JSON.stringify([files, page, worker, place])).digest('hex').slice(0, 16);
-const [left, top, width, height] = place;
-// The systems, for the menu that works before the app is here.
-const atlas = await Bun.file(join(web, 'packs/atlas/pack.json')).json(), words = await Bun.file(join(web, 'packs/atlas/text/en.json')).json();
-const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
-const systems = (atlas.atlas_systems as { key: string; title: string; color: string }[])
-  .map(s => `<button data-wish="system:${safe(s.key)}"><i style="color:${safe(s.color)}"></i>${safe(s.title.startsWith('@') ? words[s.title.slice(1)] : s.title)}</button>`).join('');
+const build = createHash('sha256').update(JSON.stringify([files, page, worker, start])).digest('hex').slice(0, 16);
+const logo = async (kind: string) => `data:image/png;base64,${Buffer.from(await Bun.file(join(web, `start/logo-${kind}.png`)).bytes()).toString('base64')}`;
 const html = page
-  .replaceAll('__SYSTEMS__', systems)
+  .replaceAll('__STUDIO__', studio())
+  .replaceAll('__ASPECT__', String(start.body.aspect))
+  .replaceAll('__PLACES__', css(start))
+  .replaceAll('__LOGO_WIDE__', await logo('wide')).replaceAll('__LOGO_PHONE__', await logo('phone'))
   .replaceAll('__BUILD_ID__', build)
   .replaceAll('__MODULES__', (await modules(stage)).join(' '))
   .replaceAll('__SURVEY__', `anatomy/survey-home.mesh?v=${encodeURIComponent(files['anatomy/survey-home.mesh'][0])}`)
-  .replaceAll('__POSTER_LEFT__', String(left)).replaceAll('__POSTER_TOP__', String(top))
-  .replaceAll('__POSTER_WIDTH__', String(width)).replaceAll('__POSTER_HEIGHT__', String(height))
   .replaceAll('__SURVEY_BYTES__', String(files['anatomy/survey-home.mesh'][1]))
   .replaceAll('__WASM_BYTES__', String(files['app_bg.wasm'][1]))
   .replaceAll('__WASM_BR_BYTES__', String(files['app_bg.wasm.br']?.[1] ?? 0));
@@ -235,8 +230,8 @@ const sent = async (path: string) => {
 };
 const wasm = join(home, release ? 'app_bg.wasm.br' : 'app_bg.wasm');
 const sizes: Record<string, number> = {
-  'poster view': await sent(join(out, 'index.html')) + await sent(join(home, 'poster.jpg')),
-  'preview': await sent(join(home, 'first.js')) + await sent(join(home, 'first.wasm')) + await sent(join(out, 'anatomy/survey-home.mesh')),
+  'start page': await sent(join(out, 'index.html')) + Math.max(await sent(join(home, 'male.avif')), await sent(join(home, 'female.avif'))),
+  'first body': await sent(join(out, 'anatomy/survey-home.mesh')),
   'program': await sent(wasm) + await sent(join(home, 'unpack.wasm')),
   'program, gzip': await sent(join(home, 'app_bg.wasm')),
   'program scripts': (await Promise.all((await modules(home)).map(m => sent(join(home, m))))).reduce((a, b) => a + b, 0) + await sent(join(home, 'files.json')),

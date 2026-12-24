@@ -5,8 +5,6 @@
 
 #[cfg(target_arch="wasm32")]
 pub fn is_window()->bool { web_sys::window().is_some() }
-#[cfg(target_arch = "wasm32")]
-mod warm;
 
 /// Lightweight wasm-only frame/perf telemetry for verification and benchmark docs.
 /// It simply increments `window.__oculum.frames` per drawn Rune frame and records rolling FPS;
@@ -277,14 +275,6 @@ static FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/newsreader.woff2"),
     include_bytes!("../assets/fonts/source-sans-3.woff2"),
 ];
-
-fn fonts() -> &'static [&'static [u8]] {
-    #[cfg(target_arch = "wasm32")]
-    if let Some(fonts) = warm::fonts() {
-        return fonts;
-    }
-    FONTS
-}
 
 /* -------------------------------------------------------------------------- */
 /* Top bar                                                                    */
@@ -770,10 +760,6 @@ fn help_modal(s: &AppState, root_w: f32, root_h: f32) -> Option<El> {
 /* -------------------------------------------------------------------------- */
 
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    #[cfg(target_arch = "wasm32")]
-    if warm::opening() {
-        return el().w_full().h_full();
-    }
     let [w, h] = cx.layout_size("app-root").unwrap_or_else(|| {
         let (w,h) = cx.window_size();
         if w>0. && h>0. { [w,h] } else { [1280.,860.] }
@@ -875,30 +861,7 @@ fn expire_toasts(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     s.toasts.len() != before
 }
 
-/// Carries out what was pressed on the page before the app was there. The names are those of
-/// `index.html`.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-fn grant(s: &mut AppState, wish: &str) {
-    match wish {
-        "search" => s.ui.sheet = Some(shell::SheetKind::Search),
-        "more" => s.ui.sheet = Some(shell::SheetKind::More),
-        "help" => s.ui.sheet = Some(shell::SheetKind::Help),
-        "female" => body::atlas_set_variant(s, 1),
-        _ => {
-            if let Some(system) = wish.strip_prefix("system:").and_then(body::atlas_system_index) {
-                body::atlas_open_system(s, system);
-            }
-        }
-    }
-}
-
 fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
-    #[cfg(target_arch = "wasm32")]
-    let mut deferred_close = web::wish().is_some_and(|wish| {
-        grant(s, &wish);
-        true
-    });
-    #[cfg(not(target_arch = "wasm32"))]
     let mut deferred_close = false;
     if let Some(at) = s.ui.close_at {
         if t >= at {
@@ -1199,16 +1162,14 @@ fn app() -> App<AppState> {
         size: (1280.0, 860.0),
         min_size: Some((320.0, 480.0)),
         init: || {
-            #[cfg(target_arch = "wasm32")]
-            let mut s = warm::state();
-            #[cfg(not(target_arch = "wasm32"))]
             let mut s = AppState::new();
+            body::recall_variant(&mut s);
             shell::resume(&mut s);
             s
         },
         view,
         scenes: &[],
-        fonts: fonts(),
+        fonts: FONTS,
         families: ("Geist", "ui-monospace"),
         setup: None,
         poll: Some(poll),
@@ -1227,18 +1188,7 @@ pub fn start() {
         body::set_waker(move || handle.wake());
     }
     #[cfg(target_arch = "wasm32")]
-    let opened = app.handle();
-    #[cfg(target_arch = "wasm32")]
-    let app = app.cpu_first(if web::cpu_interface() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(move |_rt| {
-        if warm::opened() {
-            // In a task of its own.
-            let opened = opened.clone();
-            wasm_bindgen_futures::spawn_local(async move {
-                web::sleep(0).await;
-                opened.update(|_, _| {});
-            });
-            return;
-        }
+    let app = app.cpu_first(if web::cpu_interface() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(|_rt| {
         perf::frame();
         body::quality::drew();
     });
@@ -1248,28 +1198,4 @@ pub fn start() {
         web::before_update(move || handle.update(|s, _| shell::keep_for_update(s)));
     }
     app.run();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_button_of_the_page_does_something_in_the_app() {
-        let page = include_str!("../../../apps/web/index.html");
-        let wishes = page.split("data-wish=\"").skip(1).filter_map(|t| t.split('"').next()).map(String::from);
-        let systems = body::ATLAS_SYSTEMS.iter().map(|s| format!("system:{}", s.key));
-        let mut n = 0;
-        for wish in wishes.chain(systems).filter(|w| w != "male") {
-            let mut s = AppState::new();
-            let before = (s.ui.sheet, s.body.variant, s.body.atlas_system);
-            grant(&mut s, &wish);
-            assert_ne!((s.ui.sheet, s.body.variant, s.body.atlas_system), before, "{wish}");
-            n += 1;
-        }
-        assert!(n > 14, "{n}");
-        let mut s = AppState::new();
-        grant(&mut s, "system:unknown");
-        assert_eq!(s.body.atlas_system, None);
-    }
 }

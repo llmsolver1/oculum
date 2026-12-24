@@ -113,11 +113,6 @@ struct Table {
     assignments: Vec<u32>,
     swatches: Vec<u32>,
 }
-/// Makes the table now, not at the first view.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(super) fn prepare() {
-    table();
-}
 fn table() -> &'static Table {
     derive(|_| {
         let groups: BTreeMap<_, _> = catalogue::<Group>()

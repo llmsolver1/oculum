@@ -615,129 +615,13 @@ fn open_sheet(s: &mut AppState, sheet: SheetKind) {
 
 /* ---------------------------------- chrome -------------------------------- */
 
-/// Brand intro: the mark turns in, OCULUM writes on letter by letter, then a warm highlight
-/// sweeps across the wordmark. It starts when the boot overlay begins to fade (before that
-/// it would play unseen underneath it) and is skipped when the system asks for less motion.
-mod intro {
-    use std::cell::Cell;
-    thread_local! {
-        /// Last frame time (0 before the intro starts).
-        static LAST: Cell<i64> = const { Cell::new(0) };
-        /// Intro time played so far.
-        static PLAYED: Cell<f32> = const { Cell::new(0.0) };
-    }
-    /// Longest step one frame may advance: a busy startup pauses the intro instead of
-    /// skipping it.
-    const MAX_STEP_MS: f32 = 120.0;
-    /// Lets the boot overlay's 0.55 s ease-out fade mostly clear first, in milliseconds.
-    pub const DELAY: f32 = 250.0;
-    /// The mark turns in.
-    pub const MARK: (f32, f32) = (0.0, 1100.0);
-    /// Letter `i` writes on at `LETTERS.0 + i * LETTERS.1` for `LETTERS.2` ms.
-    pub const LETTERS: (f32, f32, f32) = (420.0, 130.0, 760.0);
-    /// The highlight reaches letter `i` at `SWEEP.0 + i * SWEEP.1`, lasting `SWEEP.2` ms.
-    pub const SWEEP: (f32, f32, f32) = (1950.0, 105.0, 520.0);
-    /// Total length in milliseconds, delay included.
-    pub const LENGTH: f32 = DELAY + SWEEP.0 + 5.0 * SWEEP.1 + SWEEP.2;
-
-    /// Advances one frame. `revealed`: the page is visible. Returns how long until the next
-    /// frame is needed, or `None` once the intro has finished.
-    pub fn tick(now_ms: i64, revealed: bool, reduced: bool) -> Option<i64> {
-        if PLAYED.get() >= LENGTH {
-            return None;
-        }
-        if !revealed {
-            // Still under the boot overlay: check again shortly, without driving frames.
-            return Some(100);
-        }
-        if reduced {
-            PLAYED.set(LENGTH);
-            LAST.set(now_ms.max(1));
-            return None;
-        }
-        let last = LAST.replace(now_ms.max(1));
-        if last != 0 {
-            let step = ((now_ms - last) as f32).clamp(0.0, MAX_STEP_MS);
-            PLAYED.set((PLAYED.get() + step).min(LENGTH));
-        }
-        (PLAYED.get() < LENGTH).then_some(16)
-    }
-    pub fn started() -> bool {
-        LAST.get() != 0
-    }
-    /// Skips to its end.
-    #[cfg(test)]
-    pub fn finish() {
-        LAST.set(1);
-        PLAYED.set(LENGTH);
-    }
-    /// Changes with every step of the animation, and no more after it.
-    pub fn stamp() -> (bool, u32) {
-        (started(), PLAYED.get().to_bits())
-    }
-    fn local(delay: f32) -> f32 {
-        PLAYED.get() - DELAY - delay
-    }
-    /// Eased 0..1 progress of a phase starting at `delay` lasting `length` ms.
-    pub fn phase(delay: f32, length: f32) -> f32 {
-        if !started() {
-            // Hidden until the page is revealed; native renders (tests, tools) show the end.
-            return if cfg!(target_arch = "wasm32") { 0.0 } else { 1.0 };
-        }
-        let t = (local(delay) / length).clamp(0.0, 1.0);
-        1.0 - (1.0 - t).powi(3)
-    }
-    /// 0 → 1 → 0 hump over `length` ms from `delay` (the highlight passing).
-    pub fn pulse(delay: f32, length: f32) -> f32 {
-        if !started() {
-            return 0.0;
-        }
-        let t = (local(delay) / length).clamp(0.0, 1.0);
-        (t * std::f32::consts::PI).sin().powi(2)
-    }
-}
-
-/// Advances the brand intro; the delay until it needs another frame, if any.
-pub(super) fn intro_tick(now_ms: i64) -> Option<i64> {
-    #[cfg(target_arch = "wasm32")]
-    let (revealed, reduced) = (crate::web::page_revealed(), crate::web::reduced_motion());
-    #[cfg(not(target_arch = "wasm32"))]
-    let (revealed, reduced) = (true, false);
-    intro::tick(now_ms, revealed, reduced)
-}
-
-/// Linear blend of two sRGB colours.
-fn mix(a: u32, b: u32, t: f32) -> Color {
-    let ch = |c: u32, shift: u32| ((c >> shift) & 0xff) as f32;
-    let blend = |shift: u32| (ch(a, shift) + (ch(b, shift) - ch(a, shift)) * t.clamp(0.0, 1.0)).round() as u32;
-    Color::srgb((blend(16) << 16) | (blend(8) << 8) | blend(0))
-}
-
-fn brand(s: &AppState, compact: bool) -> El {
-    let _ = s;
-    let mark_size = if compact { 19.0 } else { 28.0 };
-    let mark = intro::phase(intro::MARK.0, intro::MARK.1);
-    let turn = -std::f32::consts::FRAC_PI_2 * 1.5 * (1.0 - mark);
+/// The start page shows a picture of this at the same place (body/start_tests.rs), so it stands
+/// still from the first frame.
+fn brand(compact: bool) -> El {
     let font = if compact { sans(16.0, 500.0) } else { serif(23.4, 430.0) };
     // Cap height sits above the line box centre: nudge the wordmark onto the mark's centre.
     let optical = if compact { 0.5 } else { 1.5 };
-    let mut word = row().gap(0.0).center_y().mt(optical * 2.0);
-    let (l0, l_step, l_len) = intro::LETTERS;
-    let (s0, s_step, s_len) = intro::SWEEP;
-    for (i, letter) in "OCULUM".chars().enumerate() {
-        let k = i as f32;
-        let p = intro::phase(l0 + l_step * k, l_len);
-        let glow = intro::pulse(s0 + s_step * k, s_len);
-        word = word.child(
-            text(letter.to_string())
-                .font(font.clone())
-                .color(mix(0xf7f4ed, 0xf2c2a4, glow).alpha(p))
-                .single_line()
-                .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, 9.0 * (1.0 - p)]),
-        );
-    }
-    // The mark brightens with the sweep's first letters.
-    let mark_glow = intro::pulse(s0 - 160.0, s_len + 120.0);
+    let letters = "OCULUM".chars().map(|c| text(c.to_string()).font(font.clone()).color(Color::srgb(0xf7f4ed)).single_line());
     row()
         .key("brand")
         .role("button")
@@ -747,13 +631,8 @@ fn brand(s: &AppState, compact: bool) -> El {
         .gap(if compact { 6.0 } else { 11.0 })
         .center_y()
         .hover_fill(Color::srgb(0xfff2e4).alpha(0.08))
-        .child(
-            icon(&BRAND, mark_size)
-                .color(mix(0xf2c2a4, 0xffe3cc, mark_glow).alpha(mark))
-                .rotate(turn)
-                .scale(0.55 + 0.45 * mark),
-        )
-        .child(word)
+        .child(icon(&BRAND, if compact { 19.0 } else { 28.0 }).color(Color::srgb(0xf2c2a4)))
+        .child(letters.fold(row().gap(0.0).center_y().mt(optical * 2.0), |word, letter| word.child(letter)))
         .on_press(|s: &mut AppState| crate::body::atlas_home(s))
 }
 
@@ -854,10 +733,20 @@ fn top_bar(s: &AppState, w: f32, compact: bool) -> El {
         .h(if compact { 38.0 } else { 41.0 })
         .px(if compact { 10.0 } else { 0.0 })
         .center_y()
-        .child(brand(s, compact))
+        .child(brand(compact))
         .child(reference_switch(s, compact))
         .child(el().grow(1.0))
         .child(utility(s, w, compact))
+}
+
+/// The bar by itself, and where its logo begins: for the pictures of the start page.
+#[cfg(test)]
+pub(super) fn top_bar_alone(s: &AppState, w: f32) -> El {
+    top_bar(s, w, w < 760.)
+}
+#[cfg(test)]
+pub(super) fn logo_corner(w: f32) -> [f32; 2] {
+    if w < 760. { [10., 16.] } else { [side_inset(w), 22.5] }
 }
 
 /* ---------------------------------- rail ---------------------------------- */
