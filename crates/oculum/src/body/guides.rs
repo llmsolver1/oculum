@@ -224,6 +224,10 @@ pub(super) fn ready(dev: &Device, queue: &Queue, key: u32, step: usize, handheld
     GUIDES.with_borrow_mut(|g| g.get_mut(&key).expect("checked above").level = Some(level));
     Ok(None)
 }
+/// The browser is compiling a pipeline for guides.
+pub(super) fn compiling() -> bool {
+    RENDERER.with_borrow(|r| r.as_ref().is_some_and(|r| r.compiling()))
+}
 /// Uploads for some ms. Returns the share that is there.
 fn feed(queue: &Queue, gpu: &mut SceneGpu, scene: &Ready) -> f32 {
     thread_local! { static PIECE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) }; }

@@ -1614,8 +1614,10 @@ pub(crate) fn arrive(s: &mut AppState, tx: &mut Tx) -> bool {
     b.wanted = None;
     #[cfg(target_arch = "wasm32")]
     {
-        super::waiting::end(false);
         super::link::beside(None);
+        // A guide still has to draw its picture, unless it cannot come at all.
+        let more = matches!(w.goal, Goal::Scene { chain, .. } if key(&chains()[chain]).is_ok());
+        if more { super::link::go_on() } else { super::waiting::end(false) }
     }
     match w.goal {
         Goal::Scene { chain, level, jump: true } => jump_now(b, chain, level),

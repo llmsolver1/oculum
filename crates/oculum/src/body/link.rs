@@ -89,6 +89,8 @@ thread_local! {
     static KITS: RefCell<HashMap<u32, Rc<ToWorker>>> = RefCell::default();
     static GIVEN_TO: RefCell<Given> = const { RefCell::new(Given::new()) };
     /// What is made ready for the reader, and whether that has ended.
+    /// The bar of what was made ready goes on for the view that opens now.
+    static GOES_ON: Cell<bool> = const { Cell::new(false) };
     static BESIDE: Cell<Option<bool>> = const { Cell::new(None) };
     static ASKED: Cell<Option<(u32, usize, bool)>> = const { Cell::new(None) };
     static WAKER: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
@@ -155,7 +157,9 @@ pub(super) fn show(note: Note, mut show: Show) {
     }
     if SHOW.with_borrow(|old| old.as_ref().is_none_or(|old| old.subject != show.subject)) && SUBJECT.get() != Some(show.subject) {
         WAITS.set(Some((Phase::Preparing, now())));
-        waiting::begin();
+        if !GOES_ON.take() {
+            waiting::begin();
+        }
     }
     if SHOW.with_borrow(Option::is_none) {
         visible(true);
@@ -277,6 +281,10 @@ pub(super) fn drop_ready() {
 /// of the body.
 pub(super) fn beside(what: Option<bool>) {
     BESIDE.set(what);
+}
+/// What was made ready opens now. Its bar stays until the sharp picture.
+pub(super) fn go_on() {
+    GOES_ON.set(true);
 }
 /// The stage shows a live picture, which need not be sharp, and another view can be made ready beside
 /// it. A scene that has no picture itself is not kept: there is nothing to see of it.

@@ -211,6 +211,10 @@ impl Renderer {
     pub fn expect(&self, looks: &[Look], quality: &Quality) {
         self.core.pipes.expect(&job::keys(looks, quality, true));
     }
+    /// The browser is at work on a pipeline.
+    pub fn compiling(&self) -> bool {
+        self.core.pipes.compiling()
+    }
     /// A clock in ms, to notice a browser that compiles slowly.
     pub fn clock(&self, now: fn() -> f64) {
         self.core.pipes.clock.set(now);

@@ -298,6 +298,9 @@ impl Pipelines {
             _ => None,
         }
     }
+    pub fn compiling(&self) -> bool {
+        self.busy.get() > 0
+    }
     /// Pipelines asked for and not ready, whether something waits for them or not.
     pub fn waiting(&self) -> usize {
         let line = self.line.borrow();
