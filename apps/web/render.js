@@ -1,5 +1,17 @@
 // Browser transport only. Reuse the compiled module, not a second download.
-import { initSync, eye_job, eye_cancel, render_message } from './app.js';
+import { initSync, eye_job, eye_cancel, render_message, render_pipelines } from './app.js';
+// Counts the pipelines the renderer waits for, for the progress bar. They begin again at 0 when all are finished.
+if (self.name === 'OCULUM renderer' && self.GPUDevice) {
+  const make = GPUDevice.prototype.createRenderPipelineAsync;
+  let done = 0, of = 0;
+  GPUDevice.prototype.createRenderPipelineAsync = function (...a) {
+    if (done === of) done = of = 0;
+    of++;
+    const pipeline = make.apply(this, a), ended = () => { done++; render_pipelines(done, of); };
+    pipeline.then(ended, ended);
+    return pipeline;
+  };
+}
 self.onmessage = ({ data }) => {
   if (data instanceof WebAssembly.Module) {
     // Both come from the same b/<build>/ folder. If they still do not match, the page says so.

@@ -613,6 +613,9 @@ pub(super) fn block(id: Id) {
         (l.draw, l.running) = (None, None);
     });
 }
+pub(super) fn is_guide() -> bool {
+    LIVE.with_borrow(|l| l.show.as_ref().is_some_and(|s| matches!(s.scene, Scene::Guide { .. })))
+}
 /// The open view, while it has no picture of its own.
 pub(super) fn waits() -> Option<Id> {
     LIVE.with_borrow(|l| {

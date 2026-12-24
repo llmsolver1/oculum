@@ -342,6 +342,12 @@ pub fn set_fell() {
 pub fn alive() {
     let _ = call(&js_sys::global(), "__oculumAlive", &[]);
 }
+/// Calls the progress bar of the page (apps/web/start.js).
+pub fn bar(what: &str, rest: &[JsValue]) {
+    let what = JsValue::from(what);
+    let args: Vec<&JsValue> = std::iter::once(&what).chain(rest).collect();
+    let _ = call(&js_sys::global(), "__oculumBar", &args);
+}
 /// Starts the page again, this time with the GPU.
 pub fn try_gpu_again() {
     if let Some(window) = web_sys::window() {
