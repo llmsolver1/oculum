@@ -6,7 +6,7 @@ use super::{
     screen::Picture,
     tiles::{Load, Pieces},
     wire::*,
-    worker::{Did, Fault, Flight, Slice, settle, step_ms, wake, wake_in, wall},
+    worker::{Did, Fault, Flight, Slice, part, settle, step_ms, wake, wake_in, wall},
 };
 use oculum_scene::{
     Frame, Scene, Script,
@@ -63,6 +63,9 @@ thread_local! {
     static PIECES: RefCell<Pieces> = RefCell::default();
     /// A picture has been drawn with every pipeline. Drivers finish compiling at the first draw.
     static USED: Cell<bool> = const { Cell::new(false) };
+    /// Bytes of the scene that is being downloaded, and the most shaders that were missing.
+    static SIZE: Cell<u32> = const { Cell::new(0) };
+    static MOST: Cell<u32> = const { Cell::new(0) };
     /// Size and quality that the targets of the renderer were last made for.
     static MADE: Cell<Option<([u32; 2], u32, u32, oculum_scene::gpu::Counts)>> = const { Cell::new(None) };
 }
@@ -174,7 +177,12 @@ pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool,
         }
     })? {
         Ok(here) => here,
-        Err(share) => return Ok(Some(Did::Wait(share.map_or(Phase::Preparing, Phase::Loading)))),
+        Err(share) => {
+            if let Some(share) = share {
+                part(Part::Download(share, SIZE.get()));
+            }
+            return Ok(Some(Did::Wait(share.map_or(Phase::Preparing, Phase::Loading))));
+        }
     };
     let renderer = RENDERER.with_borrow_mut(|r| r.get_or_insert_with(|| Rc::new(Renderer::new(dev, queue))).clone());
     if let Some(message) = renderer.error() {
@@ -187,8 +195,9 @@ pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool,
     });
     if !gpu.borrow().ready() {
         let started = wall();
-        gpu.borrow_mut().feed(queue, &scene, FEED);
+        let share = gpu.borrow_mut().feed(queue, &scene, FEED);
         settle(queue, started).await?;
+        part(Part::Upload(share));
         return Ok(Some(Did::Worked(Phase::Preparing)));
     }
     if GUIDES.with_borrow(|g| g.get(&key).is_some_and(|g| g.level == Some(level))) {
@@ -199,18 +208,28 @@ pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool,
         renderer.poll(dev, queue);
         if renderer.remaining() < before {
             settle(queue, wall()).await?;
+            count(&renderer);
             return Ok(Some(Did::Worked(Phase::Preparing)));
         }
-        return Ok(Some(compiling()));
+        return Ok(Some(compiling(&renderer)));
     }
     if !renderer.prepare(dev, &scene, &quality(handheld, level)) {
-        return Ok(Some(compiling()));
+        return Ok(Some(compiling(&renderer)));
     }
     GUIDES.with_borrow_mut(|g| g.get_mut(&key).expect("checked above").level = Some(level));
     Ok(None)
 }
+/// Tells the page how many shaders are finished, of the most that were missing at once. More can
+/// be asked for later.
+fn count(renderer: &Renderer) {
+    let left = renderer.remaining() as u32;
+    let most = if left == 0 { 0 } else { MOST.get().max(left) };
+    let all = MOST.replace(most).max(left);
+    part(Part::Shaders(all - left, all));
+}
 /// The renderer has no signal for a finished pipeline, so look again soon.
-fn compiling() -> Did {
+fn compiling(renderer: &Renderer) -> Did {
+    count(renderer);
     wake_in(12.);
     Did::Wait(Phase::Preparing)
 }
@@ -279,6 +298,7 @@ impl Drawing {
                 }
                 renderer.poll(dev, queue);
                 self.waited = true;
+                count(&renderer);
                 self.trial = Some(PIECES.with_borrow(|p| *p));
                 wake_in(12.);
                 return Ok(Slice::Wait(Phase::Preparing));
@@ -485,7 +505,8 @@ fn sums(pieces: Vec<(&'static str, f32)>) -> Vec<(String, f32)> {
 fn load(key: u32, url: String) {
     spawn_local(async move {
         let share = Cell::new(0.);
-        let scene = crate::web::load_with(&url, "gzip", move |loaded| {
+        let scene = crate::web::load_with(&url, "gzip", move |loaded, size| {
+            SIZE.set(size as u32);
             if loaded < share.get() + 0.02 {
                 return;
             }

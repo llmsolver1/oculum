@@ -61,10 +61,15 @@
     #progress { position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); text-align: center; color: var(--soft); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; text-shadow: 0 0 6px var(--stage), 0 0 2px var(--stage); }
     #bar { position: relative; width: 200px; height: 2px; margin: 6px auto 0; border-radius: 2px; overflow: hidden; background: rgba(255,239,216,.16); }
     /* Only transforms: they go on while the page is busy starting the program. */
-    #fill, #glint { position: absolute; inset: 0; will-change: transform; }
-    #fill { background: var(--ivory); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s linear; }
-    #glint { background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); animation: glint 1.5s linear infinite; }
+    #fill, #glint, #waiting-fill, .glint { position: absolute; inset: 0; will-change: transform; }
+    #fill, #waiting-fill { background: var(--ivory); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s linear; }
+    #glint, .glint { background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); animation: glint 1.5s linear infinite; }
     @keyframes glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+    /* The same bar while the app waits for a view (crates/oculum/src/body/waiting.rs). */
+    #waiting { position: fixed; left: 50%; z-index: 5; width: 230px; margin-left: -115px; pointer-events: none; text-align: center; color: var(--soft); font: 500 12px/16px Geist, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 6px var(--stage), 0 0 2px var(--stage); animation: appear .15s linear .3s both; }
+    #waiting[hidden] { display: none; }
+    .track { position: relative; width: 200px; height: 2px; margin: 4px auto 0; border-radius: 2px; overflow: hidden; background: rgba(255,239,216,.16); }
+    @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
     #failed { display: none; pointer-events: auto; user-select: text; position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(460px, 92vw); padding: 14px 16px; border: 1px solid rgba(255,123,114,.4); border-radius: 12px; background: rgba(28,25,25,.96); color: var(--ink); font-size: 13.5px; line-height: 1.5; }
     #failed pre { margin: 6px 0 10px; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #ff9b93; white-space: pre-wrap; overflow-wrap: anywhere; }
     #failed button { font: inherit; border: 0; border-radius: 14px; padding: 6px 14px; min-height: 34px; background: var(--peach); color: #1c1919; cursor: pointer; }
@@ -73,7 +78,7 @@
     #update[hidden] { display: none; }
     #update button { font: inherit; border: 0; border-radius: 14px; padding: 6px 12px; min-height: 30px; background: var(--peach); color: #1c1919; cursor: pointer; }
     #update .later { background: transparent; color: var(--muted); }
-    @media (prefers-reduced-motion: reduce) { #glint { animation: calm 1.6s ease-in-out infinite alternate; background: rgba(255,255,255,.5); } #boot { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { #glint, .glint { animation: calm 1.6s ease-in-out infinite alternate; background: rgba(255,255,255,.5); } #boot { transition: none; } }
     @keyframes calm { from { opacity: 0; } to { opacity: 1; } }
   </style>
 </head>
@@ -94,6 +99,7 @@
     <div id="failed" role="alert">The atlas could not start.<pre id="boot-error"></pre><button type="button" onclick="location.reload()">Try again</button></div>
     <noscript><style>#progress { display: none; }</style><div id="failed" style="display:block">The atlas is a program that runs in the browser. Please allow JavaScript for this page.</div></noscript>
   </div>
+  <div id="waiting" role="progressbar" aria-label="Opening the view" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div id="waiting-text"></div><div class="track"><div id="waiting-fill"></div><div class="glint"></div></div></div>
   <script type="module">
     const BUILD = '__BUILD_ID__';
     const start = window.__oculumBoot;

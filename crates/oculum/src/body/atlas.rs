@@ -2216,32 +2216,9 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(problem(message, h * 0.45, w));
     }
     #[cfg(target_arch = "wasm32")]
-    if !mesh && photo.is_none() && s.body.problem().is_none() && let Some((phase, _)) = link::waits().filter(|w| w.1 > 250.)
-    {
-        // What the worker reports: finished tiles, or nothing yet while it prepares.
-        let width = (w * 0.22).clamp(104., 190.);
-        let (label, fraction) = match phase {
-            wire::Phase::Preparing => ("Preparing".to_string(), None),
-            wire::Phase::Loading(f) => (format!("Loading 3D model  ·  {:.0}%", f * 100.), Some(f)),
-            wire::Phase::Drawing(f) => (format!("Drawing  ·  {:.0}%", f * 100.), Some(f)),
-        };
-        let bar = col()
-            .key("scene-render-bar")
-            .absolute((w - width) * 0.5, if compact { 86. } else { 90. })
-            .w(width)
-            .gap(5.)
-            .padding(8.)
-            .radius(11.)
-            .fill(float_fill())
-            .border(1., rim())
-            .child(
-                row().w_full().center_y().gap(6.)
-                    .child(el().size(5., 5.).radius(2.5).fill(tint()))
-                    .child(text(label).font(sans(10.8, 520.)).color(ink()).grow(1.))
-            )
-            .children(fraction.map(|f| crate::shell::cards::progress_line(f, width - 16., 2., tint())))
-            .inert();
-        root = root.child(bar);
+    if photo.is_none() && s.body.problem().is_none() && s.ui.sheet.is_none() {
+        // Above the card on a phone, else at the lower edge.
+        waiting::place(if compact { h - mobile_stage_rect(w, h)[3] } else { 10. });
     }
     root = annotations::overlay(root, s, w, h, transition);
     if s.ui.sheet.is_none() && !s.ui.atlas_tray {
@@ -2644,15 +2621,11 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     let detail: Option<String> = None;
     if let Some(message) = s.body.problem().or(detail.clone()) {
         stack = stack.child(problem(message, if detail.is_some() { h - 112.0 } else { h * 0.45 }, w));
-    } else if s.body.awaits_picture() && (s.body.flight.is_none() || !s.body.on_stage()) {
-        stack = stack.child(
-            row()
-                .absolute(0.0, h * 0.45)
-                .w_full()
-                .justify_center()
-                .child(el().padding(8.).radius(8.).fill(float_fill())
-                    .child(text("Preparing the anatomy…").font(sans(13.0, 450.0)).color(tint()))),
-        );
+    }
+    #[cfg(target_arch = "wasm32")]
+    if s.body.problem().is_none() && s.ui.sheet.is_none() {
+        // Clear of the two lines of the hint on a phone.
+        waiting::place(if compact { 122. } else { 10. });
     }
     stack = stack.child(pieces::top_bar(s, w, compact));
     if compact {
