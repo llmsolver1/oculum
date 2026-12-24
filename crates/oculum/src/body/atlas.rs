@@ -1396,7 +1396,8 @@ impl StoryLayout {
             .role("button")
             .label(label)
             .focusable(true)
-            .size(self.width, Self::LINK_H)
+            .w(self.width)
+            .min_h(Self::LINK_H)
             .radius(10.)
             .hover_fill(Color::srgb(0xfff2e4).alpha(0.08))
             .center_y()
@@ -1409,25 +1410,21 @@ impl StoryLayout {
             .child(icon(&ARROW_RIGHT, 18.).color(tint()))
     }
 
-    /// Only the copy scrolls. A new selection starts at the top even if the
-    /// previous card was scrolled to its last paragraph. An optional fixed
-    /// footer (a guide's step navigator) sits between the copy and the primary
-    /// action, so neither can be clipped or covered by the other.
     fn card(self, identity: String, body: El, next: Option<El>) -> El {
         self.card_with_steps(identity, body, None, next)
     }
 
-    fn card_with_steps(self, identity: String, body: El, steps: Option<(El, f32)>, next: Option<El>) -> El {
-        let indent = if self.compact { 16. } else { 0. };
-        let pad = if self.compact { 14. } else { 0. };
-        let link_top = self.y - self.top + pad;
-        let height = link_top + Self::LINK_H + if self.compact { 12. } else { 0. };
-        let reserve = steps.as_ref().map_or(0., |(_, h)| h + 6.);
-        let room = (link_top - pad - 5. - reserve + if next.is_none() { Self::LINK_H } else { 0. }).max(1.);
-        let mut card = el()
+    /// Copy, step navigator and the way on, under each other. Each row takes the height it needs and the copy
+    /// gets the rest; only the copy scrolls, and its edge fades while there is more. A new selection starts
+    /// at the top even if the previous card was scrolled to its last paragraph.
+    fn card_with_steps(self, identity: String, body: El, steps: Option<El>, next: Option<El>) -> El {
+        let (indent, pad, tail) = if self.compact { (16., 14., 12.) } else { (0., 0., 0.) };
+        let mut card = col()
             .key("reading-card")
             .absolute(self.x - indent, self.top - pad)
-            .size(self.width + 2. * indent, height);
+            .size(self.width + 2. * indent, self.y - self.top + pad + Self::LINK_H + tail)
+            .px(indent).pt(pad).pb(tail)
+            .gap(6.);
         if self.compact {
             card = card.radius(22.)
                 .fill(Color::srgb(0x111318).alpha(0.985))
@@ -1435,24 +1432,20 @@ impl StoryLayout {
                 .border(1., rim())
                 .shadow(4., 24., Color::srgb(0x000000).alpha(0.45));
         }
-        let mut copy = col().absolute(indent, pad).size(self.width, room);
+        let mut copy = col().w_full().grow(1.).min_h(0.);
         if !self.compact { copy = copy.justify_end(); }
         // Claim the initial press here so Rune pans the copy viewport instead
         // of handing a swipe on a paragraph to the model's orbit handler.
-        let body = body.key(identity).max_h(room)
+        let body = body.key(identity).shrink().min_h(0.)
             .scroll(ScrollSpec { stick_bottom: false })
+            .scroll_edge_fade(24.)
             .on_background_press(|_: &mut AppState| {});
-        let mut card = card.child(copy.child(body));
-        if let Some((nav, h)) = steps {
-            card = card.child(
-                col()
-                    .key("guide-steps-holder")
-                    .absolute(indent, link_top - h - 6.)
-                    .size(self.width, h)
-                    .child(nav),
-            );
-        }
-        card.children(next.map(|button| button.absolute(indent, link_top)))
+        // Without a way on, its row stays empty: the step buttons must not move under the pointer.
+        let empty = (steps.is_some() && next.is_none()).then(|| el().w_full().h(Self::LINK_H));
+        card.child(copy.child(body))
+            .children(steps.map(|nav| nav.key("guide-steps-holder")))
+            .children(next)
+            .children(empty)
             .on_background_press(|_: &mut AppState| {})
     }
 }
@@ -2346,17 +2339,12 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
                 .wrap(),
         );
     // A guide can be stepped through directly from the right card as well as the rail.
-    // The compact numbered pills are placed in a fixed footer between the scrollable
-    // copy and the primary action, so all steps stay visible and clickable without
-    // covering the CTA. Each button keeps the full "Step N of M: title" accessible name.
-    let mut guide_nav: Option<(El, f32)> = None;
+    // The numbered buttons stay between the copy, which scrolls, and the way on. Each button keeps the full "Step N of M: title" accessible name.
+    let mut guide_nav = None;
     if chain.guide {
         let chip = 22.0;
         let gap = if layout.compact { 2.0 } else { 3.0 };
         let count = chain.levels.len();
-        let cols = (((layout.width + gap) / (chip + gap)).floor() as usize).max(1);
-        let rows = count.div_ceil(cols).max(1);
-        let height = 14.0 + 4.0 + rows as f32 * chip + (rows.saturating_sub(1)) as f32 * gap + 1.0;
         let mut grid = row().key("guide-steps").w_full().gap(gap).flex_wrap();
         for (i, level) in chain.levels.iter().enumerate() {
             let active = i == z.level;
@@ -2393,7 +2381,7 @@ fn ladder_card(s: &AppState, w: f32, h: f32, compact: bool) -> El {
                     .w_full(),
             )
             .child(grid);
-        guide_nav = Some((nav, height));
+        guide_nav = Some(nav);
     }
     let forward = z.next().map(|next| {
             layout.link("ladder-next", content::fill(caption("rail.explore"),next.title), next.title).on_press(
@@ -2727,6 +2715,50 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "out of reach:\n{}", wrong.join("\n"));
+    }
+
+    /// The card of a guide: text, step buttons and the way on lie under each other in every step, also in the
+    /// last one, which has no way on.
+    #[test]
+    fn nothing_in_a_guide_card_lies_on_something_else() {
+        let mut wrong = vec![];
+        for (w, h) in [(1920., 951.), (1440., 900.), (1280., 620.), (1024., 500.), (390., 844.), (320., 568.)] {
+            let mut rt = desktop();
+            rt.set_viewport((w, h), 1.);
+            for (c, chain) in zoom::chains().iter().enumerate().filter(|(_, c)| c.guide) {
+                zoom::open(&mut rt.state, c);
+                for level in 0..chain.levels.len() {
+                    zoom::goto(&mut rt.state, level);
+                    settle(&mut rt);
+                    let all: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains("reading-card")).collect();
+                    let find = |k: &str| all.iter().find(|e| e.key.as_deref().is_some_and(|key| key.starts_with(k))).map(|e| e.rect);
+                    let mut rows: Vec<(&str, [f32; 4])> = ["level-", "guide-steps-holder", "ladder-next"].into_iter().filter_map(|k| Some((k, find(k)?))).collect();
+                    let place = format!("{w}x{h} {} {}", chain.organ, level + 1);
+                    if rows.len() < 2 || rows[0].0 != "level-" || rows[1].0 != "guide-steps-holder" {
+                        wrong.push(format!("{place}: parts are missing: {rows:?}"));
+                        continue;
+                    }
+                    // What the reader sees of the step buttons, not what their box claims.
+                    let nav = rows[1].1;
+                    let low = all.iter().filter(|e| e.path.contains("guide-steps")).map(|e| e.rect[1] + e.rect[3]).fold(nav[1] + nav[3], f32::max);
+                    rows[1].1[3] = low - nav[1];
+                    for pair in rows.windows(2) {
+                        let (end, start) = (pair[0].1[1] + pair[0].1[3], pair[1].1[1]);
+                        if end > start + 0.5 {
+                            wrong.push(format!("{place}: {} ends at {end:.0}, {} begins at {start:.0}", pair[0].0, pair[1].0));
+                        }
+                    }
+                    if rows[0].1[3] < 40. {
+                        wrong.push(format!("{place}: only {:.0} points for the text", rows[0].1[3]));
+                    }
+                    let (last, end) = rows.last().map(|(k, r)| (*k, r[1] + r[3])).unwrap();
+                    if end > h {
+                        wrong.push(format!("{place}: {last} ends at {end:.0}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} places:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
     }
 
     #[test]
