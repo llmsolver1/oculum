@@ -7,6 +7,7 @@ publish = false
 description = "Builds the shipped body meshes from the original open datasets."
 
 [dependencies]
+oculum-tube.workspace = true
 flate2 = "1"
 png = "0.18"
 rayon = "1"

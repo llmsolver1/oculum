@@ -28,6 +28,7 @@ mod skin;
 mod sources;
 mod survey;
 mod tri;
+mod tubes;
 mod voxels;
 mod zip;
 
@@ -40,6 +41,7 @@ const USAGE: &str = "usage:
   oculum-import compare <Startup.blend> <anatomy folder> <out.tsv>
   oculum-import build <Startup.blend> <bp3d.zip> <hra-female.glb> <apps/web> <report.tsv>
   oculum-import try <Startup.blend> <bp3d.zip> <hra-female.glb> <id,id,...> [<x,y,z,half> <yaw,pitch> <out.png>]
+  oculum-import tubes <Startup.blend> <bp3d.zip> <hra-female.glb> <apps/web> <out folder>
   oculum-import check <apps/web>
   oculum-import survey <apps/web>
   oculum-import middle <apps/web>
@@ -276,6 +278,9 @@ fn main() -> Result<()> {
                 [at, turn, out] => draw(solids(parts), at, turn, out),
                 _ => Ok(()),
             }
+        }
+        ["tubes", blend, bp3d, hra, web, out] => {
+            tubes::run(&sources(blend, bp3d, hra), &table(), Path::new(web), Path::new(out))
         }
         ["check", web] => check::run(Path::new(web)),
         ["survey", web] => {

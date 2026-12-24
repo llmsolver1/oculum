@@ -1937,6 +1937,7 @@ name = "oculum-import"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "oculum-tube",
  "png",
  "rayon",
  "serde",
@@ -2049,6 +2050,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "oculum-tube"
+version = "0.1.0"
 
 [[package]]
 name = "oculum-unpack"

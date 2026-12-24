@@ -337,6 +337,12 @@ pub fn middle(web: &Path) -> Result<()> {
                     let worst = at(&far, 0.99);
                     let before = *first.get_or_insert(worst);
                     if worst <= most * 1000.0 || rounds == 8 {
+                        if worst > most * 1000.0 {
+                            // It cannot be reduced: as it is.
+                            let g = &i.geometry;
+                            let whole = Small { id: i.id, pos: g.pos.clone(), normal: g.normal.clone(), tendon: g.tendon.clone(), tris: g.tris.clone() };
+                            break (whole, vec![0.0], before, rounds);
+                        }
                         break (small, far, before, rounds);
                     }
                     (limit, rounds) = (limit * 0.8, rounds + 1);
