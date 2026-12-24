@@ -2,7 +2,7 @@
   "schema": 1,
   "order": 0,
   "composites": [
-    {"slot":59,"file":"middle-muscles.mesh","bytes":2448625,"sha256":"127c2344e6374cae2ca679d5c3c5bf05dd653a5abd8531c52384083bac21d10b","inflated":"1742600b780772d1993df9cd28ddad67274fa040aed0d5adc054a4e5d94ffc00"},
+    {"slot":59,"file":"middle-muscles.mesh","bytes":2474484,"sha256":"3f183b0e092f2d4289ed3fa289b629e5a142a5e56f6944efbafbefd12c6bf81d","inflated":"68fb0ff6d74d58d64d8bb52b0139547c68e74b5054eaa489d6e974d091948c39"},
     {"slot":60,"file":"middle-bones.mesh","bytes":633708,"sha256":"4a0e870ff8573e64dfd94616fd8c348a6e78a2777b395d29198b82512aa83ea6","inflated":"d08d5ddbd0ea321d0e770c03829e3ad1d20a04c89b2dcf685e01cb106ab6b976"},
     {"slot":61,"file":"respiratory-context.mesh","bytes":1617036,"sha256":"734abeae32ebee1a18b6db2879642d803068f842c89d8b05bb3383e53198e43f","inflated":"b476a5b5f7043070c280bb9ef56bf42a8cd2f693f8ac28496561cb954a54e3f8"},
     {"slot":62,"file":"survey-home.mesh","bytes":1494869,"sha256":"ac4d1594735bab920f55b83edc0c0a7a4d79662d9c22a1327840c6f1dbc4e306","inflated":"53cd3f135b9819d9452230baa917c8a7623080c639e28dd96c0dd73abdb40994"},

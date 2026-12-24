@@ -248,6 +248,7 @@ pub fn read(path: &Path) -> Result<Vec<(u32, Geometry)>> {
             let n = |k: usize| f64::from(i16::from_le_bytes([x[k], x[k + 1]])) / 32767.0;
             g.pos.push([f(0), f(4), f(8)]);
             g.normal.push([n(12), n(14), n(16)]);
+            g.tendon.push(n(18) as f32);
         }
         for k in (i..i + indices * 4).step_by(12) {
             let t = [word(k)?, word(k + 4)?, word(k + 8)?];
@@ -321,6 +322,28 @@ fn at(sorted: &[f64], share: f64) -> f64 {
     sorted[((sorted.len() - 1) as f64 * share) as usize] * 1000.0
 }
 
+/// How much of a surface is tendon: the mean, and the share of the area where it is more than half.
+fn tendon(pos: &[V3], tendon: &[f32], tris: &[[u32; 3]]) -> [f64; 2] {
+    let (mut area, mut mean, mut most) = (0.0, 0.0, 0.0);
+    for t in tris {
+        let [a, b, c] = t.map(|i| pos[i as usize]);
+        let size = len(cross(sub(b, a), sub(c, a)));
+        let share = t.iter().map(|&i| f64::from(tendon[i as usize])).sum::<f64>() / 3.0;
+        area += size;
+        mean += size * share;
+        if share > 0.5 {
+            most += size;
+        }
+    }
+    [mean / area.max(1e-30), most / area.max(1e-30)]
+}
+/// Both shares of a reduced muscle may differ by so much from the full model.
+const TENDON: f64 = 0.05;
+fn pale(item: &Geometry, small: (&[V3], &[f32], &[[u32; 3]])) -> f64 {
+    let (a, b) = (tendon(&item.pos, &item.tendon, &item.tris), tendon(small.0, small.1, small.2));
+    (a[0] - b[0]).abs().max((a[1] - b[1]).abs())
+}
+
 pub fn middle(web: &Path) -> Result<()> {
     let items = parts(web, false)?;
     for (name, layer, error, most) in MIDDLE {
@@ -336,8 +359,9 @@ pub fn middle(web: &Path) -> Result<()> {
                     let far = lost(i, &small);
                     let worst = at(&far, 0.99);
                     let before = *first.get_or_insert(worst);
-                    if worst <= most * 1000.0 || rounds == 8 {
-                        if worst > most * 1000.0 {
+                    let right = worst <= most * 1000.0 && pale(&i.geometry, (&small.pos, &small.tendon, &small.tris)) <= TENDON * 0.9;
+                    if right || rounds == 8 {
+                        if !right {
                             // It cannot be reduced: as it is.
                             let g = &i.geometry;
                             let whole = Small { id: i.id, pos: g.pos.clone(), normal: g.normal.clone(), tendon: g.tendon.clone(), tris: g.tris.clone() };
@@ -429,6 +453,27 @@ pub fn run(web: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_middle_level_is_as_pale_as_the_full_muscles() {
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web");
+        let items = parts(&web, false).unwrap();
+        let small = read(&web.join("anatomy/middle-muscles.mesh")).unwrap();
+        let mut pure = 0;
+        for (id, g) in &small {
+            let item = items.iter().find(|i| i.id == *id).unwrap();
+            let off = pale(&item.geometry, (&g.pos, &g.tendon, &g.tris));
+            assert!(off <= TENDON, "{}: tendon off by {off:.3}", item.part.name);
+            pure += usize::from(tendon(&g.pos, &g.tendon, &g.tris)[0] > 0.95);
+        }
+        assert!(pure > 40, "only {pure} pure tendons");
+        // Without the tendons it fails.
+        let bare = small.iter().filter(|(id, g)| {
+            let item = items.iter().find(|i| i.id == *id).unwrap();
+            pale(&item.geometry, (&g.pos, &vec![0.0; g.pos.len()], &g.tris)) > TENDON
+        });
+        assert!(bare.count() > 200);
+    }
 
     #[test]
     fn the_shipped_overviews_show_the_shipped_parts() {

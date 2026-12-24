@@ -162,7 +162,7 @@ fn levels(web: &Path, layer: usize, files: [&str; 2], at: &str, turn: &str, out:
     for file in files {
         let own: Vec<_> = survey::read(Path::new(file))?
             .into_iter()
-            .filter_map(|(id, g)| own.iter().find(|i| i.id == id).map(|i| (i.part.clone(), shipped::Geometry { tendon: vec![0.0; g.pos.len()], ..g })))
+            .filter_map(|(id, g)| own.iter().find(|i| i.id == id).map(|i| (i.part.clone(), g)))
             .collect();
         sets.push(own);
     }

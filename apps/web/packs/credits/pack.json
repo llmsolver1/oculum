@@ -35,6 +35,8 @@
         "../../anatomy/detail/catalog.json",
         "../../anatomy/detail/*.mesh",
         "../../anatomy/detail/*.surface",
+        "../../anatomy/middle-bones.mesh",
+        "../../anatomy/middle-muscles.mesh",
         "../../anatomy/survey-home.mesh",
         "../../anatomy/survey-systems.mesh",
         "../../anatomy/respiratory-context.mesh",
