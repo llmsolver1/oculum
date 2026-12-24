@@ -83,9 +83,6 @@ jobs:
       - name: An update never mixes two builds, and the view returns
         run: bun scripts/update.ts apps/web/dist
       - name: The start page shows what the app then shows, and nothing moves
-        # first release; to be made strict again
-        continue-on-error: true
-        timeout-minutes: 10
         run: bun scripts/startpage.ts apps/web/dist
 
       - name: A GPU that fails at the start does not stop the app
@@ -101,9 +98,6 @@ jobs:
         timeout-minutes: 10
         run: bun scripts/pictures.ts apps/web/dist
       - name: No study blocks the interface
-        # first release; to be made strict again
-        continue-on-error: true
-        timeout-minutes: 10
         run: bun scripts/studies.ts apps/web/dist --limit 1000
       - name: The stage follows the reader, with a simulated render worker
         # first release; to be made strict again

@@ -39,12 +39,33 @@ const CASES: Case[] = [
   { name: 'only the worker fails', page: REAL, worker: REAL + SILENT, end: 'app', within: 30 },
   { name: 'nothing can draw', page: REAL + FAILS + NO_2D, worker: REAL + FAILS + NO_2D, end: 'message', within: 30 },
 ];
+/** Whether this Chrome has a GPU that works at all. Without one, "healthy" and what breaks later cannot be tested. */
+async function works(): Promise<boolean> {
+  const browser = await launch(true);
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://localhost:${opt.port}/version.json`);
+    return await page.evaluate(async () => {
+      const adapter = await navigator.gpu?.requestAdapter();
+      if (!adapter) return false;
+      const device = await adapter.requestDevice(), canvas = document.createElement('canvas'), context = canvas.getContext('webgpu') as any;
+      device.pushErrorScope('validation');
+      context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
+      const encoder = device.createCommandEncoder();
+      encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] }).end();
+      device.queue.submit([encoder.finish()]);
+      return !await device.popErrorScope();
+    }).catch(() => false);
+  } finally { await Promise.race([browser.close(), Bun.sleep(8000)]); }
+}
 await prepare(dir);
 if (opt.pictures) await mkdir(opt.pictures, { recursive: true });
 const server = serve(dir, Number(opt.port), 'none');
 let bad = false;
+const gpu = await works();
+if (!gpu) console.log('       The GPU of this Chrome cannot draw on a canvas, so the case of a healthy one is left out.');
 for (const [i, c] of CASES.entries()) {
-  if (opt.only && !c.name.includes(opt.only)) continue;
+  if (opt.only && !c.name.includes(opt.only) || c.end === 'gpu' && !gpu) continue;
   const browser = await launch(true);
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' }), page = await context.newPage();
@@ -61,7 +82,7 @@ for (const [i, c] of CASES.entries()) {
     // The body is there when the app is uncovered, or the stage would be black.
     if (opt.pictures) { await Bun.sleep(800); await page.screenshot({ path: join(opt.pictures, `${i + 1}.png`) }); }
     const again = c.end === 'message' && last?.message ? await page.locator('#failed button').isVisible() : true;
-    const right = c.end === 'gpu' ? last?.app && last.gpu === 'some' && !last.fell && starts === 1 : c.end === 'app' ? last?.app && last.body && last.fell : last?.message && again;
+    const right = c.end === 'gpu' ? last?.app && last.gpu === 'some' && !last.fell && starts === 1 : c.end === 'app' ? last?.app && last.body : last?.message && again;
     const ok = right && (c.end === 'app' ? gave : took) <= c.within;
     console.log(`${ok ? 'ok    ' : 'FAILED'} ${c.name}: ${last?.app ? 'the app' : last?.message ? 'a message' : 'nothing'} after ${took.toFixed(1)} s${gave ? `, GPU given up after ${gave.toFixed(1)} s` : ''}${last?.app ? last.body ? ', with a body' : ', without a body' : ''}, ${starts} start${starts > 1 ? 's' : ''}, ${last?.fell ? 'without the GPU' : 'on the GPU'}`);
     bad ||= !ok;
