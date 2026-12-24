@@ -198,7 +198,7 @@ fn make(b: &Body) -> Choice {
             } else if organ && (p.layer == 3 || p.layer == 4) && material::group("heart:roots").binary_search(&i).is_ok() {
                 // On the heart the great-vessel roots read as vessel wall, not as the
                 // coronary branches beside them.
-                if p.layer == 3 { 0xb4554c } else { 0x6d3a52 }
+                if p.blood() == 3 { 0xb4554c } else { 0x6d3a52 }
             } else {
                 paint(p)
             };
