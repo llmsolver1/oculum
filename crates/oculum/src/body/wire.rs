@@ -151,6 +151,11 @@ impl PartialEq for Choice {
     }
 }
 impl Choice {
+    /// The open organ is the heart, shown close up.
+    pub fn beats(&self) -> bool {
+        let shown = |i: &usize| self.colors[i + 1] != 0 && self.colors[i + 1] & 0x8000_0000 == 0;
+        self.mood[3] >= 0.99 && super::material::group("heart:ventricles").iter().any(shown)
+    }
     /// The same in everything but the number.
     pub fn same(&self, other: &Self) -> bool {
         (self.walk, self.mask, self.layers, &self.dimmed, &self.colors) == (other.walk, other.mask, other.layers, &other.dimmed, &other.colors)
@@ -208,10 +213,7 @@ impl BodyJob {
     /// The open organ is the heart, shown close up: the only thing that moves is its beat.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn heart(&self) -> Option<&'static super::material::View> {
-        let shown = |i: &usize| self.choice.colors[i + 1] != 0 && self.choice.colors[i + 1] & 0x8000_0000 == 0;
-        (self.choice.mood[3] >= 0.99 && super::material::group("heart:ventricles").iter().any(shown))
-            .then(|| super::material::view("heart"))
-            .flatten()
+        self.choice.beats().then(|| super::material::view("heart")).flatten()
     }
 }
 
@@ -242,6 +244,8 @@ pub(crate) enum FromWorker {
     /// A picture of view `id` is on the stage. Sent for the first one, and when structures
     /// have moved. A grid of ids may follow.
     Shown { id: Id, news: News },
+    /// What the stage shows from the next display frame on. Names on the picture go by this alone.
+    Stage(Stage),
     /// View `id` needs a GPU, and there is only a simulated one. The reader decides.
     Slow { id: Id },
     /// View `id` cannot be drawn. `fatal`: the renderer itself is broken, not just this view.
@@ -251,6 +255,20 @@ pub(crate) enum FromWorker {
     Report(Box<Facts>),
     /// Job `id` has ended. Sent exactly once per job. The pixels of a preview may follow.
     Done { id: Id, outcome: Outcome },
+}
+
+/// The picture on the stage. It can be older than the clock, and it is moved to a newer camera only
+/// as far as it bears, so neither the clock nor the camera of the page say where things are in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Stage {
+    /// The view it was shown for.
+    pub id: Id,
+    /// Its moment on the view's clock. Between two pictures of a loop, the time between them.
+    pub t: f64,
+    /// `Motion::breathing` of an atlas picture: 0 nothing moves, 1 it lives, 2 a loop.
+    pub moves: u8,
+    /// From the scene to the stage (-1..1), as the picture lies there now.
+    pub eye: [[f32; 4]; 4],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -273,6 +291,13 @@ pub(crate) enum Phase {
     Loading(f32),
     /// The share of the picture that is finished.
     Drawing(f32),
+}
+
+impl Stage {
+    /// The moment of a picture, or between it and the `next` one of a loop, of which `share` shows.
+    pub fn moment(t: f64, next: Option<(f64, f32)>, period: f64) -> f64 {
+        next.map_or(t, |(next, share)| t + (next - t).rem_euclid(period) * f64::from(share))
+    }
 }
 
 /// How far the worker is, where [`Phase`] does not say it.
@@ -327,8 +352,7 @@ pub(crate) struct Seen {
 /// label hangs on the structure and does not wander over it. A new point is the visible cell
 /// nearest to the middle of the visible area, away from its edge.
 ///
-/// Positions are those of the drawn surface, for the atlas after the figure has been reshaped,
-/// because that is what is projected later. Points of another subject or figure do not count:
+/// Positions in the atlas are those at rest (`living`): the page moves them to the moment it shows. Points of another subject or figure do not count:
 /// `before` is empty then.
 pub(crate) fn seen(cells: &[([f32; 3], f32)], [w, h]: [u32; 2], before: &[Seen]) -> Vec<Seen> {
     let count = (w * h) as usize;

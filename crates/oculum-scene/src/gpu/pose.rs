@@ -1,39 +1,10 @@
 //! Skinning, bounds, camera and light set-up on the CPU. `scene.wgsl` repeats `blend` exactly.
 use crate::format::{Scene, VERTEX_BYTES};
+pub use crate::held::{DualQuat, dual_quats};
+#[cfg(test)]
+use crate::held::blend;
 use crate::math::{Affine, Quat, Rigid, Stretch, V3, oct_decode, v3};
 
-/// Rotation, then the dual part that carries the translation: `[x, y, z, w]` each.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DualQuat {
-    pub real: [f32; 4],
-    pub dual: [f32; 4],
-}
-fn dot(a: [f32; 4], b: [f32; 4]) -> f32 {
-    a.iter().zip(b).map(|(a, b)| a * b).sum()
-}
-impl DualQuat {
-    fn new(r: Rigid) -> Self {
-        let t = Quat { v: r.p * 0.5, w: 0. } * r.q;
-        DualQuat { real: r.q.into(), dual: [t.v.x, t.v.y, t.v.z, t.w] }
-    }
-    fn flipped(self) -> Self {
-        DualQuat { real: self.real.map(|v| -v), dual: self.dual.map(|v| -v) }
-    }
-}
-/// A quaternion and its negative are the same rotation. Each joint takes the sign closest to its
-/// parent, so tissue between them never blends the long way round, even past 180° in total.
-pub fn dual_quats(joints: &[Affine], parents: &[Option<u8>]) -> Vec<DualQuat> {
-    let mut out: Vec<DualQuat> = Vec::with_capacity(joints.len());
-    for (i, joint) in joints.iter().enumerate() {
-        let own = DualQuat::new(Rigid { q: joint.q, p: joint.p });
-        let flip = match parents.get(i).copied().flatten() {
-            Some(p) => dot(own.real, out[p as usize].real) < 0.,
-            None => own.real[3] < 0.,
-        };
-        out.push(if flip { own.flipped() } else { own });
-    }
-    out
-}
 /// One joint as `scene.wgsl` reads it.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -53,32 +24,6 @@ pub fn rows_of(joints: &[Affine], parents: &[Option<u8>]) -> Vec<JointRow> {
     };
     dual_quats(joints, parents).into_iter().zip(joints).map(row).collect()
 }
-/// The movement of a vertex: normalised sum of dual quaternions, which keeps volume at a bend.
-/// The shader does this for drawing; the tests check the maths here.
-#[cfg(test)]
-pub fn blend(pose: &[DualQuat], stretch: &[Stretch], joints: [u8; 4], weights: [f32; 4]) -> Affine {
-    let lead = pose[joints[0] as usize].real;
-    let (mut real, mut dual) = ([0f32; 4], [0f32; 4]);
-    for (j, w) in joints.into_iter().zip(weights) {
-        let q = pose[j as usize];
-        let w = if dot(q.real, lead) < 0. { -w } else { w };
-        for k in 0..4 {
-            real[k] += q.real[k] * w;
-            dual[k] += q.dual[k] * w;
-        }
-    }
-    let l = dot(real, real).sqrt().max(1e-9);
-    let (r, d) = (real.map(|v| v / l), dual.map(|v| v / l));
-    let (rv, dv) = (v3(r[0], r[1], r[2]), v3(d[0], d[1], d[2]));
-    // The stretch comes first, so it blends on its own.
-    let mut s = Stretch { diagonal: V3::ZERO, off: V3::ZERO };
-    for (j, w) in joints.into_iter().zip(weights) {
-        let one = stretch[j as usize];
-        s = Stretch { diagonal: s.diagonal + one.diagonal * w, off: s.off + one.off * w };
-    }
-    Affine { q: Quat { v: rv, w: r[3] }, s, p: (dv * r[3] - rv * d[3] + rv.cross(dv)) * 2. }
-}
-
 /// Which joints move a part, and the rest-pose box of the vertices each one moves.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reach {

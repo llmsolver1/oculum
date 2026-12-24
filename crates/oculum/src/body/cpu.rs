@@ -284,6 +284,14 @@ fn finish() {
             (show.id, grid, painter.job.size.iter().product::<usize>() as f32, sharp, sample, show.clock.time(wall()), ms as f32)
         })
     });
+    // This renderer shows its last picture as it is, and nothing in it moves.
+    let stage = CPU.with_borrow(|c| {
+        let show = &c.shown.as_ref()?.show;
+        let Scene::Body(job) = &show.scene else { return None };
+        let v = &job.view;
+        let eye = super::reproject::body([v[0], v[1], v[2], v[3], v[4], v[5], v[12], v[13]], v[6]).matrix.0;
+        Some(Stage { id: show.id, t: 0., moves: 0, eye })
+    });
     if let Some((id, grid, pixels, sharp, samples, t, ms)) = news {
         let mut parts: Vec<JsValue> = vec![];
         let ids = grid.map(|(ids, size)| {
@@ -291,6 +299,9 @@ fn finish() {
             size
         });
         tell(&FromWorker::Shown { id, news: News { t, ids, anchors: None, pixels, sharp, samples, gpu_ms: Some(ms) } }, &parts);
+    }
+    if let Some(stage) = stage {
+        tell(&FromWorker::Stage(stage), &[]);
     }
     stage::repaint();
 }

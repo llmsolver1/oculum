@@ -157,6 +157,7 @@ pub(super) fn show(note: Note, mut show: Show) {
     }
     if SHOW.with_borrow(|old| old.as_ref().is_none_or(|old| old.subject != show.subject)) && SUBJECT.get() != Some(show.subject) {
         WAITS.set(Some((Phase::Preparing, now())));
+        super::steer::stage(None);
         if !GOES_ON.take() {
             waiting::begin();
         }
@@ -557,6 +558,13 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Report(facts) => detail::report(&facts),
         FromWorker::Alive => return,
+        FromWorker::Stage(stage) => {
+            if open_subject(stage.id) {
+                super::steer::stage(Some(stage));
+                nudge();
+            }
+            return;
+        }
         FromWorker::Painted => {
             wasm_bindgen_futures::spawn_local(async {
                 let number = NUMBER.get();

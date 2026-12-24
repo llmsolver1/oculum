@@ -106,6 +106,10 @@ pub(super) struct Live {
     /// The last pictures that came on the stage, and since when the one there is.
     history: std::collections::VecDeque<Past>,
     since: f64,
+    /// The moment of each picture that is kept, and whether it belongs to a loop.
+    moments: Vec<(std::rc::Weak<Picture>, f64, bool)>,
+    /// What the page was last told about the stage.
+    announced: Stage,
     /// Display frames lately: all, with a moved picture, with more than one picture.
     frames: [u32; 3],
     /// New pictures of a motion lately, and those that were not in step with the time. The last one:
@@ -141,6 +145,8 @@ thread_local! {
         steps: [0; 2],
         moment: (0., 0.),
         since: 0.,
+        moments: Vec::new(),
+        announced: Stage::default(),
     });
 }
 pub(super) fn with<T>(f: impl FnOnce(&mut Live) -> T) -> T {
@@ -220,6 +226,7 @@ impl PictureSource<Show> for Live {
             self.waiting = now;
         }
         self.show = Some(show.clone());
+        self.announce(now);
     }
     fn ready(&self, now: f64) -> bool {
         let subject = self.show.as_ref().map(|s| s.subject);
@@ -227,7 +234,10 @@ impl PictureSource<Show> for Live {
     }
     fn paint(&mut self, _opacity: f32, now: f64) -> bool {
         let Ok(Some((dev, queue))) = gpu::device() else { return false };
-        self.draw_stage(&dev, &queue, now).unwrap_or_else(|_| {
+        let more = self.draw_stage(&dev, &queue, now);
+        // The next display frame, so that names can be there together with it.
+        self.announce(now + 1000. / 60.);
+        more.unwrap_or_else(|_| {
             // Not from here: this runs inside a borrow.
             wasm_bindgen_futures::spawn_local(async { super::worker::device_lost() });
             false
@@ -297,6 +307,30 @@ fn view(show: &Show) -> View {
         busy: show.busy,
         samples,
         memory: if show.handheld { MEMORY_HANDHELD } else { MEMORY },
+    }
+}
+
+impl Live {
+    /// Tells the page which moment and which camera the stage shows at `at`, when that is new.
+    fn announce(&mut self, at: f64) {
+        let Some(show) = self.show.as_ref().filter(|s| s.labels) else { return };
+        let Some(blend) = self.planner.now(at) else { return };
+        let picture = blend.picture;
+        let of = |p: &Rc<Picture>| self.moments.iter().find(|m| std::ptr::eq(m.0.as_ptr(), Rc::as_ptr(p))).map(|m| (m.1, m.2));
+        let Some((t, looped)) = of(picture).filter(|_| picture.subject == show.subject) else { return };
+        let next = blend.next.and_then(|(next, share)| Some((of(next)?.0, share)));
+        let t = Stage::moment(t, next, show.cycle.map_or(1., |c| f64::from(c.period)));
+        // As in `draw_stage`: with something behind it, it is moved the whole way.
+        let whole = self.planner.behind().is_some_and(|b| b.subject == picture.subject);
+        let limit = if whole { f32::INFINITY } else { self.planner.bears() };
+        let now = camera(show, at).filter(|_| !self.planner.direct() && picture.space.is_some() && picture.space == show.space);
+        let change = now.and_then(|now| picture.camera.to(&now, show.size.map(|v| v as f32), limit));
+        let eye = change.map_or(picture.camera.matrix, |c| c.mul(&picture.camera.matrix)).0;
+        let still = matches!(&show.scene, Scene::Body(job) if job.view[23] < 0.5 && !job.choice.walk);
+        let stage = Stage { id: show.id, t, moves: if still { 0 } else if looped { 2 } else { 1 }, eye };
+        if std::mem::replace(&mut self.announced, stage) != stage {
+            tell(&FromWorker::Stage(stage), &[]);
+        }
     }
 }
 
@@ -559,6 +593,8 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
             }
         };
         let now = wall();
+        l.moments.retain(|m| m.0.strong_count() > 0 && !std::ptr::eq(m.0.as_ptr(), Rc::as_ptr(&picture)));
+        l.moments.push((Rc::downgrade(&picture), draw.t, draw.looped));
         l.planner.done(draw, picture, timed.then_some(ms), now);
         if !draw.behind() {
             l.last = [draw.pixels / 1e3, draw.sample as f32];
@@ -617,6 +653,8 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
         let news = News { t: draw.t, ids, anchors, pixels: draw.pixels, sharp, samples: draw.sample, gpu_ms: timed.then_some(ms) };
         tell(&FromWorker::Shown { id: show.id, news }, &parts);
     }
+    // After the points of this picture.
+    LIVE.with_borrow_mut(|l| l.announce(wall()));
     Ok(())
 }
 

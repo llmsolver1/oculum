@@ -204,6 +204,21 @@ fn active_plan(s: &AppState, transition: bool) -> bool {
 }
 
 
+/// How the body moves in the picture on the stage.
+fn motion(b: &Body, shown: Option<wire::Stage>) -> living::Motion {
+    let choice = choice::of(b);
+    let (t, moves) = shown.map_or((0., 0), |s| (s.t, s.moves));
+    let beats = choice.beats();
+    living::Motion {
+        female: f32::from(b.variant),
+        breathing: if choice.walk { 0. } else { f32::from(moves) },
+        t: t as f32,
+        // The loop of a heart by itself is shorter than a breath.
+        breath: if beats && moves == 2 { BREATH_REST } else { breath_at(t) },
+        beat: if beats { (oculum_physiology::HEART_RATE_BPM / 60.) as f32 } else { 0. },
+        stride: choice.walk.then(|| (t as f32 / STRIDE + 0.75).fract()),
+    }
+}
 fn hash_of(values: &[f32]) -> u64 {
     let mut hash = DefaultHasher::new();
     values.iter().for_each(|v| v.to_bits().hash(&mut hash));
@@ -243,7 +258,7 @@ pub(super) fn prepare(s: &AppState, w: f32, h: f32, photo: Option<zoom::photo::V
             news = points.news;
             playing = !b.zoom.paused && !zoom::calm() && !b.zoom.ended() && s.ui.sheet.is_none();
             let seen = points.seen.iter().filter_map(|&(id, point, _)| Some((part_of(id)?, point)));
-            match zoom::step_time(&b.zoom) {
+            match zoom::step_time(&b.zoom).map(|(now, period)| (steer::shown().map_or(now, |s| s.t as f32), period)) {
                 Some((now, period)) => TRACK.with_borrow_mut(|(of, last, track)| {
                     if std::mem::replace(of, key) != key {
                         track.clear();
@@ -270,7 +285,20 @@ pub(super) fn prepare(s: &AppState, w: f32, h: f32, photo: Option<zoom::photo::V
         if photo.is_some() || scene { b.zoom.current().parts[id].name.to_owned() } else { beautify(&catalog().parts[id].name) }
     };
     let placer = zoom::placer(&b.zoom, w, h, offset);
-    let place = |point: [f32; 3]| -> Option<Point> {
+    // Where things are in the picture that is on the stage, not where the clock and the camera of
+    // the page would have them.
+    let shown = steer::shown().filter(|_| photo.is_none());
+    let motion = (!scene && photo.is_none()).then(|| motion(b, shown));
+    let place = |id: usize, point: [f32; 3]| -> Option<Point> {
+        let point = motion.as_ref().map_or(point, |m| {
+            let (segment, leaflet) = living::kind(id);
+            living::place(point, segment, leaflet, m)
+        });
+        if let Some(stage) = shown {
+            let p = oculum_stage::reproject::Mat4(stage.eye).apply([point[0], point[1], point[2], 1.]);
+            let at = [(0.5 + 0.5 * p[0] / p[3]) * w, (0.5 - 0.5 * p[1] / p[3]) * h];
+            return (p[3] > 0. && at.iter().all(|v| v.is_finite())).then_some(at);
+        }
         if photo.is_some() {
             return Some([point[0], point[1]]);
         }
@@ -283,6 +311,9 @@ pub(super) fn prepare(s: &AppState, w: f32, h: f32, photo: Option<zoom::photo::V
         if !scene {
             pose.extend(b.camera(w, h));
         }
+        // A picture that is still on its way to the camera moves the labels too. The camera of a
+        // step that plays does so all the time.
+        pose.extend(shown.filter(|_| !playing).iter().flat_map(|s| s.eye.iter().flatten().copied()));
         pose.extend(photo.map(|p| [p.origin[0], p.origin[1], p.side]).into_iter().flatten());
         hash_of(&pose)
     };

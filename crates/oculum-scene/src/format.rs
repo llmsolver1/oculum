@@ -169,6 +169,33 @@ fn pack_weights(w: [f32; 4]) -> [u8; 4] {
     out.map(|v| v.clamp(0, 255) as u8)
 }
 
+impl Part {
+    /// Where its vertices are among those of the scene.
+    pub fn bytes(&self) -> std::ops::Range<usize> {
+        let first = self.first_vertex as usize * VERTEX_BYTES;
+        first..first + self.vertices as usize * VERTEX_BYTES
+    }
+    /// `vertices`: the bytes of this part only.
+    pub fn vertex(&self, vertices: &[u8], i: u32) -> Vertex {
+        let b = &vertices[i as usize * VERTEX_BYTES..][..VERTEX_BYTES];
+        let u16_at = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+        let i16_at = |o: usize| i16::from_le_bytes([b[o], b[o + 1]]);
+        let size = self.max - self.min;
+        let frac = |o: usize| u16_at(o) as f32 / 65535.;
+        Vertex {
+            pos: self.min + v3(size.x * frac(0), size.y * frac(2), size.z * frac(4)),
+            open: frac(6),
+            normal: oct_decode([i16_at(8), i16_at(10)]),
+            tangent: oct_decode([i16_at(12), i16_at(14)]),
+            joints: [b[16], b[17], b[18], b[19]],
+            weights: [b[20], b[21], b[22], b[23]].map(|v| v as f32 / 255.),
+            thick: b[24] as f32 / 255.,
+            curve: b[25] as f32 / 255.,
+            wear: b[26] as f32 / 255.,
+        }
+    }
+}
+
 impl Scene {
     pub fn new(key: &str) -> Self {
         Scene { schema: 1, key: key.into(), ..Default::default() }
@@ -224,22 +251,7 @@ impl Scene {
     }
     /// Reads vertex `i` (0-based in the file) of `part` back.
     pub fn vertex(&self, part: &Part, i: u32) -> Vertex {
-        let b = &self.vertices[(part.first_vertex + i) as usize * VERTEX_BYTES..][..VERTEX_BYTES];
-        let u16_at = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
-        let i16_at = |o: usize| i16::from_le_bytes([b[o], b[o + 1]]);
-        let size = part.max - part.min;
-        let frac = |o: usize| u16_at(o) as f32 / 65535.;
-        Vertex {
-            pos: part.min + v3(size.x * frac(0), size.y * frac(2), size.z * frac(4)),
-            open: frac(6),
-            normal: oct_decode([i16_at(8), i16_at(10)]),
-            tangent: oct_decode([i16_at(12), i16_at(14)]),
-            joints: [b[16], b[17], b[18], b[19]],
-            weights: [b[20], b[21], b[22], b[23]].map(|v| v as f32 / 255.),
-            thick: b[24] as f32 / 255.,
-            curve: b[25] as f32 / 255.,
-            wear: b[26] as f32 / 255.,
-        }
+        part.vertex(&self.vertices[part.bytes()], i)
     }
     pub fn write(&self) -> Vec<u8> {
         let header = serde_json::to_vec(self).expect("scene header is plain data");

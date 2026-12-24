@@ -21,6 +21,7 @@ mod exams;
 #[cfg(target_arch = "wasm32")]
 mod cpu;
 mod choice;
+mod living;
 mod steer;
 #[cfg(test)]
 mod start_tests;
