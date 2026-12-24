@@ -18,7 +18,7 @@ test('the logo and the body have a place at every width', () => {
 
 test('the style sheet has a rule for each place, the first without a condition', () => {
   const rules = css(start);
-  expect(rules.startsWith(':root{--wide:__LOGO_WIDE__;--phone:__LOGO_PHONE__}#logo{')).toBe(true);
+  expect(rules).toContain('}}#logo{');
   expect(rules.match(/@media/g)?.length ?? 0).toBe(start.places.length - 1);
   expect(rules).not.toContain('NaN');
 });

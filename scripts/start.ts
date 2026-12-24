@@ -18,7 +18,8 @@ export function place(start: Start, w: number, h: number) {
 /** The same as CSS. The first place holds for narrower windows too. */
 export function css(start: Start): string {
   const round = (v: number) => String(+v.toFixed(4));
-  return ':root{--wide:__LOGO_WIDE__;--phone:__LOGO_PHONE__}' + start.places.map(({ from, at }, i) => {
+  // Safari knows image-set since 17. Before that, one picture for all.
+  return ':root{--wide:__LOGO_WIDE_ONE__;--phone:__LOGO_PHONE_ONE__}@supports(background-image:image-set(url(a) 1x)){:root{--wide:__LOGO_WIDE__;--phone:__LOGO_PHONE__}}' + start.places.map(({ from, at }, i) => {
     const size = start.body.half / at.half * 100, [lw, lh] = start.logos[at.logo];
     const rules = `#logo{left:${round(at.x)}px;top:${round(at.y)}px;width:${lw}px;height:${lh}px;background-image:var(--${at.logo})}`
       + `#body{height:${round(size)}%;top:${round(50 + at.drop * 100 - size / 2)}%}`;

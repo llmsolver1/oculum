@@ -9,10 +9,14 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%2305070a'/%3E%3Cg fill='none' stroke='%23fff9f0' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2.4 12.6C5.5 7.3 9 5.5 12 5.5s6.5 1.8 9.6 7.1'/%3E%3Cpath d='M4.2 13.9c2.6 3.1 5.2 4.6 7.8 4.6s5.2-1.5 7.8-4.6'/%3E%3Ccircle cx='12' cy='12.1' r='3.9'/%3E%3C/g%3E%3Ccircle cx='12' cy='12.1' r='1.7' fill='%23edb694'/%3E%3C/svg%3E" />
   <script>
     window.__oculumStart = performance.now();
+    // What the program needs and cannot do without: SIMD, and drawing in a worker. Safari has both
+    // since 16.4. Say so before anything large is downloaded.
+    window.__oculumOld = !(typeof WebAssembly === 'object' && WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))
+      && 'transferControlToOffscreen' in HTMLCanvasElement.prototype);
     // Start the downloads before the rest of the page is read: the program, its scripts and the
     // simplified body of the first view. A worker unpacks the program's Brotli copy and compiles it
     // while it arrives (program.js).
-    window.__oculumBoot = (() => {
+    window.__oculumBoot = window.__oculumOld ? null : (() => {
       const small = Number('__WASM_BR_BYTES__'), survey = Number('__SURVEY_BYTES__');
       const boot = { build: '__BUILD_ID__', program: 'app_bg.wasm' + (small ? '.br' : ''), total: (small || Number('__WASM_BYTES__')) + survey, parts: [0, 0] };
       const counted = part => new TransformStream({ transform(chunk, out) { boot.parts[part] += chunk.byteLength; out.enqueue(chunk); } });
@@ -198,7 +202,13 @@
       location.reload();
       return true;
     };
-    try {
+    if (window.__oculumOld) {
+      const box = document.getElementById('failed');
+      box.firstChild.textContent = 'This browser is too old for the atlas. It needs Safari 16.4 (iPadOS or iOS 16.4) or newer, or a current Chrome, Edge or Firefox.';
+      box.querySelectorAll('pre, button').forEach(e => e.remove());
+      document.getElementById('progress').style.display = 'none';
+      box.style.display = 'block';
+    } else try {
       const { begin } = await import('./b/__BUILD_ID__/start.js').catch(async error => {
         if (await outdated()) await new Promise(() => {});  // The page is about to go.
         throw error;
