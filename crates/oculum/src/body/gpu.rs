@@ -398,9 +398,12 @@ impl Painting {
             GPU.with_borrow_mut(|gpu| {
                 let Some(gpu) = gpu.as_mut() else { return };
                 gpu.load(self);
-                for i in 0..count {
-                    let piece = self.pieces.pop_front().unwrap();
-                    gpu.draw(self, &piece, &mut enc, clock.as_ref().and_then(|c| c.writes(i, count)));
+                let pieces: Vec<Piece> = self.pieces.drain(..count).collect();
+                // Every pass writes its targets to memory, and reads them back to go on with them. With
+                // several samples that can cost more than the drawing, so the geometry shares one.
+                let passes: Vec<&[Piece]> = pieces.chunk_by(|a, b| matches!((a, b), (Piece::Geometry { .. }, Piece::Geometry { .. }))).collect();
+                for (i, pass) in passes.iter().enumerate() {
+                    gpu.draw(self, pass, &mut enc, clock.as_ref().and_then(|c| c.writes(i, passes.len())));
                 }
             });
             self.flight.send(queue, enc, clock, loads);
@@ -1436,9 +1439,10 @@ impl Studio {
         self.queue.write_buffer(self.colors.as_ref().unwrap(), 0, &p.table);
         self.queue.write_buffer(&self.finishing, 0, &p.finishing);
     }
-    fn draw(&self, p: &mut Painting, piece: &Piece, encoder: &mut CommandEncoder, timing: Option<RenderPassTimestampWrites>) {
+    /// Several pieces only if all of them are geometry.
+    fn draw(&self, p: &mut Painting, pieces: &[Piece], encoder: &mut CommandEncoder, timing: Option<RenderPassTimestampWrites>) {
         let t = p.targets.clone();
-        let (pipe, group, outputs, rect, first): (_, _, &[&TextureView], _, _) = match piece {
+        let (pipe, group, outputs, rect, first): (_, _, &[&TextureView], _, _) = match &pieces[0] {
             Piece::Geometry { first, .. } => (&self.geometry, 0, &[&t.normal, &t.ids, &t.surface], None, *first),
             Piece::Contacts(rect, first) => (&self.contacts, 1, &[&t.contacts], Some(rect), *first),
             Piece::Lighting(rect, first) => (&self.lighting, 2, &[&t.lit], Some(rect), *first),
@@ -1464,13 +1468,13 @@ impl Studio {
         });
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, &t.groups[group], &[]);
-        let Piece::Geometry { draws, .. } = piece else {
-            let &[x, y, w, h] = rect.unwrap();
+        if let Some(&[x, y, w, h]) = rect {
             pass.set_scissor_rect(x, y, w, h);
             pass.draw(0..3, 0..1);
             return;
-        };
+        }
         let mut bound = usize::MAX;
+        let draws = pieces.iter().flat_map(|p| if let Piece::Geometry { draws, .. } = p { draws.as_slice() } else { &[] });
         for (i, span) in draws {
             // A pack can have been replaced since the picture was planned.
             let Some(layer) = self.layers[*i].as_ref().filter(|l| u64::from(span.end) * 4 <= l.indices.size()) else { continue };

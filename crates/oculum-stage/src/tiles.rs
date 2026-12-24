@@ -159,7 +159,9 @@ impl Load {
 pub struct Pieces {
     /// Each pass with its ms for a million units, and whether it shades pixels.
     rates: [Option<(&'static str, f32, bool)>; 24],
-    way: Way,
+    /// Of passes that draw shapes, and of those that shade the screen. The first write out all targets,
+    /// with several samples for a pixel: on a phone or tablet that costs more than what they draw.
+    ways: [Way; 2],
     /// Submissions so far.
     sent: u32,
 }
@@ -196,7 +198,7 @@ impl Pieces {
     fn even(&self, budget: f32) -> [u32; 2] {
         let units = |shades: bool| {
             let slowest = self.rates.iter().flatten().filter(|r| r.2 == shades).map(|r| r.1).fold(0., f32::max);
-            (slowest > 0.).then(|| self.way.room(budget) * 0.5 / slowest * 1e6)
+            (slowest > 0.).then(|| self.ways[usize::from(shades)].room(budget) * 0.5 / slowest * 1e6)
         };
         let [triangles, pixels] = Self::FIRST.map(|v| (v as f32 * (budget / 4.).max(1.)) as u32);
         [
@@ -206,16 +208,22 @@ impl Pieces {
     }
     /// How many of the `next` pieces to send together. At least one.
     pub fn batch(&self, next: impl IntoIterator<Item = Load>, budget: f32) -> usize {
-        let (mut ms, mut count, most) = (0., 0, self.way.room(budget) * 0.85);
+        let mut next = next.into_iter().peekable();
+        let way = self.ways[next.peek().map_or(0, |l| usize::from(l.pixels > 0))];
+        let (mut ms, mut count, most) = (0., 0, way.room(budget) * 0.85);
+        let kind = next.peek().is_some_and(|l| l.pixels > 0);
         let other = self.sent % Self::TRY == Self::TRY - 1;
         let (mut pass, mut second) = ("", false);
-        for load in next.into_iter().take(Self::MOST) {
+        for load in next.take(Self::MOST) {
             // A pass that has never run goes alone.
             let Some(rate) = self.rate(load.pass) else { return count.max(1) };
+            if count > 0 && (load.pixels > 0) != kind {
+                break;
+            }
             ms += load.units() * rate * 1e-6;
             if count > 0 && ms > most {
                 // Two pieces that seem slow already are sent only to find out whether it is the way.
-                let open = self.way.guessed < self.way.guesses.len() as u32 || load.units() <= 1_600.;
+                let open = way.guessed < way.guesses.len() as u32 || load.units() <= 1_600.;
                 second = count == 1 && load.pass == pass && (ms < 1.3 * most || open);
                 break;
             }
@@ -235,10 +243,12 @@ impl Pieces {
         }
         self.sent = self.sent.wrapping_add(1);
         let cost = |l: &Load| l.units() * 1e-6;
+        // A submission with both costs what its shapes need.
+        let way = &mut self.ways[usize::from(done.iter().all(|l| l.pixels > 0))];
         if done.iter().all(|l| l.pass == done[0].pass) {
-            self.way.observe(done[0].pass, done.iter().map(cost).sum(), ms);
+            way.observe(done[0].pass, done.iter().map(cost).sum(), ms);
         }
-        let ms = self.way.work(ms);
+        let ms = way.work(ms);
         let expected: f32 = done.iter().filter_map(|l| Some(cost(l) * self.rate(l.pass)?)).sum();
         // Slower than expected counts at once. Faster only step by step: a small piece or an easy
         // corner says little about the next one.

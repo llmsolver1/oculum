@@ -224,11 +224,11 @@ pub(in crate::body) fn clear() {
 }
 
 /// Gets a scene ready that is likely to be opened next. `key`: from `link`.
-pub(super) fn warm(key: u32) {
+pub(super) fn warm(key: u32, step: usize) {
     thread_local! { static WARMED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) }; }
     if link::idle(Slot::Warm) && link::state() == 2 && !WARMED.with_borrow(|w| w.contains(&key)) {
         WARMED.with_borrow_mut(|w| w.push(key));
-        link::warm(key);
+        link::warm(key, step);
     }
 }
 

@@ -920,7 +920,7 @@ fn overview_rail(s: &AppState, w: f32, h: f32) -> El {
                     }
                 })
                 .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
-                    crate::body::atlas_open_system(s, i);
+                    crate::body::atlas_go_system(s, i);
                     tx.instant();
                 }),
         );
@@ -1871,7 +1871,7 @@ fn systems_tray(s: &AppState, w: f32, h: f32) -> El {
                 .child(text(title).font(sans(14.4, 425.0)).color(Color::srgb(0xe2e5ec)).grow(1.0).min_w(0.0).single_line())
                 .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                     s.ui.atlas_tray = false;
-                    crate::body::atlas_open_system(s, i);
+                    crate::body::atlas_go_system(s, i);
                     tx.instant();
                 }),
         );

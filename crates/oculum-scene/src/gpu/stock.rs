@@ -22,6 +22,9 @@ pub struct Stock {
     /// Next slice of each volume in turn, then mip levels.
     slice: usize,
     bytes: Vec<u8>,
+    /// The volumes are made somewhere else, and whether they are here.
+    elsewhere: bool,
+    given: Vec<u8>,
     passes: Vec<Pass>,
     next: usize,
 }
@@ -144,6 +147,8 @@ impl Stock {
             textures,
             slice: 0,
             bytes: vec![],
+            elsewhere: false,
+            given: vec![],
             passes,
             next: 0,
         }
@@ -181,32 +186,83 @@ impl Stock {
             self.noise(queue);
         }
     }
+    /// The noise is computed on another thread and comes with [`Self::give`].
+    pub fn wait_for_noise(&mut self) {
+        self.elsewhere = true;
+    }
+    pub fn needs_noise(&self) -> bool {
+        self.given.is_empty() && self.slice < VOLUMES.len() * SIZE
+    }
+    /// All volumes with all their levels, from [`volumes`].
+    pub fn give(&mut self, bytes: Vec<u8>) {
+        if bytes.len() == VOLUMES.len() * volume_bytes() {
+            (self.given, self.slice) = (bytes, 0);
+        } else {
+            self.elsewhere = false;
+        }
+    }
     fn noise(&mut self, queue: &Queue) {
-        if self.slice >= VOLUMES.len() * SIZE {
+        if self.slice >= VOLUMES.len() * SIZE || self.elsewhere && self.given.is_empty() {
             return;
         }
         let (volume, z) = (self.slice / SIZE, self.slice % SIZE);
-        self.bytes.extend(noise::slice(VOLUMES[volume], z));
         self.slice += 1;
+        if !self.given.is_empty() {
+            let whole = &self.given[volume * volume_bytes()..][..volume_bytes()];
+            let plane = SIZE * SIZE * 4;
+            self.write(queue, volume, 0, z as u32, 1, &whole[z * plane..][..plane]);
+            if z + 1 == SIZE {
+                let mut at = SIZE * plane;
+                for level in 1..LEVELS {
+                    let n = SIZE >> level;
+                    self.write(queue, volume, level, 0, n as u32, &whole[at..][..n * n * n * 4]);
+                    at += n * n * n * 4;
+                }
+            }
+            if self.slice == VOLUMES.len() * SIZE {
+                self.given = vec![];
+            }
+            return;
+        }
+        self.bytes.extend(noise::slice(VOLUMES[volume], z));
         if z + 1 == SIZE {
             let mut data = std::mem::take(&mut self.bytes);
             for level in 0..LEVELS {
-                let n = (SIZE >> level) as u32;
-                queue.write_texture(
-                    TexelCopyTextureInfo {
-                        texture: &self.textures[volume],
-                        mip_level: level,
-                        origin: Origin3d::ZERO,
-                        aspect: TextureAspect::All,
-                    },
-                    &data,
-                    TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: Some(n) },
-                    Extent3d { width: n, height: n, depth_or_array_layers: n },
-                );
-                data = noise::halve(&data, n as usize);
+                let n = SIZE >> level;
+                self.write(queue, volume, level, 0, n as u32, &data);
+                data = noise::halve(&data, n);
             }
         }
     }
+    fn write(&self, queue: &Queue, volume: usize, level: u32, z: u32, layers: u32, data: &[u8]) {
+        let n = (SIZE >> level) as u32;
+        queue.write_texture(
+            TexelCopyTextureInfo {
+                texture: &self.textures[volume],
+                mip_level: level,
+                origin: Origin3d { x: 0, y: 0, z },
+                aspect: TextureAspect::All,
+            },
+            data,
+            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: Some(n) },
+            Extent3d { width: n, height: n, depth_or_array_layers: layers },
+        );
+    }
+}
+fn volume_bytes() -> usize {
+    (0..LEVELS).map(|l| (SIZE >> l).pow(3) * 4).sum()
+}
+/// The noise of [`Stock`], computed at once: for a thread that draws nothing.
+pub fn volumes() -> Vec<u8> {
+    let mut out = Vec::with_capacity(VOLUMES.len() * volume_bytes());
+    for volume in VOLUMES {
+        let mut data: Vec<u8> = (0..SIZE).flat_map(|z| noise::slice(volume, z)).collect();
+        for level in 0..LEVELS {
+            out.extend(&data);
+            data = noise::halve(&data, SIZE >> level);
+        }
+    }
+    out
 }
 pub fn linear(edge: AddressMode) -> SamplerDescriptor<'static> {
     SamplerDescriptor {

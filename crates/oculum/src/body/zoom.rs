@@ -796,10 +796,15 @@ pub(crate) fn open(s: &mut AppState, chain: usize) {
 /// Open a selected level directly. Back from this point returns to the
 /// invoking system, organ, or previous guide, even after saving a moment.
 pub(super) fn jump(s: &mut AppState, chain: usize, level: usize) {
-    let field=s.body.zoom.field_guide().then_some(s.body.zoom.field);
-    let parent = Bookmark::capture(&s.body.zoom).map(Box::new);
-    open_at(s, chain, level);
-    let z = &mut s.body.zoom;
+    if !waits(&mut s.body, chain, level, true) {
+        jump_now(&mut s.body, chain, level);
+    }
+}
+fn jump_now(b: &mut Body, chain: usize, level: usize) {
+    let field=b.zoom.field_guide().then_some(b.zoom.field);
+    let parent = Bookmark::capture(&b.zoom).map(Box::new);
+    open_now(b, chain, level);
+    let z = &mut b.zoom;
     if let Some(field)=field && z.field_guide(){z.field=field;}
     z.entry = z.level;
     z.parent = parent;
@@ -826,10 +831,14 @@ pub(crate) fn find_guides(query: &str) -> Vec<(usize, usize, String, String)> {
 }
 
 pub(crate) fn open_at(s: &mut AppState, chain: usize, level: usize) {
+    if !waits(&mut s.body, chain, level, false) {
+        open_now(&mut s.body, chain, level);
+    }
+}
+fn open_now(b: &mut Body, chain: usize, level: usize) {
     let Some(c) = chains().get(chain) else { return };
-    station::back(&mut s.body);
+    station::back(b);
     let motion = !calm() && c.levels[level.min(c.levels.len()-1)].photograph.is_none();
-    let b = &mut s.body;
     // The organ on the stage comes closer until the scene's first picture arrives.
     let approach = motion && level == 0 && !b.zoom.active && b.only.is_some()
         && c.levels.get(level).is_some_and(|lv| lv.cut.is_none()) && !c.guide;
@@ -1451,22 +1460,171 @@ pub(super) fn at_time(params: &mut super::wire::Params, t: f64) {
     }
 }
 
+/// The key the worker knows a chain by, once its script or shader is here. `Err`: it will not come.
+#[cfg(target_arch = "wasm32")]
+fn key(c: &'static Chain) -> Result<Option<u32>, ()> {
+    if c.mesh.is_some() {
+        return Ok(if guide::request(c)? { guide::key(c) } else { None });
+    }
+    Ok(stream::request(c)?.map(|s| super::link::shader(s.source(), s.content_hash())))
+}
 /// Fetches the scene that is most likely to be opened next, and then compiles it.
 #[cfg(target_arch = "wasm32")]
 pub(super) fn warm(chain: usize) {
     let Some(c) = chains().get(chain) else { return };
-    let key = if c.mesh.is_some() {
-        // Its scene is large.
-        if crate::web::metered() || guide::request(c).is_err() {
-            return;
-        }
-        guide::key(c)
-    } else {
-        stream::request(c).ok().flatten().map(|s| super::link::shader(s.source(), s.content_hash()))
-    };
-    if let Some(key) = key {
-        scene::warm(key);
+    // The scene of a guide is large.
+    if c.mesh.is_some() && crate::web::metered() {
+        return;
     }
+    if let Ok(Some(key)) = key(c) {
+        scene::warm(key, guide::step(c, 0));
+    }
+}
+
+/* ------------------------- made ready beside the open view ------------------------ */
+
+/// What the reader has asked for. The open view stays, with everything it can do, until the worker
+/// can draw this one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Wanted {
+    goal: Goal,
+    /// What was open. Another view takes this one back.
+    from: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Goal {
+    /// `jump`: opened with [`jump`].
+    Scene { chain: usize, level: usize, jump: bool },
+    /// A system of the body whose models are not here.
+    System(usize),
+}
+impl Wanted {
+    /// Mesh packs to load for it.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn packs(&self, variant: u8) -> u64 {
+        match self.goal {
+            Goal::System(system) => system_packs(variant, system),
+            Goal::Scene { .. } => 0,
+        }
+    }
+}
+#[cfg(target_arch = "wasm32")]
+fn system_packs(variant: u8, system: usize) -> u64 {
+    atlas::system_entries(variant, system).iter().fold(0, |mask, (_, ids)| mask | mesh_mask(ids, false))
+}
+/// The worker can draw this system, at least with the simplified models, or will never be able to.
+#[cfg(target_arch = "wasm32")]
+fn system_here(variant: u8, system: usize) -> bool {
+    let here = super::gpu::resident_bits();
+    here & (1 << oculum_mesh::SYSTEMS) != 0 || system_packs(variant, system) & !here == 0 || super::gpu::failed_detail().is_some()
+}
+#[cfg(test)]
+thread_local! {
+    /// Scenes take their time, as in a browser, until this is `Some(true)`.
+    pub(crate) static ARRIVES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+fn place(b: &Body) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    let z = &b.zoom;
+    (b.overview, b.variant, b.atlas_system, b.system, &b.only, b.selected, b.plane, b.compare_mode).hash(&mut hash);
+    (z.active.then_some((z.chain, z.level)), b.micro.active, b.plates.active, b.subworkspace()).hash(&mut hash);
+    hash.finish()
+}
+/// Whether a scene opens later, when it is ready. Remembers it then.
+fn waits(b: &mut Body, chain: usize, level: usize, jump: bool) -> bool {
+    forget(b);
+    let Some(c) = chains().get(chain) else { return false };
+    let level = level.min(c.levels.len() - 1);
+    // A photograph and a section of the body need nothing from the worker, and the steps of the open
+    // scene are there.
+    let there = c.levels[level].photograph.is_some() || c.levels[level].cut.is_some() || b.zoom.active && b.zoom.chain == chain;
+    if there {
+        return false;
+    }
+    hold(b, Goal::Scene { chain, level, jump })
+}
+/// The same for a system of the body.
+pub(super) fn waits_for_system(b: &mut Body, system: usize) -> bool {
+    forget(b);
+    #[cfg(target_arch = "wasm32")]
+    if system_here(b.variant, system) {
+        return false;
+    }
+    hold(b, Goal::System(system))
+}
+fn hold(b: &mut Body, goal: Goal) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let slow = super::link::can_wait() && b.on_stage() && !b.subworkspace();
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    let slow = ARRIVES.get() == Some(false);
+    #[cfg(all(not(test), not(target_arch = "wasm32")))]
+    let slow = false;
+    if slow {
+        b.wanted = Some(Wanted { goal, from: place(b) });
+        #[cfg(target_arch = "wasm32")]
+        {
+            super::waiting::begin();
+            super::link::beside(Some(matches!(goal, Goal::System(_))));
+        }
+    }
+    slow
+}
+/// The reader has gone somewhere else.
+fn forget(b: &mut Body) {
+    if b.wanted.take().is_some() {
+        #[cfg(target_arch = "wasm32")]
+        {
+            super::link::drop_ready();
+            super::link::beside(None);
+            super::waiting::end(false);
+        }
+    }
+}
+/// Opens what was asked for, as soon as it is ready. Returns whether the view changes. Called with
+/// every poll.
+pub(crate) fn arrive(s: &mut AppState, tx: &mut Tx) -> bool {
+    let b = &mut s.body;
+    let Some(w) = b.wanted else { return false };
+    if place(b) != w.from {
+        forget(b);
+        return false;
+    }
+    #[cfg(target_arch = "wasm32")]
+    let ready = match w.goal {
+        Goal::System(system) => system_here(b.variant, system),
+        Goal::Scene { chain, level, .. } => {
+            let c = &chains()[chain];
+            match key(c) {
+                Ok(None) => false,
+                Ok(Some(key)) => super::link::ready(key, guide::step(c, level)).is_some(),
+                // The view says what is wrong with it.
+                Err(()) => true,
+            }
+        }
+    };
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    let ready = ARRIVES.get() != Some(false);
+    #[cfg(all(not(test), not(target_arch = "wasm32")))]
+    let ready = true;
+    if !ready {
+        tx.wake_after(std::time::Duration::from_millis(250));
+        return false;
+    }
+    b.wanted = None;
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::link::beside(None);
+        // A guide still has to draw its picture, unless it cannot come at all.
+        let more = matches!(w.goal, Goal::Scene { chain, .. } if key(&chains()[chain]).is_ok());
+        if more { super::link::go_on() } else { super::waiting::end(false) }
+    }
+    match w.goal {
+        Goal::Scene { chain, level, jump: true } => jump_now(b, chain, level),
+        Goal::Scene { chain, level, .. } => open_now(b, chain, level),
+        Goal::System(system) => atlas_open_system(s, system),
+    }
+    true
 }
 
 /// Height of the current view in metres (follows zoom, ignores a dive in progress).

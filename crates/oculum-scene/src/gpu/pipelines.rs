@@ -1,9 +1,10 @@
 //! Render pipelines, compiled when first asked for. In the browser every pipeline uses the
-//! asynchronous constructor, so compiling never holds up a frame; natively one is built per call.
+//! asynchronous constructor, a few at a time: compiling runs in the process that also draws the page,
+//! and a hundred at once stop the page for as long as they take. Natively one is built per call.
 use super::shaders::{self, Counts};
 use crate::format::VERTEX_BYTES;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque, hash_map::Entry};
 use std::rc::Rc;
 use wgpu::*;
 
@@ -90,13 +91,57 @@ pub struct Layouts {
     warp_pipe: PipelineLayout,
 }
 
+/// Pipelines that the browser compiles at a time, when a picture waits for them. Only one of those that
+/// may be needed later, and only one where compiling has been seen to take longer than [`SLOW`].
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+const AT_ONCE: usize = 2;
+/// ms.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+const SLOW: f64 = 100.;
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn at_once(longest: Option<f64>) -> usize {
+    match longest {
+        Some(ms) if ms <= SLOW => AT_ONCE,
+        // The first one tells how fast this browser is.
+        _ => 1,
+    }
+}
+
+/// Pipelines that are asked for and not begun: those a picture waits for go first.
+#[derive(Default)]
+struct Line {
+    now: VecDeque<Key>,
+    later: VecDeque<Key>,
+}
+impl Line {
+    /// `busy`: how many are being compiled, of at most `most`.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    fn next(&mut self, busy: usize, most: usize) -> Option<Key> {
+        if busy < most && let Some(key) = self.now.pop_front() {
+            return Some(key);
+        }
+        if busy == 0 { self.later.pop_front() } else { None }
+    }
+    /// A picture waits for this one now.
+    fn hurry(&mut self, key: Key) {
+        if let Some(i) = self.later.iter().position(|k| *k == key) {
+            self.later.remove(i);
+            self.now.push_back(key);
+        }
+    }
+}
+
 pub struct Pipelines {
     pub layouts: Layouts,
     modules: RefCell<HashMap<Module, ShaderModule>>,
     slots: Rc<RefCell<HashMap<Key, Slot>>>,
-    waiting: Rc<Cell<usize>>,
-    /// Asked for and not yet built. Only used where there is no asynchronous constructor.
-    queue: RefCell<Vec<Key>>,
+    /// Being compiled by the browser.
+    busy: Rc<Cell<usize>>,
+    line: RefCell<Line>,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    /// The longest time one took, in ms, and the clock for that.
+    longest: Rc<Cell<Option<f64>>>,
+    pub clock: Cell<fn() -> f64>,
 }
 
 fn entry(binding: u32, visibility: ShaderStages, ty: BindingType) -> BindGroupLayoutEntry {
@@ -195,8 +240,10 @@ impl Pipelines {
             layouts: Layouts::new(dev),
             modules: Default::default(),
             slots: Default::default(),
-            waiting: Default::default(),
-            queue: Default::default(),
+            busy: Default::default(),
+            line: Default::default(),
+            longest: Default::default(),
+            clock: Cell::new(|| 0.),
         }
     }
     fn module(&self, dev: &Device, which: Module) -> ShaderModule {
@@ -217,26 +264,33 @@ impl Pipelines {
     pub fn want(&self, dev: &Device, keys: &[Key]) -> bool {
         let mut ready = true;
         for &key in keys {
-            let state = match self.slots.borrow().get(&key) {
-                Some(Slot::Ready(_)) => Some(true),
-                Some(_) => Some(false),
-                None => None,
-            };
-            if state.is_none() {
-                self.slots.borrow_mut().insert(key, Slot::Waiting);
-                self.waiting.set(self.waiting.get() + 1);
-                self.start(dev, key);
-            } else if state == Some(false) {
-                // Something waits for it now, so it goes next.
-                let mut queue = self.queue.borrow_mut();
-                if let Some(i) = queue.iter().position(|k| *k == key) {
-                    let key = queue.remove(i);
-                    queue.push(key);
+            match self.slots.borrow_mut().entry(key) {
+                Entry::Occupied(slot) if matches!(slot.get(), Slot::Ready(_)) => continue,
+                Entry::Occupied(_) => self.line.borrow_mut().hurry(key),
+                Entry::Vacant(slot) => {
+                    slot.insert(Slot::Waiting);
+                    self.line.borrow_mut().now.push_back(key);
                 }
             }
-            ready &= state == Some(true);
+            ready = false;
         }
+        self.start(dev);
         ready
+    }
+    /// Asks for pipelines that may be needed later. They are compiled one by one, when no picture
+    /// waits for any. Goes on with [`Pipelines::poll`].
+    pub fn expect(&self, keys: &[Key]) {
+        for &key in keys {
+            if let Entry::Vacant(slot) = self.slots.borrow_mut().entry(key) {
+                slot.insert(Slot::Waiting);
+                self.line.borrow_mut().later.push_back(key);
+            }
+        }
+    }
+    /// How many of these are not ready.
+    pub fn missing(&self, keys: &[Key]) -> usize {
+        let slots = self.slots.borrow();
+        keys.iter().filter(|k| !matches!(slots.get(k), Some(Slot::Ready(_)))).count()
     }
     pub fn get(&self, key: Key) -> Option<RenderPipeline> {
         match self.slots.borrow().get(&key) {
@@ -244,9 +298,13 @@ impl Pipelines {
             _ => None,
         }
     }
-    /// Pipelines still compiling.
+    pub fn compiling(&self) -> bool {
+        self.busy.get() > 0
+    }
+    /// Pipelines asked for and not ready, whether something waits for them or not.
     pub fn waiting(&self) -> usize {
-        self.waiting.get()
+        let line = self.line.borrow();
+        line.now.len() + line.later.len() + self.busy.get()
     }
     /// The first compile error, if any.
     pub fn error(&self) -> Option<String> {
@@ -255,34 +313,45 @@ impl Pipelines {
             _ => None,
         })
     }
-    /// Builds one queued pipeline where the platform has no asynchronous constructor.
+    /// Natively this builds one pipeline. In the browser it begins the next ones.
     pub fn poll(&self, dev: &Device) {
-        let next = self.queue.borrow_mut().pop();
-        if let Some(key) = next {
-            let pipeline = self.describe(dev, key, |desc| dev.create_render_pipeline(desc));
-            self.slots.borrow_mut().insert(key, Slot::Ready(pipeline));
-            self.waiting.set(self.waiting.get() - 1);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut line = self.line.borrow_mut();
+            let next = line.now.pop_front().or_else(|| line.later.pop_front());
+            drop(line);
+            if let Some(key) = next {
+                let pipeline = self.describe(dev, key, |desc| dev.create_render_pipeline(desc));
+                self.slots.borrow_mut().insert(key, Slot::Ready(pipeline));
+            }
         }
+        self.start(dev);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    fn start(&self, _: &Device, key: Key) {
-        self.queue.borrow_mut().insert(0, key);
-    }
+    fn start(&self, _: &Device) {}
     #[cfg(target_arch = "wasm32")]
-    fn start(&self, dev: &Device, key: Key) {
-        let Some(future) = self.describe(dev, key, |desc| dev.create_render_pipeline_async(desc)) else {
-            self.queue.borrow_mut().insert(0, key);
-            return;
-        };
-        let (slots, waiting) = (self.slots.clone(), self.waiting.clone());
-        wasm_bindgen_futures::spawn_local(async move {
-            let slot = match future.await {
-                Ok(pipeline) => Slot::Ready(pipeline),
-                Err(error) => Slot::Failed(error),
+    fn start(&self, dev: &Device) {
+        loop {
+            let Some(key) = self.line.borrow_mut().next(self.busy.get(), at_once(self.longest.get())) else { return };
+            let Some(future) = self.describe(dev, key, |desc| dev.create_render_pipeline_async(desc)) else {
+                // The other constructor would stop the whole page.
+                self.slots.borrow_mut().insert(key, Slot::Failed("this device is not on WebGPU".into()));
+                continue;
             };
-            slots.borrow_mut().insert(key, slot);
-            waiting.set(waiting.get() - 1);
-        });
+            let (slots, busy) = (self.slots.clone(), self.busy.clone());
+            busy.set(busy.get() + 1);
+            let (longest, clock) = (self.longest.clone(), self.clock.get());
+            let begun = clock();
+            wasm_bindgen_futures::spawn_local(async move {
+                let slot = match future.await {
+                    Ok(pipeline) => Slot::Ready(pipeline),
+                    Err(error) => Slot::Failed(error),
+                };
+                longest.set(Some(longest.get().unwrap_or(0.).max(clock() - begun)));
+                slots.borrow_mut().insert(key, slot);
+                busy.set(busy.get() - 1);
+            });
+        }
     }
 
     fn describe<T>(&self, dev: &Device, key: Key, make: impl FnOnce(&RenderPipelineDescriptor) -> T) -> T {
@@ -488,5 +557,33 @@ impl Pipelines {
             multiview_mask: None,
             cache: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hundred_pipelines_are_compiled_a_few_at_a_time() {
+        let key = |kind| Key::Surface { kind, cut: false, ghost: false, samples: 4, counts: Counts::LOW };
+        let mut line = Line::default();
+        line.later.extend((0..100).map(key));
+        // Nothing waits: one by one.
+        assert_eq!(line.next(0, 2), Some(key(0)));
+        assert_eq!(line.next(1, 2), None);
+        // A picture waits for two of them: they go first, and never more than `AT_ONCE`.
+        line.hurry(key(70));
+        line.hurry(key(80));
+        assert_eq!(line.next(1, 2), Some(key(70)));
+        assert_eq!(line.next(2, 2), None);
+        assert_eq!(line.next(1, 2), Some(key(80)));
+        assert_eq!(line.next(1, 2), None);
+        assert_eq!(line.next(0, 2), Some(key(1)));
+        assert_eq!(line.later.len(), 96);
+        // One alone until the browser is known, and wherever one takes long.
+        assert_eq!([None, Some(20.), Some(101.)].map(at_once), [1, 2, 1]);
+        line.hurry(key(5));
+        assert_eq!(line.next(1, at_once(Some(400.))), None);
     }
 }

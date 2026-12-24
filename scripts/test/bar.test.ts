@@ -54,3 +54,20 @@ test('steps that are not needed or come again do no harm', () => {
     for (let t = 0; t < 300; t += 50) { const v = bar.value(i * 300 + t); expect(v).toBeGreaterThanOrEqual(last); expect(v).toBeLessThanOrEqual(97); last = v; }
   });
 });
+test('a guide made ready beside the body: every finished shader moves the number', () => {
+  // The renderer compiles them one by one and says how many of all are finished.
+  const bar = new Bar(VIEW.steps, VIEW.fast, 0), of = 29, each = 400;
+  bar.report('upload', 1, 0);
+  let now = 300, last = bar.value(now);
+  for (let done = 0; done <= of; done++) {
+    bar.report('shaders', done / of, now += each);
+    // The number walks, so it is looked at a little later.
+    const v = bar.value(now + 100);
+    if (done) expect(v).toBeGreaterThan(last);
+    expect(v).toBeLessThanOrEqual(97);
+    last = v;
+  }
+  // The guide opens, and its picture goes on from there.
+  bar.report('draw', .5, now += 200);
+  expect(bar.value(now + 200)).toBeGreaterThanOrEqual(last);
+});

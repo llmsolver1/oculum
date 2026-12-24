@@ -6,10 +6,12 @@ use super::{
     screen::Picture,
     tiles::{Load, Pieces},
     wire::*,
-    worker::{Did, Fault, Flight, Slice, part, settle, step_ms, wake, wake_in, wall},
+    worker::{Did, Fault, Flight, Slice, part, step_ms, wake, wake_in, wall},
 };
+use super::preparer::{self, News, Ready};
+use js_sys::Uint8Array;
 use oculum_scene::{
-    Frame, Scene, Script,
+    Frame, Script,
     gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, View},
 };
 use oculum_stage::{
@@ -22,26 +24,28 @@ use std::{
     collections::HashMap,
     rc::Rc,
 };
-use wasm_bindgen_futures::spawn_local;
 use wgpu::*;
 
-/// Geometry sent to the GPU in one step.
-const FEED: usize = 1 << 20;
+/// Geometry goes to the GPU in pieces of this size, for so many ms in one display frame.
+const FEED: usize = 1 << 16;
+const FEED_MS: f64 = 3.;
+/// The next display frame.
+const SOON: f64 = 14.;
 /// Canvases that wait for the next picture of their size.
 const SPARE: usize = 3;
-/// Largest scene accepted, inflated.
-const MAX_BYTES: usize = 96 << 20;
 
 enum Model {
     Missing,
     /// The share that has arrived, if the size is known.
     Loading(Option<f32>),
-    Here(Rc<Scene>),
+    Here(Rc<Ready>),
     Failed(String),
 }
 struct Guide {
     url: String,
     script: Result<Rc<Script>, String>,
+    /// The script as it came.
+    text: String,
     model: Model,
     /// On the current device.
     gpu: Option<Rc<RefCell<SceneGpu>>>,
@@ -63,9 +67,10 @@ thread_local! {
     static PIECES: RefCell<Pieces> = RefCell::default();
     /// A picture has been drawn with every pipeline. Drivers finish compiling at the first draw.
     static USED: Cell<bool> = const { Cell::new(false) };
-    /// Bytes of the scene that is being downloaded, and the most shaders that were missing.
+    /// Bytes of the scene that is being downloaded.
     static SIZE: Cell<u32> = const { Cell::new(0) };
-    static MOST: Cell<u32> = const { Cell::new(0) };
+    /// The noise of the surfaces, once the preparer has made it. A new device needs it again.
+    static NOISE: RefCell<Option<Uint8Array>> = const { RefCell::new(None) };
     /// Size and quality that the targets of the renderer were last made for.
     static MADE: Cell<Option<([u32; 2], u32, u32, oculum_scene::gpu::Counts)>> = const { Cell::new(None) };
 }
@@ -102,6 +107,7 @@ pub(super) fn add(key: u32, url: String, script: &str) {
         g.entry(key).or_insert_with(|| Guide {
             url,
             script: Script::parse(script).map(Rc::new),
+            text: script.into(),
             model: Model::Missing,
             gpu: None,
             level: None,
@@ -138,21 +144,24 @@ pub(super) fn pauses(key: u32, step: u32) -> Vec<[f64; 2]> {
 }
 /// Compiles the shaders of another level beside the pictures of the present one. True when they
 /// are ready, or when there is nothing to compile them for.
-pub(super) fn prepare(dev: &Device, queue: &Queue, key: u32, handheld: bool, level: Level) -> bool {
+pub(super) fn prepare(dev: &Device, queue: &Queue, key: u32, step: usize, handheld: bool, level: Level) -> bool {
     let scene = GUIDES.with_borrow(|g| match g.get(&key).map(|g| &g.model) {
         Some(Model::Here(scene)) => Some(scene.clone()),
         _ => None,
     });
     let (Some(scene), Some(renderer)) = (scene, RENDERER.with_borrow(Clone::clone)) else { return true };
     renderer.poll(dev, queue);
-    renderer.error().is_some() || renderer.prepare(dev, &scene, &quality(handheld, level))
+    let [done, all] = renderer.prepare(dev, scene.facts.looks(step), &quality(handheld, level));
+    renderer.error().is_some() || done == all
 }
 
-/// Gets everything a picture of this guide needs, one piece at a time. `None`: it is all here.
-pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool, level: Level) -> Result<Option<Did>, Fault> {
+/// Gets everything a picture of this step needs, one short piece for each display frame. `None`: it is
+/// all here. Nothing here waits for the GPU, so another view can be drawn between two pieces.
+/// `shown`: the guide on the stage, which stays.
+pub(super) fn ready(dev: &Device, queue: &Queue, key: u32, step: usize, handheld: bool, level: Level, shown: Option<u32>) -> Result<Option<Did>, Fault> {
     let scene = match GUIDES.with_borrow_mut(|guides| {
-        // One scene at a time: they are large.
-        for (_, other) in guides.iter_mut().filter(|(k, _)| **k != key) {
+        // One scene at a time, and the one on the stage: they are large.
+        for (_, other) in guides.iter_mut().filter(|(k, _)| **k != key && Some(**k) != shown) {
             (other.model, other.gpu, other.level) = (Model::Missing, None, None);
         }
         let Some(guide) = guides.get_mut(&key) else {
@@ -171,7 +180,8 @@ pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool,
             }
             Model::Missing => {
                 guide.model = Model::Loading(None);
-                load(key, guide.url.clone());
+                let (url, script) = (guide.url.clone(), guide.text.clone());
+                load(key, url, script);
                 Ok(Err(None))
             }
         }
@@ -184,54 +194,101 @@ pub(super) async fn ready(dev: &Device, queue: &Queue, key: u32, handheld: bool,
             return Ok(Some(Did::Wait(share.map_or(Phase::Preparing, Phase::Loading))));
         }
     };
-    let renderer = RENDERER.with_borrow_mut(|r| r.get_or_insert_with(|| Rc::new(Renderer::new(dev, queue))).clone());
-    if let Some(message) = renderer.error() {
-        return Err(Fault::Device(format!("a guide shader did not compile: {message}")));
-    }
-    let gpu = GUIDES.with_borrow_mut(|g| {
-        let slot = &mut g.get_mut(&key).expect("checked above").gpu;
-        // This also starts compiling the shaders the scene needs.
-        slot.get_or_insert_with(|| Rc::new(RefCell::new(renderer.upload(dev, queue, &scene, &quality(handheld, level))))).clone()
-    });
-    if !gpu.borrow().ready() {
-        let started = wall();
-        let share = gpu.borrow_mut().feed(queue, &scene, FEED);
-        settle(queue, started).await?;
-        part(Part::Upload(share));
-        return Ok(Some(Did::Worked(Phase::Preparing)));
-    }
     if GUIDES.with_borrow(|g| g.get(&key).is_some_and(|g| g.level == Some(level))) {
         return Ok(None);
     }
-    if !renderer.ready() {
-        let before = renderer.remaining();
+    let quality = quality(handheld, level);
+    let renderer = renderer(dev, queue);
+    if let Some(message) = renderer.error() {
+        return Err(Fault::Device(format!("a guide shader did not compile: {message}")));
+    }
+    // The shaders of this step compile while its shapes go up.
+    let [done, all] = renderer.prepare(dev, scene.facts.looks(step), &quality);
+    let gpu = GUIDES.with_borrow_mut(|g| {
+        let slot = &mut g.get_mut(&key).expect("checked above").gpu;
+        slot.get_or_insert_with(|| Rc::new(RefCell::new(renderer.take(dev, queue, &scene.facts)))).clone()
+    });
+    if !gpu.borrow().ready() {
+        let share = feed(queue, &mut gpu.borrow_mut(), &scene);
+        part(Part::Upload(share));
+        wake_in(SOON);
+        return Ok(Some(Did::Wait(Phase::Preparing)));
+    }
+    if done < all || !renderer.stocked() {
         renderer.poll(dev, queue);
-        if renderer.remaining() < before {
-            settle(queue, wall()).await?;
-            count(&renderer);
-            return Ok(Some(Did::Worked(Phase::Preparing)));
-        }
-        return Ok(Some(compiling(&renderer)));
+        part(Part::Shaders(done as u32, all as u32));
+        wake_in(SOON);
+        return Ok(Some(Did::Wait(Phase::Preparing)));
     }
-    if !renderer.prepare(dev, &scene, &quality(handheld, level)) {
-        return Ok(Some(compiling(&renderer)));
-    }
+    renderer.expect(&scene.facts.all_looks(step), &quality);
     GUIDES.with_borrow_mut(|g| g.get_mut(&key).expect("checked above").level = Some(level));
     Ok(None)
 }
-/// Tells the page how many shaders are finished, of the most that were missing at once. More can
-/// be asked for later.
-fn count(renderer: &Renderer) {
-    let left = renderer.remaining() as u32;
-    let most = if left == 0 { 0 } else { MOST.get().max(left) };
-    let all = MOST.replace(most).max(left);
-    part(Part::Shaders(all - left, all));
+/// The browser is compiling a pipeline for guides.
+pub(super) fn compiling() -> bool {
+    RENDERER.with_borrow(|r| r.as_ref().is_some_and(|r| r.compiling()))
 }
-/// The renderer has no signal for a finished pipeline, so look again soon.
-fn compiling(renderer: &Renderer) -> Did {
-    count(renderer);
-    wake_in(12.);
-    Did::Wait(Phase::Preparing)
+/// Uploads for some ms. Returns the share that is there.
+fn feed(queue: &Queue, gpu: &mut SceneGpu, scene: &Ready) -> f32 {
+    thread_local! { static PIECE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) }; }
+    let begun = wall();
+    PIECE.with_borrow_mut(|piece| {
+        let mut share = 1.;
+        while let Some((indices, range)) = gpu.wants(FEED) {
+            piece.resize(range.len(), 0);
+            scene.data[usize::from(indices)].subarray(range.start as u32, range.end as u32).copy_to(piece);
+            share = gpu.put(queue, piece);
+            if wall() - begun > FEED_MS {
+                break;
+            }
+        }
+        share
+    })
+}
+fn renderer(dev: &Device, queue: &Queue) -> Rc<Renderer> {
+    let renderer = RENDERER.with_borrow_mut(|r| {
+        r.get_or_insert_with(|| {
+            let renderer = Renderer::new(dev, queue);
+            renderer.wait_for_noise();
+            renderer.clock(wall);
+            Rc::new(renderer)
+        })
+        .clone()
+    });
+    if renderer.needs_noise() && let Some(noise) = NOISE.with_borrow(Clone::clone) {
+        renderer.give_noise(noise.to_vec());
+    }
+    renderer
+}
+/// While the stage has little to do: the shaders that all guides share, and those that later steps
+/// need, are compiled one by one. Returns when to go on, in ms.
+pub(super) fn ahead(dev: &Device, queue: &Queue) -> Option<f64> {
+    if gpu::software() {
+        return None;
+    }
+    let Some(known) = RENDERER.with_borrow(Clone::clone) else {
+        let Some((handheld, level)) = super::live::settled() else { return Some(1_000.) };
+        renderer(dev, queue).expect(&[], &quality(handheld, level));
+        return Some(50.);
+    };
+    if known.error().is_some() || known.ready() {
+        return None;
+    }
+    if known.needs_noise() {
+        if NOISE.with_borrow(Option::is_some) {
+            renderer(dev, queue);
+        } else if preparer::idle() {
+            preparer::start("", "", true, |news| {
+                if let News::Noise(bytes) = news {
+                    preparer::stop();
+                    NOISE.set(Some(bytes));
+                    wake();
+                }
+            });
+        }
+    }
+    known.poll(dev, queue);
+    Some(50.)
 }
 
 /// Where the guide is seen from at `t` seconds into the step.
@@ -288,7 +345,7 @@ impl Drawing {
         let renderer = RENDERER.with_borrow(Clone::clone).ok_or_else(lost)?;
         let pose = &self.pose;
         let started = wall();
-        let frame = self.frame.get_or_insert_with(|| script.frame(&scene, pose.step as usize, self.t as f32, pose.from()));
+        let frame = self.frame.get_or_insert_with(|| script.frame(&scene.facts.scene, pose.step as usize, self.t as f32, pose.from()));
         if self.job.is_none() {
             self.view.camera = self.pose.camera(frame.camera);
             self.job = renderer.begin(dev, &gpu.borrow(), frame, &self.view, &self.canvas);
@@ -298,7 +355,7 @@ impl Drawing {
                 }
                 renderer.poll(dev, queue);
                 self.waited = true;
-                count(&renderer);
+                part(Part::Shaders(0, 0));
                 self.trial = Some(PIECES.with_borrow(|p| *p));
                 wake_in(12.);
                 return Ok(Slice::Wait(Phase::Preparing));
@@ -502,34 +559,27 @@ fn sums(pieces: Vec<(&'static str, f32)>) -> Vec<(String, f32)> {
 
 /* ----------------------------------- loading ----------------------------------- */
 
-fn load(key: u32, url: String) {
-    spawn_local(async move {
-        let share = Cell::new(0.);
-        let scene = crate::web::load_with(&url, "gzip", move |loaded, size| {
-            SIZE.set(size as u32);
-            if loaded < share.get() + 0.02 {
-                return;
+fn load(key: u32, url: String, script: String) {
+    let noise = NOISE.with_borrow(Option::is_none);
+    let name = url.clone();
+    // Whatever is still being made ready is not wanted any more.
+    preparer::start(&url, &script, noise, move |news| {
+        let model = match news {
+            News::Noise(bytes) => return NOISE.set(Some(bytes)),
+            News::Share(share, size) => {
+                SIZE.set(size);
+                Model::Loading(Some(share))
             }
-            share.set(loaded);
-            GUIDES.with_borrow_mut(|g| {
-                if let Some(Model::Loading(share)) = g.get_mut(&key).map(|g| &mut g.model) {
-                    *share = Some(loaded as f32);
-                }
-            });
-            wake();
-        })
-        .await
-        .and_then(|raw| if raw.length() as usize > MAX_BYTES { Err("the scene is too large".into()) } else { Scene::read(&raw.to_vec()) });
+            News::Here(ready) => Model::Here(Rc::from(ready)),
+            News::Failed(reason) => {
+                web_sys::console::warn_1(&format!("{name}: {reason}").into());
+                Model::Failed("The 3D model could not be downloaded.".into())
+            }
+        };
         GUIDES.with_borrow_mut(|g| {
             // Another guide may have taken its place meanwhile.
             if let Some(guide) = g.get_mut(&key).filter(|g| matches!(g.model, Model::Loading(_))) {
-                guide.model = match scene {
-                    Ok(scene) => Model::Here(Rc::new(scene)),
-                    Err(reason) => {
-                        web_sys::console::warn_1(&format!("{url}: {reason}").into());
-                        Model::Failed("The 3D model could not be downloaded.".into())
-                    }
-                };
+                guide.model = model;
             }
         });
         wake();

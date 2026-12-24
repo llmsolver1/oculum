@@ -189,6 +189,9 @@ pub(super) fn idle() -> bool {
 pub(super) fn run() {
     pulse();
     if LOOPING.replace(true) {
+        // The loop may wait for the GPU for long. What is made ready for the next view does not wait
+        // with it: each of its steps is short, and says itself when it wants the next.
+        beside();
         return;
     }
     spawn_local(async {
@@ -232,20 +235,24 @@ pub(super) fn run() {
                     tell(&FromWorker::Failed { id, message, fatal }, &[]);
                 }
             }
-            if !beside().await {
-                break;
+            if beside() {
+                continue;
             }
+            if let Ok(Some((dev, queue))) = gpu::device() && let Some(ms) = guides::ahead(&dev, &queue) {
+                wake_in(ms);
+            }
+            break;
         }
         LOOPING.set(false);
     });
 }
 
 /// One step of the work beside the stage. Returns whether there was any.
-async fn beside() -> bool {
+fn beside() -> bool {
     let next = QUEUE.with_borrow_mut(|q| q.next().and_then(|e| Some((e.id, e.work.take()?))));
     let Some((id, work)) = next else { return false };
     let result = match &work {
-        Work::Warm { key, handheld } => warm(*key, *handheld).await,
+        Work::Warm { key, step, handheld } => warm(*key, *step, *handheld),
     };
     let done = match result {
         Ok(Some(done)) => done,
@@ -262,20 +269,17 @@ async fn beside() -> bool {
     true
 }
 type Result3 = Result<Option<(Outcome, Vec<JsValue>)>, Fault>;
-async fn warm(key: u32, handheld: bool) -> Result3 {
+fn warm(key: u32, step: usize, handheld: bool) -> Result3 {
     if cpu::on() {
         return Ok(Some((Outcome::Warm, vec![])));
     }
     let Some((dev, queue)) = gpu::device()? else { return Ok(None) };
     let ready = if guides::knows(key) {
-        match guides::ready(&dev, &queue, key, handheld, live::level()).await? {
-            None => true,
-            Some(Did::Worked(_)) => {
-                wake_in(1.);
-                false
-            }
-            Some(_) => false,
+        let did = guides::ready(&dev, &queue, key, step, handheld, live::level(), live::guide())?;
+        if let Some(Did::Wait(phase)) = did {
+            warming(phase);
         }
+        did.is_none()
     } else {
         march::pipeline(&dev, key)?.is_some()
     };
@@ -286,11 +290,21 @@ thread_local! { static PART: Cell<Option<Part>> = const { Cell::new(None) }; }
 pub(super) fn part(part: Part) {
     PART.set(Some(part));
 }
+/// Tells the page about a view that is made ready beside the one on the stage.
+fn warming(phase: Phase) {
+    thread_local! { static LAST: Cell<f64> = const { Cell::new(0.) }; }
+    let part = PART.take();
+    if wall() - LAST.get() > 60. {
+        LAST.set(wall());
+        tell(&FromWorker::Warming { phase, part }, &[]);
+    }
+}
 /// Called by `render.js` when a pipeline is asked for or finished: so many of so many.
 #[wasm_bindgen]
 pub fn render_pipelines(done: u32, of: u32) {
-    // The renderer of the guides counts its own, together with the rest of its preparations.
-    if !live::is_guide() {
+    // The renderer of the guides counts its own, together with the rest of its preparations. It compiles
+    // them one by one beside another view too, and then they say nothing about that view.
+    if !live::is_guide() && !guides::compiling() {
         part(Part::Shaders(done, of));
         progress(Phase::Preparing);
     }
