@@ -7,6 +7,7 @@
 
 pub mod cost;
 pub mod detail;
+pub mod enlarge;
 pub mod film;
 pub mod flight;
 pub mod guide;

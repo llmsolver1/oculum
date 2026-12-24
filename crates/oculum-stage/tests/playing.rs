@@ -373,6 +373,7 @@ fn nothing_soft_is_shown_after_the_first_sharp_picture() {
             // A step plays, somebody turns it meanwhile and lets go.
             let clock = Clock { t: 0., at: sim.now, playing: true, end: Some(20.) };
             let step = View { clock, ..sim.view(2, 2) };
+            let mut opened = vec![sim.now];
             sim.show(step);
             let from = sim.now + 1_000.;
             sim.run(from + 6_000., |_| None);
@@ -384,6 +385,7 @@ fn nothing_soft_is_shown_after_the_first_sharp_picture() {
             sim.run(sim.now + 2_000., |_| None);
             // The next step, and a turn of something that rests.
             let next = sim.view(3, 3);
+            opened.push(sim.now);
             sim.show(next);
             sim.run(sim.now + 3_000., |_| None);
             turn(&mut sim, next, 2_000.);
@@ -393,7 +395,13 @@ fn nothing_soft_is_shown_after_the_first_sharp_picture() {
             let after = sim.drawn.iter().find(|d| d.0 > stop + 0.9 * one && d.1 >= device.full * 0.79).map_or(f64::INFINITY, |d| d.0 - stop);
             check(after <= 2.2 * one + 400., format!("sharp only {after:.0} ms after a turn"));
             let good = begin + sharp;
-            let softest = sim.shown.iter().filter(|s| s.0 >= good).map(|s| s.1).fold(f32::MAX, f32::min);
+            // Where a sharp picture takes longer than 0.8 s, a new step begins with one small one.
+            let opening = |at: f64| {
+                whole * 0.86 > 800. && opened.iter().any(|&o| at >= o && !sim.drawn.iter().any(|d| d.0 > o && d.0 <= at && d.1 >= least * 0.99 && sim.drawn.iter().any(|e| e.0 > o && e.0 < d.0 && e.1 < least)))
+            };
+            let first = sim.shown.iter().map(|s| s.1).fold(f32::MAX, f32::min);
+            check(first >= 59_999., format!("a first picture of {first} pixels"));
+            let softest = sim.shown.iter().filter(|s| s.0 >= good && !opening(s.0)).map(|s| s.1).fold(f32::MAX, f32::min);
             check(softest >= least * 0.99, format!("it showed {:.0} thousand pixels", softest / 1e3));
             println!("{whole:>6} ms {what:<18} {sharp:>9.0} ms {rate:>8.1}/s {after:>9.0} ms {:>8.0} kpx", softest / 1e3);
         }

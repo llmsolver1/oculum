@@ -663,8 +663,10 @@ impl Live {
         }
         let fades = !layers.is_empty();
         let strange = picture.subject != show.subject;
-        let dim = if strange { smooth((now - *waiting - DIM_AFTER) / 300.) } else { 0. };
-        let dims = strange && dim < 1.;
+        // The same body from the same side is as good as before until the new selection is there.
+        let stays = picture.space.is_some() && picture.space == show.space && change(picture, false).is_none();
+        let dim = if strange && !stays { smooth((now - *waiting - DIM_AFTER) / 300.) } else { 0. };
+        let dims = strange && !stays && dim < 1.;
         let runs = planner.runs(now) && planner.has_own(now);
         if let Some(below) = under.as_ref() {
             let (change, over) = layer(below, false);

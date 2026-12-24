@@ -20,7 +20,9 @@ use std::collections::HashMap;
 /// A view that has come to rest gets its best picture if that takes no longer than this (ms).
 const BEST: f32 = 9_000.;
 /// Pixels of the very first picture, before anything is known about the device.
-const FIRST: f32 = 40_000.;
+const FIRST: f32 = 60_000.;
+/// Whoever opens something new sees a small, smooth picture of it when a sharp one takes longer (ms).
+const PATIENCE: f32 = 800.;
 /// A view has to stay this long (ms) before better pictures are worth starting.
 pub(crate) const SETTLE: f64 = 50.;
 /// Moving things are drawn at most this often (ms).
@@ -425,7 +427,8 @@ impl<T: Clone> Planner<T> {
         // More than one shaded point for a pixel is for still views, and for fast devices.
         let easy = fit.predict(v.full).is_some_and(|ms| ms <= v.live);
         let sharp = if easy { v.full } else { v.full.min(v.kept) };
-        let quick = if !cost.good && cost.opened != Some(v.subject) {
+        let long = !cost.good || fit.tested(v.least) && fit.predict(v.least.min(sharp)).is_some_and(|ms| ms > PATIENCE);
+        let quick = if long && cost.opened != Some(v.subject) {
             FIRST.min(sharp)
         } else {
             let fresh = self.sized.replace(v.subject) != Some(v.subject);
@@ -791,11 +794,11 @@ mod tests {
         let of = |subject: u64| View { subject, hand: false, ..view(subject) };
         p.show(of(1), 1_000., None);
         let Next::Draw(one) = p.next(1_000.) else { panic!("nothing to draw") };
-        assert!(one.pixels <= 40_000., "{}", one.pixels);
+        assert!(one.pixels <= 60_000., "{}", one.pixels);
         assert!(!p.show(of(2), 1_100., Some(&one)), "a picture that somebody waits for is finished");
         p.done(one, 1, None, 5_000.);
         let Next::Draw(two) = p.next(5_100.) else { panic!("nothing to draw") };
-        assert!(two.key == 2 && two.pixels <= 40_000., "{two:?}");
+        assert!(two.key == 2 && two.pixels <= 60_000., "{two:?}");
         p.done(two, 2, None, 9_000.);
         let Next::Draw(sharp) = p.next(9_100.) else { panic!("nothing to draw") };
         assert!(sharp.pixels >= FULL * 0.5, "{sharp:?}");
