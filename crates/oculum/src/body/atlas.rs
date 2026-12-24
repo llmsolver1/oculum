@@ -2717,6 +2717,41 @@ mod tests {
         assert!(wrong.is_empty(), "out of reach:\n{}", wrong.join("\n"));
     }
 
+    /// No text of a sheet lies on another one or reaches out of its row.
+    #[test]
+    fn texts_of_a_sheet_do_not_touch() {
+        use SheetKind::*;
+        let mut wrong = std::collections::BTreeSet::new();
+        for (w, h) in [(1920., 951.), (1024., 700.), (390., 844.), (320., 568.)] {
+            // The credits lay two columns over each other that are cut off at their edges: not visible in the boxes.
+            for sheet in [More, Help, Controls, Graphics, Reference, Reader, Explore, Saved, Blocks, About, BodyLayers] {
+                let mut rt = desktop();
+                rt.set_viewport((w, h), 1.);
+                rt.state.ui.sheet = Some(sheet);
+                settle(&mut rt);
+                let all = rt.elements();
+                // A long description takes a second line instead of running out of its box, which has no trace in the boxes.
+                if sheet == More {
+                    let long = all.iter().find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Live FPS"))).expect("the entry for the frame view");
+                    assert!(long.rect[3] > 20., "one line of {:.0} points", long.rect[3]);
+                }
+                let texts: Vec<_> = all.iter().filter(|e| !e.exiting && e.path.contains("sheet-layer") && e.text.as_ref().is_some_and(|t| !t.trim().is_empty())).collect();
+                for (i, a) in texts.iter().enumerate() {
+                    if a.rect[0] + a.rect[2] > w + 0.5 {
+                        wrong.insert(format!("{w}x{h} {sheet:?}: {:?} reaches out of the window", a.text));
+                    }
+                    for b in &texts[i + 1..] {
+                        let over = |k: usize| (a.rect[k] + a.rect[k + 2]).min(b.rect[k] + b.rect[k + 2]) - a.rect[k].max(b.rect[k]);
+                        if over(0) > 1.5 && over(1) > 1.5 {
+                            wrong.insert(format!("{w}x{h} {sheet:?}: {:?} on {:?} by {:.0} x {:.0}", a.text, b.text, over(0), over(1)));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} places:\n{}", wrong.len(), wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
     /// The card of a guide: text, step buttons and the way on lie under each other in every step, also in the
     /// last one, which has no way on.
     #[test]
