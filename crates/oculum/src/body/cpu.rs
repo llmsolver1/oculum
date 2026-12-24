@@ -202,7 +202,7 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
         vignette: job.vignette,
         contrast: job.contrast,
         irises: if job.view[8] == 0. && job.view[11] == 0. { super::material::irises(&job.choice.colors) } else { vec![] },
-        cutout: job.cutout,
+        cutout: false,
         veil: false,
         shift,
         sample,
