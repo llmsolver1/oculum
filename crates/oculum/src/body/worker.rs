@@ -307,19 +307,30 @@ async fn thumb(job: &BodyJob) -> Result3 {
     Ok(Some((Outcome::Pixels(size), vec![pixels])))
 }
 
+thread_local! { static PART: Cell<Option<Part>> = const { Cell::new(None) }; }
+/// How far the step is that the stage is about to report.
+pub(super) fn part(part: Part) {
+    PART.set(Some(part));
+}
 /// Tells the page about a view that has no picture yet, at most every 60 ms.
 fn progress(phase: Phase) {
     thread_local! { static LAST: Cell<(Id, u8, f64)> = const { Cell::new((0, 0, 0.)) }; }
+    let part = PART.take();
     let Some(id) = live::waits() else { return };
     let kind = match phase {
-        Phase::Preparing => 0,
+        Phase::Preparing => match part {
+            None => 0,
+            Some(Part::Download(..)) => 1,
+            Some(Part::Upload(_)) => 3,
+            Some(Part::Shaders(..)) => 4,
+        },
         Phase::Loading(_) => 1,
         Phase::Drawing(_) => 2,
     };
     let (last, was, at) = LAST.get();
     if last != id || was != kind || wall() - at > 60. {
         LAST.set((id, kind, wall()));
-        tell(&FromWorker::Working { id, phase }, &[]);
+        tell(&FromWorker::Working { id, phase, part }, &[]);
     }
 }
 

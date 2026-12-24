@@ -400,10 +400,16 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
                 LIVE.with_borrow_mut(|l| l.arrived(&show));
                 None
             }
-            gpu::Ready::Wait => Some(Did::Wait(Phase::Preparing)),
+            gpu::Ready::Wait => {
+                super::worker::part(Part::Shaders(0, 0));
+                Some(Did::Wait(Phase::Preparing))
+            }
             gpu::Ready::Empty => Some(Did::Nothing),
         },
-        Scene::March { shader, .. } => march::pipeline(&dev, *shader).map_err(failed)?.is_none().then_some(Did::Wait(Phase::Preparing)),
+        Scene::March { shader, .. } => march::pipeline(&dev, *shader).map_err(failed)?.is_none().then(|| {
+            super::worker::part(Part::Shaders(0, 0));
+            Did::Wait(Phase::Preparing)
+        }),
         Scene::Guide { guide, .. } => {
             let did = guides::ready(&dev, &queue, *guide, show.handheld, show.detail.level()).await.map_err(failed)?;
             LIVE.with_borrow_mut(|l| {

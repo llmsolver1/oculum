@@ -53,9 +53,9 @@ pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
 pub async fn load(path: &str, kind: &str) -> Result<Uint8Array, String> {
     contents(load_file(path, kind).await)
 }
-/// The same for a large file: `progress` gets the share that has arrived.
-pub async fn load_with(path: &str, kind: &str, progress: impl Fn(f64) + 'static) -> Result<Uint8Array, String> {
-    let progress = wasm_bindgen::closure::Closure::<dyn Fn(f64)>::new(progress);
+/// The same for a large file: `progress` gets the share that has arrived and the size.
+pub async fn load_with(path: &str, kind: &str, progress: impl Fn(f64, f64) + 'static) -> Result<Uint8Array, String> {
+    let progress = wasm_bindgen::closure::Closure::<dyn Fn(f64, f64)>::new(progress);
     contents(load_told(path, kind, "auto", progress.as_ref().unchecked_ref()).await)
 }
 fn contents(file: Result<JsValue, JsValue>) -> Result<Uint8Array, String> {

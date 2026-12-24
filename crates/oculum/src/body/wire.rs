@@ -230,7 +230,12 @@ pub(crate) enum FromWorker {
     /// The first picture of this worker is on the screen, so whatever stood in for it can go.
     Painted,
     /// What the worker is doing for view `id`, which has no picture yet.
-    Working { id: Id, phase: Phase },
+    Working {
+        id: Id,
+        phase: Phase,
+        #[serde(default)]
+        part: Option<Part>,
+    },
     /// A picture of view `id` is on the stage. Sent for the first one, and when structures
     /// have moved. A grid of ids may follow.
     Shown { id: Id, news: News },
@@ -275,6 +280,16 @@ pub(crate) enum Phase {
     Loading(f32),
     /// The share of the picture that is finished.
     Drawing(f32),
+}
+
+/// How far the worker is, where [`Phase`] does not say it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum Part {
+    /// Share, and the size of the file in bytes.
+    Download(f32, u32),
+    Upload(f32),
+    /// Finished and all. 0 of 0 when the renderer cannot count them.
+    Shaders(u32, u32),
 }
 
 /// What the page learns from a picture on the stage.

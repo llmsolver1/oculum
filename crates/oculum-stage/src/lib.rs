@@ -18,3 +18,4 @@ pub mod reproject;
 pub mod source;
 pub mod store;
 pub mod tiles;
+pub mod waiting;
