@@ -21,6 +21,24 @@ impl Plan {
         if mask & (1 << RESPIRATORY_CONTEXT) != 0 {
             self.file("anatomy/respiratory-context.mesh");
         }
+        // The middle models show a group from afar; its full ones, many times larger, come after them.
+        let mut later = 0;
+        for (full, _, file) in oculum_mesh::MIDDLE {
+            if mask & (1 << full) != 0 {
+                self.file(file);
+                if self.need < Need::System {
+                    later |= 1 << full;
+                }
+            }
+        }
+        self.models(mask & !later);
+        let need = self.need;
+        self.need = need.max(Need::System);
+        self.models(later);
+        self.need = need;
+    }
+
+    fn models(&mut self, mask: u64) {
         let mut files: Vec<_> = MODELS.iter().filter(|m| mask & (1 << m.slot) != 0).flat_map(|m| m.files()).collect();
         files.sort_by_key(|f| f.priority);
         for f in files {
@@ -219,7 +237,8 @@ mod tests {
                     }
                     for m in MODELS {
                         if mesh_mask(ids, false) & (1 << m.slot) != 0 {
-                            assert!(has(&plan, Need::Next, m.file), "{title} → {}", m.file);
+                            let need = if oculum_mesh::middle(m.slot).is_some() { Need::System } else { Need::Next };
+                            assert!(has(&plan, need, m.file), "{title} → {}", m.file);
                         }
                     }
                 }

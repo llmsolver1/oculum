@@ -11,7 +11,7 @@ use crate::body::{
     worker::{self, Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
 };
 use oculum_stage::level;
-use oculum_mesh::{self as mesh, HOME, Layout, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
+use oculum_mesh::{self as mesh, HOME, Layout, MIDDLES, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
 use std::{
     cell::{Cell, RefCell},
     ops::Range,
@@ -172,6 +172,17 @@ pub(super) fn failed_detail() -> Option<&'static str> {
 pub(super) fn resident_bits() -> u64 { MIRROR.with_borrow(|m| m.resident) }
 pub(super) fn progress() -> Option<f32> { MIRROR.with_borrow(|m| m.progress) }
 pub(super) fn downloading() -> bool { MIRROR.with_borrow(|m| m.downloading) }
+/// The packs that a view needs. `scale`: pixels for a metre. From afar a group with middle models
+/// does without its full ones. `cut`: a section, which shows inner sides.
+pub(super) fn needs(mask: u64, scale: f32, cut: bool) -> u64 {
+    if cut || cfg!(feature = "review") {
+        return mask;
+    }
+    mesh::MIDDLE.iter().filter(|m| mask & (1 << m.0) != 0).fold(mask, |mask, m| {
+        let full = if level::enough(mesh::MIDDLE_ERROR, scale) { 0 } else { 1 << m.0 };
+        mask & !(1 << m.0) | full | 1 << m.1
+    })
+}
 /// Tells the worker which packs the view needs. Returns whether all of them have arrived.
 pub(super) fn request(mask: u64, home: bool, handheld: bool) -> bool {
     let wanted = (mask, home, handheld);
@@ -427,7 +438,7 @@ fn invalidate() {
 }
 
 fn failed_detail_of(view: u64, failed: u64) -> Option<&'static str> {
-    let slot = (view & failed & !SURVEYS).trailing_zeros() as usize;
+    let slot = (view & failed & !(SURVEYS | MIDDLES)).trailing_zeros() as usize;
     if slot == RESPIRATORY_CONTEXT { return LAYERS.get(7).map(|l| l.1); }
     mesh::model(slot)
         .and_then(|m| LAYERS.get(m.layer))
@@ -488,7 +499,7 @@ fn stands(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
     }
     // A cut shows the inner sides too, which the coarse models do not have.
     let coarse = part.primary() && job.view[8] == 0. && !cfg!(feature = "review") && slot == if part.overview() { HOME } else { SYSTEMS };
-    slot == source || coarse || ready & (1 << source) == 0
+    slot == source || coarse || job.view[8] == 0. && mesh::middle(source) == Some(slot) || ready & (1 << source) == 0
 }
 /// Metres that the outline of a part may be off in the pack in `slot`: the limits of
 /// `oculum-import` (`survey.rs`, `pack.rs`).
@@ -496,6 +507,7 @@ fn off(part: &super::Part, slot: usize) -> f32 {
     match slot {
         HOME if part.id == "FJ2810" => 0.000_5,
         HOME | SYSTEMS => 0.001_1,
+        _ if MIDDLES & (1 << slot) != 0 => mesh::MIDDLE_ERROR,
         _ => {
             let size: f32 = (0..3).map(|k| (part.bounds[1][k] - part.bounds[0][k]).powi(2)).sum();
             (size.sqrt() * 0.000_4).clamp(0.000_015, 0.000_12)
@@ -517,7 +529,11 @@ fn chosen(part: &super::Part, source: usize, slot: usize, ready: u64, survey: bo
         let tier=if part.overview() {HOME}else{SYSTEMS};
         if ready & (1<<tier)!=0 {return slot==tier;}
     }
-    slot == source || ready & (1 << source) == 0
+    if ready & (1 << source) != 0 {
+        return slot == source;
+    }
+    // The best of what is there, and never two of them.
+    mesh::middle(source).filter(|m| ready & (1 << m) != 0).is_none_or(|m| slot == m)
 }
 
 fn drawable(job: &BodyJob) -> bool {
@@ -528,7 +544,7 @@ fn drawable(job: &BodyJob) -> bool {
         g.as_ref().is_some_and(|g| {
             let ready = g.uploaded();
             g.layers.iter().enumerate().any(|(slot, layer)| {
-                (job.choice.mask | SURVEYS) & (1 << slot) != 0
+                (job.choice.mask | SURVEYS | MIDDLES) & (1 << slot) != 0
                     && layer.as_ref().is_some_and(|layer| {
                         layer.ranges.iter().any(|&(id, _)| {
                             stands(id, slot, ready, job)
@@ -588,6 +604,9 @@ fn request_local(mask: u64, home: bool, handheld: bool) -> bool {
     if handheld && mask != prev {
         trim(mask, HANDHELD_SPARE);
     }
+    // Without its middle models a group needs the full ones.
+    let mask = mesh::MIDDLE.iter().filter(|m| mask & FAILED.get() & (1 << m.1) != 0).fold(mask, |mask, m| mask | 1 << m.0);
+    VIEW.set(mask);
     let ready = resident();
     let available = ready | FAILED.get() | INFLIGHT.get();
     // At most one extra lane for an explicit new view when all current slots
@@ -609,6 +628,12 @@ fn request_local(mask: u64, home: bool, handheld: bool) -> bool {
             start(HOME);
         }
         return false;
+    }
+    // Small, and good enough from afar: before everything else.
+    for (_, slot, _) in mesh::MIDDLE {
+        if mask & !available & (1 << slot) != 0 && INFLIGHT.get().count_ones() < limit {
+            start(slot);
+        }
     }
     if !home
         && !cfg!(feature = "review")
@@ -632,7 +657,7 @@ fn request_local(mask: u64, home: bool, handheld: bool) -> bool {
 fn system_mask() -> u64 {
     mesh::MODELS
         .iter()
-        .filter(|m| m.primary && super::OVERVIEW_MASK & (1 << m.layer) == 0)
+        .filter(|m| m.primary && super::OVERVIEW_MASK & (1 << m.layer) == 0 && mesh::middle(m.slot).is_none())
         .fold(0, |mask, m| mask | (1 << m.slot))
 }
 
@@ -773,7 +798,7 @@ async fn fetch_pack(pack: usize) -> Result<Arrival, String> {
         RESPIRATORY_CONTEXT => "anatomy/respiratory-context.mesh",
         HOME => "anatomy/survey-home.mesh",
         SYSTEMS => "anatomy/survey-systems.mesh",
-        _ => return Err(format!("Unknown model {pack}")),
+        _ => mesh::MIDDLE.iter().find(|m| m.1 == pack).ok_or_else(|| format!("Unknown model {pack}"))?.2,
     };
     let failed = |reason: String| format!("{path}: {reason}");
     let mut data = load(path, None).await.map_err(failed)?.into_vec();
@@ -890,7 +915,7 @@ pub(super) fn words(job: &BodyJob) -> (Vec<u32>, [f32; 3]) {
 pub(super) fn spans(job: &BodyJob, colors: &[u32], fine: bool) -> Vec<oculum_soft::Span> {
     let ready = cpu::packs();
     let mut out = vec![];
-    for pack in (0..64).filter(|slot| (ready & (job.choice.mask | SURVEYS)) >> slot & 1 == 1) {
+    for pack in (0..64).filter(|slot| (ready & (job.choice.mask | SURVEYS | MIDDLES)) >> slot & 1 == 1) {
         cpu::draws_of(pack, |part, indices| {
             if colors[part] != 0 && show_as(part, pack, ready, job, !fine) {
                 out.push(oculum_soft::Span { pack, part, indices });
@@ -914,8 +939,9 @@ pub(super) fn missing(job: &BodyJob) -> Option<String> {
 
 impl Studio {
     /// The slot that each part is drawn from, by part id, or `NOWHERE`. `rows`: pixels of the
-    /// finished picture from top to bottom.
-    fn levels(&self, job: &BodyJob, rows: u32) -> Vec<u8> {
+    /// finished picture from top to bottom. `full`: the planner asks for the full models. Only groups
+    /// with middle models follow outline and budget; the others never get coarse because of these.
+    fn levels(&self, job: &BodyJob, rows: u32, full: bool) -> Vec<u8> {
         let v = &job.view;
         let shot = level::Shot {
             pose: [v[0], v[1], v[2], v[3], v[4], v[5], v[12], v[13]],
@@ -927,7 +953,7 @@ impl Studio {
         let ready = self.uploaded();
         let mut models: Vec<Vec<level::Model>> = vec![vec![]; job.choice.colors.len() / 2];
         for (slot, layer) in self.layers.iter().enumerate() {
-            let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS) & (1 << slot) != 0) else { continue };
+            let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS | MIDDLES) & (1 << slot) != 0) else { continue };
             for (id, span) in &layer.ranges {
                 if stands(*id, slot, ready, job) {
                     let part = &catalog().parts[id - 1];
@@ -939,7 +965,23 @@ impl Studio {
         }
         // A software adapter needs many seconds for the full models.
         let budget = if SOFTWARE.get() { level::TRIANGLES / 5 } else if WORKER_HANDHELD.get() { level::TRIANGLES / 2 } else { level::TRIANGLES };
-        level::choose(&models, shot.scale(), budget).0.into_iter().map(|slot| slot.unwrap_or(NOWHERE)).collect()
+        let mut slots = vec![NOWHERE; models.len()];
+        let coarse = !full && v[8] == 0. && v[3] > 0.135;
+        let mut group: Vec<(usize, Vec<level::Model>)> = vec![];
+        for (id, models) in models.into_iter().enumerate().filter(|m| !m.1.is_empty()) {
+            if mesh::middle(catalog().parts[id - 1].pack()).is_some() {
+                group.push((id, models));
+                continue;
+            }
+            let survey = models.iter().find(|m| coarse && SURVEYS & (1 << m.slot) != 0);
+            let best = survey.or_else(|| models.iter().min_by(|a, b| a.error.total_cmp(&b.error)));
+            slots[id] = best.map_or(NOWHERE, |m| m.slot);
+        }
+        let (ids, models): (Vec<usize>, Vec<_>) = group.into_iter().unzip();
+        for (id, slot) in ids.into_iter().zip(level::choose(&models, shot.scale(), budget).0) {
+            slots[id] = slot.unwrap_or(NOWHERE);
+        }
+        slots
     }
     fn uploaded(&self) -> u64 {
         self.layers
@@ -1329,12 +1371,12 @@ impl Studio {
         let mut pieces = std::collections::VecDeque::new();
         // Skip hidden meshes and join adjacent visible ranges, then cut them into pieces.
         let (mut draws, mut room) = (Vec::new(), triangles * 3);
-        let (ready, levels) = (self.uploaded(), self.levels(job, height));
+        let (ready, levels) = (self.uploaded(), self.levels(job, height, fine && !SOFTWARE.get()));
         let geometry = |draws: &mut Vec<(usize, Range<u32>)>, pieces: &mut std::collections::VecDeque<Piece>| {
             pieces.push_back(Piece::Geometry { draws: std::mem::take(draws), first: pieces.is_empty() });
         };
         for (i, layer) in self.layers.iter().enumerate() {
-            let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS) & (1 << i) != 0) else { continue };
+            let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS | MIDDLES) & (1 << i) != 0) else { continue };
             let mut spans: Vec<Range<u32>> = Vec::new();
             for (_, span) in layer.ranges.iter().filter(|(id, _)| levels[*id] == i as u8) {
                 match spans.last_mut() {

@@ -841,7 +841,6 @@ mod tests {
         ("software GPU", Device(40., 2_500., steady)),
     ];
 
-
     /// The numbers the owner asked for, on five devices. Run with `--nocapture` to see them.
     #[test]
     fn a_drag_is_followed_and_ends_sharp() {

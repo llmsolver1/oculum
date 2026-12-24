@@ -1309,7 +1309,9 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
     let choice = choice::of(b);
     let walking = choice.walk;
     // Seen from near, the home view needs its full models like any other.
-    gpu::request(choice.mask, home && b.half > 0.6, handheld);
+    let rows = quality::stage_size([w, h], density, handheld, detail::current())[1] as f32;
+    let scale = oculum_stage::level::scale(rows, b.view_half(b.half, w, h));
+    gpu::request(gpu::needs(choice.mask, scale, b.plane != 0), home && b.half > 0.6, handheld);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     if walking {

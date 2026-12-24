@@ -9,6 +9,20 @@ pub const HOME: usize = 62;
 pub const SYSTEMS: usize = 63;
 pub mod compact;
 
+/// Groups with a level between survey and full models: slot of the full models, slot of the middle
+/// ones, and their file. A group without one is always drawn from the full models.
+pub const MIDDLE: [(usize, usize, &str); 2] = [
+    (16, 60, "anatomy/middle-bones.mesh"),
+    (17, 59, "anatomy/middle-muscles.mesh"),
+];
+/// Metres that the outline of a middle model may be off.
+pub const MIDDLE_ERROR: f32 = 0.000_5;
+pub const MIDDLES: u64 = (1 << MIDDLE[0].1) | (1 << MIDDLE[1].1);
+/// The slot of the middle models for the full ones in `slot`.
+pub fn middle(slot: usize) -> Option<usize> {
+    MIDDLE.iter().find(|m| m.0 == slot).map(|m| m.1)
+}
+
 pub const SURVEYS: u64 = (1 << HOME) | (1 << SYSTEMS);
 pub const CATALOG: &str = include_str!(concat!(env!("OUT_DIR"), "/catalog.json"));
 
@@ -339,7 +353,7 @@ mod tests {
         }
         assert_eq!(
             COMPOSITES.iter().map(|c| c.0).collect::<Vec<_>>(),
-            [61, 62, 63]
+            [59, 60, 61, 62, 63]
         );
     }
 
@@ -460,6 +474,23 @@ mod tests {
         assert!(requests(want, 0, 1 << 20, 0, 1).is_empty());
         assert_eq!(requests(want, 0, 0, 0, 1), [21]);
         assert!(requests(1 << 50, 0, 0, 0, 3).is_empty());
+    }
+
+    #[test]
+    fn the_middle_level_holds_every_part_of_its_group() {
+        let catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+        let parts = catalog["parts"].as_array().unwrap();
+        for (full, slot, file) in MIDDLE {
+            let layout = survey(&inflate(file), parts.len()).unwrap();
+            let m = model(full).unwrap();
+            let mut own: Vec<usize> = m.files().iter().flat_map(|f| f.parts).map(|p| p.0 as usize).collect();
+            own.sort_unstable();
+            assert_eq!(layout.draws.iter().map(|d| d.0).collect::<Vec<_>>(), own, "{file}");
+            assert!(layout.draws.last().unwrap().1.end as usize * 3 < m.indices, "{file}");
+            assert_eq!(middle(full), Some(slot));
+            assert!(COMPOSITES.iter().any(|c| c.0 == slot && c.1.path == file));
+        }
+        assert_eq!(middle(19), None, "vessels are always drawn from the full models");
     }
 
     #[test]

@@ -114,7 +114,8 @@ fn shorter(whole: &Bounds, pos: &[V3]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn reduce(item: &Item, error: f64) -> Small {
+/// `steps`: of the position grid, per metre.
+fn reduce(item: &Item, error: f64, steps: f64) -> Small {
     let g = &item.geometry;
     let mut full = Tri {
         pos: g.pos.clone(),
@@ -142,7 +143,8 @@ fn reduce(item: &Item, error: f64) -> Small {
     let mut keep = vec![];
     for piece in full.pieces() {
         let b = Bounds::of(&full.subset(&piece).pos);
-        if dist(b.lo, b.hi) > 0.0015_f64.min(size * 0.2) {
+        // Nearer than the overview they can be seen.
+        if error <= MIDDLE[0].2 || dist(b.lo, b.hi) > 0.0015_f64.min(size * 0.2) {
             keep.extend(piece);
         }
     }
@@ -152,7 +154,7 @@ fn reduce(item: &Item, error: f64) -> Small {
         full.subset(&keep)
     };
     // A thin part can lose its ends: then try again, finer.
-    let (mut error, mut thin, mut steps) = (error, 0.7, GRID);
+    let (mut error, mut thin, mut steps) = (error, 0.7, steps);
     let mut small = loop {
         let limit = Limit {
             error,
@@ -302,13 +304,79 @@ fn check(items: &[&Item], data: &[u8], error: f64) -> Result<()> {
 /// Name, whether it holds the layers of the first view, and the error limit in metres.
 const TIERS: [(&str, bool, f64); 2] = [("home", true, 0.0011), ("systems", false, 0.001)];
 
+/// The level between the overview and the full models: file, layer, and metres that the outline may
+/// be off, half a pixel where the whole body fills a sharp screen. `MIDDLE` in `oculum-mesh`.
+/// Then the metres that 99 % of the points of each single part have to keep.
+const MIDDLE: [(&str, usize, f64, f64); 2] = [("bones", 0, 0.000_5, 0.000_57), ("muscles", 1, 0.000_5, 0.000_7)];
+
+/// Distances of the full model from a reduced one, in metres, smallest first.
+fn lost(item: &Item, small: &Small) -> Vec<f64> {
+    let tree = Bvh::new(&small.pos, &small.tris);
+    let step = (item.geometry.pos.len() / 2_000).max(1);
+    let mut far: Vec<f64> = item.geometry.pos.iter().step_by(step).map(|p| tree.closest(*p, 0.05).map_or(0.05, |h| h.distance)).collect();
+    far.sort_by(f64::total_cmp);
+    far
+}
+fn at(sorted: &[f64], share: f64) -> f64 {
+    sorted[((sorted.len() - 1) as f64 * share) as usize] * 1000.0
+}
+
+pub fn middle(web: &Path) -> Result<()> {
+    let items = parts(web, false)?;
+    for (name, layer, error, most) in MIDDLE {
+        let own: Vec<&Item> = items.iter().filter(|i| i.layer == layer).collect();
+        // Small and thin parts lose more than the limit says: these again, finer, until 99 % of
+        // their points are right.
+        let made: Vec<(Small, Vec<f64>, f64, u32)> = own
+            .par_iter()
+            .map(|i| {
+                let (mut limit, mut rounds, mut first) = (error, 0, None);
+                loop {
+                    let small = reduce(i, limit, GRID * 4.0);
+                    let far = lost(i, &small);
+                    let worst = at(&far, 0.99);
+                    let before = *first.get_or_insert(worst);
+                    if worst <= most * 1000.0 || rounds == 8 {
+                        break (small, far, before, rounds);
+                    }
+                    (limit, rounds) = (limit * 0.8, rounds + 1);
+                }
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..own.len()).collect();
+        order.sort_by(|a, b| made[*b].2.total_cmp(&made[*a].2));
+        println!("{name}: {} of {} parts made finer; the worst at first, mm at 99 %, then now:", made.iter().filter(|m| m.3 > 0).count(), own.len());
+        for &k in order.iter().take(12) {
+            println!("  {:.2} -> {:.2}  {}", made[k].2, at(&made[k].1, 0.99), own[k].part.name);
+        }
+        let mut far: Vec<f64> = made.iter().flat_map(|m| m.1.iter().copied()).collect();
+        far.sort_by(f64::total_cmp);
+        let small: Vec<Small> = made.into_iter().map(|m| m.0).collect();
+        let data = encode(&small);
+        check(&own, &data, error)?;
+        let packed = gzip(&data)?;
+        println!(
+            "middle-{name}: {} triangles of {}, {} bytes, off {:.2} / {:.2} / {:.2} / {:.2} mm (half, 90 %, 99 %, all)",
+            small.iter().map(|s| s.tris.len()).sum::<usize>(),
+            own.iter().map(|i| i.geometry.tris.len()).sum::<usize>(),
+            packed.len(),
+            at(&far, 0.5),
+            at(&far, 0.9),
+            at(&far, 0.99),
+            at(&far, 1.0)
+        );
+        fs::write(web.join(format!("anatomy/middle-{name}.mesh")), packed)?;
+    }
+    Ok(())
+}
+
 pub fn run(web: &Path) -> Result<()> {
     let items = parts(web, false)?;
     let anatomy = web.join("anatomy");
     let hers = group(web, "urinary:female")?;
     for (name, home, error) in TIERS {
         let own: Vec<&Item> = items.iter().filter(|i| first(i, &hers) == home).collect();
-        let small: Vec<Small> = own.par_iter().map(|i| reduce(i, error)).collect();
+        let small: Vec<Small> = own.par_iter().map(|i| reduce(i, error, GRID)).collect();
         let data = encode(&small);
         check(&own, &data, error)?;
         let packed = gzip(&data)?;

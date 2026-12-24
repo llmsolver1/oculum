@@ -7,6 +7,16 @@ pub const OUTLINE: f32 = 0.7;
 /// Triangles in view, for an integrated graphics chip.
 pub const TRIANGLES: u32 = 400_000;
 
+/// Pixels for a metre. In steps, so that a slow zoom does not change the models all the time.
+pub fn scale(rows: f32, half: f32) -> f32 {
+    let scale = rows / (2. * half.max(1e-4));
+    ((scale.log2() * 4.).ceil() / 4.).exp2()
+}
+/// Whether a model that is off by `error` metres is good enough.
+pub fn enough(error: f32, scale: f32) -> bool {
+    error * scale <= OUTLINE
+}
+
 /// The part of the body that is in the picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Shot {
@@ -19,10 +29,8 @@ pub struct Shot {
     pub moves: f32,
 }
 impl Shot {
-    /// Pixels for a metre. In steps, so that a slow zoom does not change the models all the time.
     pub fn scale(&self) -> f32 {
-        let scale = self.rows / (2. * self.pose[3].max(1e-4));
-        ((scale.log2() * 4.).ceil() / 4.).exp2()
+        scale(self.rows, self.pose[3])
     }
     pub fn sees(&self, [lo, hi]: [[f32; 3]; 2]) -> bool {
         let [cx, cy, cz, half, yaw, pitch, x, y] = self.pose;
