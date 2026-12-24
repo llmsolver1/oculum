@@ -29,12 +29,14 @@ const SLOW = `if (self.GPUAdapter) {
   GPUDevice.prototype.createRenderPipelineAsync = async function (...a) { await (first ??= wait(14000)); return make.apply(this, a); };
 }\n`;
 type Case = { name: string; page: string; worker: string; end: 'app' | 'message' | 'gpu'; within: number };
+// `within`: seconds until the page gives the GPU up, or until the message. How fast the CPU then
+// draws depends on the machine, so that has only a wide limit.
 const CASES: Case[] = [
   { name: 'healthy, but 25 s until the first picture', page: REAL + SLOW, worker: REAL, end: 'gpu', within: 200 },
-  { name: 'the first picture fails', page: REAL + FAILS, worker: REAL + FAILS, end: 'app', within: 12 },
-  { name: 'the device never comes', page: REAL + SILENT, worker: REAL + SILENT, end: 'app', within: 32 },
-  { name: 'the device is lost', page: REAL + LOST, worker: REAL + LOST, end: 'app', within: 25 },
-  { name: 'only the worker fails', page: REAL, worker: REAL + SILENT, end: 'app', within: 60 },
+  { name: 'the first picture fails', page: REAL + FAILS, worker: REAL + FAILS, end: 'app', within: 8 },
+  { name: 'the device never comes', page: REAL + SILENT, worker: REAL + SILENT, end: 'app', within: 27 },
+  { name: 'the device is lost', page: REAL + LOST, worker: REAL + LOST, end: 'app', within: 20 },
+  { name: 'only the worker fails', page: REAL, worker: REAL + SILENT, end: 'app', within: 30 },
   { name: 'nothing can draw', page: REAL + FAILS + NO_2D, worker: REAL + FAILS + NO_2D, end: 'message', within: 30 },
 ];
 await prepare(dir);
@@ -53,16 +55,16 @@ for (const [i, c] of CASES.entries()) {
     const began = Date.now(), seconds = () => (Date.now() - began) / 1000;
     await page.goto(`http://localhost:${opt.port}/`, { waitUntil: 'commit' });
     const state = () => page.evaluate(() => ({ app: !!(window as any).__oculumRevealed, message: getComputedStyle(document.getElementById('failed') ?? document.body).display === 'block' && !!document.getElementById('failed'), body: (window as any).__oculum?.firstBodyMs > 0, gpu: (window as any).__oculumGpu, fell: !!(window as any).__oculumFell })).catch(() => null);
-    let last = await state();
-    while (seconds() < c.within + 15 && !last?.app && !last?.message) { await Bun.sleep(150); last = await state(); }
+    let last = await state(), gave = 0;
+    while (seconds() < c.within + 60 && !last?.app && !last?.message) { await Bun.sleep(150); last = await state(); if (last?.fell) gave ||= seconds(); }
     const took = seconds();
     // The body may follow the app, but not much later.
-    if (last?.app) for (const end = seconds() + 15; seconds() < end && !last?.body;) { await Bun.sleep(200); last = await state(); }
+    if (last?.app) for (const end = seconds() + 15; seconds() < end && !last?.body;) { await Bun.sleep(200); last = await state(); if (last?.fell) gave ||= seconds(); }
     if (opt.pictures) { await Bun.sleep(800); await page.screenshot({ path: join(opt.pictures, `${i + 1}.png`) }); }
     const again = c.end === 'message' && last?.message ? await page.locator('#failed button').isVisible() : true;
     const right = c.end === 'gpu' ? last?.app && last.gpu === 'some' && !last.fell && starts === 1 : c.end === 'app' ? last?.app && last.body && last.fell : last?.message && again;
-    const ok = right && took <= c.within;
-    console.log(`${ok ? 'ok    ' : 'FAILED'} ${c.name}: ${last?.app ? 'the app' : last?.message ? 'a message' : 'nothing'} after ${took.toFixed(1)} s${last?.app ? last.body ? ', with a body' : ', without a body' : ''}, ${starts} start${starts > 1 ? 's' : ''}, ${last?.fell ? 'without the GPU' : 'on the GPU'}`);
+    const ok = right && (c.end === 'app' ? gave : took) <= c.within;
+    console.log(`${ok ? 'ok    ' : 'FAILED'} ${c.name}: ${last?.app ? 'the app' : last?.message ? 'a message' : 'nothing'} after ${took.toFixed(1)} s${gave ? `, GPU given up after ${gave.toFixed(1)} s` : ''}${last?.app ? last.body ? ', with a body' : ', without a body' : ''}, ${starts} start${starts > 1 ? 's' : ''}, ${last?.fell ? 'without the GPU' : 'on the GPU'}`);
     bad ||= !ok;
   } finally { await Promise.race([browser.close(), Bun.sleep(8000)]); }
 }

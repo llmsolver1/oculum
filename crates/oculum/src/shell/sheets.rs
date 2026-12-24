@@ -344,7 +344,7 @@ fn search_sheet(s: &AppState, w: f32, h: f32) -> El {
 fn simple_renderer() -> Option<El> {
     #[cfg(target_arch = "wasm32")]
     if crate::web::fell() {
-        return Some(menu_row(&SLIDERS, "Try the graphics chip again", Some("The simple renderer is on, because the graphics chip did not work. Starts the atlas again.".into()), None, |_| crate::web::try_gpu_again()));
+        return Some(menu_row(&SLIDERS, "Try the graphics chip again", Some("The simple renderer is on".into()), None, |_| crate::web::try_gpu_again()));
     }
     None
 }

@@ -315,7 +315,7 @@
           simple.hidden = visible < 30000;
         } else if (!state.frames && visible > 20000) { clearInterval(watch); fail(new Error('The browser did not draw the first picture.')); return; }
         const since = from => from === null ? -1 : visible - from;
-        if (state.frames > 0 && (state.summary?.sharp || state.shaderFailed || since(body) > 4000 || since(drawn) > (straight ? 1200 : 12000))) { done(); return; }
+        if (state.frames > 0 && (state.summary?.sharp || state.shaderFailed || since(body) > 12000 || since(drawn) > (straight ? 1200 : 12000))) { done(); return; }
         slow = visible > 20000;
         again();
       };
