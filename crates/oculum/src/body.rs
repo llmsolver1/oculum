@@ -1291,12 +1291,6 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         // A wheel or pinch burst just ended: come back for the sharp frame.
         cx.wake_at_unix(b.moving_until + 8);
     }
-    // Rail previews are drawn when nothing else is.
-    if !moving && b.current_frame() && link::idle(jobs::Slot::Thumb)
-        && let Some((tag, job)) = thumbs::next(b, cx.env().scale)
-    {
-        link::thumb(tag, job);
-    }
 }
 /// Shows the open view of the atlas on the stage, for the camera of now.
 #[cfg(target_arch = "wasm32")]
@@ -1448,7 +1442,12 @@ fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
             }
             link::Event::Shown { note: link::Note::Scene(shot), news, ids } => {
                 steer::news();
-                changed |= zoom::scene::shown(shot, news, ids);
+                let first = zoom::scene::shown(shot, news, ids);
+                if first {
+                    // A guide opened under the start page uncovers the app as the body does.
+                    crate::perf::mark("sharp", 1.);
+                }
+                changed |= first;
             }
         }
     }

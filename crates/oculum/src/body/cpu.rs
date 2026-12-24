@@ -201,7 +201,7 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
         dimmed: { let mut d = job.choice.dimmed.clone(); d.sort_unstable(); d },
         vignette: job.vignette,
         contrast: job.contrast,
-        irises: irises(job),
+        irises: if job.view[8] == 0. && job.view[11] == 0. { super::material::irises(&job.choice.colors) } else { vec![] },
         cutout: job.cutout,
         veil: false,
         shift,
