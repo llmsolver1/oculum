@@ -139,16 +139,34 @@ pub(crate) fn place(rest: V, segment: u32, leaflet: bool, m: &Motion) -> V {
 }
 /// Where a point that is at `now` would be at rest.
 pub(crate) fn rest(now: V, segment: u32, leaflet: bool, m: &Motion) -> V {
-    // Each step takes off what is still missing. Movements are small, or turns of less than 60°.
-    let mut rest = now;
-    for _ in 0..60 {
-        let miss = sum(now, place(rest, segment, leaflet, m), -1.);
-        rest = sum(rest, miss, 1.);
-        if dot(miss, miss) < 1e-12 {
+    // Newton's method: a leg turns by more than 60°, where simply taking off what is missing would
+    // never end. A rigid segment is there after one step.
+    const H: f32 = 2e-3;
+    let miss = |p: V| sum(now, place(p, segment, leaflet, m), -1.);
+    let (mut at, mut left) = (now, miss(now));
+    for _ in 0..12 {
+        if dot(left, left) < 1e-11 {
             break;
         }
+        let slope: [V; 3] = std::array::from_fn(|k| {
+            let by = |d: f32| {
+                let mut p = at;
+                p[k] += d;
+                place(p, segment, leaflet, m)
+            };
+            sum(by(H), by(-H), -1.).map(|v| v / (2. * H))
+        });
+        let [a, b, c] = slope;
+        let det = dot(a, cross(b, c));
+        if det.abs() < 1e-3 {
+            break;
+        }
+        let by = [dot(left, cross(b, c)) / det, dot(a, cross(left, c)) / det, dot(a, cross(b, left)) / det];
+        // Where tissue bends, a whole step can lead too far.
+        let Some(next) = [1., 0.5, 0.25, 0.1].map(|k| sum(at, by, k)).into_iter().find(|&p| dot(miss(p), miss(p)) < dot(left, left)) else { break };
+        (at, left) = (next, miss(next));
     }
-    rest
+    at
 }
 
 #[cfg(test)]

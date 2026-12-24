@@ -1,7 +1,7 @@
 //! Atlas meshes: their packs and the renderer that draws them, both in the render worker; and
 //! the page's view of which packs have arrived. Requests and answers go through `link`.
 use crate::body::{
-    LAYERS, catalog, cpu, link, living, muscles, quality,
+    LAYERS, catalog, cpu, link, living, quality,
     reproject::{self, Eye},
     screen::Painted,
     source::Adapter,
@@ -1465,9 +1465,9 @@ impl Studio {
         p.depth = Some(depth.create_view(&Default::default()));
         if let Some(size) = p.grid.map(|size| size.map(|v| v.clamp(1, 1024))) {
             let ids = copy(&self.ids, TextureFormat::R16Uint, size, 0, &t.out_ids, TextureUsages::COPY_SRC);
-            p.ids = Some(Readback::new(&self.dev, encoder, &ids, size, 2));
             // A coarser grid would give the edge of one structure the depth of its neighbour.
             let depths = copy(&self.distance, TextureFormat::R32Float, size, 1, &t.depth, TextureUsages::COPY_SRC);
+            p.ids = Some(Readback::new(&self.dev, encoder, &ids, size, 2));
             p.depths = Some(Readback::new(&self.dev, encoder, &depths, size, 4));
         }
     }
