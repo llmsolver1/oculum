@@ -148,7 +148,7 @@ async function minify(folder: string) {
 
 /** Program modules the page needs at once, so the browser does not discover them one by one. */
 async function modules(stage: string): Promise<string[]> {
-  const seen = new Set<string>(), todo = ['app.js'];
+  const seen = new Set<string>(), todo = ['start.js', 'app.js'];
   for (let file = todo.pop(); file; file = todo.pop()) {
     if (seen.has(file)) continue;
     seen.add(file);
@@ -165,7 +165,7 @@ const absent = (await namedFiles(web)).filter(p => !paths.includes(p));
 if (absent.length) throw new Error(`Named by a pack but not there: ${absent.join(', ')}`);
 await mkdir(stage, { recursive: true });
 await program(stage);
-for (const file of ['render.js', 'vision.js', 'program.js', 'loader.js']) await cp(join(web, file), join(stage, file));
+for (const file of ['render.js', 'vision.js', 'program.js', 'loader.js', 'start.js', 'bar.js']) await cp(join(web, file), join(stage, file));
 for (const sex of ['male', 'female']) for (const kind of ['avif', 'webp']) await cp(join(web, 'start', `${sex}.${kind}`), join(stage, `${sex}.${kind}`));
 if (release) await minify(stage);
 await small_parts(stage, data);

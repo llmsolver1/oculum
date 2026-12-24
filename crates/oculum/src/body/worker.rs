@@ -286,11 +286,25 @@ thread_local! { static PART: Cell<Option<Part>> = const { Cell::new(None) }; }
 pub(super) fn part(part: Part) {
     PART.set(Some(part));
 }
-/// Tells the page about a view that has no picture yet, at most every 60 ms.
+/// Called by `render.js` when a pipeline is asked for or finished: so many of so many.
+#[wasm_bindgen]
+pub fn render_pipelines(done: u32, of: u32) {
+    // The renderer of the guides counts its own, together with the rest of its preparations.
+    if !live::is_guide() {
+        part(Part::Shaders(done, of));
+        progress(Phase::Preparing);
+    }
+}
+/// Tells the page about a view that has no picture yet.
 fn progress(phase: Phase) {
-    thread_local! { static LAST: Cell<(Id, u8, f64)> = const { Cell::new((0, 0, 0.)) }; }
     let part = PART.take();
-    let Some(id) = live::waits() else { return };
+    if let Some(id) = live::waits() {
+        tell_progress(id, phase, part);
+    }
+}
+/// At most every 60 ms for each kind of work.
+pub(super) fn tell_progress(id: Id, phase: Phase, part: Option<Part>) {
+    thread_local! { static LAST: Cell<(Id, u8, f64)> = const { Cell::new((0, 0, 0.)) }; }
     let kind = match phase {
         Phase::Preparing => match part {
             None => 0,

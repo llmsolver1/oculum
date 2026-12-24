@@ -97,18 +97,15 @@
         }
       } catch {}
     </script>
-    <div id="progress"><div id="boot-status" role="status">Loading the atlas</div><div id="bar"><div id="fill"></div><div id="glint"></div></div><button id="simple" type="button" hidden>Start with the simple renderer</button></div>
+    <div id="progress"><div id="boot-status" aria-hidden="true">Loading the atlas</div><div id="bar" role="progressbar" aria-label="Loading the atlas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="fill"></div><div id="glint"></div></div><button id="simple" type="button" hidden>Start with the simple renderer</button></div>
     <div id="failed" role="alert">The atlas could not start.<pre id="boot-error"></pre><button type="button" onclick="location.reload()">Try again</button></div>
     <noscript><style>#progress { display: none; }</style><div id="failed" style="display:block">The atlas is a program that runs in the browser. Please allow JavaScript for this page.</div></noscript>
   </div>
-  <div id="waiting" role="progressbar" aria-label="Opening the view" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div id="waiting-text"></div><div class="track"><div id="waiting-fill"></div><div class="glint"></div></div></div>
+  <div id="waiting" role="progressbar" aria-label="Opening the view" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div id="waiting-text" aria-hidden="true"></div><div class="track"><div id="waiting-fill"></div><div class="glint"></div></div></div>
   <script type="module">
     const BUILD = '__BUILD_ID__';
     const start = window.__oculumBoot;
     const boot = document.getElementById('boot');
-    const statusText = document.getElementById('boot-status');
-    const fill = document.getElementById('fill');
-    const say = text => { if (statusText.textContent !== text) statusText.textContent = text; };
     const fail = e => {
       console.error(e);
       document.getElementById('progress').style.display = 'none';
@@ -202,136 +199,11 @@
       return true;
     };
     try {
-      // What draws the interface: a GPU, or the CPU when there is none, or only one that is simulated
-      // in software (`start` in lib.rs), or one that does not work.
-      const draws = async adapter => {
-        // Some drivers offer an adapter and then fail at the first picture. Try that here.
-        const device = await adapter.requestDevice(), canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 64;
-        try {
-          for (const kind of ['validation', 'internal', 'out-of-memory']) device.pushErrorScope(kind);
-          const context = canvas.getContext('webgpu');
-          context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
-          const encoder = device.createCommandEncoder();
-          encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] }).end();
-          device.queue.submit([encoder.finish()]);
-          const errors = await Promise.all([device.popErrorScope(), device.popErrorScope(), device.popErrorScope()]);
-          if (errors.some(Boolean)) throw errors.find(Boolean);
-          context.unconfigure();
-        } finally { device.destroy(); }
-      };
-      // Without the GPU for this visit: after a fault the page reloads itself with this note. Coming
-      // again later is another visit, and the GPU gets another chance.
-      const NOTE = 'oculum.nogpu';
-      let gaveUp = false;
-      try {
-        if (performance.getEntriesByType('navigation')[0]?.type === 'reload') gaveUp = !!sessionStorage.getItem(NOTE);
-        else sessionStorage.removeItem(NOTE);
-      } catch {}
-      // The app says so in "More options".
-      window.__oculumFell = gaveUp;
-      const withoutGpu = (why, asked) => {
-        // Once the app draws, Rune and the worker deal with faults themselves.
-        if (window.__oculumFell || window.__oculum?.frames && !asked) return;
-        console.warn('The GPU does not work, so the CPU draws:', why);
-        window.__oculumFell = true;
-        // The program cannot change over once it has begun.
-        if (window.__oculumGpu) { try { sessionStorage.setItem(NOTE, '1'); } catch { return; } location.reload(); }
-      };
-      // Every sign that the GPU or the program is at work. A slow GPU that has to compile everything
-      // may take long for the first picture, and that is no fault: only silence is.
-      const alive = window.__oculumAlive = () => { window.__oculumLife = performance.now(); };
-      alive();
-      const listen = () => {
-        if (!window.GPUAdapter) return;
-        const old = [];
-        const wrap = (owner, name, by) => { const real = owner[name]; if (!real) return; owner[name] = function (...a) { return by(real.apply(this, a), this); }; old.push(() => { owner[name] = real; }); };
-        const sign = promise => { promise?.then?.(alive, () => {}); return promise; };
-        wrap(GPUAdapter.prototype, 'requestDevice', promise => {
-          promise.then(device => { alive(); device.lost.then(({ message, reason }) => withoutGpu(message || reason || 'device lost')); }, error => withoutGpu(error?.message ?? error));
-          return promise;
-        });
-        for (const name of ['createRenderPipelineAsync', 'createComputePipelineAsync']) wrap(GPUDevice.prototype, name, sign);
-        wrap(GPUQueue.prototype, 'submit', (result, queue) => { sign(queue.onSubmittedWorkDone()); return result; });
-        return () => old.forEach(undo => undo());
-      };
-      const kind = async () => {
-        const adapter = !gaveUp && await navigator.gpu?.requestAdapter();
-        if (!adapter) return 'none';
-        const { vendor, architecture, device, description, isFallbackAdapter } = adapter.info ?? {};
-        return isFallbackAdapter || adapter.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|softpipe|basic render/i.test([vendor, architecture, device, description].join(' ')) ? 'software' : await draws(adapter).then(() => { alive(); return 'some'; });
-      };
-      const gpu = kind().catch(error => { withoutGpu(error?.message ?? error); return 'none'; });
-      let slow = false, before = 0;
-      const watch = setInterval(() => {
-        const received = Math.min(start.parts[0] + start.parts[1], start.total);
-        if (received !== before) { before = received; alive(); }
-        fill.style.transform = `scaleX(${received / start.total})`;
-        say(received < start.total ? `Loading the atlas · ${(received / 1e6).toFixed(1)} of ${(start.total / 1e6).toFixed(1)} MB` : slow ? 'This is taking longer than usual' : 'Preparing the first view');
-      }, 120);
-      let mod, module;
-      try {
-        [mod, module] = await Promise.all([
-          import('./b/__BUILD_ID__/app.js').catch(async () => { await sleep(400); return import('./b/__BUILD_ID__/app.js?r=1'); }),
-          start.module.catch(async () => { await sleep(400); return start.plain(); }),
-        ]);
-      } catch (error) {
+      const { begin } = await import('./b/__BUILD_ID__/start.js').catch(async error => {
         if (await outdated()) await new Promise(() => {});  // The page is about to go.
         throw error;
-      }
-      // Slow devices answer late, so the wait begins only when everything else is here.
-      window.__oculumGpu = await Promise.race([gpu, sleep(4000).then(() => 'some')]);
-      performance.mark('program');
-      alive();
-      const quiet = window.__oculumGpu === 'some' ? listen() : null;
-      await mod.default({ module_or_path: module });
-      // The app is uncovered when it shows a picture of the body as sharp as this screen allows. A
-      // view that comes back after an update may have none: then when it has drawn for a while.
-      const straight = !document.querySelector('#body img');
-      const done = () => {
-        clearInterval(watch);
-        quiet?.();
-        window.__oculumAlive = null;
-        window.__oculumRevealed = true;
-        performance.mark('revealed');
-        boot.classList.add('gone');
-        setTimeout(() => boot.remove(), 400);
-        whenQuiet();
-      };
-      const simple = document.getElementById('simple');
-      simple.onclick = () => withoutGpu('the reader does not want to wait', true);
-      // Count visible time only: a hidden tab draws nothing.
-      let visible = 0, last = performance.now(), drawn = null, body = null, life = 0, heard = 0;
-      const tick = () => {
-        const now = performance.now();
-        if (!document.hidden) visible += Math.min(Math.max(now - last, 0), 1000);
-        last = now;
-        const state = window.__oculum ?? {};
-        if (state.frames > 0 && start.arrived) drawn ??= visible;
-        if (state.firstBodyMs > 0) body ??= visible;
-        if (window.__oculumLife !== life) { life = window.__oculumLife; heard = visible; }
-        if (!state.frames && window.__oculumGpu === 'some') {
-          if (visible - heard > 15000) withoutGpu('no sign of life for 15 s');
-        } else if (!state.frames && visible > 20000) { clearInterval(watch); fail(new Error('The browser did not draw the first picture.')); return; }
-        // It works, but slowly. The reader may decide otherwise.
-        simple.hidden = window.__oculumGpu !== 'some' || body !== null || visible < 30000;
-        // Never uncover an empty stage while the renderer is at work: a GPU may have to compile all its
-        // shaders first. Only when it is silent, or the CPU has had a minute, the app has to explain.
-        const empty = !straight && body === null && (window.__oculumGpu === 'some' ? visible - heard < 30000 : visible < 60000);
-        const since = from => from === null ? -1 : visible - from;
-        if (state.frames > 0 && (state.summary?.sharp || state.shaderFailed || since(body) > 12000 || (straight || body === null) && !empty && since(drawn) > (straight ? 1200 : 12000))) { done(); return; }
-        slow = visible > 20000;
-        again();
-      };
-      // Not only on animation frames: a busy GPU holds those back while the page is ready.
-      const again = () => {
-        let ran = false;
-        const once = () => { if (!ran) { ran = true; tick(); } };
-        requestAnimationFrame(once);
-        setTimeout(once, 120);
-      };
-      document.addEventListener('visibilitychange', () => { last = performance.now(); });
-      again();
+      });
+      await begin({ start, boot, fail, outdated, whenQuiet });
     } catch (e) {
       fail(e);
     }
