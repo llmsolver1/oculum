@@ -102,7 +102,13 @@ fn answer(id: Id, outcome: Outcome, parts: &[JsValue]) {
 pub fn render_message(data: JsValue) {
     let Some((message, mut parts)) = unpack::<ToWorker>(&data) else { return };
     match message {
-        ToWorker::Canvas => stage::open(parts.into_iter().filter_map(|c| c.dyn_into().ok())),
+        ToWorker::Canvas { edges, cpu } => {
+            if cpu {
+                gpu::without();
+            }
+            gpu::set_edges(edges);
+            stage::open(parts.into_iter().filter_map(|c| c.dyn_into().ok()));
+        }
         ToWorker::Shader { key, source } => march::add(key, source),
         ToWorker::Guide { key, scene, script } => guides::add(key, scene, &script),
         ToWorker::Show(mut show) => {
@@ -275,19 +281,30 @@ async fn warm(key: u32, handheld: bool) -> Result3 {
     };
     Ok(ready.then(|| (Outcome::Warm, vec![])))
 }
+thread_local! { static PART: Cell<Option<Part>> = const { Cell::new(None) }; }
+/// How far the step is that the stage is about to report.
+pub(super) fn part(part: Part) {
+    PART.set(Some(part));
+}
 /// Tells the page about a view that has no picture yet, at most every 60 ms.
 fn progress(phase: Phase) {
     thread_local! { static LAST: Cell<(Id, u8, f64)> = const { Cell::new((0, 0, 0.)) }; }
+    let part = PART.take();
     let Some(id) = live::waits() else { return };
     let kind = match phase {
-        Phase::Preparing => 0,
+        Phase::Preparing => match part {
+            None => 0,
+            Some(Part::Download(..)) => 1,
+            Some(Part::Upload(_)) => 3,
+            Some(Part::Shaders(..)) => 4,
+        },
         Phase::Loading(_) => 1,
         Phase::Drawing(_) => 2,
     };
     let (last, was, at) = LAST.get();
     if last != id || was != kind || wall() - at > 60. {
         LAST.set((id, kind, wall()));
-        tell(&FromWorker::Working { id, phase }, &[]);
+        tell(&FromWorker::Working { id, phase, part }, &[]);
     }
 }
 
@@ -598,8 +615,10 @@ pub(super) fn compile(dev: &Device, desc: &RenderPipelineDescriptor) -> impl Fut
     }
 }
 /// A full-screen pass of `look.wgsl`.
-pub(super) fn sampled_pass(dev: &Device, entry: &'static str, format: TextureFormat) -> impl Future<Output = Result<RenderPipeline, String>> + use<> {
-    let module = dev.create_shader_module(include_wgsl!("look.wgsl"));
+/// `edges`: the depths it reads have several samples for a pixel.
+pub(super) fn sampled_pass(dev: &Device, entry: &'static str, format: TextureFormat, edges: bool) -> impl Future<Output = Result<RenderPipeline, String>> + use<> {
+    let text = super::atlas_shader::variant(include_str!("look.wgsl"), edges);
+    let module = dev.create_shader_module(ShaderModuleDescriptor { label: Some("look"), source: ShaderSource::Wgsl(text.into()) });
     compile(dev, &RenderPipelineDescriptor {
         label: Some(entry),
         layout: None,

@@ -18,7 +18,13 @@ use std::rc::Rc;
 pub(crate) enum ToWorker {
     /// The two canvases behind the interface follow: for live pictures, and above it for film.
     /// Sent once, before anything is shown.
-    Canvas,
+    /// The two canvases follow. `edges`: several samples at the edges of structures.
+    /// `cpu`: there is no GPU that works, so do not ask for one.
+    Canvas {
+        edges: bool,
+        #[serde(default)]
+        cpu: bool,
+    },
     /// A scene shader, sent once per worker. Views name it by `key`.
     Shader { key: u32, source: String },
     /// A mesh guide: the URL of its scene and its script (JSON). Sent once per worker.
@@ -216,13 +222,20 @@ pub(crate) enum FromWorker {
     /// The module is loaded; jobs may be sent.
     Ready,
     Adapter { label: String, software: bool },
+    /// There is a GPU, but it does not work. The CPU draws from now on.
+    Fell,
     Packs(Packs),
     /// The worker is busy but not stuck.
     Alive,
     /// The first picture of this worker is on the screen, so whatever stood in for it can go.
     Painted,
     /// What the worker is doing for view `id`, which has no picture yet.
-    Working { id: Id, phase: Phase },
+    Working {
+        id: Id,
+        phase: Phase,
+        #[serde(default)]
+        part: Option<Part>,
+    },
     /// A picture of view `id` is on the stage. Sent for the first one, and when structures
     /// have moved. A grid of ids may follow.
     Shown { id: Id, news: News },
@@ -257,6 +270,16 @@ pub(crate) enum Phase {
     Loading(f32),
     /// The share of the picture that is finished.
     Drawing(f32),
+}
+
+/// How far the worker is, where [`Phase`] does not say it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum Part {
+    /// Share, and the size of the file in bytes.
+    Download(f32, u32),
+    Upload(f32),
+    /// Finished and all. 0 of 0 when the renderer cannot count them.
+    Shaders(u32, u32),
 }
 
 /// What the page learns from a picture on the stage.

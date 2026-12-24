@@ -240,9 +240,15 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
     // Phone-wire antialiasing: grow opaque surfaces by a fixed fraction of a delivered pixel
     // so vessels and nerves narrower than a pixel stay continuous instead of breaking into
     // dashes. Organs grow by well under a millimetre; context and sections stay exact.
+    var thin=0.0;
     if (!ghost && camera.options.x==0.0 && camera.frame.z>0.0 && (parts[id]&0xffffffu)!=LASH) {
-        let pixel=2.0*camera.centre.w/camera.frame.z;
-        posed+=normalize(n+vec3f(0.0,0.0,1e-6))*camera.frame.w*pixel;
+        let pixel=delivered_pixel();
+        let wide=width_of(id)/pixel;
+        // A tube of known width grows only to what it needs, and fades by as much (`resolved`).
+        let grow=select(camera.frame.w,0.5*max(0.0,LEAST_WIDTH-wide),wide>0.0 && SAMPLES>1);
+        posed+=normalize(n+vec3f(0.0,0.0,1e-6))*grow*pixel;
+        // Too thin to have a bright and a dark side: a pixel would show one of them by chance.
+        if (SAMPLES>1 && wide>0.0) { thin=1.0-smoothstep(1.2,3.5,wide); }
     }
     let v = rotate(posed-camera.centre.xyz);
     var xy = v.xy / (camera.centre.w * vec2f(camera.angles.z, 1.0)) + camera.pan.xy;
@@ -265,7 +271,8 @@ fn atlas_shape(src: vec3f, id: u32) -> vec3f {
                     0.118*frame.origin.w)*(1000.0/spacing);
     }
     let depth=DEPTH_CENTRE-v.z*DEPTH_SCALE+select(0.0,0.5,ghost);
-    return Vertex(vec4f(xy,depth,1.0),rotate(n),point,id,normal.w,fibre,surface);
+    let turned=mix(rotate(n),vec3f(0.0,0.0,length(n)),0.9*thin);
+    return Vertex(vec4f(xy,depth,1.0),turned,point,id,normal.w,fibre,surface);
 }
 // Bundles, finer strands and sparse pale connective septa; suppress detail
 // progressively as it falls below two pixels, including on grazing surfaces.
@@ -294,6 +301,15 @@ struct GBuffer {
     @location(2) surface: vec4f,
 }
 const OPEN_SURFACE = vec4f(1.0,0.0,0.0,0.0);
+// What covers a sample: 0 the backdrop, a structure, or something behind the anatomy (the body's skin,
+// other context, or a structure that is compared). 16 bits: 32-bit textures cannot have samples.
+const BEHIND = 0x8000u;
+const BEHIND_SKIN = 0x8001u;
+const BEHIND_OTHER = 0x8002u;
+fn part_of(key: u32) -> u32 {
+    if (key < BEHIND) { return key; }
+    return select(0u, key-BEHIND, key > BEHIND_OTHER);
+}
 fn cut_axis() -> vec3f {
     if (camera.cardiac.z>0.0) {return normalize(camera.cardiac.xyz);}
     var axis=vec3f(0.0);
@@ -345,7 +361,7 @@ fn section_pixel(tissue:vec4f) -> bool {
             let edge=1.0-n.z;
             let warm=mix(tint,vec3f(0.78,0.5,0.4),select(0.45,1.0,skin));
             let alpha=select(0.1+0.28*edge*edge+0.04*key, 0.05+0.3*edge*edge*edge, skin)*camera.mood.w;
-            return GBuffer(vec4f(warm*(0.5+0.55*key),alpha),0u,OPEN_SURFACE);
+            return GBuffer(vec4f(warm*(0.5+0.55*key),alpha),select(BEHIND_OTHER,BEHIND_SKIN,skin),OPEN_SURFACE);
         }
         let key=max(0.0,dot(n,vec3f(-0.48,0.68,0.56)));
         let light=0.46+0.42*key+0.12*n.z;
@@ -355,7 +371,7 @@ fn section_pixel(tissue:vec4f) -> bool {
             0.105+0.40*edge*edge+0.038*key,
             skin);
         return GBuffer(vec4f(mix(tint,vec3f(0.79,0.82,0.85),select(0.50,0.16,skin))*light,alpha),
-            select(0u,v.id,camera.motion.w>0.5),OPEN_SURFACE);
+            select(select(BEHIND_OTHER,BEHIND_SKIN,skin),BEHIND|v.id,camera.motion.w>0.5),OPEN_SURFACE);
     }
     let opacity=bitcast<f32>(parts[arrayLength(&parts)/3u+v.id]);
     if (opacity < 1.0) {
@@ -394,11 +410,14 @@ fn section_pixel(tissue:vec4f) -> bool {
     }
     return GBuffer(vec4f(enc*0.5+0.5, v.tendon,fibre),v.id,v.surface);
 }
-@group(0) @binding(2) var normals: texture_2d<f32>;
-@group(0) @binding(3) var ids: texture_2d<u32>;
-@group(0) @binding(4) var depths: texture_depth_2d;
+// Four samples for each pixel. Light reads the first (see `atlas_shader.rs`).
+const SAMPLES = 4;
+@group(0) @binding(2) var normals: texture_multisampled_2d<f32>;
+@group(0) @binding(3) var ids: texture_multisampled_2d<u32>;
+@group(0) @binding(4) var depths: texture_depth_multisampled_2d;
+fn part_at(px: vec2i) -> u32 { return part_of(textureLoad(ids,px,0).x); }
 @group(0) @binding(6) var shadows: texture_2d<f32>;
-@group(0) @binding(10) var surfaces: texture_2d<f32>;
+@group(0) @binding(10) var surfaces: texture_multisampled_2d<f32>;
 const KEY = vec3f(-0.385,0.567,0.728);
 @vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32(i&1u)*4.0-1.0, f32(i>>1u)*4.0-1.0, 0.0, 1.0);
@@ -489,7 +508,7 @@ fn section_edge(px:vec2i,id:u32,radius:f32,n:vec3f)->f32 {
         let delta=ray-slope*(dot(slope,ray)/(1.0+n.z));
         let tap=px+vec2i(round(delta*radius));
         if(all(tap>=vec2i(0)) && all(tap<size)){
-            if(textureLoad(ids,tap,0).x!=id || !section_pixel(textureLoad(normals,tap,0))){
+            if(part_at(tap)!=id || !section_pixel(textureLoad(normals,tap,0))){
                 hits+=1.0;
             }
         }
@@ -583,11 +602,26 @@ fn hex_linear(hex: u32) -> vec3f {
 /// Tissue by catalogue colour (to become a material id per part).
 struct Material { base:vec4f, surface:vec4f }
 @group(0) @binding(11) var<storage, read> materials: array<Material>;
+// The word also has the width of thin tubes, in steps of 0.02 mm: bits 12 to 27, 0 if not known.
+const WIDTH_UNIT = 0.00002;
+fn width_of(id: u32) -> f32 {
+    return f32((material_word(id)>>12u)&0xffffu)*WIDTH_UNIT;
+}
+fn delivered_pixel() -> f32 { return 2.0*camera.centre.w/max(camera.frame.z,1.0); }
+// Tubes are drawn at least so many pixels wide: then a line has a shaded pixel in every row.
+const LEAST_WIDTH = 1.5;
+// How much of its colour a tube keeps that is drawn wider than it is.
+fn fade_of(id: u32) -> f32 {
+    // On a section nothing is widened.
+    if (camera.options.x!=0.0) { return 1.0; }
+    let wide = width_of(id)/delivered_pixel();
+    return select(1.0,clamp(wide/LEAST_WIDTH,0.0,1.0),wide>0.0);
+}
 fn material_word(id:u32)->u32 {
     return parts[(arrayLength(&parts)/3u)*2u+id];
 }
 fn tissue_of(id: u32, packed: u32) -> Tissue {
-    let slot=material_word(id)&0x7fffffffu;
+    let slot=material_word(id)&0xfffu;
     if (slot==0u || slot>=arrayLength(&materials)) {
         return Tissue(hex_linear(packed)*0.8,0.4,0.5,200.0,0u);
     }
@@ -769,7 +803,7 @@ fn globe(uv:vec2f,n:vec3f,scale:f32,ao:f32) -> vec3f {
     let px = vec2i(pos.xy);
     let size = vec2f(textureDimensions(ids));
     let uv = (pos.xy/size-0.5)*2.0;
-    let id = textureLoad(ids,px,0).x;
+    let id = part_at(px);
     let tissue = textureLoad(normals,px,0);
     let organ = camera.mood.w;
     var bg = vec3f(0.043,0.050,0.058)+vec3f(0.092,0.098,0.101)*exp(-1.32*dot(uv,uv));
@@ -1065,6 +1099,51 @@ struct Delivered {
     @location(0) color: vec4f,
     @location(1) id: u32,
 }
+fn lit_at(p: vec2i) -> vec3f { return pow(textureLoad(lit,p,0).rgb,vec3f(2.2)); }
+// Each sample of a pixel takes the finished colour of what covers it: from this pixel, or from a
+// neighbour whose first sample shows the same. Without one it takes the pixel's own.
+// A tube that is drawn wider than it is lets through what is beside it.
+fn faded(colour: vec3f, key: u32, p: vec2i, last: vec2i) -> vec3f {
+    if (SAMPLES==1 || key==0u || key>=BEHIND) { return colour; }
+    let keep = fade_of(key);
+    if (keep>=1.0) { return colour; }
+    var beside = vec3f(0.0);
+    var found = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = clamp(p+vec2i(x,y),vec2i(0),last);
+            let other = textureLoad(ids,q,0).x;
+            // Not another thin one: it would shine through twice.
+            if (other==key || (other!=0u && other<BEHIND && fade_of(other)<1.0)) { continue; }
+            beside += lit_at(q);
+            found += 1.0;
+        }
+    }
+    if (found==0.0) { return colour; }
+    return mix(beside/found,colour,keep);
+}
+fn resolved(p: vec2i, last: vec2i) -> vec3f {
+    let own = textureLoad(ids,p,0).x;
+    let colour = faded(lit_at(p),own,p,last);
+    var sum = colour;
+    for (var s = 1; s < SAMPLES; s++) {
+        let key = textureLoad(ids,p,s).x;
+        var one = colour;
+        if (key != own) {
+            // The four sides first, then the corners.
+            for (var k = 0; k < 8; k++) {
+                let turn = k&3;
+                let side = select(vec2i(turn-1,0),vec2i(0,turn-2),(turn&1)==1);
+                let corner = vec2i((turn&1)*2-1,(turn&2)-1);
+                let q = p+select(corner,side,k<4);
+                if (any(q<vec2i(0)) || any(q>last)) { continue; }
+                if (textureLoad(ids,q,0).x == key) { one = faded(lit_at(q),key,q,last); break; }
+            }
+        }
+        sum += one;
+    }
+    return sum/f32(SAMPLES);
+}
 // Bilinear tap blended after decoding, so fractional ratios stay gamma-correct. At integer
 // ratios every tap lands on a texel centre and this is an exact load.
 fn linear_tap(p: vec2f, last: vec2i) -> vec3f {
@@ -1072,10 +1151,10 @@ fn linear_tap(p: vec2f, last: vec2i) -> vec3f {
     let base = vec2i(floor(q));
     let f = q-floor(q);
     let at = vec4i(base, base+1);
-    let a = pow(textureLoad(lit,clamp(at.xy,vec2i(0),last),0).rgb,vec3f(2.2));
-    let b = pow(textureLoad(lit,clamp(at.zy,vec2i(0),last),0).rgb,vec3f(2.2));
-    let c = pow(textureLoad(lit,clamp(at.xw,vec2i(0),last),0).rgb,vec3f(2.2));
-    let d = pow(textureLoad(lit,clamp(at.zw,vec2i(0),last),0).rgb,vec3f(2.2));
+    let a = resolved(clamp(at.xy,vec2i(0),last),last);
+    let b = resolved(clamp(at.zy,vec2i(0),last),last);
+    let c = resolved(clamp(at.xw,vec2i(0),last),last);
+    let d = resolved(clamp(at.zw,vec2i(0),last),last);
     return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
 }
 @fragment fn present(@builtin(position) pos: vec4f) -> Delivered {
@@ -1092,10 +1171,21 @@ fn linear_tap(p: vec2f, last: vec2i) -> vec3f {
     var covered = 0.0;
     var found: array<u32,9>;
     var taps = 0;
-    for (var y = 0; y < n; y++) {
+    // One shaded pixel for one of the picture: no filter, and its samples tell what is there.
+    let exact = all(inner == finish.frame.xy);
+    if (exact) {
+        let p = vec2i(pos.xy);
+        sum = resolved(p,last);
+        covered = 1.0;
+        for (var s = 0; s < SAMPLES; s++) {
+            found[taps] = part_of(textureLoad(ids,p,s).x);
+            taps++;
+        }
+    }
+    for (var y = 0; y < select(n,0,exact); y++) {
         for (var x = 0; x < n; x++) {
             let p = centre+((vec2f(f32(x),f32(y))+0.5)/f32(n)-0.5)*footprint;
-            let id = textureLoad(ids,clamp(vec2i(floor(p)),vec2i(0),last),0).x;
+            let id = part_at(clamp(vec2i(floor(p)),vec2i(0),last));
             found[taps] = id;
             taps++;
             sum += linear_tap(p,last);

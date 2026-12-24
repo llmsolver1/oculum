@@ -25,6 +25,8 @@ mod steer;
 #[cfg(test)]
 mod start_tests;
 #[cfg(target_arch = "wasm32")]
+mod atlas_shader;
+#[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(target_arch = "wasm32")]
 mod guides;
@@ -35,6 +37,8 @@ mod learning;
 mod library;
 #[cfg(target_arch = "wasm32")]
 mod link;
+#[cfg(target_arch = "wasm32")]
+mod waiting;
 #[cfg(target_arch = "wasm32")]
 mod live;
 #[cfg(target_arch = "wasm32")]
@@ -994,13 +998,6 @@ impl Body {
             return true;
         }
         !self.ids.is_empty()
-    }
-    /// The open view is not on the stage yet.
-    fn awaits_picture(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        return link::waits().is_some_and(|(_, ms)| ms > 250.);
-        #[cfg(not(target_arch = "wasm32"))]
-        !self.current_frame()
     }
     fn current_frame(&self)->bool {
         !self.ids.is_empty() && self.presented_view == self.view_key()
@@ -2746,6 +2743,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     if !s.ui.clean {
         #[cfg(target_arch="wasm32")]
         if s.body.on_stage() && !s.body.subworkspace() && !s.body.zoom.active
+            && link::waits().is_none()
             && !s.ui.atlas_tray && s.ui.sheet.is_none() && let Some(fraction)=gpu::progress() {
             let width=(w*0.19).clamp(72.,196.);
             root=root.child(crate::shell::cards::progress_line(fraction,width,2.,GOLD)
@@ -3395,14 +3393,10 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 .child(txt(message, 12.0, 600.0, RED))
                 .child(chip("Retry", true, |s| s.body.retry_models())),
         );
-    } else if !b.on_stage() {
-        root = root.child(
-            row()
-                .absolute(0.0, h * 0.45)
-                .w_full()
-                .justify_center()
-                .child(txt("Preparing the anatomy…", 13.0, 600.0, GOLD)),
-        );
+    }
+    #[cfg(target_arch = "wasm32")]
+    if b.problem().is_none() {
+        waiting::place(10.);
     }
     root
 }

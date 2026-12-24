@@ -53,9 +53,9 @@ pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
 pub async fn load(path: &str, kind: &str) -> Result<Uint8Array, String> {
     contents(load_file(path, kind).await)
 }
-/// The same for a large file: `progress` gets the share that has arrived.
-pub async fn load_with(path: &str, kind: &str, progress: impl Fn(f64) + 'static) -> Result<Uint8Array, String> {
-    let progress = wasm_bindgen::closure::Closure::<dyn Fn(f64)>::new(progress);
+/// The same for a large file: `progress` gets the share that has arrived and the size.
+pub async fn load_with(path: &str, kind: &str, progress: impl Fn(f64, f64) + 'static) -> Result<Uint8Array, String> {
+    let progress = wasm_bindgen::closure::Closure::<dyn Fn(f64, f64)>::new(progress);
     contents(load_told(path, kind, "auto", progress.as_ref().unchecked_ref()).await)
 }
 fn contents(file: Result<JsValue, JsValue>) -> Result<Uint8Array, String> {
@@ -196,6 +196,11 @@ pub fn scale() -> f32 {
     web_sys::window().map_or(1., |w| w.device_pixel_ratio() as f32)
 }
 
+/// False only when the address says `?NAME=off`: for comparisons.
+pub fn wants(name: &str) -> bool {
+    let search = get(&js_sys::global(), "location").and_then(|l| get(&l, "search")).and_then(|s| s.as_string()).unwrap_or_default();
+    !search.trim_start_matches('?').split('&').any(|part| part.split_once('=') == Some((name, "off")))
+}
 /// The computer runs on its battery (as far as the browser tells: Chrome does), or another window has
 /// the focus. `watch_thrift` tells the page when that changes.
 #[cfg(target_arch = "wasm32")]
@@ -325,6 +330,28 @@ fn page_gpu() -> Option<String> {
 /// The browser has no WebGPU. The stage shows pictures made at build time.
 pub fn no_gpu() -> bool {
     page_gpu().as_deref() == Some("none")
+}
+/// There is a GPU, but it does not work, so this visit goes on without it.
+pub fn fell() -> bool {
+    get(&js_sys::global(), "__oculumFell").is_some_and(|v| v.is_truthy())
+}
+pub fn set_fell() {
+    let _ = Reflect::set(&js_sys::global(), &"__oculumFell".into(), &true.into());
+}
+/// A worker has said something. The start page waits as long as there are such signs.
+pub fn alive() {
+    let _ = call(&js_sys::global(), "__oculumAlive", &[]);
+}
+/// Starts the page again, this time with the GPU.
+pub fn try_gpu_again() {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(store)) = window.session_storage() {
+            let _ = store.remove_item("oculum.nogpu");
+        }
+        if let Some(location) = get(&window, "location") {
+            let _ = call(&location, "reload", &[]);
+        }
+    }
 }
 /// The interface is drawn on the CPU: there is no GPU, or only one that the CPU simulates. Such
 /// a GPU takes seconds for one frame of the interface.

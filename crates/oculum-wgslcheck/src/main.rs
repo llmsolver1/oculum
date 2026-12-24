@@ -15,6 +15,8 @@ mod scene;
 mod shader;
 #[path = "../../oculum/src/body/zoom/sources.rs"]
 mod sources;
+#[path = "../../oculum/src/body/atlas_shader.rs"]
+mod atlas;
 
 /// What Rune puts before an element shader, as far as our shaders use it.
 const PRELUDE: &str = r#"
@@ -53,8 +55,12 @@ fn modules() -> Vec<(String, String)> {
     add("cells, picking", &[&shader::source(&cells, true)]);
 
     // The stage, in the render worker (body/gpu.rs, worker.rs, screen.rs, march.rs).
-    add("stage body", &[&legibility, &app("body/model.wgsl")]);
-    add("stage look", &[&app("body/look.wgsl")]);
+    let _ = atlas::EDGE_SAMPLES;
+    let (model, look) = (app("body/model.wgsl"), app("body/look.wgsl"));
+    add("stage body", &[&legibility, &model]);
+    add("stage body, one sample", &[&legibility, &atlas::variant(&model, false)]);
+    add("stage look", &[&look]);
+    add("stage look, several samples", &[&atlas::variant(&look, true)]);
     add("stage screen", &[&app("body/screen.wgsl")]);
     let (frame, common) = (app("body/zoom/frame.wgsl"), app("body/zoom/common.wgsl"));
     for (key, path) in sources::sources(Path::new("apps/web/packs")).expect("read pack scenes") {

@@ -262,7 +262,9 @@ fn view(show: &Show) -> View {
             0u8.hash(&mut kind);
             // Four shaded points per pixel, as far as the detail and the device class allow.
             let most = 1e6 * super::quality::budget_ceiling(show.handheld) * (show.detail.0 * 2.).min(1.);
-            ((kept * 4.).min(most.max(kept)), true, 10., 4)
+            // Four samples at every edge do what four points for each pixel did, without the memory.
+            let points = if gpu::edges() { 1. } else { 4. };
+            ((kept * points).min(most.max(kept)), true, 10., 4)
         }
         Scene::March { shader, params } => {
             (1u8, shader, params[0][2].to_bits()).hash(&mut kind);
@@ -398,10 +400,16 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
                 LIVE.with_borrow_mut(|l| l.arrived(&show));
                 None
             }
-            gpu::Ready::Wait => Some(Did::Wait(Phase::Preparing)),
+            gpu::Ready::Wait => {
+                super::worker::part(Part::Shaders(0, 0));
+                Some(Did::Wait(Phase::Preparing))
+            }
             gpu::Ready::Empty => Some(Did::Nothing),
         },
-        Scene::March { shader, .. } => march::pipeline(&dev, *shader).map_err(failed)?.is_none().then_some(Did::Wait(Phase::Preparing)),
+        Scene::March { shader, .. } => march::pipeline(&dev, *shader).map_err(failed)?.is_none().then(|| {
+            super::worker::part(Part::Shaders(0, 0));
+            Did::Wait(Phase::Preparing)
+        }),
         Scene::Guide { guide, .. } => {
             let did = guides::ready(&dev, &queue, *guide, show.handheld, show.detail.level()).await.map_err(failed)?;
             LIVE.with_borrow_mut(|l| {

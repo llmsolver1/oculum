@@ -4,6 +4,7 @@
 use super::{
     detail, gpu,
     jobs::{Client, Id, Recovery, Remedy, Slot},
+    waiting,
     wire::*,
 };
 use js_sys::{Uint16Array, Uint32Array};
@@ -151,6 +152,7 @@ pub(super) fn show(note: Note, mut show: Show) {
     }
     if SHOW.with_borrow(|old| old.as_ref().is_none_or(|old| old.subject != show.subject)) && SUBJECT.get() != Some(show.subject) {
         WAITS.set(Some((Phase::Preparing, now())));
+        waiting::begin();
     }
     if SHOW.with_borrow(Option::is_none) {
         visible(true);
@@ -182,6 +184,7 @@ fn send_show(show: &Show) {
 }
 /// Views that do not show the stage hide it: they paint over the whole page.
 pub(super) fn begin_view() {
+    waiting::begin_view();
     STAGE.set(false);
 }
 /// The stage is behind the view that is being built, or was behind the last one.
@@ -193,6 +196,7 @@ pub(super) fn keep() {
     STAGE.set(true);
 }
 pub(super) fn end_view() {
+    waiting::end_view();
     USED.set(STAGE.get());
     if !USED.get() {
         hide();
@@ -205,7 +209,7 @@ pub(super) fn hide() {
         if let Some(before) = CLIENT.with_borrow_mut(Client::cancel) {
             send(&ToWorker::Cancel { before }, &[]);
         }
-        WAITS.set(None);
+        arrived(false);
         send(&ToWorker::Hide, &[]);
         visible(false);
         clear_old();
@@ -217,6 +221,11 @@ fn visible(on: bool) {
             let _ = stage.style().set_property("visibility", if on { "visible" } else { "hidden" });
         }
     });
+}
+/// The open subject no longer waits. `sharp`: because its picture is there.
+fn arrived(sharp: bool) {
+    WAITS.set(None);
+    waiting::end(sharp);
 }
 /// While the open subject has no picture: what the worker does, and for how long, in ms.
 pub(super) fn waits() -> Option<(Phase, f64)> {
@@ -364,7 +373,7 @@ fn give_canvas() {
             p.stage = Some(host);
         }
     });
-    send(&ToWorker::Canvas, &moved);
+    send(&ToWorker::Canvas { edges: crate::web::wants("edges"), cpu: crate::web::no_gpu() || crate::web::fell() }, &moved);
 }
 
 /// Ends the worker. Its canvas keeps the last picture until the next worker has drawn one.
@@ -400,7 +409,7 @@ fn failed(reason: &str) {
     let give_up = remedy == Remedy::GiveUp;
     if give_up {
         BROKEN.set(Some(format!("The 3D view stopped: {reason}.")));
-        WAITS.set(None);
+        arrived(false);
     }
     // This can run inside one of the port's own callbacks: replace it afterwards.
     wasm_bindgen_futures::spawn_local(async move {
@@ -471,6 +480,7 @@ fn receive(data: &JsValue) {
     }
     let Some((message, mut parts)) = unpack::<FromWorker>(data) else { return };
     CLIENT.with_borrow_mut(|c| c.heard(at));
+    crate::web::alive();
     match message {
         FromWorker::Ready => {
             READY.set(true);
@@ -490,8 +500,14 @@ fn receive(data: &JsValue) {
                 send_job(id, slot, &work);
             }
         }
+        FromWorker::Fell => crate::web::set_fell(),
         FromWorker::Adapter { label, software } => gpu::adapter(label, software),
-        FromWorker::Packs(packs) => gpu::mirror(packs),
+        FromWorker::Packs(packs) => {
+            gpu::mirror(packs);
+            if WAITS.get().is_some() {
+                waiting::arrives(gpu::progress());
+            }
+        }
         FromWorker::Suits(suits) => {
             if !detail::suits(suits) {
                 return;
@@ -515,10 +531,12 @@ fn receive(data: &JsValue) {
             });
             return;
         }
-        FromWorker::Working { id, phase } => {
+        FromWorker::Working { id, phase, part } => {
             let open = open_subject(id);
             let Some((_, since)) = WAITS.get().filter(|_| open) else { return };
             WAITS.set(Some((phase, since)));
+            let soft = SHOW.with_borrow(|s| s.as_ref().map(|s| s.subject)) == SUBJECT.get();
+            waiting::report(phase, part, soft);
         }
         FromWorker::Shown { id, news } => {
             worked();
@@ -534,7 +552,7 @@ fn receive(data: &JsValue) {
                 SUBJECT.set(Some(subject));
                 // The note goes when the picture is sharp, not when there is any.
                 if news.sharp {
-                    WAITS.set(None);
+                    arrived(true);
                 }
             } else if SUBJECT.get().is_none() {
                 SUBJECT.set(Some(0));
@@ -564,16 +582,20 @@ fn receive(data: &JsValue) {
         }
         FromWorker::Slow { id } => {
             if open_subject(id) {
-                WAITS.set(None);
+                arrived(false);
                 EVENTS.with_borrow_mut(|e| e.push(Event::Slow));
             }
         }
         FromWorker::Failed { id, message, fatal } => {
             if fatal {
+                // The GPU failed twice before the first picture: the next worker does without.
+                if !PAINTED.get() {
+                    crate::web::set_fell();
+                }
                 return failed(&message);
             }
             if open_subject(id) {
-                WAITS.set(None);
+                arrived(false);
                 EVENTS.with_borrow_mut(|e| e.push(Event::Failed(message)));
             }
         }

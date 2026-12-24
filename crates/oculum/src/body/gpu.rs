@@ -8,6 +8,7 @@ use crate::body::{
     stage,
     tiles::{Load, Pieces},
     wire::*,
+    atlas_shader::{EDGE_SAMPLES, variant},
     worker::{self, Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
 };
 use oculum_stage::level;
@@ -68,6 +69,10 @@ impl Drop for Targets {
     }
 }
 struct Studio {
+    /// For each pixel of the geometry pass.
+    samples: u32,
+    /// Widths of tubes by structure, in steps of 0.02 mm, 0 if not known. See `width_of` in model.wgsl.
+    widths: Vec<u16>,
     dev: Device,
     queue: Queue,
     /// Geometry pass for packs with a surface sidecar (second vertex buffer per vertex) and
@@ -127,6 +132,7 @@ pub(super) fn software() -> bool { SOFTWARE.get() }
 pub(in crate::body) fn adapter_info() -> String { ADAPTER.with_borrow(|s| s.clone()) }
 /// Adds what is known about the device to a performance report.
 pub(super) fn describe(facts: &mut Facts) {
+    facts.edges = if edges() { EDGE_SAMPLES } else { 1 };
     facts.adapter = adapter_info();
     RAW.with_borrow(|raw| {
         let Some((dev, _)) = raw else { return };
@@ -281,7 +287,7 @@ pub(super) fn prepare(job: &BodyJob, calm: bool) -> Result<Ready, Fault> {
     let Some((dev, queue)) = device()? else { return Ok(Ready::Wait) };
     if GPU.with_borrow(Option::is_none) {
         make(async {
-            let studio = Studio::new(dev, queue).await?;
+            let studio = Studio::new(dev, queue, edges()).await?;
             GPU.set(Some(studio));
             Ok(())
         });
@@ -667,8 +673,32 @@ pub(super) fn allow(yes: bool) {
         worker::wake();
     }
 }
+thread_local! {
+    static NONE: Cell<bool> = const { Cell::new(false) };
+    /// When devices were lost.
+    static LOSSES: RefCell<Vec<f64>> = const { RefCell::new(vec![]) };
+}
+/// The page knows that no GPU works.
+pub(super) fn without() {
+    NONE.set(true);
+}
+/// The worker has found out itself.
+fn fell() {
+    without();
+    cpu::start();
+    stage::adapter(Adapter::None);
+    worker::tell(&FromWorker::Fell, &[]);
+    worker::wake();
+}
+/// A device that does not come at all, in ms.
+const SILENCE: i32 = 15_000;
 /// `None`: the GPU is simulated, and nobody asked for it.
 async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
+    if NONE.get() {
+        cpu::start();
+        stage::adapter(Adapter::None);
+        return Err("there is no GPU that works".into());
+    }
     let mut desc = InstanceDescriptor::new_without_display_handle();
     desc.backends = Backends::BROWSER_WEBGPU;
     let instance = Instance::new(desc);
@@ -702,14 +732,23 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
     if software && !ALLOWED.get() {
         return Ok(None);
     }
-    let (dev, queue) = adapter
+    let asked = Rc::new(Cell::new(true));
+    let still = asked.clone();
+    spawn_local(async move {
+        crate::web::sleep(SILENCE).await;
+        if still.get() {
+            fell();
+        }
+    });
+    let made = adapter
         .request_device(&DeviceDescriptor {
             // Timestamps measure drawing without compiling and queueing.
             required_features: adapter.features() & Features::TIMESTAMP_QUERY,
             ..Default::default()
         })
-        .await
-        .map_err(|e| e.to_string())?;
+        .await;
+    asked.set(false);
+    let (dev, queue) = made.map_err(|e| e.to_string())?;
     // A lost device (driver reset, memory pressure) is replaced at the next step.
     let number = MADE.get() + 1;
     MADE.set(number);
@@ -717,6 +756,14 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
         // One that has been replaced already is of no interest.
         if MADE.get() == number {
             LOST.set(true);
+            // One after the other: the next one would not last either.
+            let last = LOSSES.with_borrow_mut(|l| {
+                l.push(worker::wall());
+                l.len().checked_sub(3).map(|i| l[i])
+            });
+            if last.is_some_and(|at| worker::wall() - at < 20_000.) {
+                fell();
+            }
             worker::device_lost();
         }
     });
@@ -726,6 +773,34 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
         crate::perf::mark("gpu-error", 1.);
     }));
     Ok(Some((dev, queue)))
+}
+/// Tubes above this width (m) are never thinner than a pixel, not even with the whole body in view.
+const TUBE: f32 = 0.006;
+impl Studio {
+    /// Notes how thick the thin tubes of a pack are.
+    fn measure(&mut self, mesh: &Mesh, layout: &Layout, coarse: bool) {
+        if self.samples == 1 {
+            return;
+        }
+        let copy;
+        let data: &[u8] = match mesh {
+            Mesh::Js(b) => {
+                copy = b.to_vec();
+                &copy
+            }
+            Mesh::Wasm(b) => b,
+        };
+        let (vertices, indices) = (&data[layout.vertices.clone()], &data[layout.indices.clone()]);
+        for (id, range) in &layout.draws {
+            // Coarse models say it only until the full ones are here.
+            if self.widths.get(*id).is_none_or(|w| coarse && *w > 0) {
+                continue;
+            }
+            let part = indices.get(range.start as usize * 4..range.end as usize * 4);
+            let width = part.and_then(|part| mesh::width(vertices, part)).filter(|w| *w < TUBE);
+            self.widths[*id] = width.map_or(0, |w| (w / 2e-5).round().clamp(1., 65_535.) as u16);
+        }
+    }
 }
 impl Mesh {
     fn into_vec(self) -> Vec<u8> {
@@ -860,6 +935,7 @@ fn install_arrived() {
             layout,
         } in arrived
         {
+            g.measure(&mesh, &layout, SURVEYS & (1 << i) != 0);
             let vertices = mesh.upload(g, layout.vertices, BufferUsages::VERTEX);
             let indices = mesh.upload(g, layout.indices, BufferUsages::INDEX);
             let surface = surface.map(|s| match &s {
@@ -937,6 +1013,17 @@ pub(super) fn missing(job: &BodyJob) -> Option<String> {
     Some(format!("Could not load {layer}."))
 }
 
+thread_local! {
+    /// Several samples for the edges of structures. `?edges=off` in the address turns them off.
+    static EDGES: Cell<bool> = const { Cell::new(true) };
+}
+pub(super) fn edges() -> bool {
+    EDGES.get()
+}
+/// Said by the page before anything is drawn.
+pub(super) fn set_edges(on: bool) {
+    EDGES.set(on);
+}
 impl Studio {
     /// The slot that each part is drawn from, by part id, or `NOWHERE`. `rows`: pixels of the
     /// finished picture from top to bottom. `full`: the planner asks for the full models. Only groups
@@ -990,10 +1077,11 @@ impl Studio {
             .filter(|(_, l)| l.is_some())
             .fold(0u64, |m, (i, _)| m | 1 << i)
     }
-    async fn new(dev: Device, queue: Queue) -> Result<Self, String> {
+    async fn new(dev: Device, queue: Queue, edges: bool) -> Result<Self, String> {
+        let samples = if edges { EDGE_SAMPLES } else { 1 };
         let module = dev.create_shader_module(ShaderModuleDescriptor {
             label: Some("Anatomy studio"),
-            source: ShaderSource::Wgsl(concat!(include_str!("legibility.wgsl"), "\n", include_str!("model.wgsl")).into()),
+            source: ShaderSource::Wgsl(variant(concat!(include_str!("legibility.wgsl"), "\n", include_str!("model.wgsl")), edges).into()),
         });
         // The geometry pass binds the view (0), the part table (1) and the muscle frames (5).
         let storage = |binding| BindGroupLayoutEntry {
@@ -1049,7 +1137,7 @@ impl Studio {
                 ];
                 let targets = [
                     Some(format.into()),
-                    Some(TextureFormat::R32Uint.into()),
+                    Some(if mesh { TextureFormat::R16Uint } else { TextureFormat::R32Uint }.into()),
                     Some(TextureFormat::Rgba8Unorm.into()),
                 ];
                 compile(&dev, &RenderPipelineDescriptor {
@@ -1064,7 +1152,7 @@ impl Studio {
                         buffers: if mesh { &buffers } else { &[] },
                     },
                     primitive: Default::default(),
-                    multisample: Default::default(),
+                    multisample: MultisampleState { count: if mesh { samples } else { 1 }, ..Default::default() },
                     depth_stencil: mesh.then_some(DepthStencilState {
                         format: TextureFormat::Depth32Float,
                         depth_write_enabled: Some(true),
@@ -1101,8 +1189,8 @@ impl Studio {
         let contacts = make("contacts", TextureFormat::Rg8Unorm, false, None);
         let lighting = make("studio", TextureFormat::Rgba8Unorm, false, None);
         let present = make("present", TextureFormat::Rgba8Unorm, true, None);
-        let ids = sampled_pass(&dev, "ids_fs", TextureFormat::R16Uint);
-        let distance = sampled_pass(&dev, "depth_fs", TextureFormat::R32Float);
+        let ids = sampled_pass(&dev, "ids_fs", TextureFormat::R16Uint, false);
+        let distance = sampled_pass(&dev, "depth_fs", TextureFormat::R32Float, edges);
         // All of them compile side by side.
         let (geometry, geometry_plain, contacts) = (geometry.await?, geometry_plain.await?, contacts.await?);
         let (lighting, present) = (lighting.await?, present.await?);
@@ -1133,6 +1221,8 @@ impl Studio {
         let camera = uniform(VIEW_FLOATS);
         let finishing = uniform(FINISH_FLOATS);
         Ok(Self {
+            samples,
+            widths: vec![0; super::material::assignments().len()],
             fibres,
             materials,
             dev,
@@ -1191,7 +1281,7 @@ impl Studio {
             return set;
         }
         self.targets.truncate(TARGET_SETS - 1);
-        let texture = |format, (width, height): (u32, u32), usage| {
+        let texture = |format, (width, height): (u32, u32), usage, sample_count| {
             self.dev.create_texture(&TextureDescriptor {
                 label: None,
                 size: Extent3d {
@@ -1202,7 +1292,7 @@ impl Studio {
                 format,
                 dimension: TextureDimension::D2,
                 mip_level_count: 1,
-                sample_count: 1,
+                sample_count,
                 usage,
                 view_formats: &[],
             })
@@ -1210,14 +1300,15 @@ impl Studio {
         let pass = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let delivered = pass | TextureUsages::COPY_SRC;
         let textures = vec![
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
-            texture(TextureFormat::Depth32Float, inner, pass),
-            texture(TextureFormat::Rg8Unorm, inner, pass),
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
-            texture(TextureFormat::R32Uint, inner, pass),
-            texture(TextureFormat::Rgba8Unorm, outer, delivered),
-            texture(TextureFormat::R32Uint, outer, delivered),
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, self.samples),
+            texture(TextureFormat::Depth32Float, inner, pass, self.samples),
+            texture(TextureFormat::Rg8Unorm, inner, pass, 1),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, 1),
+            // Keys of what covers a sample, below 0x8000 a structure (`part_of`).
+            texture(TextureFormat::R16Uint, inner, pass, self.samples),
+            texture(TextureFormat::Rgba8Unorm, outer, delivered, 1),
+            texture(TextureFormat::R32Uint, outer, delivered, 1),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, self.samples),
         ];
         let view = |i: usize| textures[i].create_view(&Default::default());
         let [normal, depth, contacts, lit, ids, out, out_ids, surface]: [TextureView; 8] = std::array::from_fn(view);
@@ -1258,6 +1349,8 @@ impl Studio {
             group(
                 &self.present,
                 &[
+                    cam(),
+                    table(),
                     entry(3, bound(&ids)),
                     entry(7, bound(&lit)),
                     entry(9, self.finishing.as_entire_binding()),
@@ -1271,6 +1364,7 @@ impl Studio {
     #[allow(clippy::too_many_arguments)]
     fn plan(&mut self, job: &BodyJob, size: [u32; 2], scale: f32, t: f64, shift: [f32; 2], fine: bool, want_ids: bool, period: Option<f32>) -> Painting {
         let mut colors = job.choice.colors.clone();
+        debug_assert!(colors.len() / 2 < 0x7ffd, "a key of 15 bits for each structure");
         let max = self.dev.limits().max_texture_dimension_2d.min(quality::MAX_SIDE);
         let [width, height] = size.map(|v| v.clamp(1, max));
         let inner = quality::shaded(width, height, scale, max);
@@ -1319,8 +1413,8 @@ impl Studio {
         let section = [slope[0], slope[1], slope[2], heart.map_or(0., |_| (oculum_physiology::HEART_RATE_BPM / 60.0) as f32)];
         let mut table: Vec<u8> = colors
             .iter()
-            .chain(super::material::assignments())
             .copied()
+            .chain(super::material::assignments().iter().enumerate().map(|(i, word)| word | u32::from(self.widths.get(i).copied().unwrap_or(0)) << 12))
             .flat_map(u32::to_le_bytes)
             .collect();
         for id in &job.choice.dimmed {

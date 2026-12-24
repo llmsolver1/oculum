@@ -4,6 +4,8 @@ mod coarse;
 #[cfg(not(target_arch = "wasm32"))]
 mod draw;
 #[cfg(not(target_arch = "wasm32"))]
+mod edges;
+#[cfg(not(target_arch = "wasm32"))]
 mod film;
 #[cfg(not(target_arch = "wasm32"))]
 mod kept;
@@ -274,6 +276,8 @@ options: --yaw DEG --pitch DEG --zoom LOG --pan-x F --pan-y F --label KEY --expo
                 }
                 Ok(())
             }
+            // The edges of the atlas, which has a renderer of its own.
+            "edges" => crate::edges::run(),
             "passes" => {
                 let (mut scene, script) = load(args.at(1)?, args.at(2)?, false)?;
                 let share = args.number("triangles", 1.)?;
