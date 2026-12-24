@@ -473,6 +473,10 @@ fn spotlight_on_hover(row: El, mut group: Vec<usize>, title: String) -> El {
     row.on_hover_change(move |s: &mut AppState, inside: bool, tx: &mut rune::Tx| {
         let b = &mut s.body;
         if inside && !group.is_empty() {
+            #[cfg(target_arch = "wasm32")]
+            if let Some((chain, _)) = related::study(&group).filter(|e| e.title() == title).and_then(|e| e.destination()) {
+                super::zoom::warm(chain);
+            }
             b.spotlight = Some((group.clone(), title.clone()));
         } else if b.spotlight.as_ref().is_some_and(|(_, t)| *t == title) {
             b.spotlight = None;
