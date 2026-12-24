@@ -36,10 +36,10 @@ pub(super) fn current() -> Detail {
     })
 }
 
-/// What the entry for the report says, or `None` where no pictures are drawn on a GPU.
+/// What the entry for the report says, or `None` while nothing draws.
 pub(crate) fn report_state() -> Option<&'static str> {
     #[cfg(target_arch = "wasm32")]
-    if super::gpu::software() || crate::web::no_gpu() {
+    if super::link::state() != 2 {
         return None;
     }
     Some(REPORT.with_borrow(|r| match r {
@@ -116,9 +116,29 @@ export async function ocCopyLater() {
 }
 export function ocCopyNow(text) { navigator.clipboard?.writeText(text).catch(() => {}); }
 export function ocCopyGive(text) { if (give) give(text); give = null; }
+// How late the browser reports a finger, and how often. Only counted, and only the last hundred.
+const late = [], gaps = [];
+let before = 0, rate = 0;
+addEventListener('pointermove', event => {
+    if (event.pointerType !== 'touch' || !event.isPrimary) return;
+    const now = performance.now();
+    late.push(now - event.timeStamp);
+    if (now - before < 100) gaps.push(now - before);
+    before = now;
+    if (late.length > 100) late.shift();
+    if (gaps.length > 100) gaps.shift();
+}, { capture: true, passive: true });
+const middle = list => [...list].sort((a, b) => a - b)[list.length >> 1];
+// Display frames a second, over half a second.
+export function ocRate() {
+    const times = [];
+    const tick = t => { times.push(t); if (times.length < 31) requestAnimationFrame(tick); else rate = 1000 / middle(times.slice(1).map((t, i) => t - times[i])); };
+    requestAnimationFrame(tick);
+}
 export function ocMachine() {
     const boot = window.__oculumBoot;
-    return [(boot && boot.build) || '', navigator.userAgent, (window.devicePixelRatio || 1).toFixed(2), String(navigator.hardwareConcurrency || '')].join('\n');
+    const finger = late.length ? `${middle(late).toFixed(0)} ms until the page hears of it, a report every ${gaps.length ? middle(gaps).toFixed(0) : '?'} ms` : '';
+    return [(boot && boot.build) || '', navigator.userAgent, (window.devicePixelRatio || 1).toFixed(2), String(navigator.hardwareConcurrency || ''), navigator.platform || '', String(navigator.maxTouchPoints || 0), String(screen.width), String(screen.height), rate ? rate.toFixed(0) : '', finger].join('\n');
 }
 "#)]
     extern "C" {
@@ -128,9 +148,12 @@ export function ocMachine() {
         pub(super) fn copy(text: &str);
         #[wasm_bindgen(js_name = ocCopyGive)]
         fn give(text: &str);
-        /// Build, browser, pixel ratio and CPU threads, a line each.
+        /// Build, browser, pixel ratio, CPU threads, platform, touch points, screen, display frames a second
+        /// and how late a finger is reported, a line each.
         #[wasm_bindgen(js_name = ocMachine)]
         fn machine() -> String;
+        #[wasm_bindgen(js_name = ocRate)]
+        fn count_frames();
     }
     thread_local! {
         static TEXT: RefCell<String> = const { RefCell::new(String::new()) };
@@ -138,6 +161,7 @@ export function ocMachine() {
 
     pub(super) fn ask() {
         TEXT.take();
+        count_frames();
         wasm_bindgen_futures::spawn_local(async {
             let copied = copy_later().await.is_truthy();
             let text = TEXT.with_borrow(Clone::clone);
@@ -164,7 +188,23 @@ export function ocMachine() {
         let mut lines = machine.lines().map(str::to_owned);
         let mut line = || lines.next().unwrap_or_default();
         let app = format!("{} {}", env!("CARGO_PKG_VERSION"), line()).trim().to_owned();
-        let text = facts.text(&[("App", app), ("Browser", line()), ("Pixel ratio", line()), ("CPU threads", line())]);
+        let [browser, ratio, threads, platform, touch, wide, high, rate, finger] = std::array::from_fn(|_| line());
+        let number = |v: &str| v.parse::<u32>().unwrap_or(0);
+        let screen = [number(&wide), number(&high)];
+        let tablet = oculum_stage::report::tablet(&platform, number(&touch), screen).unwrap_or_default();
+        let touch = if number(&touch) > 0 { format!("{touch} fingers") } else { "no".into() };
+        let text = facts.text(&[
+            ("App", app),
+            ("Device", tablet.into()),
+            ("Browser", browser),
+            ("Platform", platform),
+            ("Touch", touch),
+            ("Finger", finger),
+            ("Screen", format!("{} x {} points", screen[0], screen[1])),
+            ("Pixel ratio", ratio),
+            ("Display frames a second", rate),
+            ("CPU threads", threads),
+        ]);
         if WAITS.replace(false) {
             TEXT.set(text.clone());
             give(&text);

@@ -35,6 +35,10 @@ const DIRECT: [f32; 2] = [66., 78.];
 /// where they do not fit, the body stands still, and gets one picture as good as it can be.
 const BREATH: f32 = 1_000. / 15.;
 const CALM: f32 = 0.5;
+/// Twice as many pictures where one of them takes at most this share of the time between two, for so many
+/// ms on end. Above the second share it goes back, so that it does not change to and fro.
+const EASY: [f32; 2] = [0.33, 0.45];
+const EASY_AFTER: f64 = 3_000.;
 /// Time between two frames of most displays.
 const DISPLAY: f64 = 1_000. / 60.;
 /// Whoever opens something new sees a small, smooth picture of it when a sharp one takes longer (ms).
@@ -133,6 +137,10 @@ pub struct Draw {
     home: Home,
 }
 impl Draw {
+    /// How many ms after the time it was planned for `now` is; 0 if it was for at once.
+    pub fn late(&self, now: f64) -> f32 {
+        if self.due > 0. { (now - self.due) as f32 } else { 0. }
+    }
     /// A small picture that only fills what the last sharp one does not show.
     pub fn behind(&self) -> bool {
         self.home == Home::Behind
@@ -221,6 +229,15 @@ pub struct Planner<T> {
     live: (f64, f32),
     /// A motion goes in even steps: when the last picture of it is due, and the time to the next.
     beat: (f64, f64),
+    /// When the last picture that had to wait was due. The last display frame, and ms between two.
+    came: Option<f64>,
+    framed: f64,
+    gap: f64,
+    /// ms from the beginning of a picture to its end that the GPU did not work: the way there and back.
+    way: f32,
+    /// Breathing has twice as many pictures, and since when it could.
+    easy: bool,
+    easy_since: Option<f64>,
     /// A device too slow for the breathing: the moment at which the body stands still.
     held: Option<f64>,
     /// The first small picture of something is on the stage: the next one is not to wait.
@@ -247,7 +264,7 @@ impl<T: Clone> Default for Planner<T> {
 }
 impl<T: Clone> Planner<T> {
     pub fn new() -> Self {
-        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), beat: (0., 0.), soft: false, held: None, coming: None, is_live: false, late: false, rested: false }
+        Self { view: None, changed: 0., moved: f64::MIN, sized: None, quiet: None, goal: None, rested_at: 0., costs: HashMap::new(), still: Phases::new(1), still_at: None, cycle: None, last: None, behind: None, strays: false, filled: false, gave: false, live: (0., 0.), beat: (0., 0.), soft: false, came: None, framed: 0., gap: DISPLAY, way: 0., easy: false, easy_since: None, held: None, coming: None, is_live: false, late: false, rested: false }
     }
     pub fn view(&self) -> Option<&View> {
         self.view.as_ref()
@@ -368,8 +385,22 @@ impl<T: Clone> Planner<T> {
     }
     /// The next picture of a motion is there, and it is time for it.
     fn arrive(&mut self, now: f64) {
-        if self.coming.as_ref().is_some_and(|c| c.1 <= now) {
-            self.last = self.coming.take().map(|c| c.0);
+        if let Some((picture, due)) = self.coming.take_if(|c| c.1 <= now) {
+            self.last = Some(picture);
+            self.came = Some(due);
+        }
+    }
+    /// The display shows a frame at `now`. A picture whose time falls together with a frame would come now
+    /// before it and now after it. So the pace is moved, a little with each picture, until they are due in
+    /// the middle between two frames.
+    pub fn frame(&mut self, now: f64) {
+        let gap = now - std::mem::replace(&mut self.framed, now);
+        if (4. ..40.).contains(&gap) {
+            self.gap += (gap - self.gap) * 0.1;
+        }
+        self.arrive(now);
+        if let Some(due) = self.came.take() && now - due < 1.5 * self.gap {
+            self.beat.0 += ((now - due - self.gap * 0.5) * 0.25).clamp(-2., 2.);
         }
     }
     /// The one place that decides on the models. Full ones whatever the size of the picture: at rest and
@@ -389,6 +420,12 @@ impl<T: Clone> Planner<T> {
             return;
         }
         let ms = cost.fit.predict(v.kept.min(v.full)).unwrap_or(0.);
+        // Not on a hot device, nor where the page asks to spare the battery.
+        let calm = v.cycle.is_some_and(|c| c.rate >= 6.) && cost.heat.share() > 0.99;
+        let share = ms / (BREATH * 0.5);
+        let since = if calm && share <= EASY[usize::from(self.easy)] { Some(*self.easy_since.get_or_insert(now)) } else { None };
+        self.easy_since = since;
+        self.easy = since.is_some_and(|since| self.easy || now - since >= EASY_AFTER);
         let t = v.clock.time(now).rem_euclid(period);
         match self.held {
             None if !v.hand && ms > BREATH * CALM * 1.15 => self.held = Some(t),
@@ -556,17 +593,21 @@ impl<T: Clone> Planner<T> {
 
         if live {
             let ms = f64::from(fit.predict(quick).unwrap_or(0.)).min(1_500.);
-            let mut due = now + ms;
+            // It is there later than the GPU needs for it.
+            let whole = ms + f64::from(self.way);
+            let mut due = now + whole;
             if !v.hand {
                 // Even steps of whole display frames. A slow loop needs no more than some a second.
-                let most = v.cycle.map_or(0., |c| 6. * f64::from(BREATH) / f64::from(c.rate));
+                let most = v.cycle.map_or(0., |c| 6. * f64::from(BREATH) / f64::from(c.rate)) * if self.easy { 0.5 } else { 1. };
                 let part = if direct && slowly { CALM * cost.heat.share() } else { share(&v, cost.heat) };
                 let step = (ms / f64::from(part) / DISPLAY - 0.05).ceil().max((most / DISPLAY).round()).max(1.) * DISPLAY;
                 let (last, old) = self.beat;
                 // Fewer pictures at once; more only when there is clearly room for them.
-                let step = if step > old || step < old * 0.85 && step < old - 1.5 * DISPLAY { step } else { old };
-                if last + step - ms > now + 0.5 && last <= now + 2. * step {
-                    return Next::Later((last + step - ms - now).min(step));
+                // The pace that the motion asks for is no matter of taste: back to it as soon as there is room.
+                let clear = ms / f64::from(part) < 0.9 * most;
+                let step = if step > old || step < old && (clear || step < old * 0.85 && step < old - 1.5 * DISPLAY) { step } else { old };
+                if last + step - whole > now + 0.5 && last <= now + 2. * step {
+                    return Next::Later((last + step - whole - now).min(step));
                 }
                 due = due.max(last + step);
                 self.beat = (due, step);
@@ -666,6 +707,8 @@ impl<T: Clone> Planner<T> {
         // It cannot have taken longer than the time since it began, whatever the GPU says.
         let took = (now - self.live.0).max(0.1) as f32;
         if let Some(ms) = ms.map(|ms| ms.min(took)) {
+            // Slowly, and never long: a single picture can be held up by chance.
+            self.way += ((took - ms).min(40.) - self.way) * 0.15;
             cost.fit.observe(draw.pixels, ms);
             cost.heat.observe(&cost.fit, ms, now);
             if let Some(v) = self.view.as_ref().filter(|v| v.kind == draw.kind && cost.fit.tested(v.least)) {
@@ -1228,5 +1271,30 @@ mod tests {
         // Even steps are whole display frames, so not every share is possible.
         assert!((sim.log.busy_ms - before) / 2_000. < calm * 0.85);
         assert_eq!(sim.log.drawn.last().unwrap().2.pixels, size, "fewer pictures, not softer ones");
+    }
+
+    /// A sharp picture once stood finished for 33 s before it came on the stage. The software GPU had given no
+    /// display frame; the order here is right, and this keeps it so.
+    #[test]
+    fn a_finished_picture_is_shown_at_its_time_whatever_comes_after_it() {
+        let mut p = Planner::new();
+        let view = View { single: true, ..playing(1, None) };
+        p.show(view, 1_000., None);
+        let mut now = 1_000.;
+        for i in 0..200 {
+            match p.next(now) {
+                Next::Draw(d) => {
+                    let done = now + 9.;
+                    p.done(d, Picture { key: d.key, t: d.t, pixels: d.pixels, samples: i }, Some(9.), done);
+                    let shown = done.max(if d.due > 0. { d.due } else { done });
+                    // The next one is begun already.
+                    let _ = p.next(done + 0.1);
+                    assert_eq!(p.now(shown + 0.1).unwrap().picture.samples, i, "picture {i}");
+                    now = shown + 0.2;
+                }
+                Next::Later(ms) => now += ms.max(0.1),
+                Next::Nothing => now += 5.,
+            }
+        }
     }
 }

@@ -219,8 +219,9 @@ impl Renderer {
     pub fn compiling(&self) -> bool {
         self.core.pipes.compiling()
     }
-    /// A clock in ms, to notice a browser that compiles slowly.
-    pub fn clock(&self, now: fn() -> f64) {
+    /// A clock in ms, to notice a browser that compiles slowly, or for longer than `patience` not at all.
+    pub fn clock(&self, now: fn() -> f64, patience: f64) {
+        self.core.pipes.patience.set(patience);
         self.core.pipes.clock.set(now);
     }
     /// Textures that never change are made.

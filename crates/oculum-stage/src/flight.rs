@@ -6,6 +6,22 @@
 /// them at most.
 pub const IN_FLIGHT: usize = 2;
 
+/// How long an answer of the GPU may take, in ms, before it counts as hung and a new device is made. A
+/// piece of a picture takes some ms, and Windows itself ends a GPU after two seconds. `first`: a pipeline
+/// is used for the first time, where some drivers still compile; the browser has done its part before.
+/// `simulated`: the processor draws, and a whole pass can take a minute.
+pub fn patience(first: bool, simulated: bool) -> f64 {
+    match (simulated, first) {
+        (true, _) => 180_000.,
+        (_, true) => 30_000.,
+        _ => 20_000.,
+    }
+}
+/// The same for the browser's compiler.
+pub fn patience_to_compile(simulated: bool) -> f64 {
+    if simulated { f64::INFINITY } else { 60_000. }
+}
+
 /// Browsers round the times that a GPU notes, Chrome to 0.1 ms.
 const TICK: f32 = 0.1;
 
@@ -51,6 +67,16 @@ mod tests {
         assert_eq!(m.read(Some(0.), 0., 5.), 5.);
         assert_eq!(m.read(Some(1e9), 5., 9.), 4.);
         assert_eq!(m.read(Some(0.), 9., 12.), 3.);
+    }
+
+    /// A visitor once would have looked at a dead stage for three minutes.
+    #[test]
+    fn a_gpu_that_hangs_is_given_up_within_half_a_minute() {
+        assert!(patience(true, false) <= 30_000. && patience(false, false) <= 20_000.);
+        // Two tries, then the page says so.
+        assert!(2. * patience(true, false) <= 60_000. && patience_to_compile(false) <= 60_000.);
+        // Slow is not hung where the processor draws.
+        assert!(patience(false, true) >= 180_000. && patience_to_compile(true).is_infinite());
     }
 
     #[test]
