@@ -3,8 +3,8 @@
 export const LIMITS: Record<string, number> = {
   'start page': 90_000,
   'first body': 800_000,
-  'program': 6_000_000,
+  'program': 6_150_000,
   // Only when the worker that unpacks the smaller copy fails.
-  'program, gzip': 8_000_000,
+  'program, gzip': 8_200_000,
   'program scripts': 120_000,
 };

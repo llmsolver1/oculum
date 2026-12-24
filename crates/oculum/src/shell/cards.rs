@@ -188,9 +188,10 @@ pub fn section_chips(labels: &[String], active: usize, on_select: fn(&mut crate:
     strip
 }
 
-/// Scrollable body wrapper with a stable key and slim overlay thumb.
+/// Scrollable body wrapper with a stable key and slim overlay thumb. It gives way in a card of limited
+/// height: without that it would grow beyond the card, and nothing could be scrolled.
 pub fn scrolling(key: String, content: El) -> El {
-    content.scroll(ScrollSpec { stick_bottom: false }).key(key)
+    content.scroll(ScrollSpec { stick_bottom: false }).key(key).shrink().min_h(0.0)
 }
 
 /// Tiny progress line (determinate fraction 0..1).
