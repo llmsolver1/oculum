@@ -1,7 +1,6 @@
 use super::*;
 
 const STAGE: Rect = [260., 80., 1000., 720.];
-const ROOM: Room = Room { bounds: STAGE, corner: [780., 676., 1000., 900.] };
 
 fn wants(n: usize) -> Vec<Want> {
     // Points spread over an upright subject, as on a skeleton.
@@ -22,7 +21,7 @@ fn placed(w: &[Want], page: &[(usize, Point)]) -> Vec<Placed> {
 fn labels_hang_near_their_points_on_short_level_lines() {
     for n in [6, 24, 60] {
         let w = wants(n);
-        let pages = place(&w, &ROOM, 630., 14);
+        let pages = place(&w, STAGE, 630., 14);
         let all: Vec<(usize, Point)> = pages.iter().flatten().copied().collect();
         assert_eq!(all.len(), n, "everything has a place on some page");
         let level = all.iter().filter(|(_, o)| slope(*o) <= 15.).count();
@@ -33,7 +32,7 @@ fn labels_hang_near_their_points_on_short_level_lines() {
             for (k, a) in page.iter().enumerate() {
                 assert!((24. ..=LONGEST).contains(&length(a.offset)), "{}", length(a.offset));
                 let r = text_rect(a.at, a.offset, a.size);
-                assert!(r[0] >= STAGE[0] && r[1] >= STAGE[1] && r[2] <= STAGE[2] && r[3] <= STAGE[3] && !overlap(r, ROOM.corner));
+                assert!(r[0] >= STAGE[0] && r[1] >= STAGE[1] && r[2] <= STAGE[2] && r[3] <= STAGE[3]);
                 // The text is on its point's side of the subject.
                 assert!((a.at[0] - 630.) * (r[0] + r[2] - 1260.) >= 0.);
                 assert!(page[..k].iter().all(|b| !conflict(a, b)));
@@ -56,17 +55,17 @@ fn a_line_ends_level_at_its_text() {
 #[test]
 fn placing_again_moves_only_what_is_in_the_way() {
     let mut w = wants(12);
-    let first = place(&w, &ROOM, 630., 14);
+    let first = place(&w, STAGE, 630., 14);
     for &(i, o) in first.iter().flatten() {
         w[i].now = Some(o);
     }
-    let again = place(&w, &ROOM, 630., 14);
+    let again = place(&w, STAGE, 630., 14);
     assert_eq!(first, again);
     // Two on the same side come close together: one gives way, the rest stays.
     let right: Vec<usize> = (0..12).filter(|&i| w[i].now.unwrap()[0] > 0. && w[i].at[0] > 660.).collect();
     let (a, b) = (right[0], right[1]);
     w[a].at = [w[b].at[0] + 14., w[b].at[1] + 2.];
-    let after = place(&w, &ROOM, 630., 14);
+    let after = place(&w, STAGE, 630., 14);
     let of = |pages: &[Vec<(usize, Point)>], i: usize| pages.iter().flatten().find(|l| l.0 == i).map(|l| l.1);
     let moved: Vec<usize> = (0..12).filter(|&i| of(&first, i) != of(&after, i)).collect();
     assert!((1..=3).contains(&moved.len()) && moved.iter().any(|i| [a, b].contains(i)), "{moved:?}");

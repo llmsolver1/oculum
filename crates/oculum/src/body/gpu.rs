@@ -8,6 +8,7 @@ use crate::body::{
     stage,
     tiles::{Load, Pieces},
     wire::*,
+    atlas_shader::{EDGE_SAMPLES, variant},
     worker::{self, Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
 };
 use oculum_mesh::{self as mesh, HOME, Layout, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
@@ -67,6 +68,10 @@ impl Drop for Targets {
     }
 }
 struct Studio {
+    /// For each pixel of the geometry pass.
+    samples: u32,
+    /// Widths of tubes by structure, in steps of 0.02 mm, 0 if not known. See `width_of` in model.wgsl.
+    widths: Vec<u16>,
     dev: Device,
     queue: Queue,
     /// Geometry pass for packs with a surface sidecar (second vertex buffer per vertex) and
@@ -116,10 +121,8 @@ thread_local! {
     static MAKING: Cell<bool> = const { Cell::new(false) };
     static BROKEN: RefCell<Option<String>> = const { RefCell::new(None) };
     static LAST_REQUEST: Cell<Option<(u64, bool, bool)>> = const { Cell::new(None) };
-    static LAST_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
     static WORKER_HOME: Cell<bool> = const { Cell::new(false) };
     static WORKER_HANDHELD: Cell<bool> = const { Cell::new(false) };
-    static WORKER_PREVIEW: Cell<u64> = const { Cell::new(u64::MAX) };
     /// The page's copy of the worker's pack state.
     static MIRROR: RefCell<Packs> = RefCell::default();
     static ADAPTER: RefCell<String> = const { RefCell::new(String::new()) };
@@ -128,6 +131,7 @@ pub(super) fn software() -> bool { SOFTWARE.get() }
 pub(in crate::body) fn adapter_info() -> String { ADAPTER.with_borrow(|s| s.clone()) }
 /// Adds what is known about the device to a performance report.
 pub(super) fn describe(facts: &mut Facts) {
+    facts.edges = if edges() { EDGE_SAMPLES } else { 1 };
     facts.adapter = adapter_info();
     RAW.with_borrow(|raw| {
         let Some((dev, _)) = raw else { return };
@@ -160,15 +164,9 @@ pub(super) fn worker_ready() {
     if let Some((mask, home, handheld)) = LAST_REQUEST.get() {
         link::send(&ToWorker::Packs { mask, home, handheld }, &[]);
     }
-    if LAST_PREVIEW.get() != u64::MAX {
-        send_body_preview(LAST_PREVIEW.get());
-    }
 }
 pub(super) fn worker_gone() {
     MIRROR.set(Packs::default());
-}
-fn send_body_preview(mask: u64) {
-    link::send(&ToWorker::Preview { mask }, &[]);
 }
 pub(super) fn failed_detail() -> Option<&'static str> {
     let (view, failed) = MIRROR.with_borrow(|m| (m.view, m.failed));
@@ -197,11 +195,6 @@ pub(super) fn want(mask: u64, home: bool, handheld: bool) {
     WORKER_HOME.set(home);
     WORKER_HANDHELD.set(handheld);
     request_local(mask, home, handheld);
-    post_worker_status();
-}
-pub(super) fn want_preview(mask: u64) {
-    WORKER_PREVIEW.set(mask);
-    preview_ready_local(mask);
     post_worker_status();
 }
 pub(super) fn retry_local() {
@@ -282,7 +275,7 @@ pub(super) fn prepare(job: &BodyJob, calm: bool) -> Result<Ready, Fault> {
     let Some((dev, queue)) = device()? else { return Ok(Ready::Wait) };
     if GPU.with_borrow(Option::is_none) {
         make(async {
-            let studio = Studio::new(dev, queue).await?;
+            let studio = Studio::new(dev, queue, edges()).await?;
             GPU.set(Some(studio));
             Ok(())
         });
@@ -494,15 +487,7 @@ fn show(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
     if job.choice.mask & (1<<source)==0 {return false;}
     // A genuine software adapter keeps the coarse survey even for a settled view:
     // the full layered geometry at 200k pixels still costs many seconds on SwiftShader.
-    // Rail previews use the same coarse survey: drawing the detailed organ packs at
-    // 30 pt on the shared CPU/GPU can monopolise the worker for over a minute.
-    let preview = job.preview;
-    let survey = if preview {
-        SOFTWARE.get() && job.view[8]==0.
-    } else {
-        (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0.
-            && job.view[3]>0.135
-    };
+    let survey = (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0. && job.view[3]>0.135;
     chosen(part, source, slot, ready, survey)
 }
 /// The same rule where the coarse models are for moving views only.
@@ -563,15 +548,11 @@ fn start(i: usize) {
                 install_arrived();
             }
             // The main thread only sends a pack plan when the desired mask changes.
-            // After each arrival/failure advance the active view and preview queues
+            // After each arrival/failure advance the queue of the open view
             // here, otherwise the first in-flight batch would be the last one loaded.
             let view = VIEW.get();
             if view != 0 {
                 request_local(view, WORKER_HOME.get(), WORKER_HANDHELD.get());
-            }
-            let preview = WORKER_PREVIEW.get();
-            if preview != u64::MAX {
-                preview_ready_local(preview);
             }
         }
         invalidate();
@@ -643,37 +624,38 @@ fn system_mask() -> u64 {
         .fold(0, |mask, m| mask | (1 << m.slot))
 }
 
-fn preview_ready_local(mask: u64) -> bool {
-    let ready = resident();
-    if mask & !ready == 0 {
-        return true;
-    }
-    if !loading_local() {
-        if mask & !(ready | FAILED.get()) & (1<<RESPIRATORY_CONTEXT)!=0 {
-            start(RESPIRATORY_CONTEXT);
-            return false;
-        }
-        for i in mesh::requests(mask, ready, INFLIGHT.get(), FAILED.get(), 1) {
-            start(i);
-        }
-    }
-    false
-}
-pub(super) fn preview_ready(mask: u64) -> bool {
-    if worker_thread() { return preview_ready_local(mask); }
-    let ready = MIRROR.with_borrow(|m| m.resident);
-    if mask & !ready == 0 { return true; }
-    if LAST_PREVIEW.replace(mask) != mask { send_body_preview(mask); }
-    false
-}
 /// See [`ALLOWED`].
 pub(super) fn allow(yes: bool) {
     if ALLOWED.replace(yes) != yes && yes {
         worker::wake();
     }
 }
+thread_local! {
+    static NONE: Cell<bool> = const { Cell::new(false) };
+    /// When devices were lost.
+    static LOSSES: RefCell<Vec<f64>> = const { RefCell::new(vec![]) };
+}
+/// The page knows that no GPU works.
+pub(super) fn without() {
+    NONE.set(true);
+}
+/// The worker has found out itself.
+fn fell() {
+    without();
+    cpu::start();
+    stage::adapter(Adapter::None);
+    worker::tell(&FromWorker::Fell, &[]);
+    worker::wake();
+}
+/// A device that does not come at all, in ms.
+const SILENCE: i32 = 15_000;
 /// `None`: the GPU is simulated, and nobody asked for it.
 async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
+    if NONE.get() {
+        cpu::start();
+        stage::adapter(Adapter::None);
+        return Err("there is no GPU that works".into());
+    }
     let mut desc = InstanceDescriptor::new_without_display_handle();
     desc.backends = Backends::BROWSER_WEBGPU;
     let instance = Instance::new(desc);
@@ -707,14 +689,23 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
     if software && !ALLOWED.get() {
         return Ok(None);
     }
-    let (dev, queue) = adapter
+    let asked = Rc::new(Cell::new(true));
+    let still = asked.clone();
+    spawn_local(async move {
+        crate::web::sleep(SILENCE).await;
+        if still.get() {
+            fell();
+        }
+    });
+    let made = adapter
         .request_device(&DeviceDescriptor {
             // Timestamps measure drawing without compiling and queueing.
             required_features: adapter.features() & Features::TIMESTAMP_QUERY,
             ..Default::default()
         })
-        .await
-        .map_err(|e| e.to_string())?;
+        .await;
+    asked.set(false);
+    let (dev, queue) = made.map_err(|e| e.to_string())?;
     // A lost device (driver reset, memory pressure) is replaced at the next step.
     let number = MADE.get() + 1;
     MADE.set(number);
@@ -722,6 +713,14 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
         // One that has been replaced already is of no interest.
         if MADE.get() == number {
             LOST.set(true);
+            // One after the other: the next one would not last either.
+            let last = LOSSES.with_borrow_mut(|l| {
+                l.push(worker::wall());
+                l.len().checked_sub(3).map(|i| l[i])
+            });
+            if last.is_some_and(|at| worker::wall() - at < 20_000.) {
+                fell();
+            }
             worker::device_lost();
         }
     });
@@ -731,6 +730,34 @@ async fn create_raw_device() -> Result<Option<(Device, Queue)>, String> {
         crate::perf::mark("gpu-error", 1.);
     }));
     Ok(Some((dev, queue)))
+}
+/// Tubes above this width (m) are never thinner than a pixel, not even with the whole body in view.
+const TUBE: f32 = 0.006;
+impl Studio {
+    /// Notes how thick the thin tubes of a pack are.
+    fn measure(&mut self, mesh: &Mesh, layout: &Layout, coarse: bool) {
+        if self.samples == 1 {
+            return;
+        }
+        let copy;
+        let data: &[u8] = match mesh {
+            Mesh::Js(b) => {
+                copy = b.to_vec();
+                &copy
+            }
+            Mesh::Wasm(b) => b,
+        };
+        let (vertices, indices) = (&data[layout.vertices.clone()], &data[layout.indices.clone()]);
+        for (id, range) in &layout.draws {
+            // Coarse models say it only until the full ones are here.
+            if self.widths.get(*id).is_none_or(|w| coarse && *w > 0) {
+                continue;
+            }
+            let part = indices.get(range.start as usize * 4..range.end as usize * 4);
+            let width = part.and_then(|part| mesh::width(vertices, part)).filter(|w| *w < TUBE);
+            self.widths[*id] = width.map_or(0, |w| (w / 2e-5).round().clamp(1., 65_535.) as u16);
+        }
+    }
 }
 impl Mesh {
     fn into_vec(self) -> Vec<u8> {
@@ -806,7 +833,11 @@ async fn fetch_pack(pack: usize) -> Result<Arrival, String> {
         _ => return Err(format!("Unknown model {pack}")),
     };
     let failed = |reason: String| format!("{path}: {reason}");
-    let data = load(path, None).await.map_err(failed)?.into_vec();
+    let mut data = load(path, None).await.map_err(failed)?.into_vec();
+    // The home survey is published in a smaller form (scripts/build.ts).
+    if let Some(whole) = mesh::compact::unpack(&data) {
+        data = whole;
+    }
     let layout = mesh::survey(&data, catalog().parts.len()).ok_or_else(|| failed("invalid layout".into()))?;
     Ok(Arrival { pack, layout, mesh: Mesh::Wasm(data), surface: None })
 }
@@ -861,6 +892,7 @@ fn install_arrived() {
             layout,
         } in arrived
         {
+            g.measure(&mesh, &layout, SURVEYS & (1 << i) != 0);
             let vertices = mesh.upload(g, layout.vertices, BufferUsages::VERTEX);
             let indices = mesh.upload(g, layout.indices, BufferUsages::INDEX);
             let surface = surface.map(|s| match &s {
@@ -938,6 +970,17 @@ pub(super) fn missing(job: &BodyJob) -> Option<String> {
     Some(format!("Could not load {layer}."))
 }
 
+thread_local! {
+    /// Several samples for the edges of structures. `?edges=off` in the address turns them off.
+    static EDGES: Cell<bool> = const { Cell::new(true) };
+}
+pub(super) fn edges() -> bool {
+    EDGES.get()
+}
+/// Said by the page before anything is drawn.
+pub(super) fn set_edges(on: bool) {
+    EDGES.set(on);
+}
 impl Studio {
     fn uploaded(&self) -> u64 {
         self.layers
@@ -946,10 +989,11 @@ impl Studio {
             .filter(|(_, l)| l.is_some())
             .fold(0u64, |m, (i, _)| m | 1 << i)
     }
-    async fn new(dev: Device, queue: Queue) -> Result<Self, String> {
+    async fn new(dev: Device, queue: Queue, edges: bool) -> Result<Self, String> {
+        let samples = if edges { EDGE_SAMPLES } else { 1 };
         let module = dev.create_shader_module(ShaderModuleDescriptor {
             label: Some("Anatomy studio"),
-            source: ShaderSource::Wgsl(concat!(include_str!("legibility.wgsl"), "\n", include_str!("model.wgsl")).into()),
+            source: ShaderSource::Wgsl(variant(concat!(include_str!("legibility.wgsl"), "\n", include_str!("model.wgsl")), edges).into()),
         });
         // The geometry pass binds the view (0), the part table (1) and the muscle frames (5).
         let storage = |binding| BindGroupLayoutEntry {
@@ -1005,7 +1049,7 @@ impl Studio {
                 ];
                 let targets = [
                     Some(format.into()),
-                    Some(TextureFormat::R32Uint.into()),
+                    Some(if mesh { TextureFormat::R16Uint } else { TextureFormat::R32Uint }.into()),
                     Some(TextureFormat::Rgba8Unorm.into()),
                 ];
                 compile(&dev, &RenderPipelineDescriptor {
@@ -1020,7 +1064,7 @@ impl Studio {
                         buffers: if mesh { &buffers } else { &[] },
                     },
                     primitive: Default::default(),
-                    multisample: Default::default(),
+                    multisample: MultisampleState { count: if mesh { samples } else { 1 }, ..Default::default() },
                     depth_stencil: mesh.then_some(DepthStencilState {
                         format: TextureFormat::Depth32Float,
                         depth_write_enabled: Some(true),
@@ -1057,8 +1101,8 @@ impl Studio {
         let contacts = make("contacts", TextureFormat::Rg8Unorm, false, None);
         let lighting = make("studio", TextureFormat::Rgba8Unorm, false, None);
         let present = make("present", TextureFormat::Rgba8Unorm, true, None);
-        let ids = sampled_pass(&dev, "ids_fs", TextureFormat::R16Uint);
-        let distance = sampled_pass(&dev, "depth_fs", TextureFormat::R32Float);
+        let ids = sampled_pass(&dev, "ids_fs", TextureFormat::R16Uint, false);
+        let distance = sampled_pass(&dev, "depth_fs", TextureFormat::R32Float, edges);
         // All of them compile side by side.
         let (geometry, geometry_plain, contacts) = (geometry.await?, geometry_plain.await?, contacts.await?);
         let (lighting, present) = (lighting.await?, present.await?);
@@ -1089,6 +1133,8 @@ impl Studio {
         let camera = uniform(VIEW_FLOATS);
         let finishing = uniform(FINISH_FLOATS);
         Ok(Self {
+            samples,
+            widths: vec![0; super::material::assignments().len()],
             fibres,
             materials,
             dev,
@@ -1147,7 +1193,7 @@ impl Studio {
             return set;
         }
         self.targets.truncate(TARGET_SETS - 1);
-        let texture = |format, (width, height): (u32, u32), usage| {
+        let texture = |format, (width, height): (u32, u32), usage, sample_count| {
             self.dev.create_texture(&TextureDescriptor {
                 label: None,
                 size: Extent3d {
@@ -1158,7 +1204,7 @@ impl Studio {
                 format,
                 dimension: TextureDimension::D2,
                 mip_level_count: 1,
-                sample_count: 1,
+                sample_count,
                 usage,
                 view_formats: &[],
             })
@@ -1166,14 +1212,15 @@ impl Studio {
         let pass = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let delivered = pass | TextureUsages::COPY_SRC;
         let textures = vec![
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
-            texture(TextureFormat::Depth32Float, inner, pass),
-            texture(TextureFormat::Rg8Unorm, inner, pass),
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
-            texture(TextureFormat::R32Uint, inner, pass),
-            texture(TextureFormat::Rgba8Unorm, outer, delivered),
-            texture(TextureFormat::R32Uint, outer, delivered),
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, self.samples),
+            texture(TextureFormat::Depth32Float, inner, pass, self.samples),
+            texture(TextureFormat::Rg8Unorm, inner, pass, 1),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, 1),
+            // Keys of what covers a sample, below 0x8000 a structure (`part_of`).
+            texture(TextureFormat::R16Uint, inner, pass, self.samples),
+            texture(TextureFormat::Rgba8Unorm, outer, delivered, 1),
+            texture(TextureFormat::R32Uint, outer, delivered, 1),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, self.samples),
         ];
         let view = |i: usize| textures[i].create_view(&Default::default());
         let [normal, depth, contacts, lit, ids, out, out_ids, surface]: [TextureView; 8] = std::array::from_fn(view);
@@ -1214,6 +1261,8 @@ impl Studio {
             group(
                 &self.present,
                 &[
+                    cam(),
+                    table(),
                     entry(3, bound(&ids)),
                     entry(7, bound(&lit)),
                     entry(9, self.finishing.as_entire_binding()),
@@ -1227,6 +1276,7 @@ impl Studio {
     #[allow(clippy::too_many_arguments)]
     fn plan(&mut self, job: &BodyJob, size: [u32; 2], scale: f32, t: f64, shift: [f32; 2], fine: bool, want_ids: bool, period: Option<f32>) -> Painting {
         let mut colors = job.choice.colors.clone();
+        debug_assert!(colors.len() / 2 < 0x7ffd, "a key of 15 bits for each structure");
         let max = self.dev.limits().max_texture_dimension_2d.min(quality::MAX_SIDE);
         let [width, height] = size.map(|v| v.clamp(1, max));
         let inner = quality::shaded(width, height, scale, max);
@@ -1238,10 +1288,8 @@ impl Studio {
         view[12] += shift[0] * 2. / width as f32;
         view[13] += shift[1] * 2. / height as f32;
         view[14] = if fine { 1. } else { 0. };
-        if !job.preview {
-            view[20] = t as f32;
-            view[21] = super::breath_at(t);
-        }
+        view[20] = t as f32;
+        view[21] = super::breath_at(t);
         if let Some(period) = period {
             // `idle.w` in model.wgsl: slow swaying never repeats.
             view[23] *= 2.;
@@ -1285,8 +1333,8 @@ impl Studio {
         let section = [slope[0], slope[1], slope[2], heart.map_or(0., |_| (oculum_physiology::HEART_RATE_BPM / 60.0) as f32)];
         let mut table: Vec<u8> = colors
             .iter()
-            .chain(super::material::assignments())
             .copied()
+            .chain(super::material::assignments().iter().enumerate().map(|(i, word)| word | u32::from(self.widths.get(i).copied().unwrap_or(0)) << 12))
             .flat_map(u32::to_le_bytes)
             .collect();
         for id in &job.choice.dimmed {
@@ -1323,7 +1371,7 @@ impl Studio {
             height as f32,
             if job.dither { 1.0 } else { 0.0 },
             job.vignette.max(0.0),
-            if job.cutout { 1.0 } else { 0.0 },
+            0.0,
             job.grain.max(0.0),
             if coverage { 1.0 } else { 0.0 },
             0.0,
@@ -1370,9 +1418,7 @@ impl Studio {
         pieces.extend(inside.iter().enumerate().map(|(i, t)| Piece::Contacts(*t, i == 0)));
         pieces.extend(inside.iter().enumerate().map(|(i, t)| Piece::Lighting(*t, i == 0)));
         pieces.extend(tiles([width, height], pixels).iter().enumerate().map(|(i, t)| Piece::Present(*t, i == 0)));
-        if !job.preview {
-            pieces.push_back(Piece::Copies);
-        }
+        pieces.push_back(Piece::Copies);
         Painting {
             camera,
             table,

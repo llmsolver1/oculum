@@ -30,6 +30,8 @@ pub(super) struct Picture {
     pub space: Option<u32>,
     pub subject: u64,
     pub joins: bool,
+    /// The moment it shows, in seconds of the view's clock.
+    pub t: f64,
 }
 /// What keeps the pixels.
 enum Own {
@@ -39,7 +41,7 @@ enum Own {
 }
 impl Picture {
     pub(super) fn of_canvas(canvas: Canvas, view: TextureView, depth: TextureView, camera: Eye, near: f32) -> Self {
-        Self { size: canvas.size(), own: Own::Canvas(canvas), view, camera, depth: Some(depth), near, space: None, subject: 0, joins: false }
+        Self { size: canvas.size(), own: Own::Canvas(canvas), view, camera, depth: Some(depth), near, space: None, subject: 0, joins: false, t: 0. }
     }
     /// A guide's picture that averages several samples.
     pub(super) fn refined(&self) -> bool {
@@ -222,6 +224,7 @@ impl Screen {
                 space: None,
                 subject: 0,
                 joins: false,
+                t: 0.,
             };
             about(&mut picture);
             Rc::new(picture)

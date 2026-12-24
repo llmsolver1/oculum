@@ -10,14 +10,6 @@ const files = () => list ??= fetch(new URL('files.json', here))
   .then(data => data.files)
   .catch(error => { list = undefined; throw error; });
 
-// Files another thread has already downloaded: path -> Promise<ArrayBuffer | null>, unpacked.
-const given = new Map();
-export function expect(path) {
-  let settle;
-  given.set(path, new Promise(resolve => { settle = resolve; }));
-  return settle;
-}
-
 const sha256 = async bytes =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
 
@@ -83,15 +75,9 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 /** Whether this build has the file. */
 export const known = async path => path in await files();
 
-// Resolves to {buffer, width?, height?}. `progress` gets the share that has arrived. Rejects with {gone: true} when the site no longer has
+// Resolves to {buffer, width?, height?}. `progress` gets the share that has arrived and the size. Rejects with {gone: true} when the site no longer has
 // this build's version of the file: only a reload of the page helps then.
 export async function load(path, kind = 'raw', priority = 'auto', progress) {
-  const early = given.get(path);
-  if (early) {
-    given.delete(path);
-    const buffer = await early;
-    if (buffer) return { buffer };
-  }
   let last;
   for (const [attempt, delay] of [0, 350, 1000].entries()) {
     if (delay) await wait(delay);
@@ -101,7 +87,7 @@ export async function load(path, kind = 'raw', priority = 'auto', progress) {
       const url = new URL(path, site);
       url.searchParams.set('v', entry[0]);
       if (attempt) url.searchParams.set('attempt', attempt);
-      const bytes = await read(url, { priority, cache: attempt ? 'reload' : 'default' }, progress && (n => progress(n / entry[1])));
+      const bytes = await read(url, { priority, cache: attempt ? 'reload' : 'default' }, progress && (n => progress(n / entry[1], entry[1])));
       if (await sha256(bytes) !== entry[0]) {
         // The right length with other content is another version, not a damaged transfer.
         throw Object.assign(new Error(`Another version of ${path}`), { gone: bytes.length === entry[1] || attempt === 2 });

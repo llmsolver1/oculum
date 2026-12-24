@@ -150,7 +150,6 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             handheld,
             points: [w as u32, h as u32],
             detail: detail::current(),
-            auto: detail::chosen().is_none(),
             hand: hand && !turning,
             clock,
             cycle,
@@ -159,6 +158,7 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             busy: quality::busy(hand || turning),
             labels,
             calm: super::calm(),
+            thrift: crate::web::thrift(),
             subject: hash(Some(z.level)),
             // Both renderers draw the way from one level to the next themselves.
             joins: z.dive.is_some_and(|d| d.from.is_some()),
@@ -191,7 +191,7 @@ fn film(z: &super::Ladder, source: &Source, w: f32, h: f32) -> Option<film::Look
 }
 
 /// The worker has put a picture of a level on the stage.
-/// Returns whether it is the first picture of this level.
+/// Returns whether it is the first sharp picture of this level.
 pub(in crate::body) fn shown(shot: Shot, news: News, ids: Option<Vec<u16>>) -> bool {
     let first = STATE.with_borrow_mut(|s| {
         // A step begins with its first sharp picture.

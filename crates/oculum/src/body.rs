@@ -13,18 +13,20 @@ mod add;
 mod archive;
 mod atlas;
 mod compare;
-mod detail;
+pub(crate) mod detail;
 mod content;
 #[cfg(test)]
 mod controls;
 mod exams;
 #[cfg(target_arch = "wasm32")]
 mod cpu;
-#[cfg(target_arch = "wasm32")]
-mod first;
 mod choice;
 mod living;
 mod steer;
+#[cfg(test)]
+mod start_tests;
+#[cfg(target_arch = "wasm32")]
+mod atlas_shader;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(target_arch = "wasm32")]
@@ -36,6 +38,8 @@ mod learning;
 mod library;
 #[cfg(target_arch = "wasm32")]
 mod link;
+#[cfg(target_arch = "wasm32")]
+mod waiting;
 #[cfg(target_arch = "wasm32")]
 mod live;
 #[cfg(target_arch = "wasm32")]
@@ -80,12 +84,20 @@ use oculum_stage::{film, flight, jobs, phases, plan, reproject, source, tiles};
 mod worker;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use link::set_waker;
+/// Something outside the app has changed that a view depends on.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn refresh() {
+    link::wake();
+}
 #[cfg(test)]
 #[path = "body/tests/navigation.rs"]
 mod navigation_tests;
 #[cfg(test)]
 #[path = "body/tests/sexes.rs"]
 mod sex_tests;
+#[cfg(test)]
+#[path = "body/tests/blood.rs"]
+mod blood_tests;
 
 const LAYER_COUNT: usize = 19;
 // These views retain indexing for the mesh loader, classic study tools and atlas rails.
@@ -135,6 +147,16 @@ impl Part {
     /// A urinary organ of the female pelvis model.
     fn urinary(&self) -> bool {
         part_index(&self.id).is_some_and(|i| material::group("urinary:female").binary_search(&i).is_ok())
+    }
+    /// The layer whose colour a vessel has: 3 for blood rich in oxygen, 4 for blood poor in it. In the
+    /// circulation through the lungs the arteries carry the poor blood and the veins the rich.
+    fn blood(&self) -> usize {
+        let one_of = |key| part_index(&self.id).is_some_and(|i| material::group(key).binary_search(&i).is_ok());
+        match self.layer {
+            3 if one_of("pulmonary:arteries") => 4,
+            4 if one_of("pulmonary:veins") => 3,
+            layer => layer,
+        }
     }
     /// A close-up specimen of the `regional` pack, shown by itself.
     pub(crate) fn specimen(&self) -> bool {
@@ -983,21 +1005,13 @@ impl Body {
         hash.finish()
     }
 
-    /// The stage has shown something: the worker, or before it the CPU preview. (Neither a film
-    /// nor the preview has ids.)
+    /// The stage has shown something. (A film has no ids.)
     fn on_stage(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
-        if link::any_picture() || first::ready() {
+        if link::any_picture() {
             return true;
         }
         !self.ids.is_empty()
-    }
-    /// The open view is not on the stage yet.
-    fn awaits_picture(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        return !first::ready() && link::waits().is_some_and(|(_, ms)| ms > 250.);
-        #[cfg(not(target_arch = "wasm32"))]
-        !self.current_frame()
     }
     fn current_frame(&self)->bool {
         !self.ids.is_empty() && self.presented_view == self.view_key()
@@ -1147,7 +1161,7 @@ pub fn key(b: &mut Body, k: &Key, tx: &mut Tx) -> bool {
 }
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Base colour of a part in the anatomy studio (low 24 bits RGB), shared by the main frame
-/// and rail thumbnails. `shell`: the overview's cool translucent body shell replaces skin.
+/// and the pictures of the lists. `shell`: the overview's cool translucent body shell replaces skin.
 fn part_color(p: &Part, shell: bool) -> u32 {
     if p.specimen() && let Some(rgb) = part_index(&p.id).and_then(material::swatch) {
         return rgb;
@@ -1242,7 +1256,7 @@ fn part_color(p: &Part, shell: bool) -> u32 {
                 () => LAYERS[18].2,
             }
         }
-        _ => LAYERS[p.layer].2,
+        _ => LAYERS[p.blood()].2,
     }
 }
 /// Use the small shared bundle for isolated diaphragm and airway views. In a
@@ -1293,12 +1307,6 @@ fn render(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) {
         // A wheel or pinch burst just ended: come back for the sharp frame.
         cx.wake_at_unix(b.moving_until + 8);
     }
-    // Rail previews are drawn when nothing else is.
-    if !moving && b.current_frame() && link::idle(jobs::Slot::Thumb)
-        && let Some((tag, job)) = thumbs::next(b, cx.env().scale)
-    {
-        link::thumb(tag, job);
-    }
 }
 /// Shows the open view of the atlas on the stage, for the camera of now.
 #[cfg(target_arch = "wasm32")]
@@ -1313,7 +1321,6 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
     let walking = choice.walk;
     // Seen from near, the home view needs its full models like any other.
     gpu::request(choice.mask, home && b.half > 0.6, handheld);
-    first::draw(b, w, h, density, b.dragging || b.flight.is_some(), choice.layers);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     if walking {
@@ -1374,11 +1381,9 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
         height: 0,
         scale: 1.,
         ids: Some(grid),
-        preview: false,
         vignette: if studio { 0.15 } else { 0.0 },
         contrast,
         dither: studio,
-        cutout: false,
         // A close-up of soft tissue reads as a photograph of the specimen: a little grain.
         grain: if studio && choice.mood[3] >= 0.99 { 0.55 } else { 0.0 },
         view,
@@ -1403,7 +1408,6 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
             handheld,
             points: [w as u32, h as u32],
             detail: detail::current(),
-            auto: detail::chosen().is_none(),
             hand: moving && b.flight.is_none(),
             clock: plan::Clock {
                 t: b.anim_t,
@@ -1418,6 +1422,7 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
             busy: quality::busy(moving),
             labels: true,
             calm: zoom::calm(),
+            thrift: crate::web::thrift(),
             subject,
             joins: false,
             space: Some(0),
@@ -1437,15 +1442,12 @@ pub(crate) fn rest() {
 
 /// Uses the answers of the worker. Returns whether anything on screen changed.
 #[cfg(target_arch = "wasm32")]
-fn receive(b: &mut Body) -> bool {
+fn receive(b: &mut Body, t: f64, tx: &mut Tx) -> bool {
     link::watch();
-    let mut changed = link::changed();
+    let open = b.atlas_system.or(b.atlas_parent).map(|system| (b.variant.min(1), system));
+    let mut changed = link::changed() | thumbs::advance(open, t, tx);
     for event in link::events() {
         match event {
-            link::Event::Thumb(tag, Some((rgba, [w, h]))) => thumbs::store(tag, w, h, rgba),
-            link::Event::Thumb(tag, None) => thumbs::abandon(tag),
-            // Without a GPU and without a film the CPU preview goes on showing the whole body.
-            link::Event::Failed(_) if crate::web::no_gpu() && !b.zoom.active && b.only.is_none() => {}
             link::Event::Failed(message) => b.error = Some(message),
             link::Event::Slow => zoom::scene::offer(),
             link::Event::Shown { note: link::Note::Body(framing), news, ids } => {
@@ -1456,7 +1458,12 @@ fn receive(b: &mut Body) -> bool {
             }
             link::Event::Shown { note: link::Note::Scene(shot), news, ids } => {
                 steer::news();
-                changed |= zoom::scene::shown(shot, news, ids);
+                let first = zoom::scene::shown(shot, news, ids);
+                if first {
+                    // A guide opened under the start page uncovers the app as the body does.
+                    crate::perf::mark("sharp", 1.);
+                }
+                changed |= first;
             }
         }
     }
@@ -1468,6 +1475,11 @@ fn shown(b: &mut Body, framing: &Framing, news: &wire::News, ids: Option<Vec<u16
     let first = b.ids.is_empty();
     crate::perf::mark("body-frame-worker", f64::from(news.gpu_ms.unwrap_or(0.)));
     crate::perf::mark("body-frame-kpx", f64::from(news.pixels) / 1e3);
+    // Large enough for this screen: the page may uncover the app (index.html).
+    let points = framing.stage[0] * framing.stage[1];
+    if news.pixels >= 0.95 * (points * crate::web::scale().powi(2)).min(1.3e6) {
+        crate::perf::mark("sharp", 1.);
+    }
     let (Some(ids), Some(size)) = (ids, news.ids) else { return };
     if first {
         crate::perf::mark("first-body", crate::perf::now());
@@ -1511,7 +1523,7 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading: bool) -> bool {
     // Before any way out of here: a guide can be open when the stage gets its first picture, and the
     // preview of the body would lie over it for good.
     #[cfg(target_arch="wasm32")]
-    let received = receive(b) | steer::ended(b, tx.unix_ms()) | first::poll(b, tx);
+    let received = receive(b, t, tx) | steer::ended(b, tx.unix_ms());
     #[cfg(not(target_arch="wasm32"))]
     let received = steer::ended(b, tx.unix_ms());
     // Look in on the worker while something is awaited; its messages wake the page earlier.
@@ -2743,6 +2755,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
     if !s.ui.clean {
         #[cfg(target_arch="wasm32")]
         if s.body.on_stage() && !s.body.subworkspace() && !s.body.zoom.active
+            && link::waits().is_none()
             && !s.ui.atlas_tray && s.ui.sheet.is_none() && let Some(fraction)=gpu::progress() {
             let width=(w*0.19).clamp(72.,196.);
             root=root.child(crate::shell::cards::progress_line(fraction,width,2.,GOLD)
@@ -3004,9 +3017,6 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
         return root.child(plates::overlay(s, w, h));
     }
     if b.overview {
-        if let Some(wait) = atlas::intro_tick(cx.unix_ms()) {
-            cx.wake_at_unix(cx.unix_ms() + wait);
-        }
         if s.ui.clean {
             return root;
         }
@@ -3395,14 +3405,10 @@ fn body_view(s: &AppState, cx: &mut Cx<AppState>, w: f32, h: f32) -> El {
                 .child(txt(message, 12.0, 600.0, RED))
                 .child(chip("Retry", true, |s| s.body.retry_models())),
         );
-    } else if !b.on_stage() {
-        root = root.child(
-            row()
-                .absolute(0.0, h * 0.45)
-                .w_full()
-                .justify_center()
-                .child(txt("Preparing the anatomy…", 13.0, 600.0, GOLD)),
-        );
+    }
+    #[cfg(target_arch = "wasm32")]
+    if b.problem().is_none() {
+        waiting::place(10.);
     }
     root
 }
@@ -3421,11 +3427,24 @@ pub(crate) fn atlas_open_system(s: &mut AppState, index: usize) {
     s.ui.atlas_tray = false;
 }
 
+/// Which body the reader chose last. The start page shows its picture (index.html).
+#[cfg(target_arch = "wasm32")]
+const VARIANT_KEY: &str = "oculum.body";
+pub(crate) fn recall_variant(s: &mut AppState) {
+    #[cfg(target_arch = "wasm32")]
+    if crate::web::storage_get(VARIANT_KEY).as_deref() == Some("female") {
+        s.body.set_variant(1);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = s;
+}
 pub(crate) fn atlas_set_variant(s: &mut AppState, variant: u8) {
     let v = variant.min(1);
     if s.body.variant == v {
         return;
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = crate::web::storage_set(VARIANT_KEY, if v == 1 { "female" } else { "male" });
     s.body.set_variant(v);
     // Reset the scene cache key so the female/male layer set renders immediately.
     let elsewhere = |i: usize| catalog().parts.get(i).is_some_and(|p| !p.fits(v));
@@ -3960,19 +3979,6 @@ pub struct AtlasMoment {
     pub section: (i32, f32),
     /// Time of the breathing and beating body, in seconds.
     pub clock: f64,
-}
-
-/// The tables every view of the body needs, one at a time. `false`: there are no more.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn prepare(step: u32) -> bool {
-    match step {
-        0 => drop(oculum_content::registry()),
-        1 => _ = catalog(),
-        2 => _ = ATLAS_SYSTEMS.iter().count(),
-        3 => material::prepare(),
-        _ => return false,
-    }
-    true
 }
 
 pub(crate) fn atlas_system_index(key: &str) -> Option<usize> {

@@ -1,4 +1,6 @@
 //! Mesh metadata, binary layouts and progressive selection shared by native tools and WebGPU.
+mod width;
+pub use width::width;
 use sha2::{Digest, Sha256};
 use std::ops::Range;
 
@@ -7,6 +9,8 @@ pub const STRIDE: usize = 24;
 pub const RESPIRATORY_CONTEXT: usize = 61;
 pub const HOME: usize = 62;
 pub const SYSTEMS: usize = 63;
+pub mod compact;
+
 pub const SURVEYS: u64 = (1 << HOME) | (1 << SYSTEMS);
 pub const CATALOG: &str = include_str!(concat!(env!("OUT_DIR"), "/catalog.json"));
 
@@ -21,6 +25,11 @@ pub struct Asset {
     pub sha256: Option<[u8; 32]>,
     /// SHA-256 of the unpacked content.
     pub inflated: Option<[u8; 32]>,
+}
+
+/// SHA-256 in hex, to compare a file with the one that was made.
+pub fn digest(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl Asset {
@@ -488,7 +497,7 @@ mod tests {
         let catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
         let ids = catalog["parts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap());
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for b in ids.take(6029).flat_map(|id| id.bytes().chain([b'\n'])) {
+        for b in ids.take(6029).flat_map(|id| id.bytes().chain(*b"\n")) {
             hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
         }
         assert_eq!(hash, 0x6bca19c1f4b83fb);

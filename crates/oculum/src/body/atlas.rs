@@ -8,7 +8,6 @@ pub(super) mod related;
 mod location;
 pub(super) mod annotations;
 mod board;
-mod detail_control;
 mod pieces;
 mod signs;
 use crate::shell::icons::{
@@ -65,27 +64,9 @@ pub(super) fn contrast_area(s: &AppState, w: f32, h: f32) -> [f32; 4] {
     [w, h, rail, card]
 }
 
-/// Size of the control for detail, on a desktop and on a phone.
-pub(super) const DETAIL_CONTROL: [[f32; 2]; 2] = [[220., 40.], [40., 40.]];
-/// The controls at the bottom right: where the row is, and the control for detail in it or above.
-#[derive(Clone, Copy, Debug)]
-struct BottomRow {
-    /// Without the control for detail.
-    width: f32,
-    right: f32,
-    gap: f32,
-    detail: DetailPlace,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum DetailPlace {
-    /// Left of the button for labels.
-    InRow,
-    /// Above the row, with the same right edge: left and top.
-    Above([f32; 2]),
-}
-fn bottom_row(s: &AppState, w: f32, h: f32, compact: bool) -> BottomRow {
+/// Width of the row of controls at the bottom right.
+fn bottom_row(s: &AppState, compact: bool) -> f32 {
     let z = &s.body.zoom;
-    let open = z.active || s.body.selected.is_some() || s.body.only.is_some();
     let gap = if compact { 6. } else { 9. };
     let round = if compact { 38. } else { 42. };
     let walks = !z.active && s.body.specimen_view().is_some_and(|v| v.walk) && !zoom::calm();
@@ -101,32 +82,7 @@ fn bottom_row(s: &AppState, w: f32, h: f32, compact: bool) -> BottomRow {
     if !compact && annotations::pages(s).1 > 1 {
         width += 80. + gap;
     }
-    let right = if compact { w - 10. } else { w - side_inset(w) };
-    // What the row must not touch: the list on the left, and the hint in the middle.
-    let [_, _, rail, _] = contrast_area(s, w, h);
-    let hint = !open && s.body.atlas_system.is_none();
-    let free = (rail + 12.).max(if hint { w * 0.5 + 165. } else { 0. });
-    let [dw, dh] = DETAIL_CONTROL[usize::from(compact)];
-    let detail = if !compact && right - width - gap - dw >= free {
-        DetailPlace::InRow
-    } else {
-        // The ruler, or the sheet of a phone, is part of what it stands on.
-        let top = match (compact, z.active) {
-            (true, true) => h - mobile_card_height(h) - 52.,
-            (true, false) => mobile_card_top(s, h).map_or(h - 20., |top| top - 10.) - 42.,
-            _ if open => h - 114.,
-            _ => h - 77.,
-        };
-        DetailPlace::Above([right - dw, top - gap - dh])
-    };
-    BottomRow { width, right, gap, detail }
-}
-/// The corner that labels keep out of. In the row the control is below all of them.
-fn detail_corner(s: &AppState, w: f32, h: f32, compact: bool) -> [f32; 4] {
-    match bottom_row(s, w, h, compact).detail {
-        DetailPlace::Above([x, y]) => [x - 8., y - 8., f32::MAX, f32::MAX],
-        DetailPlace::InRow => [w, h, w, h],
-    }
+    width
 }
 
 /// Dark edges under the rail, the card and the header of a mesh guide, whose pictures can be
@@ -470,10 +426,12 @@ pub(super) fn system_entries(variant: u8, system: usize) -> &'static [(String, V
 /// A structure row of a system rail or tray: rendered preview, title, opens the structure.
 fn entry_row(s: &AppState, system: usize, entry: usize, title: &str, group: &'static [usize], compact: bool) -> El {
     let color = system_color(ATLAS_SYSTEMS[system].key);
+    use super::thumbs::Place;
     let preview = match super::thumbs::get(s.body.variant, system, entry) {
-        Some(pixels) => el().size(super::thumbs::SIDE, super::thumbs::SIDE).pixels(&pixels),
-        // Until the studio has rendered it: a quiet placeholder in the system colour.
-        None => el()
+        Place::Picture(pixels, shown) => el().size(super::thumbs::SIDE, super::thumbs::SIDE).pixels(&pixels).layer_opacity(shown),
+        Place::Empty => el().size(super::thumbs::SIDE, super::thumbs::SIDE),
+        // No picture: a quiet mark in the system colour.
+        Place::Mark => el()
             .size(super::thumbs::SIDE, super::thumbs::SIDE)
             .center()
             .child(el().size(7.0, 7.0).radius(3.5).fill(color.alpha(0.55))),
@@ -670,134 +628,13 @@ fn open_sheet(s: &mut AppState, sheet: SheetKind) {
 
 /* ---------------------------------- chrome -------------------------------- */
 
-/// Ends the opening animation: until then it asks for a view every 16 ms of real time.
-#[cfg(test)]
-pub(super) fn end_intro() {
-    intro::finish();
-}
-/// Brand intro: the mark turns in, OCULUM writes on letter by letter, then a warm highlight
-/// sweeps across the wordmark. It starts when the boot overlay begins to fade (before that
-/// it would play unseen underneath it) and is skipped when the system asks for less motion.
-mod intro {
-    use std::cell::Cell;
-    thread_local! {
-        /// Last frame time (0 before the intro starts).
-        static LAST: Cell<i64> = const { Cell::new(0) };
-        /// Intro time played so far.
-        static PLAYED: Cell<f32> = const { Cell::new(0.0) };
-    }
-    /// Longest step one frame may advance: a busy startup pauses the intro instead of
-    /// skipping it.
-    const MAX_STEP_MS: f32 = 120.0;
-    /// Lets the boot overlay's 0.55 s ease-out fade mostly clear first, in milliseconds.
-    pub const DELAY: f32 = 250.0;
-    /// The mark turns in.
-    pub const MARK: (f32, f32) = (0.0, 1100.0);
-    /// Letter `i` writes on at `LETTERS.0 + i * LETTERS.1` for `LETTERS.2` ms.
-    pub const LETTERS: (f32, f32, f32) = (420.0, 130.0, 760.0);
-    /// The highlight reaches letter `i` at `SWEEP.0 + i * SWEEP.1`, lasting `SWEEP.2` ms.
-    pub const SWEEP: (f32, f32, f32) = (1950.0, 105.0, 520.0);
-    /// Total length in milliseconds, delay included.
-    pub const LENGTH: f32 = DELAY + SWEEP.0 + 5.0 * SWEEP.1 + SWEEP.2;
-
-    /// Advances one frame. `revealed`: the page is visible. Returns how long until the next
-    /// frame is needed, or `None` once the intro has finished.
-    pub fn tick(now_ms: i64, revealed: bool, reduced: bool) -> Option<i64> {
-        if PLAYED.get() >= LENGTH {
-            return None;
-        }
-        if !revealed {
-            // Still under the boot overlay: check again shortly, without driving frames.
-            return Some(100);
-        }
-        if reduced {
-            PLAYED.set(LENGTH);
-            LAST.set(now_ms.max(1));
-            return None;
-        }
-        let last = LAST.replace(now_ms.max(1));
-        if last != 0 {
-            let step = ((now_ms - last) as f32).clamp(0.0, MAX_STEP_MS);
-            PLAYED.set((PLAYED.get() + step).min(LENGTH));
-        }
-        (PLAYED.get() < LENGTH).then_some(16)
-    }
-    pub fn started() -> bool {
-        LAST.get() != 0
-    }
-    /// Skips to its end.
-    #[cfg(test)]
-    pub fn finish() {
-        LAST.set(1);
-        PLAYED.set(LENGTH);
-    }
-    /// Changes with every step of the animation, and no more after it.
-    pub fn stamp() -> (bool, u32) {
-        (started(), PLAYED.get().to_bits())
-    }
-    fn local(delay: f32) -> f32 {
-        PLAYED.get() - DELAY - delay
-    }
-    /// Eased 0..1 progress of a phase starting at `delay` lasting `length` ms.
-    pub fn phase(delay: f32, length: f32) -> f32 {
-        if !started() {
-            // Hidden until the page is revealed; native renders (tests, tools) show the end.
-            return if cfg!(target_arch = "wasm32") { 0.0 } else { 1.0 };
-        }
-        let t = (local(delay) / length).clamp(0.0, 1.0);
-        1.0 - (1.0 - t).powi(3)
-    }
-    /// 0 → 1 → 0 hump over `length` ms from `delay` (the highlight passing).
-    pub fn pulse(delay: f32, length: f32) -> f32 {
-        if !started() {
-            return 0.0;
-        }
-        let t = (local(delay) / length).clamp(0.0, 1.0);
-        (t * std::f32::consts::PI).sin().powi(2)
-    }
-}
-
-/// Advances the brand intro; the delay until it needs another frame, if any.
-pub(super) fn intro_tick(now_ms: i64) -> Option<i64> {
-    #[cfg(target_arch = "wasm32")]
-    let (revealed, reduced) = (crate::web::page_revealed(), crate::web::reduced_motion());
-    #[cfg(not(target_arch = "wasm32"))]
-    let (revealed, reduced) = (true, false);
-    intro::tick(now_ms, revealed, reduced)
-}
-
-/// Linear blend of two sRGB colours.
-fn mix(a: u32, b: u32, t: f32) -> Color {
-    let ch = |c: u32, shift: u32| ((c >> shift) & 0xff) as f32;
-    let blend = |shift: u32| (ch(a, shift) + (ch(b, shift) - ch(a, shift)) * t.clamp(0.0, 1.0)).round() as u32;
-    Color::srgb((blend(16) << 16) | (blend(8) << 8) | blend(0))
-}
-
-fn brand(s: &AppState, compact: bool) -> El {
-    let _ = s;
-    let mark_size = if compact { 19.0 } else { 28.0 };
-    let mark = intro::phase(intro::MARK.0, intro::MARK.1);
-    let turn = -std::f32::consts::FRAC_PI_2 * 1.5 * (1.0 - mark);
+/// The start page shows a picture of this at the same place (body/start_tests.rs), so it stands
+/// still from the first frame.
+fn brand(compact: bool) -> El {
     let font = if compact { sans(16.0, 500.0) } else { serif(23.4, 430.0) };
     // Cap height sits above the line box centre: nudge the wordmark onto the mark's centre.
     let optical = if compact { 0.5 } else { 1.5 };
-    let mut word = row().gap(0.0).center_y().mt(optical * 2.0);
-    let (l0, l_step, l_len) = intro::LETTERS;
-    let (s0, s_step, s_len) = intro::SWEEP;
-    for (i, letter) in "OCULUM".chars().enumerate() {
-        let k = i as f32;
-        let p = intro::phase(l0 + l_step * k, l_len);
-        let glow = intro::pulse(s0 + s_step * k, s_len);
-        word = word.child(
-            text(letter.to_string())
-                .font(font.clone())
-                .color(mix(0xf7f4ed, 0xf2c2a4, glow).alpha(p))
-                .single_line()
-                .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, 9.0 * (1.0 - p)]),
-        );
-    }
-    // The mark brightens with the sweep's first letters.
-    let mark_glow = intro::pulse(s0 - 160.0, s_len + 120.0);
+    let letters = "OCULUM".chars().map(|c| text(c.to_string()).font(font.clone()).color(Color::srgb(0xf7f4ed)).single_line());
     row()
         .key("brand")
         .role("button")
@@ -807,13 +644,8 @@ fn brand(s: &AppState, compact: bool) -> El {
         .gap(if compact { 6.0 } else { 11.0 })
         .center_y()
         .hover_fill(Color::srgb(0xfff2e4).alpha(0.08))
-        .child(
-            icon(&BRAND, mark_size)
-                .color(mix(0xf2c2a4, 0xffe3cc, mark_glow).alpha(mark))
-                .rotate(turn)
-                .scale(0.55 + 0.45 * mark),
-        )
-        .child(word)
+        .child(icon(&BRAND, if compact { 19.0 } else { 28.0 }).color(Color::srgb(0xf2c2a4)))
+        .child(letters.fold(row().gap(0.0).center_y().mt(optical * 2.0), |word, letter| word.child(letter)))
         .on_press(|s: &mut AppState| crate::body::atlas_home(s))
 }
 
@@ -914,10 +746,20 @@ fn top_bar(s: &AppState, w: f32, compact: bool) -> El {
         .h(if compact { 38.0 } else { 41.0 })
         .px(if compact { 10.0 } else { 0.0 })
         .center_y()
-        .child(brand(s, compact))
+        .child(brand(compact))
         .child(reference_switch(s, compact))
         .child(el().grow(1.0))
         .child(utility(s, w, compact))
+}
+
+/// The bar by itself, and where its logo begins: for the pictures of the start page.
+#[cfg(test)]
+pub(super) fn top_bar_alone(s: &AppState, w: f32) -> El {
+    top_bar(s, w, w < 760.)
+}
+#[cfg(test)]
+pub(super) fn logo_corner(w: f32) -> [f32; 2] {
+    if w < 760. { [10., 16.] } else { [side_inset(w), 22.5] }
 }
 
 /* ---------------------------------- rail ---------------------------------- */
@@ -1072,6 +914,11 @@ fn overview_rail(s: &AppState, w: f32, h: f32) -> El {
                         .single_line(),
                 )
                 .a11y_selected(active)
+                .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut rune::Tx| {
+                    if inside {
+                        super::thumbs::warm(s.body.variant, i);
+                    }
+                })
                 .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                     crate::body::atlas_open_system(s, i);
                     tx.instant();
@@ -1091,6 +938,7 @@ fn system_view_rail(s: &AppState, w: f32, h: f32) -> El {
     let idx = s.body.atlas_system.unwrap_or(0);
     let Some(sys) = ATLAS_SYSTEMS.get(idx) else { return overview_rail(s, w, h) };
     let entries = system_entries(s.body.variant, idx);
+    super::thumbs::warm(s.body.variant, idx);
     let mut list = col().w_full().gap(0.0).scroll(ScrollSpec { stick_bottom: false });
     for (entry, (title, group)) in entries.iter().enumerate() {
         list = list.child(entry_row(s, idx, entry, title, group, compact));
@@ -1860,12 +1708,10 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .center_y()
         .children(playback)
         .children(pager)
-        .children(detail_control::in_row(s, w, h, compact))
         .child(annotations::toggle(s, toggle_size))
         .child(zoom_pill)
         .child(recenter);
-    let place = bottom_row(s, w, h, compact);
-    let width = place.width + if detail_control::shown_in_row(s, &place) { DETAIL_CONTROL[0][0] + place.gap } else { 0. };
+    let width = bottom_row(s, compact);
     content = content.child(controls);
     if compact {
         // Reference phone layout: ruler on the left and zoom on the right, both resting on
@@ -1876,11 +1722,11 @@ fn zoom_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             layer = layer.child(mobile_ruler(w,scale));
         }
         if let Some(pager) = compact_pager {
-            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0 - if detail_control::useful(s) { 46. } else { 0. }, -43.0).child(pager));
+            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0, -43.0).child(pager));
         }
         layer.child(content.w(width).absolute(w - 10.0 - width, 0.0))
     } else {
-        content.w(width).absolute(place.right - width, if inside { h - 114.0 } else { h - 77.0 })
+        content.w(width).absolute(w - side_inset(w) - width, if inside { h - 114.0 } else { h - 77.0 })
     }
 }
 
@@ -1997,6 +1843,7 @@ fn systems_tray(s: &AppState, w: f32, h: f32) -> El {
         let (_,sections)=inside_sections(s);
         list=list.children(sections);
     } else if let Some(idx) = current {
+        super::thumbs::warm(s.body.variant, idx);
         for (entry, (title, group)) in system_entries(s.body.variant, idx).iter().enumerate() {
             list = list.child(entry_row(s, idx, entry, title, group, true));
         }
@@ -2369,38 +2216,11 @@ pub(super) fn ladder(s: &AppState, cx: &mut rune::Cx<AppState>, w: f32, h: f32) 
         root = root.child(problem(message, h * 0.45, w));
     }
     #[cfg(target_arch = "wasm32")]
-    if !mesh && photo.is_none() && s.body.problem().is_none() && let Some((phase, _)) = link::waits().filter(|w| w.1 > 250.)
-    {
-        // What the worker reports: finished tiles, or nothing yet while it prepares.
-        let width = (w * 0.22).clamp(104., 190.);
-        let (label, fraction) = match phase {
-            wire::Phase::Preparing => ("Preparing".to_string(), None),
-            wire::Phase::Loading(f) => (format!("Loading 3D model  ·  {:.0}%", f * 100.), Some(f)),
-            wire::Phase::Drawing(f) => (format!("Drawing  ·  {:.0}%", f * 100.), Some(f)),
-        };
-        let bar = col()
-            .key("scene-render-bar")
-            .absolute((w - width) * 0.5, if compact { 86. } else { 90. })
-            .w(width)
-            .gap(5.)
-            .padding(8.)
-            .radius(11.)
-            .fill(float_fill())
-            .border(1., rim())
-            .child(
-                row().w_full().center_y().gap(6.)
-                    .child(el().size(5., 5.).radius(2.5).fill(tint()))
-                    .child(text(label).font(sans(10.8, 520.)).color(ink()).grow(1.))
-            )
-            .children(fraction.map(|f| crate::shell::cards::progress_line(f, width - 16., 2., tint())))
-            .inert();
-        root = root.child(bar);
+    if photo.is_none() && s.body.problem().is_none() && s.ui.sheet.is_none() {
+        // Above the card on a phone, else at the lower edge.
+        waiting::place(if compact { h - mobile_stage_rect(w, h)[3] } else { 10. });
     }
-    let drawn = photo.is_none();
     root = annotations::overlay(root, s, w, h, transition);
-    if drawn {
-        root = detail_control::overlay(root, s, w, h);
-    }
     if s.ui.sheet.is_none() && !s.ui.atlas_tray {
         root=root.children(location::expanded(z,w,h));
     }
@@ -2745,11 +2565,9 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
         .child(if z.current().photograph.is_some(){el().size(round_size,round_size)}else{pause})
         .children(replay)
         .children(pager)
-        .children(detail_control::in_row(s, w, h, compact))
         .child(annotations::toggle(s, toggle_size))
         .child(zoom_pill).child(recenter);
-    let place = bottom_row(s, w, h, compact);
-    let width = place.width + if detail_control::shown_in_row(s, &place) { DETAIL_CONTROL[0][0] + place.gap } else { 0. };
+    let width = bottom_row(s, compact);
     if compact {
         let bottom = h - mobile_card_height(h) - 10.0;
         let mut layer = el()
@@ -2759,11 +2577,11 @@ fn ladder_controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
             .h(42.0)
             .child(mobile_ruler(w,scale));
         if let Some(pager) = compact_pager {
-            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0 - if detail_control::useful(s) { 46. } else { 0. }, -43.0).child(pager));
+            layer = layer.child(el().key("annotation-pager-holder").absolute(w - 10.0 - 80.0, -43.0).child(pager));
         }
         return layer.child(controls.absolute(w - 10.0 - width, 0.0));
     }
-    col().w(width).gap(8.0).items_center().child(scale).child(controls).absolute(place.right - width, h - 114.0)
+    col().w(width).gap(8.0).items_center().child(scale).child(controls).absolute(w - side_inset(w) - width, h - 114.0)
 }
 
 /// What stopped the 3D view, with a button to try again.
@@ -2803,15 +2621,11 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     let detail: Option<String> = None;
     if let Some(message) = s.body.problem().or(detail.clone()) {
         stack = stack.child(problem(message, if detail.is_some() { h - 112.0 } else { h * 0.45 }, w));
-    } else if s.body.awaits_picture() && (s.body.flight.is_none() || !s.body.on_stage()) {
-        stack = stack.child(
-            row()
-                .absolute(0.0, h * 0.45)
-                .w_full()
-                .justify_center()
-                .child(el().padding(8.).radius(8.).fill(float_fill())
-                    .child(text("Preparing the anatomy…").font(sans(13.0, 450.0)).color(tint()))),
-        );
+    }
+    #[cfg(target_arch = "wasm32")]
+    if s.body.problem().is_none() && s.ui.sheet.is_none() {
+        // Clear of the two lines of the hint on a phone.
+        waiting::place(if compact { 122. } else { 10. });
     }
     stack = stack.child(pieces::top_bar(s, w, compact));
     if compact {
@@ -2837,7 +2651,6 @@ pub(super) fn render(s: &AppState, w: f32, h: f32, root: El) -> El {
     }
     stack = stack.child(pieces::controls(s, w, h, compact));
     stack = annotations::overlay(stack, s, w, h, s.body.flight.is_some());
-    stack = detail_control::overlay(stack, s, w, h);
     if s.ui.sheet.is_none() && !s.ui.atlas_labels {
         if let Some(tip) = hover_tip(s, w, h, compact) {
             stack = stack.child(tip);
@@ -2876,6 +2689,44 @@ mod tests {
         settle(&mut rt);
         // A forward notch shrinks the section height (zoom in), not enlarges it.
         assert!(rt.state.body.half < before, "wheel forward must magnify a section level");
+    }
+
+    /// A sheet that is higher than the window scrolls until its last entry is in view. The credits have their
+    /// own test below: only their text scrolls.
+    #[test]
+    fn the_end_of_every_sheet_can_be_reached() {
+        use SheetKind::*;
+        let mut wrong = vec![];
+        for (w, h) in [(1920., 951.), (1280., 620.), (1024., 420.), (390., 844.), (320., 568.)] {
+            for sheet in [More, Help, Controls, Graphics, Reference, Reader, Explore, Saved, Blocks, About, BodyLayers] {
+                let mut rt = desktop();
+                rt.set_viewport((w, h), 1.);
+                rt.state.ui.sheet = Some(sheet);
+                settle(&mut rt);
+                let last = |rt: &rune::Runtime<AppState>| {
+                    let all = rt.elements().into_iter().filter(|e| !e.exiting && (e.role == "button" && e.label.is_some() || e.text.is_some()) && e.path.contains("sheet-layer"));
+                    all.max_by(|a, b| (a.rect[1] + a.rect[3]).total_cmp(&(b.rect[1] + b.rect[3])))
+                };
+                assert!(last(&rt).is_some(), "{sheet:?} is empty");
+                // Until nothing moves any more: the credits are long.
+                for _ in 0..200 {
+                    // Over the entry that is lowest now.
+                    let before = last(&rt).unwrap().rect;
+                    let x = before[0] + before[2] * 0.5;
+                    rt.wheel(x, if w < 760. { h * 0.75 } else { 150. }, -1800.);
+                    settle(&mut rt);
+                    if last(&rt).unwrap().rect == before {
+                        break;
+                    }
+                }
+                assert_eq!(rt.state.ui.sheet, Some(sheet), "{w}x{h}: the wheel closed it");
+                let end = last(&rt).unwrap();
+                if end.rect[1] < 0. || end.rect[1] + end.rect[3] > h - 4. {
+                    wrong.push(format!("{w}x{h} {sheet:?}: {:?} ends at {:.0}", end.label.or(end.text), end.rect[1] + end.rect[3]));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "out of reach:\n{}", wrong.join("\n"));
     }
 
     #[test]
@@ -3382,52 +3233,34 @@ mod tests {
         }
     }
 
-    /// The control for detail belongs to the row at the bottom right: in it where there is room,
-    /// else above it with the same right edge.
+    /// Nobody chooses how fine pictures are any more: not in the row, not above it, in no view.
     #[test]
-    fn the_detail_control_lines_up_with_the_bottom_row() {
-        let mut in_row = 0;
-        for (w, h) in [(320., 568.), (390., 844.), (760., 700.), (900., 700.), (1024., 690.), (1280., 800.), (1440., 900.), (1920., 1080.)] {
-            for place in ["home", "system", "organ", "guide"] {
+    fn there_is_no_control_for_detail() {
+        for (w, h) in [(390., 844.), (900., 700.), (1280., 800.)] {
+            for place in ["home", "system", "guide"] {
                 let mut rt = desktop();
                 rt.set_viewport((w, h), 1.);
-                atlas_home(&mut rt.state);
                 match place {
                     "system" => atlas_open_system(&mut rt.state, 1),
-                    "organ" => {
-                        let (title, group) = &system_entries(0, 1)[0];
-                        atlas_open_system(&mut rt.state, 1);
-                        atlas_open_group(&mut rt.state, group.clone(), title.clone(), group.first().copied());
-                    }
                     "guide" => zoom::jump(&mut rt.state, zoom::chain_index("knee-surgery").unwrap(), 6),
-                    _ => {}
+                    _ => atlas_home(&mut rt.state),
                 }
-                rt.state.body.flight = None;
-                rt.state.body.zoom.dive = None;
+                (rt.state.body.flight, rt.state.body.zoom.dive) = (None, None);
                 settle(&mut rt);
                 let elements = rt.elements();
-                let of = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{w} {place}: no {key}"));
-                let button = |label: &str| elements.iter().find(|e| !e.exiting && e.label.as_deref() == Some(label)).map(|e| e.rect).unwrap_or_else(|| panic!("{w} {place}: no {label}"));
-                let (detail, last) = (of("detail-control"), button("Recenter this view"));
-                let right = last[0] + last[2];
-                let label = elements.iter().find(|e| !e.exiting && e.label.as_deref().is_some_and(|l| l.ends_with("annotations") && !l.starts_with("Next"))).map(|e| e.rect);
-                let zoom = of("zoom-pill");
-                assert!(detail[0] >= 0. && detail[1] >= 60., "{w} {place}: {detail:?}");
-                if (detail[1] + detail[3] * 0.5 - (zoom[1] + zoom[3] * 0.5)).abs() < 0.6 {
-                    in_row += 1;
-                    assert_eq!(detail[3], zoom[3], "{w} {place}: another height");
-                    let next = label.unwrap_or(zoom);
-                    assert!((next[0] - (detail[0] + detail[2]) - 9.).abs() < 0.6, "{w} {place}: {detail:?} beside {next:?}");
-                } else {
-                    assert!((detail[0] + detail[2] - right).abs() < 0.6, "{w} {place}: it ends at {} and the row at {right}", detail[0] + detail[2]);
-                    assert!(detail[1] + detail[3] < zoom[1], "{w} {place}: not above");
-                }
-                // The row itself stays where it was.
+                assert!(!elements.iter().any(|e| e.role == "slider" && e.label.as_deref().is_some_and(|l| l.contains("etail")) || e.key.as_deref() == Some("detail-control")), "{w} {place}");
+                let last = elements.iter().find(|e| !e.exiting && e.label.as_deref() == Some("Recenter this view")).unwrap().rect;
                 let edge = if w < 760. { w - 10. } else { w - side_inset(w) };
-                assert!((right - edge).abs() < 1.1, "{w} {place}: the row ends at {right} instead of {edge}");
+                assert!((last[0] + last[2] - edge).abs() < 1.1, "{w} {place}: the row ends at {}", last[0] + last[2]);
             }
         }
-        assert!(in_row >= 10, "only {in_row} times in the row");
+        // The report has its entry in "More options".
+        let mut rt = desktop();
+        rt.state.ui.sheet = Some(SheetKind::More);
+        settle(&mut rt);
+        rt.click_by_role("button", "Copy performance report");
+        settle(&mut rt);
+        assert!(crate::body::detail::report_state().unwrap().starts_with("Testing"));
     }
 
     #[test]

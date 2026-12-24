@@ -34,13 +34,13 @@ fn open(s: &AppState) -> u64 {
     hash.finish()
 }
 
-/// Window, figure, and the opening animation of the name.
+/// Window and figure.
 pub(super) fn top_bar(s: &AppState, w: f32, compact: bool) -> El {
-    piece("atlas-top", (frame(w, 0.), compact, s.body.variant, intro::stamp()), || super::top_bar(s, w, compact))
+    piece("atlas-top", (frame(w, 0.), compact, s.body.variant), || super::top_bar(s, w, compact))
 }
 /// Window, figure, what is open, the pictures that have arrived for a system, the folded sections.
 pub(super) fn rail(s: &AppState, w: f32, h: f32) -> El {
-    let version = (frame(w, h), s.body.variant, open(s), s.ui.atlas_rail_folded, s.ui.atlas_sections, super::super::thumbs::arrived());
+    let version = (frame(w, h), s.body.variant, open(s), s.ui.atlas_rail_folded, s.ui.atlas_sections, super::super::thumbs::version());
     piece("atlas-rail", version, || {
         if s.body.zoom.active {
             ladder_rail(s, w, h)
@@ -74,20 +74,17 @@ pub(super) fn hint(s: &AppState, w: f32, h: f32, compact: bool) -> El {
 }
 /// Window, whether something is open and can move, the level of a guide, the ruler (it changes with
 /// zoom, not with a turn), the pages of labels, a paused motion, an open sheet, the layout of the
-/// row, the chosen detail.
+/// row.
 pub(super) fn controls(s: &AppState, w: f32, h: f32, compact: bool) -> El {
     let z = &s.body.zoom;
     let ruler = if z.active { ladder_ruler(s, w, h, compact) } else { scale_readout(s, w, h) };
     let b = &s.body;
     let walks = b.specimen_view().is_some_and(|v| v.walk);
-    let place = bottom_row(s, w, h, compact);
     let version = (
         (b.selected.is_some(), b.only.is_some(), walks, z.active.then_some((z.chain, z.level, z.field as u8))),
         (frame(w, h), compact, ruler.0, ruler.1, ruler.2.to_bits()),
         (s.ui.atlas_labels, annotations::pages(s), s.ui.sheet.is_some()),
-        // The list on the left and the hint decide this too, but only the result counts.
-        (place.width.to_bits(), detail_control::shown_in_row(s, &place)),
-        super::super::detail::stamp(),
+        bottom_row(s, compact).to_bits(),
         (s.body.motion_paused, zoom::calm(), z.active && z.paused, z.active && z.replays()),
     );
     let id = if compact { "atlas-mobile-controls" } else { "atlas-controls" };

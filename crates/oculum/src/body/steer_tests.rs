@@ -2,7 +2,6 @@ use super::*;
 use crate::work::{self, Kind};
 
 fn runtime(size: (f32, f32)) -> rune::Runtime<AppState> {
-    atlas::end_intro();
     let mut rt = rune::Runtime::new(AppState::new(), crate::view, size, rune::Env::new(true, 1.0));
     settle(&mut rt);
     rt.update(|s, _| s.body.flight = None);

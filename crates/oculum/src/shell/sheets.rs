@@ -44,8 +44,10 @@ fn floating(sheet: SheetKind, w: f32, h: f32, x: f32, y: f32, card_w: f32, card_
         .fill(PANEL.alpha(0.94))
         .backdrop_blur(crate::body::quality::blur(30.0))
         .border(1.0, BORDER_HI)
-        .shadow(4.0, 28.0, Color::srgb(0x000000).alpha(0.5));
+        .shadow(4.0, 28.0, Color::srgb(0x000000).alpha(0.5))
+        .max_h((h - y - 12.0).max(120.0));
     if let Some(ch) = card_h {
+        let ch = ch.min((h - y - 12.0).max(120.0));
         card = card.h(ch).max_h(ch);
     }
     el()
@@ -340,6 +342,14 @@ fn search_sheet(s: &AppState, w: f32, h: f32) -> El {
 
 /* ---------------------------------- more ---------------------------------- */
 
+/// Shown when there is a graphics chip that did not work.
+fn simple_renderer() -> Option<El> {
+    #[cfg(target_arch = "wasm32")]
+    if crate::web::fell() {
+        return Some(menu_row(&SLIDERS, "Try the graphics chip again", Some("The simple renderer is on".into()), None, |_| crate::web::try_gpu_again()));
+    }
+    None
+}
 fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
     let compact = phone(w);
     let q = s.quality.label().to_string();
@@ -390,6 +400,10 @@ fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
         }))
         .child(menu_row(&SLIDERS, "Graphics", Some("Low · Balanced · High".into()), Some(q), |s| {
             s.ui.sheet = Some(SheetKind::Graphics);
+        }))
+        .children(simple_renderer())
+        .children(crate::body::detail::report_state().map(|state| {
+            menu_row(&INFO, "Copy performance report", Some(state.into()), None, |_| crate::body::detail::copy_report())
         }))
         .child(menu_row(&FULLSCREEN, "Full screen", None, None, |s| {
             s.ui.sheet = None;
@@ -560,7 +574,7 @@ fn help_sheet(s: &AppState, w: f32, h: f32) -> El {
     }
     body = body.child(options);
     if compact {
-        bottom_sheet(SheetKind::Help, w, h, 0.78, body)
+        bottom_sheet(SheetKind::Help, w, h, 0.78, scrolling("help-scroll".to_string(), body))
     } else {
         let card_w = 354.0;
         let x = (w - card_w - 12.0).max(8.0);
@@ -653,14 +667,14 @@ fn body_layers_sheet(s: &AppState, w: f32, h: f32) -> El {
                 .child(el().grow(1.0)),
         );
     if compact {
-        bottom_sheet(SheetKind::BodyLayers, w, h, 0.78, content)
+        bottom_sheet(SheetKind::BodyLayers, w, h, 0.78, scrolling("body-layers-scroll".to_string(), content))
     } else {
         let cw = 430.0;
         let card = col()
             .key("body-layers-card")
             .absolute((w - cw) * 0.5, 78.0)
             .w(cw)
-            .max_h((h - 140.0).max(300.0))
+            .max_h((h - 90.0).max(120.0))
             .padding(16.0)
             .gap(8.0)
             .radius(20.0)
@@ -779,9 +793,9 @@ fn graphics_sheet(s: &AppState, w: f32, h: f32) -> El {
                 .child(button("Close", false, |s| s.ui.sheet = None)),
         );
     if compact {
-        bottom_sheet(SheetKind::Graphics, w, h, 0.80, body)
+        bottom_sheet(SheetKind::Graphics, w, h, 0.80, scrolling("graphics-scroll".to_string(), body))
     } else {
-        floating(SheetKind::Graphics, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, body)
+        floating(SheetKind::Graphics, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, scrolling("sheet-scroll".to_string(), body))
     }
 }
 
@@ -814,9 +828,9 @@ fn reference_sheet(s: &AppState, w: f32, h: f32) -> El {
         .child(menu_rule())
         .child(para("Source credits and licenses are listed in About and credits.", 10.4, MUTED));
     if compact {
-        bottom_sheet(SheetKind::Reference, w, h, 0.72, list)
+        bottom_sheet(SheetKind::Reference, w, h, 0.72, scrolling("reference-scroll".to_string(), list))
     } else {
-        floating(SheetKind::Reference, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, list)
+        floating(SheetKind::Reference, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, scrolling("reference-scroll".to_string(), list))
     }
 }
 
@@ -1105,7 +1119,7 @@ fn saved_sheet(s: &AppState, w: f32, h: f32) -> El {
     if compact {
         bottom_sheet(SheetKind::Saved, w, h, 0.78, scrolling("saved-scroll".to_string(), list))
     } else {
-        floating(SheetKind::Saved, w, h, ((w - 440.0) * 0.5).max(12.0), 70.0, 440.0, None, list)
+        floating(SheetKind::Saved, w, h, ((w - 440.0) * 0.5).max(12.0), 70.0, 440.0, None, scrolling("saved-scroll".to_string(), list))
     }
 }
 
@@ -1118,8 +1132,8 @@ fn blocks_sheet(w: f32, h: f32) -> El {
         .child(sheet_heading("STORAGE", "Offline copy", Some(close_button())))
         .child(crate::body::offline::card(width));
     if compact {
-        bottom_sheet(SheetKind::Blocks, w, h, 0.6, body)
+        bottom_sheet(SheetKind::Blocks, w, h, 0.6, scrolling("sheet-scroll".to_string(), body))
     } else {
-        floating(SheetKind::Blocks, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, body)
+        floating(SheetKind::Blocks, w, h, ((w - 430.0) * 0.5).max(12.0), 70.0, 430.0, None, scrolling("sheet-scroll".to_string(), body))
     }
 }

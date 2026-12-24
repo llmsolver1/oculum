@@ -17,7 +17,15 @@ pub struct Fit {
     last: [(f32, f32); KEPT],
     seen: u32,
     odd: u8,
+    /// The part of a large picture's time that does not depend on its size, from the last time that
+    /// pictures of different size told it.
+    fixed: Option<f32>,
+    /// The last picture of quite another size. Many small ones in a row would push it out of `last`, and
+    /// then nothing tells how long a large one takes.
+    other: Option<(f32, f32)>,
 }
+/// The same for a device that has drawn only one size so far. Smaller pictures would seem too cheap.
+const FIXED: f32 = 0.3;
 fn middle(values: &mut [f32]) -> f32 {
     values.sort_by(f32::total_cmp);
     values[values.len() / 2]
@@ -54,14 +62,22 @@ impl Fit {
                 }
             }
         }
+        if n == 0
+            && let Some(q) = self.other
+        {
+            for p in all.iter().filter(|p| (p.0 - q.0).abs() > 0.3 * p.0.max(q.0)) {
+                slopes[n] = (p.1 - q.1) / (p.0 - q.0);
+                n += 1;
+            }
+        }
         let mut one = [0f32; KEPT];
         let mut of = |f: &dyn Fn(&(f32, f32)) -> f32| {
             all.iter().zip(&mut one).for_each(|(p, v)| *v = f(p));
             middle(&mut one[..all.len()])
         };
         let whole = of(&|p| p.1 / p.0);
-        // Pictures of one size cannot tell the two parts apart: assume that work decides.
-        let b = if n > 0 { middle(&mut slopes[..n]).clamp(whole * 0.02, whole) } else { whole };
+        // Pictures of one size cannot tell the two parts apart.
+        let b = if n > 0 { middle(&mut slopes[..n]).clamp(whole * 0.02, whole) } else { whole * (1. - self.fixed.unwrap_or(FIXED)) };
         (of(&|p| p.1 - b * p.0).max(0.), b)
     }
     /// Expected GPU time in ms for `work` (pixels times samples).
@@ -98,9 +114,19 @@ impl Fit {
             *self = Self::default();
         }
         self.odd = 0;
+        // The first ones can include all kinds of first uses.
+        let before = self.last[0];
+        if self.seen >= 4 && (before.0 - work * Self::UNIT).abs() > 0.3 * before.0.max(work * Self::UNIT) {
+            self.other = Some(before);
+        }
         self.last.rotate_right(1);
         self.last[0] = (work * Self::UNIT, ms);
         self.seen = self.seen.saturating_add(1);
+        let (least, most) = self.all().iter().fold((f32::MAX, 0f32), |(a, b), p| (a.min(p.0), b.max(p.0)));
+        if self.seen >= 4 && least < most * 0.7 {
+            let (a, b) = self.line();
+            self.fixed = Some((a / (a + b * most).max(1e-6)).min(0.95));
+        }
     }
 }
 
@@ -255,7 +281,7 @@ mod tests {
         for _ in 0..5 {
             fit.observe(1e6, 20.);
         }
-        assert!(near(fit.predict(5e5).unwrap(), 10., 0.01));
+        assert!(near(fit.predict(5e5).unwrap(), 13., 0.01), "a part that is always there is assumed");
         assert!(fit.tested(1.2e6) && !fit.tested(2e6));
         // 12 ms of vertices: no size meets 8 ms, so it stops at 18 ms instead of a stamp.
         let mut fit = Fit::default();

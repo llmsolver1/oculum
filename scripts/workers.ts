@@ -86,14 +86,13 @@ function simulate(setup: Setup) {
         else setTimeout(() => { this.tell('Ready'); this.tell({ Adapter: { label: 'Simulated GPU', software: false } }); }, g.__setup.startMs ?? 20);
         return;
       }
-      if (data[0] === 'file') return; // the page's survey model
       const m = JSON.parse(data[0]);
-      if (m === 'Canvas') this.canvas = data[1];
+      if (m === 'Canvas' || m.Canvas) this.canvas = data[1];
       else if (m === 'Hide') { this.show = null; note('hide'); }
       else if (m === 'RetryPacks') { this.broken = ''; this.draw(); }
       else if (m.Guide) { this.guides.set(m.Guide.key, JSON.parse(m.Guide.script)); note('guide', { scene: m.Guide.scene }); }
-      else if (m.Packs || m.Preview) {
-        const mask = (m.Packs ?? m.Preview).mask;
+      else if (m.Packs) {
+        const mask = m.Packs.mask;
         setTimeout(() => this.tell({ Packs: { resident: Number.MAX_SAFE_INTEGER, generation: 1, failed: 0, view: mask, progress: null, loading: false, downloading: false } }), 5);
       } else if (m.Cancel) note('cancel');
       else if (m.Show) this.shown(m.Show);
@@ -470,6 +469,43 @@ await scenario('first-pixel', { sceneMs: 4000, bodyMs: 900, compileMs: 2500 }, a
   return out;
 });
 
+// What the page does for a visit, not how long that takes: this can be compared between two builds on
+// a busy machine. Only asked for by name (--only work).
+if (opt.only?.split(',').includes('work')) await scenario('work', { sceneMs: 40 }, async s => {
+  await s.revealed(); await sleep(2500);
+  const cdp = await s.page.context().newCDPSession(s.page); await cdp.send('Performance.enable');
+  const state = async () => {
+    const all = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m: any) => [m.name, m.value]));
+    const own = await s.page.evaluate(() => {
+      const log = (globalThis as any).__log as Entry[], n = (what: string) => log.filter(e => e.what === what).length;
+      return { frames: (globalThis as any).__oculum.frames, messages: n('show') + n('job') + n('cancel') + n('hide'), pictures: n('picture') };
+    });
+    return { script: all.ScriptDuration * 1e3, task: all.TaskDuration * 1e3, layout: (all.LayoutDuration + all.RecalcStyleDuration) * 1e3, ...own };
+  };
+  type State = Awaited<ReturnType<typeof state>>;
+  const out: Record<string, State> = {};
+  const during = async (name: string, act: () => Promise<unknown>) => {
+    const a = await state(); await act(); const b = await state();
+    out[name] = Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round((v - (a as any)[k]) * 10) / 10])) as State;
+  };
+  for (const name of ['Urinary', 'Left kidney', 'Renal cortex']) {
+    await s.button(name).waitFor({ state: 'attached' }); await sleep(1500);
+    await during(name, async () => {
+      const from = await s.now(); await s.press(name);
+      await s.until('a picture of it', async () => (await s.drawn(from)).some(e => e.first), 60_000);
+      await sleep(1000);
+    });
+  }
+  // The same 100 moves for every build, however slow the machine is.
+  await during('drag', async () => {
+    await s.page.mouse.move(420, 300); await s.page.mouse.down();
+    for (let i = 1; i <= 100; i++) { await s.page.mouse.move(420 + 60 * Math.sin(i / 8), 300 + i * 0.3); await sleep(20); }
+    await s.page.mouse.up(); await sleep(400);
+  });
+  await during('Back', async () => { await s.press('Back'); await sleep(1500); });
+  return out;
+});
+
 // RENDER-9: a breathing body costs the page nothing: news about the same view draws no frame. The
 // limit leaves room for a view or two that are sent late, and their frames.
 await scenario('quiet-page', {}, async s => {
@@ -562,29 +598,32 @@ async function openGuide(s: Session) {
 }
 const goStep = (s: Session, key: string) => s.press(new RegExp(`^Step ${at(key) + 1} of `));
 
-// The preview of the body lies behind the interface, in front of the stage. Whatever is open when the
-// stage gets its first picture: the preview goes, and does not lie on a guide for good.
-const preview = (s: Session) => s.page.evaluate(() => !!document.getElementById('first-body'));
-async function uncovered(s: Session, kind: string, from: number) {
-  await s.until(`a picture of the ${kind}`, async () => (await s.drawn(from, kind)).length, 25_000);
-  await s.until('the preview of the body goes', async () => !(await preview(s)), 3_000);
-}
-for (const way of ['search', 'early', 'back', 'again'] as const) await guided(`guide-uncovered-${way}`, { startMs: 12_000, sceneMs: 8 }, async s => {
-  // The app has no address for a guide. The nearest thing is a press before the app runs.
-  if (way === 'early') await s.page.evaluate(() => (document.querySelector('#entry .search') as HTMLElement).click());
-  await s.page.waitForFunction(() => (globalThis as any).__oculumRevealed);
-  const find = async (opened = false) => {
-    if (!opened) { await s.page.keyboard.press('/'); await sleep(400); }
-    await s.page.keyboard.type('knee replacement'); await sleep(600);
-    await s.press(/knee replacement/i); await sleep(500);
+// The start page with its still picture of the body covers the app until the stage has something to
+// show. That can be a guide: the keyboard reaches the app under the cover. The cover has to go then as
+// well, and must not lie on the guide.
+const covered = (s: Session) => s.page.evaluate(() => { const e = document.getElementById('boot'); return !!e && !e.classList.contains('gone'); });
+for (const way of ['under', 'back', 'again', 'after'] as const) await guided(`guide-uncovered-${way}`, { startMs: 6_000, sceneMs: 8, bodyMs: 30 }, async s => {
+  await s.page.waitForFunction(() => (globalThis as any).__oculum?.frames > 0);
+  const find = async () => {
+    const from = await s.now();
+    await s.page.keyboard.press('/'); await sleep(500); await s.page.keyboard.type('knee replacement'); await sleep(700);
+    await s.page.keyboard.press('Enter'); await sleep(500);
+    const open = async () => (await s.log()).some(e => e.what === 'guide') || !await s.button('Search anatomy').count() || await s.page.getByRole('button', { name: /^Step 1 of / }).count();
+    // A mouse cannot reach the result under the cover, a screen reader can.
+    if (!await open()) await s.button(/knee replacement/i).dispatchEvent('click');
+    return from;
   };
-  await sleep(500); await find(way === 'early');
-  check(await preview(s) && (await s.drawn()).length === 0, 'the stage already had a picture, so this tests nothing');
-  // Back to the body before the stage has shown anything, and into the guide once more.
-  if (way === 'back' || way === 'again') { await s.press('Back'); await sleep(500); }
-  if (way === 'again') await find();
-  await uncovered(s, way === 'back' ? 'Body' : 'Guide', 0);
-  return {};
+  if (way === 'after') await s.revealed(); else check(await covered(s), 'the cover had gone already, so this tests nothing');
+  let from = await find();
+  if (way === 'back') { await s.button('Back').dispatchEvent('click'); from = await s.now(); }
+  if (way === 'again') { await s.button('Back').dispatchEvent('click'); await sleep(500); from = await find(); }
+  const kind = way === 'back' ? 'Body' : 'Guide';
+  await s.until(`a picture of the ${kind}`, async () => (await s.drawn(from, kind)).length, 25_000);
+  const drawn = await s.now();
+  await s.until('the cover goes', async () => !await covered(s), 35_000);
+  const ms = Math.round(await s.now() - drawn);
+  check(ms < 5_000, `the start page lay over the ${kind} for ${ms} ms`);
+  return { ms };
 });
 
 // A change of step is one movement, and Back during it turns round where it is.

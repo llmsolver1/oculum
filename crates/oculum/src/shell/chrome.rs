@@ -310,7 +310,7 @@ pub fn frame_view(s: &AppState, w: f32, h: f32) -> El {
     let scene_job = stats("sceneJob");
     let scene_fail = stats("sceneFail");
     let scene_ready = stats("sceneReady");
-    let thumb = stats("thumb");
+    let lists = stats("lists");
     let (mut adapter, worker_state, software_flag) = crate::body::backend_info();
     if adapter.is_empty() { adapter = "WebGPU".into(); }
     if adapter.chars().count() > 34 {
@@ -363,7 +363,7 @@ pub fn frame_view(s: &AppState, w: f32, h: f32) -> El {
         .child(row_("CPU", format!("{:.0} cores · long {} / {} · {}", cores, ms(long_last), ms(long_max), heap)))
         .child(row_("FRONTEND", format!("Rune {} · {:.2}× dpr · {:.0}×{:.0} · {} frames", mode, dpr, vw, vh, n(&data["frames"]))))
         .child(row_("BACKEND", format!("{} jobs · frame {} max {} · apply {}", body_job.0, ms(body_frame.1), ms(body_frame.2), ms(body_apply.2))))
-        .child(row_("WORKER", format!("{} failed · {} released · {} thumbs stored", body_fail.0, body_release.0, thumb.0)))
+        .child(row_("WORKER", format!("{} failed · {} released · {} sheets of lists", body_fail.0, body_release.0, lists.0)))
         .child(row_("GUIDE", format!("{} jobs · {} ready · frame {} · {} failed", scene_job.0, scene_ready.0, ms(scene_res.1), scene_fail.0)))
         .child(row_("GPU", format!("{} · {}", adapter, if software { "software" } else { "hardware" })))
 }

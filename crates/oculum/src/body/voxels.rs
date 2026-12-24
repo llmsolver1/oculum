@@ -18,8 +18,8 @@ const MODELS: [(&str, &str); 6] = [
     ("Skeleton", "skeleton"),
 ];
 const SKELETON: usize = 5;
-static GROUPS: std::sync::LazyLock<[(&str, u32); 28]> = std::sync::LazyLock::new(|| {
-    let mut groups = [("", 0); 28];
+static GROUPS: std::sync::LazyLock<[(&str, u32); 30]> = std::sync::LazyLock::new(|| {
+    let mut groups = [("", 0); 30];
     let mut i = 0;
     while i < 16 {
         groups[i] = (LAYERS[i].1, LAYERS[i].2);
@@ -38,11 +38,17 @@ static GROUPS: std::sync::LazyLock<[(&str, u32); 28]> = std::sync::LazyLock::new
     groups[25] = ("White matter", 0xffebce);
     groups[26] = ("Deep nuclei", 0xa39edf);
     groups[27] = ("Ventricles", 0x77c8dc);
+    // Coloured by their blood, like the vessels of the body.
+    groups[28] = ("Pulmonary arteries", LAYERS[4].2);
+    groups[29] = ("Pulmonary veins", LAYERS[3].2);
     groups
 });
 
 fn group(model: usize, id: u16) -> usize {
     let part = &catalog().parts[id as usize - 1];
+    if part.blood() != part.layer {
+        return if part.layer == 3 { 28 } else { 29 };
+    }
     if part.layer == 6 {
         let name = &part.name;
         if ["gyrus", "occipital lobe", "parietal lobule", "insula"]

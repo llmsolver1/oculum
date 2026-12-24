@@ -8,6 +8,7 @@ dist
 target/
 .ajika-cache/
 /apps/web/dist/.next
+/apps/web/anatomy/lists/lists.next.json
 
 # Public repository: only the code and assets the site build needs. Documentation, research
 # and reference material live in the private full repository.

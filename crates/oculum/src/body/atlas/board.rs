@@ -1,6 +1,6 @@
 //! The labels of a view from frame to frame: which there are, where each hangs, and how it comes,
 //! goes and changes its place. It knows nothing of the interface or the renderers.
-use super::signs::{self, Fade, Glide, Point, Rect, Room, Slip, Want};
+use super::signs::{self, Fade, Glide, Point, Rect, Slip, Want};
 
 /// The view has come to rest after this long: longer than between two notches of a wheel.
 pub(super) const SETTLE: f64 = 100.;
@@ -76,7 +76,8 @@ pub(super) struct View<'a> {
     /// The tissue moves by itself.
     pub playing: bool,
     pub calm: bool,
-    pub room: Room,
+    /// The part of the stage that labels may use.
+    pub bounds: Rect,
     /// Labels on a page, and how wide a name can be.
     pub most: usize,
     pub widest: f32,
@@ -155,7 +156,7 @@ impl Board {
             let slip = s.slip.at(at);
             let (p, offset) = ([p[0] + slip[0], p[1] + slip[1]], s.offset.at(at));
             let rect = signs::text_rect(p, offset, s.size);
-            let alpha = alpha * view.room.edge(rect);
+            let alpha = alpha * signs::edge(rect, view.bounds);
             if alpha > 0.004 {
                 drawn.push(Drawn {
                     id: s.id,
@@ -260,7 +261,7 @@ impl Board {
             })
             .collect();
         let wants: Vec<Want> = entries.iter().zip(&names).map(|((f, at), (_, _, size))| want(f, *at, *size)).collect();
-        let pages = signs::place(&wants, &view.room, middle, view.most);
+        let pages = signs::place(&wants, view.bounds, middle, view.most);
         self.count = pages.len();
         let mut stays = vec![false; self.signs.len()];
         let mut new = Vec::new();

@@ -253,10 +253,10 @@ impl PictureSource<Show> for Reel {
     fn paint(&mut self, opacity: f32, now: f64) -> bool {
         let Some(size) = self.show.as_ref().map(|s| s.size) else { return false };
         if self.show.as_ref().is_some_and(|s| cpu::draws(s)) {
-            cpu::paint(&self.canvas, &self.context, size);
+            let again = cpu::paint(&self.canvas, &self.context, size);
             // A film that comes next paints over it.
             (self.drawn, self.shown, self.fading) = (None, None, None);
-            return false;
+            return again;
         }
         if [self.canvas.width(), self.canvas.height()] != size {
             self.canvas.set_width(size[0]);

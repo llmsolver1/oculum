@@ -7,6 +7,7 @@
 
 pub mod cost;
 pub mod detail;
+pub mod enlarge;
 pub mod film;
 pub mod flight;
 pub mod guide;
@@ -18,3 +19,4 @@ pub mod reproject;
 pub mod source;
 pub mod store;
 pub mod tiles;
+pub mod waiting;

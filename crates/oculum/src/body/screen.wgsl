@@ -79,7 +79,7 @@ fn smooth_look(image: texture_2d<f32>, uv: vec2f) -> vec3f {
         + (textureSampleLevel(image, linear, vec2f(a.x, b.y), 0.0).rgb * g0.x + textureSampleLevel(image, linear, vec2f(b.x, b.y), 0.0).rgb * g1.x) * g1.y;
 }
 // What is left of a picture where it has been moved: nothing where a gap is bridged by stretching
-// it to more than about twice its size, or where it shows its back.
+// it to more than about 1.3 times its size, or where it shows its back.
 fn holds(uv: vec2f) -> f32 {
     let x = dpdx(uv) * look.place.xy * look.place.z;
     let y = dpdy(uv) * look.place.xy * look.place.z;
@@ -87,7 +87,7 @@ fn holds(uv: vec2f) -> f32 {
     let sum = dot(x, x) + dot(y, y);
     let area = x.x * y.y - x.y * y.x;
     let least = sqrt(max(0.5 * (sum - sqrt(max(sum * sum - 4.0 * area * area, 0.0))), 0.0));
-    return select(0.0, smoothstep(0.4, 0.6, least), area > 0.0);
+    return select(0.0, smoothstep(0.7, 0.85, least), area > 0.0);
 }
 @fragment fn show(in: Point) -> @location(0) vec4f {
     let texels = max(fwidth(in.uv.x) * f32(textureDimensions(one).x), fwidth(in.uv.y) * f32(textureDimensions(one).y));

@@ -76,6 +76,8 @@ impl Mat4 {
 /// (in half stages). It is what a turn by about 15° does. A picture knows nothing about the sides
 /// it does not show, so beyond that it would only be torn apart.
 pub const PARALLAX: f32 = 0.4;
+/// The same while the script moves the camera and the next picture is there within moments.
+pub const PARALLAX_BRIEF: f32 = 0.9;
 /// From here on a quick picture of the view itself is worth its time: it fills what the last sharp
 /// one does not show. About 8°.
 pub const TURNED: f32 = 0.2;

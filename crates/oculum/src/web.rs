@@ -35,14 +35,6 @@ fn boot(key: &str) -> Option<JsValue> {
     get(&get(&js_sys::global(), "__oculumBoot")?, key)
 }
 
-/// What the reader pressed on the page before the app could answer (`index.html`). Once.
-pub fn wish() -> Option<String> {
-    let start = get(&js_sys::global(), "__oculumBoot")?;
-    let wish = get(&start, "wish")?.as_string()?;
-    let _ = Reflect::set(&start, &"wish".into(), &JsValue::NULL);
-    Some(wish)
-}
-
 /// The name of this build. Its program files are in `b/<build>/`.
 pub fn build() -> Option<String> {
     boot("build")?.as_string()
@@ -50,9 +42,6 @@ pub fn build() -> Option<String> {
 
 /// Starts a module worker from this build's program files, never from a newer one.
 pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
-    if crate::warm::on() {
-        return Err("rehearsal".into());
-    }
     let options = WorkerOptions::new();
     options.set_type(WorkerType::Module);
     options.set_name(name);
@@ -60,53 +49,13 @@ pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
     Worker::new_with_options(&format!("{folder}{file}"), &options)
 }
 
-/// Gives the body renderer the survey the page has already downloaded and unpacked. The renderer
-/// waits for it, and downloads its own copy only if the page has none to give. The page keeps the
-/// survey: a worker that replaces this one needs it too, and the published file is a compact form
-/// that only the preview can read.
-pub fn hand_over_survey(port: &Worker) {
-    let Some(survey) = get(&js_sys::global(), "__oculumFirst").and_then(|f| get(&f, "survey")) else { return };
-    let path = JsValue::from("anatomy/survey-home.mesh");
-    if port.post_message(&Array::of2(&"file".into(), &path)).is_err() {
-        return;
-    }
-    let port = port.clone();
-    wasm_bindgen_futures::spawn_local(async move {
-        let survey = settle(survey).await.unwrap_or(JsValue::NULL);
-        let message = Array::of3(&"file".into(), &path, &survey);
-        let _ = port.post_message(&message);
-    });
-}
-
-/// Asks for a preview frame. Only the latest request counts. `false`: there is no preview.
-pub fn first_draw(width: u32, height: u32, view: [f32; 8], layers: u32) -> bool {
-    let Some(first) = get(&js_sys::global(), "__oculumFirst") else { return false };
-    let view = js_sys::Float32Array::from(view.as_slice());
-    call(&first, "draw", &[&width.into(), &height.into(), &view, &layers.into()]).is_some_and(|v| v.is_truthy())
-}
-
-/// A new frame of the preview is on its canvas behind the app.
-pub fn first_take() -> Option<()> {
-    let first = get(&js_sys::global(), "__oculumFirst")?;
-    let latest = get(&first, "latest")?;
-    let _ = Reflect::set(&first, &"latest".into(), &JsValue::NULL);
-    latest.is_truthy().then_some(())
-}
-
-/// The GPU renderer has taken over: end the preview worker and free its memory.
-pub fn first_stop() {
-    if let Some(first) = get(&js_sys::global(), "__oculumFirst") {
-        let _ = call(&first, "stop", &[]);
-    }
-}
-
 /// A file for the body renderer: downloaded, checked against this build and unpacked, here.
 pub async fn load(path: &str, kind: &str) -> Result<Uint8Array, String> {
     contents(load_file(path, kind).await)
 }
-/// The same for a large file: `progress` gets the share that has arrived.
-pub async fn load_with(path: &str, kind: &str, progress: impl Fn(f64) + 'static) -> Result<Uint8Array, String> {
-    let progress = wasm_bindgen::closure::Closure::<dyn Fn(f64)>::new(progress);
+/// The same for a large file: `progress` gets the share that has arrived and the size.
+pub async fn load_with(path: &str, kind: &str, progress: impl Fn(f64, f64) + 'static) -> Result<Uint8Array, String> {
+    let progress = wasm_bindgen::closure::Closure::<dyn Fn(f64, f64)>::new(progress);
     contents(load_told(path, kind, "auto", progress.as_ref().unchecked_ref()).await)
 }
 fn contents(file: Result<JsValue, JsValue>) -> Result<Uint8Array, String> {
@@ -193,6 +142,13 @@ pub fn storage_get(key: &str) -> Option<String> {
     web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
 }
 
+/// Forgets a stored value.
+pub fn storage_remove(key: &str) {
+    if let Some(store) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = store.remove_item(key);
+    }
+}
+
 /// Stores a value for the next visit. The error says why it could not.
 pub fn storage_set(key: &str, value: &str) -> Result<(), String> {
     let store = web_sys::window()
@@ -235,17 +191,40 @@ pub fn page_revealed() -> bool {
         None => true,
     }
 }
-/// The rotation the reader made before the app started, once.
-pub fn first_orbit() -> Option<[f32; 2]> {
-    let first = get(&js_sys::global(), "__oculumFirst")?;
-    if !get(&first, "moved")?.is_truthy() {
-        return None;
-    }
-    let _ = Reflect::set(&first, &"moved".into(), &false.into());
-    let pose = [get(&first, "yaw")?.as_f64()? as f32, get(&first, "pitch")?.as_f64()? as f32];
-    pose.iter().all(|v| v.is_finite()).then_some([pose[0], pose[1].clamp(-1.52, 1.52)])
+/// Pixels per point.
+pub fn scale() -> f32 {
+    web_sys::window().map_or(1., |w| w.device_pixel_ratio() as f32)
 }
 
+/// False only when the address says `?NAME=off`: for comparisons.
+pub fn wants(name: &str) -> bool {
+    let search = get(&js_sys::global(), "location").and_then(|l| get(&l, "search")).and_then(|s| s.as_string()).unwrap_or_default();
+    !search.trim_start_matches('?').split('&').any(|part| part.split_once('=') == Some((name, "off")))
+}
+/// The computer runs on its battery (as far as the browser tells: Chrome does), or another window has
+/// the focus. `watch_thrift` tells the page when that changes.
+#[cfg(target_arch = "wasm32")]
+pub fn thrift() -> bool {
+    let battery = get(&js_sys::global(), "__oculumBattery").and_then(|b| get(&b, "charging")).is_some_and(|c| c.as_bool() == Some(false));
+    let away = web_sys::window().and_then(|w| w.document()).and_then(|d| call(&d, "hasFocus", &[])).is_some_and(|f| f.as_bool() == Some(false));
+    battery || away
+}
+#[cfg(target_arch = "wasm32")]
+pub fn watch_thrift(changed: fn()) {
+    use wasm_bindgen::{JsCast, prelude::Closure};
+    let Some(window) = web_sys::window() else { return };
+    let tell = Closure::<dyn FnMut()>::new(changed).into_js_value();
+    for event in ["focus", "blur"] {
+        let _ = window.add_event_listener_with_callback(event, tell.unchecked_ref());
+    }
+    let Some(asked) = call(&window.navigator(), "getBattery", &[]).and_then(|p| p.dyn_into::<js_sys::Promise>().ok()) else { return };
+    wasm_bindgen_futures::spawn_local(async move {
+        let Ok(battery) = wasm_bindgen_futures::JsFuture::from(asked).await else { return };
+        let _ = call(&battery, "addEventListener", &[&"chargingchange".into(), &tell]);
+        let _ = Reflect::set(&js_sys::global(), &"__oculumBattery".into(), &battery);
+        changed();
+    });
+}
 /// The system asks for less motion (`prefers-reduced-motion: reduce`).
 pub fn reduced_motion() -> bool {
     thread_local! { static QUERY: Option<JsValue> = media("(prefers-reduced-motion: reduce)"); }
@@ -325,6 +304,11 @@ pub fn handheld() -> bool {
     TOUCH.with(|t| *t) || QUERIES.with(|q| q.iter().any(matches))
 }
 
+/// The reader has asked the browser to save data.
+pub fn saves_data() -> bool {
+    let connection = get(&js_sys::global(), "navigator").and_then(|n| get(&n, "connection"));
+    connection.and_then(|c| get(&c, "saveData")).and_then(|v| v.as_bool()) == Some(true)
+}
 /// The browser reports a metered or deliberately slow connection.
 pub fn metered() -> bool {
     let Some(connection) = get(&js_sys::global(), "navigator").and_then(|n| get(&n, "connection"))
@@ -346,6 +330,28 @@ fn page_gpu() -> Option<String> {
 /// The browser has no WebGPU. The stage shows pictures made at build time.
 pub fn no_gpu() -> bool {
     page_gpu().as_deref() == Some("none")
+}
+/// There is a GPU, but it does not work, so this visit goes on without it.
+pub fn fell() -> bool {
+    get(&js_sys::global(), "__oculumFell").is_some_and(|v| v.is_truthy())
+}
+pub fn set_fell() {
+    let _ = Reflect::set(&js_sys::global(), &"__oculumFell".into(), &true.into());
+}
+/// A worker has said something. The start page waits as long as there are such signs.
+pub fn alive() {
+    let _ = call(&js_sys::global(), "__oculumAlive", &[]);
+}
+/// Starts the page again, this time with the GPU.
+pub fn try_gpu_again() {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(store)) = window.session_storage() {
+            let _ = store.remove_item("oculum.nogpu");
+        }
+        if let Some(location) = get(&window, "location") {
+            let _ = call(&location, "reload", &[]);
+        }
+    }
 }
 /// The interface is drawn on the CPU: there is no GPU, or only one that the CPU simulates. Such
 /// a GPU takes seconds for one frame of the interface.

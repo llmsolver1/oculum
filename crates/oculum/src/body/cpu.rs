@@ -32,6 +32,10 @@ const SAMPLES: u32 = 4;
 /// Pixels of a large picture, and the fewest of a small one.
 const MOST: [f32; 2] = [2.6e6, 1.4e6];
 const LEAST: f32 = 60_000.;
+/// A new view waits this long (ms) for a picture half as fine as the screen. The one before it stays.
+const PATIENCE: f32 = 800.;
+/// The new picture fades in, in ms.
+const FADE: f64 = 200.;
 
 struct Run {
     painter: Painter,
@@ -56,6 +60,8 @@ struct Cpu {
     sum: Vec<u8>,
     run: Option<Run>,
     shown: Option<Shown>,
+    /// The picture before, from the same camera, and since when it goes.
+    before: Option<(OffscreenCanvas, f64)>,
     /// Pixels a small picture may have.
     pace: f32,
     /// The canvas needs the picture again.
@@ -145,7 +151,11 @@ pub(super) async fn step() -> Result<Did, (Id, String)> {
             }
             let sample = if fine { c.samples + 1 } else { 1 };
             let stage = show.size[0] as f32 * show.size[1] as f32;
-            let pixels = if fine { MOST[usize::from(show.handheld)] } else { if c.pace <= 0. { 250_000. } else { c.pace }.max(LEAST) };
+            // Nobody moves the view: the picture before can wait for one that is half as fine as the screen.
+            let half = stage * 0.25;
+            let soon = c.pace <= 0. || FOLLOW as f32 * half / c.pace < PATIENCE;
+            let quick = if c.pace <= 0. { 250_000. } else { c.pace }.max(LEAST);
+            let pixels = if fine { MOST[usize::from(show.handheld)] } else if !show.hand && !show.busy && soon { quick.max(half) } else { quick };
             let side = (pixels / stage).sqrt().min(1.);
             let size = show.size.map(|v| ((v as f32 * side) as usize).max(1));
             Ok((size, fine, sample))
@@ -201,28 +211,13 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
         dimmed: { let mut d = job.choice.dimmed.clone(); d.sort_unstable(); d },
         vignette: job.vignette,
         contrast: job.contrast,
-        irises: irises(job),
-        cutout: job.cutout,
+        irises: if job.view[8] == 0. && job.view[11] == 0. { super::material::irises(&job.choice.colors) } else { vec![] },
+        cutout: false,
+        veil: false,
         shift,
         sample,
     };
     Some(Painter::new(job, spans))
-}
-/// Corneas of an intact eye, through which the iris is seen, as in `gpu::Studio::plan`.
-fn irises(job: &BodyJob) -> Vec<(usize, [f32; 4])> {
-    if job.view[8] != 0. || job.view[11] != 0. {
-        return vec![];
-    }
-    let parts = &super::catalog().parts;
-    let side = |i: usize| parts[i].bounds[0][0].signum();
-    let seen = |i: usize| super::material::group("sensory:iris").iter().any(|&iris| job.choice.colors[iris + 1] == 0x916337 && side(iris) == side(i));
-    let corneas = super::material::group("sensory:cornea").iter().filter(|&&i| job.choice.colors[i + 1] == 0x9caeb3 && seen(i));
-    corneas
-        .map(|&i| {
-            let [lo, hi] = parts[i].bounds;
-            (i + 1, [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, 1. / (hi[0] - lo[0]).max(1e-6), 1. / (hi[1] - lo[1]).max(1e-6)])
-        })
-        .collect()
 }
 /// The spans of the packs that are here, by pack: for [`gpu::spans`].
 pub(super) fn draws_of(slot: usize, mut each: impl FnMut(usize, std::ops::Range<u32>)) {
@@ -250,8 +245,25 @@ fn finish() {
             c.quick = current;
         }
         let pixels = if fine { &c.sum } else { &painter.rgba };
-        let old = c.shown.take().map(|s| s.canvas).filter(|o| [o.width() as usize, o.height() as usize] == [w, h]);
-        let canvas = old.or_else(|| OffscreenCanvas::new(w as u32, h as u32).ok())?;
+        // A browser enlarges single pixels to blocks with soft edges. This leaves it a factor of two at most.
+        let stage = show.size.map(|v| v as usize);
+        let sharp = fine || w * h * 4 >= stage[0] * stage[1];
+        let large = (w * 3 < stage[0] * 2).then(|| {
+            let to = stage.map(|v| v.div_ceil(2).max(1));
+            (oculum_stage::enlarge::smooth(pixels, [w, h], to), to)
+        });
+        let (pixels, [w, h]) = large.as_ref().map_or((pixels, [w, h]), |(p, to)| (p, *to));
+        let old = c.shown.take();
+        // Another selection of the same body, or the first large picture of this one.
+        let fades = old.as_ref().is_some_and(|o| {
+            let same = matches!((&o.show.scene, &show.scene), (Scene::Body(a), Scene::Body(b)) if a.view[..8] == b.view[..8]) && o.show.size == show.size;
+            same && !show.calm && (o.show.subject != show.subject || fine && sample == 1)
+        });
+        let mut old = old.map(|s| s.canvas);
+        if fades {
+            c.before = old.take().map(|o| (o, wall()));
+        }
+        let canvas = old.filter(|o| [o.width() as usize, o.height() as usize] == [w, h]).or_else(|| OffscreenCanvas::new(w as u32, h as u32).ok())?;
         let context: OffscreenCanvasRenderingContext2d = canvas.get_context("2d").ok()??.dyn_into().ok()?;
         let data = ImageData::new_with_u8_clamped_array_and_sh(Clamped(pixels), w as u32, h as u32).ok()?;
         context.put_image_data(&data, 0., 0.).ok()?;
@@ -265,7 +277,7 @@ fn finish() {
         };
         (first || grid.is_some()).then(|| {
             c.told = show.id;
-            (show.id, grid, (w * h) as f32, sample, show.clock.time(wall()), ms as f32)
+            (show.id, grid, painter.job.size.iter().product::<usize>() as f32, sharp, sample, show.clock.time(wall()), ms as f32)
         })
     });
     // This renderer shows its last picture as it is, and nothing in it moves.
@@ -276,13 +288,13 @@ fn finish() {
         let eye = super::reproject::body([v[0], v[1], v[2], v[3], v[4], v[5], v[12], v[13]], v[6]).matrix.0;
         Some(Stage { id: show.id, t: 0., moves: 0, eye })
     });
-    if let Some((id, grid, pixels, samples, t, ms)) = news {
+    if let Some((id, grid, pixels, sharp, samples, t, ms)) = news {
         let mut parts: Vec<JsValue> = vec![];
         let ids = grid.map(|(ids, size)| {
             parts.push(Uint16Array::from(ids.as_slice()).buffer().into());
             size
         });
-        tell(&FromWorker::Shown { id, news: News { t, ids, anchors: None, pixels, sharp: true, samples, gpu_ms: Some(ms) } }, &parts);
+        tell(&FromWorker::Shown { id, news: News { t, ids, anchors: None, pixels, sharp, samples, gpu_ms: Some(ms) } }, &parts);
     }
     if let Some(stage) = stage {
         tell(&FromWorker::Stage(stage), &[]);
@@ -290,58 +302,28 @@ fn finish() {
     stage::repaint();
 }
 
-/// Puts the picture on the canvas of the film source. Returns whether something was drawn.
-pub(super) fn paint(to: &OffscreenCanvas, context: &OffscreenCanvasRenderingContext2d, size: [u32; 2]) {
+/// Puts the picture on the canvas of the film source. Returns whether the next frame looks different.
+pub(super) fn paint(to: &OffscreenCanvas, context: &OffscreenCanvasRenderingContext2d, size: [u32; 2]) -> bool {
     CPU.with_borrow_mut(|c| {
-        let Some(shown) = &c.shown else { return };
+        let Some(shown) = &c.shown else { return false };
+        let fade = c.before.as_ref().map(|(_, since)| (wall() - since) / FADE).filter(|t| *t < 1.);
         if [to.width(), to.height()] != size {
             to.set_width(size[0]);
             to.set_height(size[1]);
-        } else if !std::mem::take(&mut c.fresh) {
-            return;
+        } else if !std::mem::take(&mut c.fresh) && c.before.is_none() {
+            return false;
         }
         c.fresh = false;
-        context.set_global_alpha(1.);
         let [w, h] = size.map(f64::from);
+        context.set_global_alpha(1.);
+        if let (Some(t), Some((before, _))) = (fade, &c.before) {
+            let _ = context.draw_image_with_offscreen_canvas_and_dw_and_dh(before, 0., 0., w, h);
+            context.set_global_alpha(t.max(0.));
+        } else {
+            c.before = None;
+        }
         let _ = context.draw_image_with_offscreen_canvas_and_dw_and_dh(&shown.canvas, 0., 0., w, h);
-    });
-}
-
-/// A small picture for a list, with a transparent background.
-pub(super) async fn thumb(job: &BodyJob) -> Option<Vec<u8>> {
-    gpu::hand_over();
-    let size = [job.width as usize, job.height as usize].map(|v| v.min(quality::MAX_SIDE as usize));
-    // Twice as large and then averaged: smooth edges for one pass over the triangles.
-    let mut painter = plan(job, size.map(|v| v * 2), false, 1)?;
-    loop {
-        // The view goes first: a list has many of these.
-        match step().await {
-            Ok(Did::Worked(_)) => continue,
-            Ok(_) => {}
-            Err((id, message)) => tell(&FromWorker::Failed { id, message, fatal: false }, &[]),
-        }
-        let began = wall();
-        let share = CPU.with_borrow(|c| painter.step(|slot| c.packs.get(&slot), || wall() - began > STEP));
-        if share >= 1. {
-            return Some(halve(&painter.rgba, size));
-        }
-        crate::web::breathe().await;
-    }
-}
-/// Averages four pixels each, by how opaque they are.
-fn halve(from: &[u8], [w, h]: [usize; 2]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(w * h * 4);
-    for y in 0..h {
-        for x in 0..w {
-            let at = (y * 2 * w * 2 + x * 2) * 4;
-            let four = [at, at + 4, at + w * 8, at + w * 8 + 4].map(|i| &from[i..i + 4]);
-            let alpha: u32 = four.iter().map(|p| u32::from(p[3])).sum();
-            for i in 0..3 {
-                let sum: u32 = four.iter().map(|p| u32::from(p[i]) * u32::from(p[3])).sum();
-                out.push(sum.checked_div(alpha).unwrap_or(0) as u8);
-            }
-            out.push((alpha / 4) as u8);
-        }
-    }
-    out
+        context.set_global_alpha(1.);
+        fade.is_some()
+    })
 }

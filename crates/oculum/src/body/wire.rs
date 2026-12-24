@@ -3,7 +3,7 @@
 //! samples, and moving the last picture to a new camera until the next is ready.
 //!
 //! On the wire a message is an array: the enum as JSON, then its large parts (the canvas, part
-//! colours, ids, the pixels of a preview) as transferred objects.
+//! colours, ids) as transferred objects.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use super::{
     jobs::{Id, Slot},
@@ -18,7 +18,13 @@ use std::rc::Rc;
 pub(crate) enum ToWorker {
     /// The two canvases behind the interface follow: for live pictures, and above it for film.
     /// Sent once, before anything is shown.
-    Canvas,
+    /// The two canvases follow. `edges`: several samples at the edges of structures.
+    /// `cpu`: there is no GPU that works, so do not ask for one.
+    Canvas {
+        edges: bool,
+        #[serde(default)]
+        cpu: bool,
+    },
     /// A scene shader, sent once per worker. Views name it by `key`.
     Shader { key: u32, source: String },
     /// A mesh guide: the URL of its scene and its script (JSON). Sent once per worker.
@@ -29,14 +35,11 @@ pub(crate) enum ToWorker {
     Show(Box<Show>),
     /// The stage is not visible.
     Hide,
-    /// The choice of a preview is beside its colours in `choice`.
-    Job { id: Id, slot: Slot, work: Work, choice: Option<Whole> },
+    Job { id: Id, slot: Slot, work: Work },
     /// Forget every job older than `before`.
     Cancel { before: Id },
     /// The mesh packs the open view needs.
     Packs { mask: u64, home: bool, handheld: bool },
-    /// The mesh packs a rail preview needs.
-    Preview { mask: u64 },
     RetryPacks,
     /// The reader wants a performance report.
     Report,
@@ -45,8 +48,6 @@ pub(crate) enum ToWorker {
 /// Work beside the stage, done when the stage needs nothing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Work {
-    /// A rail preview, returned as pixels.
-    Thumb(Box<BodyJob>),
     /// Get a scene shader or a guide ready before it is opened.
     Warm { key: u32, handheld: bool },
 }
@@ -62,8 +63,6 @@ pub(crate) struct Show {
     /// Points of the page that it covers.
     pub points: [u32; 2],
     pub detail: Detail,
-    /// The device chooses the detail.
-    pub auto: bool,
     /// The reader moves the view.
     pub hand: bool,
     pub clock: Clock,
@@ -79,6 +78,9 @@ pub(crate) struct Show {
     pub labels: bool,
     /// No fades.
     pub calm: bool,
+    /// The computer runs on its battery, or the reader looks at another window: a body that only
+    /// breathes gets fewer pictures.
+    pub thrift: bool,
     /// What it is a view of. A picture of something else fades in.
     pub subject: u64,
     /// The scene itself leads over from the last subject, so nothing fades.
@@ -111,19 +113,15 @@ pub(crate) struct BodyJob {
     pub scale: f32,
     /// Size of the grid of structure ids for picking and labels, if there is one.
     pub ids: Option<[u32; 2]>,
-    /// The stage frame may use the coarse survey meshes and software limits; previews not.
-    pub preview: bool,
     /// Cinematic finish: vignette strength (0 for print and diagram styles).
     pub vignette: f32,
     pub contrast: [f32; 4],
     /// Sub-LSB dither against banding in the studio gradient (off for flat styles).
     pub dither: bool,
-    /// Transparent background with coverage alpha (rail previews).
-    pub cutout: bool,
     /// Film grain in the delivered frame (organ close-ups), 0 for none.
     pub grain: f32,
     pub view: [f32; 24],
-    /// Beside a preview it travels itself; the stage names it by its version.
+    /// Named by its version; it travels before (`ToWorker::Choice`).
     #[serde(with = "by_version")]
     pub choice: Rc<Choice>,
 }
@@ -226,13 +224,20 @@ pub(crate) enum FromWorker {
     /// The module is loaded; jobs may be sent.
     Ready,
     Adapter { label: String, software: bool },
+    /// There is a GPU, but it does not work. The CPU draws from now on.
+    Fell,
     Packs(Packs),
     /// The worker is busy but not stuck.
     Alive,
     /// The first picture of this worker is on the screen, so whatever stood in for it can go.
     Painted,
     /// What the worker is doing for view `id`, which has no picture yet.
-    Working { id: Id, phase: Phase },
+    Working {
+        id: Id,
+        phase: Phase,
+        #[serde(default)]
+        part: Option<Part>,
+    },
     /// A picture of view `id` is on the stage. Sent for the first one, and when structures
     /// have moved. A grid of ids may follow.
     Shown { id: Id, news: News },
@@ -242,8 +247,8 @@ pub(crate) enum FromWorker {
     Slow { id: Id },
     /// View `id` cannot be drawn. `fatal`: the renderer itself is broken, not just this view.
     Failed { id: Id, message: String, fatal: bool },
-    /// What the reader gets for the detail of the open view.
-    Speed(Speed),
+    /// The detail that suits the device, when that has changed.
+    Suits(Detail),
     Report(Box<Facts>),
     /// Job `id` has ended. Sent exactly once per job. The pixels of a preview may follow.
     Done { id: Id, outcome: Outcome },
@@ -263,16 +268,6 @@ pub(crate) struct Stage {
     pub eye: [[f32; 4]; 4],
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Speed {
-    /// What suits the device, when that has changed.
-    pub auto: Option<Detail>,
-    /// ms of a full picture of the open view, how many the finished one consists of, and pictures
-    /// a second while something moves.
-    pub picture: f32,
-    pub samples: u32,
-    pub rate: f32,
-}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Packs {
     pub resident: u64,
@@ -302,6 +297,16 @@ impl Stage {
     }
 }
 
+/// How far the worker is, where [`Phase`] does not say it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum Part {
+    /// Share, and the size of the file in bytes.
+    Download(f32, u32),
+    Upload(f32),
+    /// Finished and all. 0 of 0 when the renderer cannot count them.
+    Shaders(u32, u32),
+}
+
 /// What the page learns from a picture on the stage.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct News {
@@ -321,12 +326,8 @@ pub(crate) struct News {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Outcome {
-    /// RGBA pixels of a preview follow.
-    Pixels([u32; 2]),
     /// Replaced by a newer job or cancelled.
     Dropped,
-    /// None of its meshes has arrived yet.
-    Empty,
     Warm,
     Failed(String),
 }
@@ -476,7 +477,6 @@ mod tests {
             handheld: true,
             points: [450, 310],
             detail: Detail::default(),
-            auto: true,
             hand: false,
             clock: Clock { t: 0.1, at: 1.8e12 + 0.25, playing: true, end: Some(9.) },
             cycle: Some(Cycle { period: 0.8, rate: 30. }),
@@ -485,6 +485,7 @@ mod tests {
             busy: false,
             labels: true,
             calm: false,
+            thrift: false,
             subject: u64::MAX,
             joins: false,
             space: Some(4),
@@ -511,13 +512,13 @@ mod tests {
     fn a_movement_is_a_small_message() {
         let choice = Rc::new(Choice { version: 77, dimmed: (0..6000).collect(), colors: vec![9; 12_000], ..Default::default() });
         let job = BodyJob {
-            width: 0, height: 0, scale: 1., ids: Some([320, 200]), preview: false, vignette: 0.15, contrast: [1280., 800., 260., 1280.],
-            dither: true, cutout: false, grain: 0., view: std::array::from_fn(|i| i as f32 * 0.123_456_7), choice,
+            width: 0, height: 0, scale: 1., ids: Some([320, 200]), vignette: 0.15, contrast: [1280., 800., 260., 1280.],
+            dither: true, grain: 0., view: std::array::from_fn(|i| i as f32 * 0.123_456_7), choice,
         };
         let show = Show {
             id: 123_456, scene: Scene::Body(Box::new(job)), size: [2560, 1600], handheld: false, points: [1280, 800],
-            detail: Detail::default(), auto: true, hand: true, clock: Clock { t: 123.456_789, at: 1.8e12 + 0.123, playing: true, end: None },
-            cycle: Some(Cycle { period: 4.2, rate: 6. }), still: Some(0.), slow: false, busy: false, labels: true, calm: false,
+            detail: Detail::default(), hand: true, clock: Clock { t: 123.456_789, at: 1.8e12 + 0.123, playing: true, end: None },
+            cycle: Some(Cycle { period: 4.2, rate: 6. }), still: Some(0.), slow: false, busy: false, labels: true, calm: false, thrift: false,
             subject: u64::MAX, joins: false, space: Some(0),
             film: Some(super::super::film::Look { set: "packs/atlas/film/manifest.json".into(), step: "home-female".into(), yaw: 31.234_567, pitch: 12.345_678, at: [0.5; 2], height: 1., next: vec![] }),
         };

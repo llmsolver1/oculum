@@ -10,6 +10,8 @@ all meshes from these files. No endorsement by the sources is implied.
 | `detail/` | Z-Anatomy, some parts BodyParts3D. See [detail/DETAIL.md](detail/DETAIL.md) | CC BY-SA 4.0 |
 | `extras/` | BodyParts3D, HuBMAP, Z-Anatomy. See [extras/README.md](extras/README.md) | CC BY-SA 4.0 |
 | `survey-*.mesh`, `respiratory-context.mesh` | reduced copies of all of the above | CC BY-SA 4.0 |
+| `lists/` | small pictures of all the meshes above, drawn by `scripts/lists.sh` | CC BY-SA 4.0 |
+| `../start/male.*`, `../start/female.*` | pictures of the body for the start page, drawn from the meshes above | CC BY-SA 4.0 |
 | `voxels/` | block models of the meshes. See [voxels/README.md](voxels/README.md) | CC BY-SA 4.0 |
 | `mr-*` | MR-Eye atlas | CC BY 4.0 |
 
