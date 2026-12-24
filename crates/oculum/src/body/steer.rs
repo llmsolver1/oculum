@@ -20,6 +20,14 @@ pub(super) fn viewed(size: [f32; 2], density: f32) {
     STAGE.set(Some((size, density)));
     UNSEEN.set(false);
 }
+/// How far a press may travel and still be a tap, in points. A fingertip rolls more than a mouse.
+pub(super) fn reach(d: &rune::Drag) -> f32 {
+    if d.touch() { 8. } else { 3. }
+}
+pub(super) fn tap(d: &rune::Drag) -> bool {
+    d.dx.abs() + d.dy.abs() <= reach(d)
+}
+
 /// Movements go past the interface at the moment.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(super) fn active() -> bool {
