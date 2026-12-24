@@ -46,7 +46,7 @@ export function fastGpu(ms: number) {
         return;
       }
       const m = JSON.parse(data[0]);
-      if (m === 'Canvas') this.canvas = data[1];
+      if (m === 'Canvas' || m.Canvas) this.canvas = data[1];
       else if (m.Packs) {
         const view = m.Packs.mask;
         setTimeout(() => this.tell({ Packs: { resident: Number.MAX_SAFE_INTEGER, generation: 1, failed: 0, view, progress: null, loading: false, downloading: false } }), ms);

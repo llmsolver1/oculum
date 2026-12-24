@@ -102,7 +102,10 @@ fn answer(id: Id, outcome: Outcome, parts: &[JsValue]) {
 pub fn render_message(data: JsValue) {
     let Some((message, mut parts)) = unpack::<ToWorker>(&data) else { return };
     match message {
-        ToWorker::Canvas { edges } => {
+        ToWorker::Canvas { edges, cpu } => {
+            if cpu {
+                gpu::without();
+            }
             gpu::set_edges(edges);
             stage::open(parts.into_iter().filter_map(|c| c.dyn_into().ok()));
         }

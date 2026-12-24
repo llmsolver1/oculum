@@ -84,6 +84,9 @@ jobs:
         run: bun scripts/update.ts apps/web/dist
       - name: The start page shows what the app then shows, and nothing moves
         run: bun scripts/startpage.ts apps/web/dist
+
+      - name: A GPU that fails at the start does not stop the app
+        run: bun scripts/badgpu.ts apps/web/dist
       - name: Nothing large is loaded unasked, and the offline copy is complete
         run: bun scripts/downloads.ts apps/web/dist
       - name: Names and pictures of a list appear together

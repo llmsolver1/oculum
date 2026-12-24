@@ -331,6 +331,28 @@ fn page_gpu() -> Option<String> {
 pub fn no_gpu() -> bool {
     page_gpu().as_deref() == Some("none")
 }
+/// There is a GPU, but it does not work, so this visit goes on without it.
+pub fn fell() -> bool {
+    get(&js_sys::global(), "__oculumFell").is_some_and(|v| v.is_truthy())
+}
+pub fn set_fell() {
+    let _ = Reflect::set(&js_sys::global(), &"__oculumFell".into(), &true.into());
+}
+/// A worker has said something. The start page waits as long as there are such signs.
+pub fn alive() {
+    let _ = call(&js_sys::global(), "__oculumAlive", &[]);
+}
+/// Starts the page again, this time with the GPU.
+pub fn try_gpu_again() {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(store)) = window.session_storage() {
+            let _ = store.remove_item("oculum.nogpu");
+        }
+        if let Some(location) = get(&window, "location") {
+            let _ = call(&location, "reload", &[]);
+        }
+    }
+}
 /// The interface is drawn on the CPU: there is no GPU, or only one that the CPU simulates. Such
 /// a GPU takes seconds for one frame of the interface.
 pub fn cpu_interface() -> bool {
