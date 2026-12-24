@@ -334,7 +334,16 @@ impl<T: Clone> Planner<T> {
     }
     /// How far a picture may be pulled out of shape to stand in for another camera.
     pub fn bears(&self) -> f32 {
-        if self.frozen() { reproject::PARALLAX_COARSE } else { reproject::PARALLAX }
+        const SOON: f32 = 400.;
+        let Some(v) = &self.view else { return reproject::PARALLAX };
+        let next = self.takes(v.least);
+        if self.frozen() {
+            reproject::PARALLAX_COARSE
+        } else if !v.hand && next > 0. && next < SOON {
+            reproject::PARALLAX_BRIEF
+        } else {
+            reproject::PARALLAX
+        }
     }
     /// The device needs very long for a sharp picture.
     pub fn late(&self) -> bool {
@@ -562,7 +571,13 @@ impl<T: Clone> Planner<T> {
             }
             Home::Cycle(task) if current && self.cycle.is_some() => {
                 self.last = Some(picture.clone());
-                self.cycle.as_mut().unwrap().0.store(task, picture);
+                let least = self.view.map_or(0., |v| v.least.min(v.full) * 0.99);
+                let phases = &mut self.cycle.as_mut().unwrap().0;
+                phases.store(task, picture);
+                // The first small picture is one moment of the motion. It would come back every time.
+                if draw.pixels >= least {
+                    phases.drop_below(least);
+                }
             }
             // Late, but still the newest there is.
             _ => self.last = Some(picture),

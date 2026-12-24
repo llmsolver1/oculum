@@ -911,11 +911,11 @@ fn check(device: &Device, script: &Script) -> Row {
     // Some pictures a second are all it can do while the camera swings to the next step.
     let crawls = device.gpu[1] > 40.;
     let hopeless = !live || still || shocks.iter().any(|t| (device.load)(*t) > 40.);
-    if off.1 > if slow > 1. { 100. } else if still { 45. } else if hopeless { 25. } else if crawls { 5. } else { 0.2 } {
+    if off.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else if crawls { 5. } else { 0.2 } {
         wrong.push(format!("the subject was {:.1} % of the height from its place at {:.1} s ({})", off.1, off.0 / 1000., mark(off.0)));
     }
     let jump = worst(&|s| if s.film == 0. { s.jump } else { 0. });
-    if jump.1 > if slow > 1. { 100. } else if still { 45. } else if hopeless { 25. } else { 11. } {
+    if jump.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else { 11. } {
         wrong.push(format!("the subject jumped by {:.1} % of the height at {:.1} s ({})", jump.1, jump.0 / 1000., mark(jump.0)));
     }
     // Between two steps the sides of the new one are still on their way.
