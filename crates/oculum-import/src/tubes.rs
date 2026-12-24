@@ -91,7 +91,7 @@ pub fn run(from: &Sources, table: &Path, web: &Path, out: &Path) -> Result<()> {
     let rows = pack::table(table)?;
     let recipes = rows.iter().map(|r| (r.id.clone(), r.source.clone())).collect();
     let library = Library::new(&objects, &archive, Atlas::open(from.hra)?, recipes)?;
-    let curves: std::collections::HashSet<&str> = objects.iter().filter(|o| o.kind == Kind::Curve).map(|o| o.name.as_str()).collect();
+    let curves: std::collections::BTreeSet<&str> = objects.iter().filter(|o| o.kind == Kind::Curve).map(|o| o.name.as_str()).collect();
     let is_curve = |source: &str| {
         let first = source.split("; ").next().unwrap_or_default();
         source.starts_with("tube ") || first.strip_prefix("object ").is_some_and(|n| n.split(" + ").all(|n| curves.contains(n)))

@@ -7,7 +7,7 @@ export const LAYERS: Record<string, { crates: string[]; uses: string[] }> = {
   // What is true: numbers, texts and laws. No pictures, no files, no interface.
   facts: { crates: ["content", "core", "optics", "physiology", "vision", "pathways"], uses: [] },
   // What a thing is made of and how it moves: formats, materials, time line.
-  parts: { crates: ["mesh", "scene", "material"], uses: [] },
+  parts: { crates: ["mesh", "scene", "material", "tube"], uses: [] },
   // Makes parts from open data, ahead of time.
   makers: { crates: ["bake", "import", "unpack"], uses: ["facts", "parts"] },
   // Turns parts into pictures.
