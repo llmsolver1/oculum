@@ -224,8 +224,8 @@ impl March {
     async fn small_copies(&mut self, dev: &Device, enc: &mut CommandEncoder, surface: &TextureView) -> Result<(), Fault> {
         if SMALL.with_borrow(Option::is_none) {
             let small = Small {
-                surface: sampled_pass(dev, "surface_fs", TextureFormat::Rgba16Float).await.map_err(Fault::Device)?,
-                distance: sampled_pass(dev, "distance_fs", TextureFormat::R32Float).await.map_err(Fault::Device)?,
+                surface: sampled_pass(dev, "surface_fs", TextureFormat::Rgba16Float, false).await.map_err(Fault::Device)?,
+                distance: sampled_pass(dev, "distance_fs", TextureFormat::R32Float, false).await.map_err(Fault::Device)?,
             };
             SMALL.set(Some(small));
         }

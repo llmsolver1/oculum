@@ -87,7 +87,7 @@ function simulate(setup: Setup) {
         return;
       }
       const m = JSON.parse(data[0]);
-      if (m === 'Canvas') this.canvas = data[1];
+      if (m === 'Canvas' || m.Canvas) this.canvas = data[1];
       else if (m === 'Hide') { this.show = null; note('hide'); }
       else if (m === 'RetryPacks') { this.broken = ''; this.draw(); }
       else if (m.Guide) { this.guides.set(m.Guide.key, JSON.parse(m.Guide.script)); note('guide', { scene: m.Guide.scene }); }

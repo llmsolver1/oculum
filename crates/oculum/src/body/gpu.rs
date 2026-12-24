@@ -8,6 +8,7 @@ use crate::body::{
     stage,
     tiles::{Load, Pieces},
     wire::*,
+    atlas_shader::{EDGE_SAMPLES, variant},
     worker::{self, Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
 };
 use oculum_mesh::{self as mesh, HOME, Layout, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
@@ -67,6 +68,8 @@ impl Drop for Targets {
     }
 }
 struct Studio {
+    /// For each pixel of the geometry pass.
+    samples: u32,
     dev: Device,
     queue: Queue,
     /// Geometry pass for packs with a surface sidecar (second vertex buffer per vertex) and
@@ -269,7 +272,7 @@ pub(super) fn prepare(job: &BodyJob, calm: bool) -> Result<Ready, Fault> {
     let Some((dev, queue)) = device()? else { return Ok(Ready::Wait) };
     if GPU.with_borrow(Option::is_none) {
         make(async {
-            let studio = Studio::new(dev, queue).await?;
+            let studio = Studio::new(dev, queue, edges()).await?;
             GPU.set(Some(studio));
             Ok(())
         });
@@ -895,6 +898,17 @@ pub(super) fn missing(job: &BodyJob) -> Option<String> {
     Some(format!("Could not load {layer}."))
 }
 
+thread_local! {
+    /// Several samples for the edges of structures. `?edges=off` in the address turns them off.
+    static EDGES: Cell<bool> = const { Cell::new(true) };
+}
+pub(super) fn edges() -> bool {
+    EDGES.get()
+}
+/// Said by the page before anything is drawn.
+pub(super) fn set_edges(on: bool) {
+    EDGES.set(on);
+}
 impl Studio {
     fn uploaded(&self) -> u64 {
         self.layers
@@ -903,10 +917,11 @@ impl Studio {
             .filter(|(_, l)| l.is_some())
             .fold(0u64, |m, (i, _)| m | 1 << i)
     }
-    async fn new(dev: Device, queue: Queue) -> Result<Self, String> {
+    async fn new(dev: Device, queue: Queue, edges: bool) -> Result<Self, String> {
+        let samples = if edges { EDGE_SAMPLES } else { 1 };
         let module = dev.create_shader_module(ShaderModuleDescriptor {
             label: Some("Anatomy studio"),
-            source: ShaderSource::Wgsl(concat!(include_str!("legibility.wgsl"), "\n", include_str!("model.wgsl")).into()),
+            source: ShaderSource::Wgsl(variant(concat!(include_str!("legibility.wgsl"), "\n", include_str!("model.wgsl")), edges).into()),
         });
         // The geometry pass binds the view (0), the part table (1) and the muscle frames (5).
         let storage = |binding| BindGroupLayoutEntry {
@@ -962,7 +977,7 @@ impl Studio {
                 ];
                 let targets = [
                     Some(format.into()),
-                    Some(TextureFormat::R32Uint.into()),
+                    Some(if mesh { TextureFormat::R16Uint } else { TextureFormat::R32Uint }.into()),
                     Some(TextureFormat::Rgba8Unorm.into()),
                 ];
                 compile(&dev, &RenderPipelineDescriptor {
@@ -977,7 +992,7 @@ impl Studio {
                         buffers: if mesh { &buffers } else { &[] },
                     },
                     primitive: Default::default(),
-                    multisample: Default::default(),
+                    multisample: MultisampleState { count: if mesh { samples } else { 1 }, ..Default::default() },
                     depth_stencil: mesh.then_some(DepthStencilState {
                         format: TextureFormat::Depth32Float,
                         depth_write_enabled: Some(true),
@@ -1014,8 +1029,8 @@ impl Studio {
         let contacts = make("contacts", TextureFormat::Rg8Unorm, false, None);
         let lighting = make("studio", TextureFormat::Rgba8Unorm, false, None);
         let present = make("present", TextureFormat::Rgba8Unorm, true, None);
-        let ids = sampled_pass(&dev, "ids_fs", TextureFormat::R16Uint);
-        let distance = sampled_pass(&dev, "depth_fs", TextureFormat::R32Float);
+        let ids = sampled_pass(&dev, "ids_fs", TextureFormat::R16Uint, false);
+        let distance = sampled_pass(&dev, "depth_fs", TextureFormat::R32Float, edges);
         // All of them compile side by side.
         let (geometry, geometry_plain, contacts) = (geometry.await?, geometry_plain.await?, contacts.await?);
         let (lighting, present) = (lighting.await?, present.await?);
@@ -1046,6 +1061,7 @@ impl Studio {
         let camera = uniform(VIEW_FLOATS);
         let finishing = uniform(FINISH_FLOATS);
         Ok(Self {
+            samples,
             fibres,
             materials,
             dev,
@@ -1104,7 +1120,7 @@ impl Studio {
             return set;
         }
         self.targets.truncate(TARGET_SETS - 1);
-        let texture = |format, (width, height): (u32, u32), usage| {
+        let texture = |format, (width, height): (u32, u32), usage, sample_count| {
             self.dev.create_texture(&TextureDescriptor {
                 label: None,
                 size: Extent3d {
@@ -1115,7 +1131,7 @@ impl Studio {
                 format,
                 dimension: TextureDimension::D2,
                 mip_level_count: 1,
-                sample_count: 1,
+                sample_count,
                 usage,
                 view_formats: &[],
             })
@@ -1123,14 +1139,15 @@ impl Studio {
         let pass = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let delivered = pass | TextureUsages::COPY_SRC;
         let textures = vec![
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
-            texture(TextureFormat::Depth32Float, inner, pass),
-            texture(TextureFormat::Rg8Unorm, inner, pass),
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
-            texture(TextureFormat::R32Uint, inner, pass),
-            texture(TextureFormat::Rgba8Unorm, outer, delivered),
-            texture(TextureFormat::R32Uint, outer, delivered),
-            texture(TextureFormat::Rgba8Unorm, inner, pass),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, self.samples),
+            texture(TextureFormat::Depth32Float, inner, pass, self.samples),
+            texture(TextureFormat::Rg8Unorm, inner, pass, 1),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, 1),
+            // Keys of what covers a sample, below 0x8000 a structure (`part_of`).
+            texture(TextureFormat::R16Uint, inner, pass, self.samples),
+            texture(TextureFormat::Rgba8Unorm, outer, delivered, 1),
+            texture(TextureFormat::R32Uint, outer, delivered, 1),
+            texture(TextureFormat::Rgba8Unorm, inner, pass, self.samples),
         ];
         let view = |i: usize| textures[i].create_view(&Default::default());
         let [normal, depth, contacts, lit, ids, out, out_ids, surface]: [TextureView; 8] = std::array::from_fn(view);
@@ -1184,6 +1201,7 @@ impl Studio {
     #[allow(clippy::too_many_arguments)]
     fn plan(&mut self, job: &BodyJob, size: [u32; 2], scale: f32, t: f64, shift: [f32; 2], fine: bool, want_ids: bool, period: Option<f32>) -> Painting {
         let mut colors = job.choice.colors.clone();
+        debug_assert!(colors.len() / 2 < 0x7ffd, "a key of 15 bits for each structure");
         let max = self.dev.limits().max_texture_dimension_2d.min(quality::MAX_SIDE);
         let [width, height] = size.map(|v| v.clamp(1, max));
         let inner = quality::shaded(width, height, scale, max);
