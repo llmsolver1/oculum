@@ -77,8 +77,8 @@ mod tests {
     fn slab(size: [f32; 3]) -> (Vec<u8>, Vec<u8>) {
         let (mut v, mut i) = (vec![], vec![]);
         for k in 0..8u32 {
-            for a in 0..3 {
-                v.extend((if k >> a & 1 == 1 { size[a] } else { 0. }).to_le_bytes());
+            for (a, side) in size.iter().enumerate() {
+                v.extend((if k >> a & 1 == 1 { *side } else { 0. }).to_le_bytes());
             }
             v.extend([0; 12]);
         }

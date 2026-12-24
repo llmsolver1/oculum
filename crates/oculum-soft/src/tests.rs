@@ -147,7 +147,7 @@ fn sheath() -> [Pack; 2] {
         Pack::new(data, layout)
     };
     // A roof whose ridge looks at the reader, a little off the middle of a column of pixels.
-    let (x, a) = (0.003, 0.7071);
+    let (x, a) = (0.003, std::f32::consts::FRAC_1_SQRT_2);
     let left = [[x - 0.6, -0.6, -0.6], [x, -0.6, 0.], [x, 0.6, 0.], [x - 0.6, 0.6, -0.6]];
     let right = [[x, -0.6, 0.], [x + 0.6, -0.6, -0.6], [x + 0.6, 0.6, -0.6], [x, 0.6, 0.]];
     let behind = [[-0.5, -0.5, -0.7], [0.5, -0.5, -0.7], [0.5, 0.5, -0.7], [-0.5, 0.5, -0.7]];
