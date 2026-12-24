@@ -4,6 +4,11 @@
 pub const CELL: usize = 60;
 pub const COLUMNS: usize = 8;
 
+/// The sheets of a recipe: the path of each and the text that says what stands in it.
+pub fn sheets(recipe: &str) -> impl Iterator<Item = (&str, &str)> {
+    const START: &str = "{\"path\":\"";
+    recipe.split(START).skip(1).map(|t| (t.split('"').next().unwrap_or(""), t.trim_end().trim_end_matches([',', ']', '\n'])))
+}
 /// Width and height of a sheet in pixels.
 pub fn size(count: usize) -> [usize; 2] {
     [COLUMNS * CELL, count.div_ceil(COLUMNS).max(1) * CELL]

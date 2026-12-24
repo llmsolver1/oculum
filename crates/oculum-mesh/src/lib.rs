@@ -27,6 +27,11 @@ pub struct Asset {
     pub inflated: Option<[u8; 32]>,
 }
 
+/// SHA-256 in hex, to compare a file with the one that was made.
+pub fn digest(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 impl Asset {
     /// Whether a buffer is this file, either as shipped or already unpacked: some servers and
     /// browsers unpack gzip on the way. An asset without a digest is never accepted.

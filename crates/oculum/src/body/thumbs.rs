@@ -189,7 +189,7 @@ mod tests {
     }
 
     /// What stands in each picture and in which colour, one line for each. `oculum-lists` makes the
-    /// sheets from it without the app; whether they are current is tested there.
+    /// sheets from it without the app.
     fn recipe() -> String {
         let mut out = String::from("[\n");
         for (n, (variant, system)) in (0..2u8).flat_map(|v| (0..ATLAS_SYSTEMS.len()).map(move |s| (v, s))).enumerate() {
@@ -209,16 +209,28 @@ mod tests {
         }
         out + "\n]\n"
     }
-    /// After a change of a list or a colour: `scripts/lists.sh --lists`.
+    /// After a change of a list or a colour: `scripts/lists.sh --lists`. This test writes the wish,
+    /// `oculum-lists` draws it, and only then it becomes `lists.json`.
     #[test]
     fn the_recipe_of_the_pictures_is_current() {
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/anatomy/lists/lists.json");
+        let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web");
+        let folder = web.join("anatomy/lists");
         let now = recipe();
         if std::env::var_os("OCULUM_WRITE").is_some() {
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(&file, &now).unwrap();
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("lists.next.json"), &now).unwrap();
+            return;
         }
-        assert!(std::fs::read_to_string(&file).unwrap() == now, "a list or a colour has changed: scripts/lists.sh --lists");
+        let help = "scripts/lists.sh --lists";
+        assert!(!folder.join("lists.next.json").exists(), "a changed list whose pictures were not drawn: {help}");
+        assert!(std::fs::read_to_string(folder.join("lists.json")).unwrap() == now, "a list or a colour has changed: {help}");
+        // The files are those that were drawn from exactly these lists.
+        let made: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("made.json")).unwrap()).unwrap();
+        assert_eq!(sheet::sheets(&now).count(), made.as_object().unwrap().len());
+        for (path, text) in sheet::sheets(&now) {
+            assert_eq!(made[path]["list"], oculum_mesh::digest(text.as_bytes()), "{path}: old pictures: {help}");
+            assert_eq!(made[path]["file"], oculum_mesh::digest(&std::fs::read(web.join(path)).unwrap()), "{path}: not the file that was drawn");
+        }
     }
 
     #[test]
