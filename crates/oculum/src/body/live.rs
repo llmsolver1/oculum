@@ -317,7 +317,7 @@ fn camera(show: &Show, now: f64) -> Option<Eye> {
 
 /// Finds the detail that suits the device, while nothing is drawn, and tells the page.
 fn suit(dev: &Device, queue: &Queue, show: &Show) {
-    let guide = if let Scene::Guide { guide, .. } = show.scene { Some(guide) } else { None };
+    let guide = if let Scene::Guide { guide, pose } = &show.scene { Some((*guide, pose.step as usize)) } else { None };
     let now = wall();
     let news = LIVE.with_borrow_mut(|l| {
         let [ms, _] = l.planner.expects()?;
@@ -332,7 +332,7 @@ fn suit(dev: &Device, queue: &Queue, show: &Show) {
         }
         let next = l.next?;
         // Another level needs other shaders. They are compiled first.
-        if guide.is_some_and(|guide| !guides::prepare(dev, queue, guide, show.handheld, next.level())) {
+        if guide.is_some_and(|(guide, step)| !guides::prepare(dev, queue, guide, step, show.handheld, next.level())) {
             super::worker::wake_in(60.);
             return None;
         }
@@ -342,6 +342,20 @@ fn suit(dev: &Device, queue: &Queue, show: &Show) {
     if let Some(detail) = news {
         tell(&FromWorker::Suits(detail), &[]);
     }
+}
+/// The stage has shown a sharp picture for a while: the quality that guides would have here.
+pub(super) fn settled() -> Option<(bool, Level)> {
+    LIVE.with_borrow(|l| {
+        let show = l.show.as_ref()?;
+        (l.told == (show.id, true) && !show.hand && !show.busy && wall() - l.waiting > 5_000.).then(|| (show.handheld, show.detail.level()))
+    })
+}
+/// The guide on the stage.
+pub(super) fn guide() -> Option<u32> {
+    LIVE.with_borrow(|l| match &l.show.as_ref()?.scene {
+        Scene::Guide { guide, .. } => Some(*guide),
+        _ => None,
+    })
 }
 /// The level that guides are drawn at now.
 pub(super) fn level() -> Level {
@@ -362,7 +376,7 @@ pub(super) async fn facts() -> Facts {
     };
     let Ok(Some((dev, queue))) = gpu::device() else { return facts };
     let Scene::Guide { guide, pose } = &show.scene else { return facts };
-    if let Ok(None) = guides::ready(&dev, &queue, *guide, show.handheld, show.detail.level()).await {
+    if let Ok(None) = guides::ready(&dev, &queue, *guide, pose.step as usize, show.handheld, show.detail.level(), Some(*guide)) {
         let t = show.clock.time(wall());
         if let Ok(mut tests) = guides::measure(&dev, &queue, *guide, pose, t, show.size, show.handheld, show.detail.level()).await
             && let Ok((way, copy)) = super::worker::basics(&dev, &queue).await
@@ -410,8 +424,8 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
             super::worker::part(Part::Shaders(0, 0));
             Did::Wait(Phase::Preparing)
         }),
-        Scene::Guide { guide, .. } => {
-            let did = guides::ready(&dev, &queue, *guide, show.handheld, show.detail.level()).await.map_err(failed)?;
+        Scene::Guide { guide, pose } => {
+            let did = guides::ready(&dev, &queue, *guide, pose.step as usize, show.handheld, show.detail.level(), Some(*guide)).map_err(failed)?;
             LIVE.with_borrow_mut(|l| {
                 if did.is_none() && l.planner.asks_for_pauses() && let Scene::Guide { guide, pose } = &show.scene {
                     l.planner.quiet(guides::pauses(*guide, pose.step));
@@ -612,6 +626,9 @@ pub(super) fn block(id: Id) {
         l.blocked = Some(id);
         (l.draw, l.running) = (None, None);
     });
+}
+pub(super) fn is_guide() -> bool {
+    LIVE.with_borrow(|l| l.show.as_ref().is_some_and(|s| matches!(s.scene, Scene::Guide { .. })))
 }
 /// The open view, while it has no picture of its own.
 pub(super) fn waits() -> Option<Id> {

@@ -20,6 +20,14 @@ pub(super) fn viewed(size: [f32; 2], density: f32) {
     STAGE.set(Some((size, density)));
     UNSEEN.set(false);
 }
+/// How far a press may travel and still be a tap, in points. A fingertip rolls more than a mouse.
+pub(super) fn reach(d: &rune::Drag) -> f32 {
+    if d.touch() { 8. } else { 3. }
+}
+pub(super) fn tap(d: &rune::Drag) -> bool {
+    d.dx.abs() + d.dy.abs() <= reach(d)
+}
+
 /// Movements go past the interface at the moment.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(super) fn active() -> bool {
@@ -41,7 +49,10 @@ pub(super) fn free(s: &AppState) -> bool {
 /// The worker shows the open view. Until then the interface says what it does.
 #[cfg(target_arch = "wasm32")]
 fn ready(b: &Body) -> bool {
-    link::painted() && link::waits().is_none() && (!b.zoom.active || zoom::uses_mesh(&b.zoom) || zoom::scene::slow(&b.zoom).is_none())
+    // The body turns by itself also while its picture is not sharp. How far that is says the bar, which is not
+    // part of the interface.
+    let scene = || link::waits().is_none() && (zoom::uses_mesh(&b.zoom) || zoom::scene::slow(&b.zoom).is_none());
+    link::painted() && (!b.zoom.active || scene())
 }
 #[cfg(not(target_arch = "wasm32"))]
 fn ready(_: &Body) -> bool {
