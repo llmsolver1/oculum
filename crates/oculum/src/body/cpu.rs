@@ -57,6 +57,8 @@ struct Cpu {
     changed: f64,
     quick: bool,
     samples: u32,
+    /// A model has come since the large picture was begun.
+    stale: bool,
     sum: Vec<u8>,
     run: Option<Run>,
     shown: Option<Shown>,
@@ -91,10 +93,15 @@ pub(super) fn packs() -> u64 {
 pub(super) fn keep(slot: usize, pack: Pack) {
     CPU.with_borrow_mut(|c| {
         c.packs.insert(slot, pack);
-        // The large picture may use it.
-        c.samples = 0;
-        if c.run.as_ref().is_some_and(|r| r.fine) {
-            c.run = None;
+        // The large picture may use it. The first one is finished all the same: models arrive one after
+        // the other, and each would start it again.
+        if c.samples == 0 {
+            c.stale = true;
+        } else {
+            c.samples = 0;
+            if c.run.as_ref().is_some_and(|r| r.fine) {
+                c.run = None;
+            }
         }
     });
 }
@@ -142,11 +149,13 @@ pub(super) async fn step() -> Result<Did, (Id, String)> {
     if CPU.with_borrow(|c| c.run.is_none()) {
         let now = wall();
         let next = CPU.with_borrow(|c| {
-            let fine = c.quick;
+            // The page still covers the very first picture (its own is sharp), so that one is large at once.
+            let first = c.shown.is_none() && !show.hand;
+            let fine = c.quick || first;
             if fine && c.samples >= SAMPLES {
                 return Err(Did::Nothing);
             }
-            if fine && now - c.changed < REST {
+            if !first && fine && now - c.changed < REST {
                 return Err(Did::Later(REST - (now - c.changed)));
             }
             let sample = if fine { c.samples + 1 } else { 1 };
@@ -174,7 +183,10 @@ pub(super) async fn step() -> Result<Did, (Id, String)> {
                 };
             }
         };
-        CPU.with_borrow_mut(|c| c.run = Some(Run { painter, show: show.clone(), fine, ms: 0. }));
+        CPU.with_borrow_mut(|c| {
+            c.stale = false;
+            c.run = Some(Run { painter, show: show.clone(), fine, ms: 0. });
+        });
     }
     let began = wall();
     let share = CPU.with_borrow_mut(|c| {
@@ -241,7 +253,10 @@ fn finish() {
         let current = Rc::ptr_eq(&show, &now) || matches!((&show.scene, &now.scene), (Scene::Body(a), Scene::Body(b)) if a == b) && show.size == now.size;
         if fine {
             blend(&mut c.sum, &painter.rgba, sample);
-            c.samples = sample;
+            // A model has come since it was begun: once more, with it.
+            c.samples = if std::mem::take(&mut c.stale) { 0 } else { sample };
+            // Finer than a small one, so none has to follow.
+            c.quick |= current;
         } else {
             // The next one takes about as long as it may.
             let fit = (w * h) as f32 * (FOLLOW / ms.max(1.)).clamp(0.5, 2.) as f32;
