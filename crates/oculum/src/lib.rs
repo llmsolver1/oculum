@@ -1187,6 +1187,7 @@ pub fn start() {
     {
         let handle = app.handle();
         body::set_waker(move || handle.wake());
+        web::watch_thrift(body::refresh);
     }
     #[cfg(target_arch = "wasm32")]
     let app = app.cpu_first(if web::cpu_interface() { rune::CpuFirst::Only } else { rune::CpuFirst::Off }).on_frame_drawn(|_rt| {

@@ -79,6 +79,11 @@ use oculum_stage::{film, flight, jobs, phases, plan, reproject, source, tiles};
 mod worker;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use link::set_waker;
+/// Something outside the app has changed that a view depends on.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn refresh() {
+    link::wake();
+}
 #[cfg(test)]
 #[path = "body/tests/navigation.rs"]
 mod navigation_tests;
@@ -1407,6 +1412,7 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
             busy: quality::busy(moving),
             labels: true,
             calm: zoom::calm(),
+            thrift: crate::web::thrift(),
             subject,
             joins: false,
             space: Some(0),

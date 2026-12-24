@@ -74,6 +74,9 @@ pub(crate) struct Show {
     pub labels: bool,
     /// No fades.
     pub calm: bool,
+    /// The computer runs on its battery, or the reader looks at another window: a body that only
+    /// breathes gets fewer pictures.
+    pub thrift: bool,
     /// What it is a view of. A picture of something else fades in.
     pub subject: u64,
     /// The scene itself leads over from the last subject, so nothing fades.
@@ -448,6 +451,7 @@ mod tests {
             busy: false,
             labels: true,
             calm: false,
+            thrift: false,
             subject: u64::MAX,
             joins: false,
             space: Some(4),
@@ -480,7 +484,7 @@ mod tests {
         let show = Show {
             id: 123_456, scene: Scene::Body(Box::new(job)), size: [2560, 1600], handheld: false, points: [1280, 800],
             detail: Detail::default(), auto: true, hand: true, clock: Clock { t: 123.456_789, at: 1.8e12 + 0.123, playing: true, end: None },
-            cycle: Some(Cycle { period: 4.2, rate: 6. }), still: Some(0.), slow: false, busy: false, labels: true, calm: false,
+            cycle: Some(Cycle { period: 4.2, rate: 6. }), still: Some(0.), slow: false, busy: false, labels: true, calm: false, thrift: false,
             subject: u64::MAX, joins: false, space: Some(0),
             film: Some(super::super::film::Look { set: "packs/atlas/film/manifest.json".into(), step: "home-female".into(), yaw: 31.234_567, pitch: 12.345_678, at: [0.5; 2], height: 1., next: vec![] }),
         };

@@ -68,16 +68,12 @@ impl<T> Phases<T> {
     fn place(&self, phase: f64) -> f64 {
         phase.rem_euclid(1.) * self.len() as f64 % self.len() as f64
     }
-    /// The picture to show at `phase` (0..1 of the period). Until a moment has its own, the
+    /// The picture to show at `phase` (0..1 of the period). Two are never blended: that shows everything
+    /// that moves twice. Until a moment has its own, the
     /// last one before it stays.
     pub fn at(&self, phase: f64) -> Option<Blend<'_, T>> {
         let (n, place) = (self.len(), self.place(phase));
         let here = place as usize;
-        if n > 1
-            && let (Some(picture), Some(next)) = (&self.slots[here].picture, &self.slots[(here + 1) % n].picture)
-        {
-            return Some(Blend { picture, next: Some((next, (place - here as f64) as f32)) });
-        }
         (0..n).find_map(|back| self.slots[(here + n - back) % n].picture.as_ref()).map(|picture| Blend { picture, next: None })
     }
     /// What to draw next: moments without a picture, then larger pictures, then more samples,
@@ -183,10 +179,10 @@ mod tests {
         p.store(task(2), 'c');
         let b = p.at(0.375).unwrap();
         assert_eq!(b.picture, &'b');
-        assert!(b.next.is_some_and(|(p, share)| *p == 'c' && (share - 0.5).abs() < 1e-6));
+        assert_eq!(b.next, None, "never two at once");
         p.store(task(3), 'd');
         p.store(task(0), 'a');
-        assert_eq!(p.at(0.9).unwrap().next.unwrap().0, &'a', "the last moment runs into the first");
+        assert_eq!(p.at(0.9), Some(Blend { picture: &'d', next: None }));
         assert_eq!(p.at(1. - 1e-17).unwrap().picture, &'a');
         assert_eq!(p.at(-0.7).unwrap().picture, &'b');
         assert_eq!(p.moment(3), 0.75);

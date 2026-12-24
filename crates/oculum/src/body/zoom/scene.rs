@@ -159,6 +159,7 @@ pub(in crate::body) fn show(z: &super::Ladder, source: &Source, [w, h]: [f32; 2]
             busy: quality::busy(hand || turning),
             labels,
             calm: super::calm(),
+            thrift: crate::web::thrift(),
             subject: hash(Some(z.level)),
             // Both renderers draw the way from one level to the next themselves.
             joins: z.dive.is_some_and(|d| d.from.is_some()),

@@ -5,7 +5,7 @@ use super::{
     jobs::Id,
     march::{self, March},
     phases::Blend,
-    plan::{Draw, Next, Planner, View},
+    plan::{Draw, Models, Next, Planner, View},
     reproject::{self, Eye},
     screen::{Layer, Picture, Screen},
     source::PictureSource,
@@ -29,7 +29,7 @@ const FADE: f64 = 240.;
 /// The same for the first picture after a pause in a motion: the one before it has more samples.
 const RESUME: f64 = 140.;
 /// A slow device replaces a picture that has been moved for a while. This hides the small jump.
-const REPLACE: f64 = 90.;
+const REPLACE: f64 = 70.;
 /// Pictures in the performance report.
 const HISTORY: usize = 20;
 /// The last picture darkens after this long without one of the new subject.
@@ -108,6 +108,12 @@ pub(super) struct Live {
     /// The last pictures that came on the stage, and since when the one there is.
     history: std::collections::VecDeque<Past>,
     since: f64,
+    /// Display frames lately: all, with a moved picture, with more than one picture.
+    frames: [u32; 3],
+    /// New pictures of a motion lately, and those that were not in step with the time. The last one:
+    /// its moment, and when it was shown.
+    steps: [u32; 2],
+    moment: (f64, f64),
 }
 
 thread_local! {
@@ -134,6 +140,9 @@ thread_local! {
         last: [0.; 2],
         history: Default::default(),
         under: None,
+        frames: [0; 3],
+        steps: [0; 2],
+        moment: (0., 0.),
         since: 0.,
     });
 }
@@ -177,10 +186,11 @@ impl Live {
         let far = |p: &Rc<Picture>| p.camera.misses(&eye);
         let ours = |p: &Rc<Picture>| p.space.is_some() && p.space == show.space && p.subject == show.subject;
         let front = self.planner.now(now).map(|b| b.picture.clone()).filter(ours);
-        let strays = show.hand && front.is_some_and(|p| far(&p)) && self.planner.behind().is_none_or(far);
+        let strays = !self.planner.direct() && show.hand && front.is_some_and(|p| far(&p)) && self.planner.behind().is_none_or(far);
         self.planner.strays(strays);
         if let Some(run) = &self.running
             && show.hand
+            && !self.planner.direct()
             && run.show.subject == show.subject
             && camera(&run.show, run.begun).is_some_and(|from| from.outdated(&eye))
             && self.planner.gives_up(&run.draw, run.share)
@@ -275,7 +285,8 @@ fn view(show: &Show) -> View {
         full,
         kept,
         clock: show.clock,
-        cycle: show.cycle,
+        // The body breathes slowly: 15 pictures a second show it, and half of them on a battery.
+        cycle: show.cycle.map(|c| super::phases::Cycle { rate: if show.thrift && matches!(show.scene, Scene::Body(_)) { c.rate * 0.5 } else { c.rate }, ..c }),
         still: show.still,
         subject: show.subject,
         hand: show.hand,
@@ -351,7 +362,7 @@ pub(super) fn level() -> Level {
 /// What the performance report says about this view, with its tests if it is a guide.
 pub(super) async fn facts() -> Facts {
     let show = LIVE.with_borrow(|l| l.show.clone());
-    let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, history: l.history.iter().cloned().collect(), ..Default::default() });
+    let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, history: l.history.iter().cloned().collect(), direct: l.planner.direct(), expects: l.planner.expects(), frames: l.frames, steps: l.steps, ..Default::default() });
     let Some(show) = show else { return facts };
     (facts.stage, facts.points, facts.detail, facts.auto) = (show.size, show.points, show.detail.0, show.auto);
     facts.level = format!("{:?}", show.detail.level()).to_lowercase();
@@ -488,7 +499,9 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
     match &show.scene {
         Scene::Body(job) => {
             let known = LIVE.with_borrow(|l| l.looked.0 == draw.key);
-            Painting::Body(Box::new(gpu::Painting::new(job, size, share.max(1.).sqrt(), draw.t, shift, !draw.urgent || share >= 1., !known, show.cycle.filter(|_| draw.looped).map(|c| c.period))))
+            // Not by the size of the picture: small vessels need their shape in every one.
+            let full = LIVE.with_borrow(|l| l.planner.level(draw)) == Models::Full;
+            Painting::Body(Box::new(gpu::Painting::new(job, size, share.max(1.).sqrt(), draw.t, shift, full, !known, show.cycle.filter(|_| draw.looped).map(|c| c.period))))
         }
         Scene::March { shader, params } => {
             let mut params = *params;
@@ -506,14 +519,15 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
 
 async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fault)> {
     let Running { draw, show, mut painting, ms, begun, .. } = run;
-    let timed = painting.timed();
+    // Coarse models say nothing about the time of full ones.
+    let timed = painting.timed() && LIVE.with_borrow(|l| l.planner.level(&draw)) == Models::Full;
     let ms = match &painting {
         Painting::Guide(p) => p.gpu_ms().unwrap_or(ms),
         _ => ms,
     };
     let news = LIVE.with_borrow_mut(|l| {
         let base = l.planner.base(&draw).cloned();
-        let about = |p: &mut Picture| (p.space, p.subject, p.joins) = (show.space, show.subject, show.joins);
+        let about = |p: &mut Picture| (p.space, p.subject, p.joins, p.t) = (show.space, show.subject, show.joins, draw.t);
         let keep = |painted| {
             let mut enc = dev.create_command_encoder(&Default::default());
             let picture = l.screen.as_ref()?.keep(dev, &mut enc, painted, base.as_ref(), draw.sample, about);
@@ -621,26 +635,37 @@ fn smooth(t: f64) -> f64 {
 impl Live {
     /// Returns whether the next display frame will look different by itself.
     fn draw_stage(&mut self, dev: &Device, queue: &Queue, now: f64) -> Result<bool, Fault> {
-        let Live { screen: Some(screen), planner, show: Some(show), shown, fading, waiting, since, under, .. } = self else { return Ok(false) };
+        let Live { screen: Some(screen), planner, show: Some(show), shown, fading, waiting, since, under, frames, steps, moment, .. } = self else { return Ok(false) };
         let Some(blend) = planner.now(now) else { return Ok(false) };
         let picture = blend.picture;
         if let Some(old) = shown.as_ref().filter(|old| !Rc::ptr_eq(old, picture)) {
             // A picture of something else fades in over the last one.
             if old.subject != picture.subject && !picture.joins && !show.calm {
                 *fading = Some((old.clone(), under.take(), now, FADE));
-            } else if old.subject == picture.subject && old.refined() && !picture.refined() && show.clock.runs(now) && !show.hand {
+            } else if old.subject == picture.subject && old.refined() && !picture.refined() && show.clock.runs(now) && !show.hand && !planner.direct() {
                 *fading = Some((old.clone(), under.take(), now, RESUME));
-            } else if old.subject == picture.subject && show.hand && now - *since > 100. && !show.calm {
+            } else if old.subject == picture.subject && show.hand && now - *since > 100. && !show.calm && !planner.direct() {
                 *fading = Some((old.clone(), under.take(), now, REPLACE));
             }
             *since = now;
         }
+        if shown.as_ref().is_none_or(|old| !Rc::ptr_eq(old, picture)) {
+            // A motion is even when its moments are as far apart as the times they are shown at.
+            let (t, at) = std::mem::replace(moment, (picture.t, now));
+            if show.clock.runs(now) && now - at < 1_000. && shown.as_ref().is_some_and(|old| old.subject == picture.subject) {
+                steps[0] += 1;
+                steps[1] += u32::from(((picture.t - t) * 1e3 - (now - at)).abs() > 25.);
+            }
+        }
         *shown = Some(picture.clone());
-        let (camera, bears) = (camera(show, now), planner.bears());
+        let (camera, bears, direct) = (camera(show, now), planner.bears(), planner.direct());
         let stage = show.size.map(|v| v as f32);
         // With something behind it a picture is moved the whole way: it belongs exactly there, and what
         // it does not show is left out.
         let change = |p: &Picture, over: bool| {
+            if direct {
+                return None;
+            }
             let now = camera.as_ref().filter(|_| p.space.is_some() && p.space == show.space)?;
             p.camera.to(now, stage, if over { f32::INFINITY } else { bears })
         };
@@ -667,13 +692,20 @@ impl Live {
         let stays = picture.space.is_some() && picture.space == show.space && change(picture, false).is_none();
         let dim = if strange && !stays { smooth((now - *waiting - DIM_AFTER) / 300.) } else { 0. };
         let dims = strange && !stays && dim < 1.;
-        let runs = planner.runs(now) && planner.has_own(now);
+        let runs = planner.runs(now) && planner.has_own(now) || planner.waits();
         if let Some(below) = under.as_ref() {
             let (change, over) = layer(below, false);
             layers.push(Layer { blend: Blend { picture: below, next: None }, change, opacity, brightness: 1., over });
         }
         let (change, over) = layer(picture, under.is_some());
         layers.push(Layer { blend, change, opacity, brightness: (1. - DIM * dim) as f32, over });
+        frames[0] += 1;
+        frames[1] += u32::from(layers.iter().any(|l| l.change.is_some()));
+        frames[2] += u32::from(layers.len() > 1);
+        if frames[0] > 600 {
+            *frames = frames.map(|v| v / 2);
+            *steps = steps.map(|v| v / 2);
+        }
         screen.show(dev, queue, show.size, &layers)?;
         if !fades {
             *fading = None;

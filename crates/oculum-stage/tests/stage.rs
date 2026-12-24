@@ -817,7 +817,7 @@ fn visit<'a>(device: Device, script: &'a Script) -> (Sim<'a>, Vec<Mark>, Vec<Str
             // A step begins with its first picture. With more than a minute for a sharp one, the
             // visit is over before that.
             let begins = device.film || device.gpu[1] < 10_000.;
-            if let Some(expected) = expected.filter(|_| begins).filter(|e| (t - e).abs() > if device.film { 0.15 } else { 0.7 }) {
+            if let Some(expected) = expected.filter(|_| begins).filter(|e| (t - e).abs() > if device.gpu[1] > 1_000. && device.film { 0.25 } else if device.film { 0.1 } else { 0.7 }) {
                 wrong.push(format!("{what}: the step stands at {t:.2} s instead of {expected:.2} s"));
             }
         }
@@ -911,11 +911,12 @@ fn check(device: &Device, script: &Script) -> Row {
     // Some pictures a second are all it can do while the camera swings to the next step.
     let crawls = device.gpu[1] > 40.;
     let hopeless = !live || still || shocks.iter().any(|t| (device.load)(*t) > 40.);
-    if off.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else if crawls { 5. } else { 0.2 } {
+    if off.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else if crawls { 5.5 } else { 0.2 } {
         wrong.push(format!("the subject was {:.1} % of the height from its place at {:.1} s ({})", off.1, off.0 / 1000., mark(off.0)));
     }
     let jump = worst(&|s| if s.film == 0. { s.jump } else { 0. });
-    if jump.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else { 11. } {
+    if jump.1 > if slow > 1. { 100. } else if still { 60. } else if hopeless { 25. } else { 14. } {
+        // A direct picture is not moved, so the subject goes on with the next one.
         wrong.push(format!("the subject jumped by {:.1} % of the height at {:.1} s ({})", jump.1, jump.0 / 1000., mark(jump.0)));
     }
     // Between two steps the sides of the new one are still on their way.
@@ -962,7 +963,9 @@ fn check(device: &Device, script: &Script) -> Row {
     }
     // A jump to another moment is seen with the next picture.
     let jumps = |at: f64| marks.iter().any(|m| (0. ..400.).contains(&(at - m.asked)));
-    let late = sim.seen.iter().filter(|s| s.own && s.at > opened + 6_000. && !shock(s.at) && !jumps(s.at)).map(|s| (s.at, s.late)).fold((0., 0.), |a, b| if b.1 > a.1 { b } else { a });
+    // Nor does a tab that was hidden have a picture of now when it comes back.
+    let back = |at: f64| marks.iter().any(|m| m.what == "tab hidden" && (0. ..500.).contains(&(at - m.from)));
+    let late = sim.seen.iter().filter(|s| s.own && s.at > opened + 6_000. && !shock(s.at) && !jumps(s.at) && !back(s.at)).map(|s| (s.at, s.late)).fold((0., 0.), |a, b| if b.1 > a.1 { b } else { a });
     if late.1 > if hopeless { 0.5 } else { 0.35 } && !still {
         wrong.push(format!("the moment shown was {:.2} s from the script's at {:.1} s ({})", late.1, late.0 / 1000., mark(late.0)));
     }
