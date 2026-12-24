@@ -142,6 +142,9 @@ pub struct Pipelines {
     /// The longest time one took, in ms, and the clock for that.
     longest: Rc<Cell<Option<f64>>>,
     pub clock: Cell<fn() -> f64>,
+    /// Since when nothing has been finished, and how long that may last.
+    since: Rc<Cell<f64>>,
+    pub patience: Cell<f64>,
 }
 
 fn entry(binding: u32, visibility: ShaderStages, ty: BindingType) -> BindGroupLayoutEntry {
@@ -244,6 +247,8 @@ impl Pipelines {
             line: Default::default(),
             longest: Default::default(),
             clock: Cell::new(|| 0.),
+            since: Default::default(),
+            patience: Cell::new(f64::INFINITY),
         }
     }
     fn module(&self, dev: &Device, which: Module) -> ShaderModule {
@@ -313,6 +318,9 @@ impl Pipelines {
     }
     /// The first compile error, if any.
     pub fn error(&self) -> Option<String> {
+        if self.compiling() && self.clock.get()() - self.since.get() > self.patience.get() {
+            return Some("the browser did not finish it".into());
+        }
         self.slots.borrow().iter().find_map(|(k, s)| match s {
             Slot::Failed(e) => Some(format!("{k:?}: {e}")),
             _ => None,
@@ -344,7 +352,11 @@ impl Pipelines {
                 continue;
             };
             let (slots, busy) = (self.slots.clone(), self.busy.clone());
+            if busy.get() == 0 {
+                self.since.set(self.clock.get()());
+            }
             busy.set(busy.get() + 1);
+            let since = self.since.clone();
             let (longest, clock) = (self.longest.clone(), self.clock.get());
             let begun = clock();
             wasm_bindgen_futures::spawn_local(async move {
@@ -354,6 +366,7 @@ impl Pipelines {
                 };
                 longest.set(Some(longest.get().unwrap_or(0.).max(clock() - begun)));
                 slots.borrow_mut().insert(key, slot);
+                since.set(clock());
                 busy.set(busy.get() - 1);
             });
         }

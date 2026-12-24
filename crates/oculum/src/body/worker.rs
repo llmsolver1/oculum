@@ -6,7 +6,7 @@
 //! steps do. Each takes about [`step_ms`], and two are under way at a time ([`Flight`]).
 use super::{
     cpu, gpu, guides,
-    flight::{IN_FLIGHT, Meter},
+    flight::{IN_FLIGHT, Meter, patience, patience_to_compile},
     jobs::{Id, Queue},
     live, march, stage,
     wire::*,
@@ -28,10 +28,6 @@ use wgpu::*;
 pub(super) fn step_ms() -> f32 {
     super::tiles::step_ms(gpu::software())
 }
-/// A step that takes longer than this means the device is gone. The first use of a pipeline
-/// can include compiling it, which takes a slow device much longer.
-const STUCK_MS: f64 = 20_000.;
-const STUCK_FIRST_MS: f64 = 180_000.;
 /// How often a busy worker says that it is alive.
 const PULSE_MS: i32 = 1_000;
 
@@ -536,8 +532,7 @@ fn ask(start: impl FnOnce(Box<dyn FnOnce(bool) + Send>)) -> Arc<Mutex<Reply>> {
     start(Box::new(move |ok| Reply::give(&given, ok)));
     WAITING.with_borrow_mut(|w| {
         w.retain(|(_, r)| r.strong_count() > 0);
-        let limit = if FIRST_USE.get() || gpu::software() { STUCK_FIRST_MS } else { STUCK_MS };
-        w.push((wall() + limit, Arc::downgrade(&reply)));
+        w.push((wall() + patience(FIRST_USE.get(), gpu::software()), Arc::downgrade(&reply)));
     });
     reply
 }
@@ -641,10 +636,22 @@ pub(super) fn compile(dev: &Device, desc: &RenderPipelineDescriptor) -> impl Fut
     let pending = dev.create_render_pipeline_async(desc);
     async move {
         match pending {
-            Some(pipeline) => pipeline.await,
+            Some(pipeline) => within(pipeline, patience_to_compile(gpu::software())).await.unwrap_or_else(|| Err("the browser did not finish a shader".into())),
             None => Err("this device is not on WebGPU".into()),
         }
     }
+}
+/// What comes of `work` within `ms`, or `None`.
+async fn within<T>(work: impl Future<Output = T>, ms: f64) -> Option<T> {
+    if !ms.is_finite() {
+        return Some(work.await);
+    }
+    let (mut work, mut late) = (std::pin::pin!(work), std::pin::pin!(crate::web::sleep(ms as i32)));
+    std::future::poll_fn(|cx| match work.as_mut().poll(cx) {
+        Poll::Ready(done) => Poll::Ready(Some(done)),
+        Poll::Pending => late.as_mut().poll(cx).map(|()| None),
+    })
+    .await
 }
 /// A full-screen pass of `look.wgsl`.
 /// `edges`: the depths it reads have several samples for a pixel.

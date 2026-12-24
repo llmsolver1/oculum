@@ -240,6 +240,13 @@ pub(super) fn ready(dev: &Device, queue: &Queue, key: u32, from: Option<usize>, 
     GUIDES.with_borrow_mut(|g| g.get_mut(&key).expect("checked above").level = Some(level));
     Ok(None)
 }
+/// What the models of guides take on the GPU.
+pub(super) fn bytes() -> usize {
+    GUIDES.with_borrow(|g| g.values().filter(|g| g.gpu.is_some()).filter_map(|g| match &g.model {
+        Model::Here(scene) => Some(scene.facts.sizes.iter().sum::<usize>()),
+        _ => None,
+    }).sum())
+}
 /// The browser is compiling a pipeline for guides.
 pub(super) fn compiling() -> bool {
     RENDERER.with_borrow(|r| r.as_ref().is_some_and(|r| r.compiling()))
@@ -266,7 +273,7 @@ fn renderer(dev: &Device, queue: &Queue) -> Rc<Renderer> {
         r.get_or_insert_with(|| {
             let renderer = Renderer::new(dev, queue);
             renderer.wait_for_noise();
-            renderer.clock(wall);
+            renderer.clock(wall, oculum_stage::flight::patience_to_compile(gpu::software()));
             Rc::new(renderer)
         })
         .clone()
