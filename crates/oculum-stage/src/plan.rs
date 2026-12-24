@@ -684,7 +684,7 @@ impl<T: Clone> Planner<T> {
         let current = self.view.is_some_and(|v| v.key == draw.key);
         let soft = if draw.behind() { self.soft } else { std::mem::replace(&mut self.soft, draw.pixels <= FIRST * 1.01) };
         match draw.home {
-            Home::Behind => (self.behind, self.strays, self.filled) = (Some(picture).filter(|_| same), false, true),
+            Home::Behind => (self.behind, self.strays, self.filled) = (same.then_some(picture), false, true),
             // Each is also the newest there is: the motion may begin before it has one of its own.
             Home::Still(task) if current && self.still_at == Some(draw.t) => {
                 self.last = Some(picture.clone());
