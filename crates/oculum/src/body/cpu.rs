@@ -203,6 +203,7 @@ fn plan(job: &BodyJob, size: [usize; 2], fine: bool, sample: u32) -> Option<Pain
         contrast: job.contrast,
         irises: irises(job),
         cutout: job.cutout,
+        veil: false,
         shift,
         sample,
     };

@@ -7,7 +7,7 @@ const BUILD = '__BUILD_ID__';
 const root = new URL(self.registration.scope);
 const STORE = `oculum-files-${root.href}`;
 const LEGACY = `oculum-static-${root.href}-`;
-const CORE = ['index.html', 'app.js', 'app_bg.wasm.br', 'app_bg.wasm', 'program.js', 'unpack.wasm', 'warm.js', 'render.js', 'loader.js', 'first.js', 'first.wasm'];
+const CORE = ['index.html', 'app.js', 'app_bg.wasm.br', 'app_bg.wasm', 'program.js', 'unpack.wasm', 'render.js', 'loader.js', 'male.avif', 'female.avif'];
 const MARK = new URL('builds', root).href;  // Present once a worker of this design has run.
 const MB = 1024 * 1024;
 

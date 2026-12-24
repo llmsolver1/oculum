@@ -34,9 +34,9 @@ fn open(s: &AppState) -> u64 {
     hash.finish()
 }
 
-/// Window, figure, and the opening animation of the name.
+/// Window and figure.
 pub(super) fn top_bar(s: &AppState, w: f32, compact: bool) -> El {
-    piece("atlas-top", (frame(w, 0.), compact, s.body.variant, intro::stamp()), || super::top_bar(s, w, compact))
+    piece("atlas-top", (frame(w, 0.), compact, s.body.variant), || super::top_bar(s, w, compact))
 }
 /// Window, figure, what is open, the pictures that have arrived for a system, the folded sections.
 pub(super) fn rail(s: &AppState, w: f32, h: f32) -> El {

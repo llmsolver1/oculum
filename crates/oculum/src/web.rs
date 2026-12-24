@@ -35,14 +35,6 @@ fn boot(key: &str) -> Option<JsValue> {
     get(&get(&js_sys::global(), "__oculumBoot")?, key)
 }
 
-/// What the reader pressed on the page before the app could answer (`index.html`). Once.
-pub fn wish() -> Option<String> {
-    let start = get(&js_sys::global(), "__oculumBoot")?;
-    let wish = get(&start, "wish")?.as_string()?;
-    let _ = Reflect::set(&start, &"wish".into(), &JsValue::NULL);
-    Some(wish)
-}
-
 /// The name of this build. Its program files are in `b/<build>/`.
 pub fn build() -> Option<String> {
     boot("build")?.as_string()
@@ -50,54 +42,11 @@ pub fn build() -> Option<String> {
 
 /// Starts a module worker from this build's program files, never from a newer one.
 pub fn worker(file: &str, name: &str) -> Result<Worker, JsValue> {
-    if crate::warm::on() {
-        return Err("rehearsal".into());
-    }
     let options = WorkerOptions::new();
     options.set_type(WorkerType::Module);
     options.set_name(name);
     let folder = build().map_or_else(|| "./".to_string(), |b| format!("b/{b}/"));
     Worker::new_with_options(&format!("{folder}{file}"), &options)
-}
-
-/// Gives the body renderer the survey the page has already downloaded and unpacked. The renderer
-/// waits for it, and downloads its own copy only if the page has none to give. The page keeps the
-/// survey: a worker that replaces this one needs it too, and the published file is a compact form
-/// that only the preview can read.
-pub fn hand_over_survey(port: &Worker) {
-    let Some(survey) = get(&js_sys::global(), "__oculumFirst").and_then(|f| get(&f, "survey")) else { return };
-    let path = JsValue::from("anatomy/survey-home.mesh");
-    if port.post_message(&Array::of2(&"file".into(), &path)).is_err() {
-        return;
-    }
-    let port = port.clone();
-    wasm_bindgen_futures::spawn_local(async move {
-        let survey = settle(survey).await.unwrap_or(JsValue::NULL);
-        let message = Array::of3(&"file".into(), &path, &survey);
-        let _ = port.post_message(&message);
-    });
-}
-
-/// Asks for a preview frame. Only the latest request counts. `false`: there is no preview.
-pub fn first_draw(width: u32, height: u32, view: [f32; 8], layers: u32) -> bool {
-    let Some(first) = get(&js_sys::global(), "__oculumFirst") else { return false };
-    let view = js_sys::Float32Array::from(view.as_slice());
-    call(&first, "draw", &[&width.into(), &height.into(), &view, &layers.into()]).is_some_and(|v| v.is_truthy())
-}
-
-/// A new frame of the preview is on its canvas behind the app.
-pub fn first_take() -> Option<()> {
-    let first = get(&js_sys::global(), "__oculumFirst")?;
-    let latest = get(&first, "latest")?;
-    let _ = Reflect::set(&first, &"latest".into(), &JsValue::NULL);
-    latest.is_truthy().then_some(())
-}
-
-/// The GPU renderer has taken over: end the preview worker and free its memory.
-pub fn first_stop() {
-    if let Some(first) = get(&js_sys::global(), "__oculumFirst") {
-        let _ = call(&first, "stop", &[]);
-    }
 }
 
 /// A file for the body renderer: downloaded, checked against this build and unpacked, here.
@@ -235,15 +184,9 @@ pub fn page_revealed() -> bool {
         None => true,
     }
 }
-/// The rotation the reader made before the app started, once.
-pub fn first_orbit() -> Option<[f32; 2]> {
-    let first = get(&js_sys::global(), "__oculumFirst")?;
-    if !get(&first, "moved")?.is_truthy() {
-        return None;
-    }
-    let _ = Reflect::set(&first, &"moved".into(), &false.into());
-    let pose = [get(&first, "yaw")?.as_f64()? as f32, get(&first, "pitch")?.as_f64()? as f32];
-    pose.iter().all(|v| v.is_finite()).then_some([pose[0], pose[1].clamp(-1.52, 1.52)])
+/// Pixels per point.
+pub fn scale() -> f32 {
+    web_sys::window().map_or(1., |w| w.device_pixel_ratio() as f32)
 }
 
 /// The system asks for less motion (`prefers-reduced-motion: reduce`).

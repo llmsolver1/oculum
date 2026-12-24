@@ -4,7 +4,7 @@
 //! octahedral pairs, indices relative to the highest index so far. Values are zigzag deltas in
 //! byte planes, which gzip packs well. Unpacking gives a normal OCS1 file with the same parts,
 //! vertex order, ids and triangles.
-use oculum_mesh::{STRIDE, survey};
+use crate::{STRIDE, survey};
 
 const MAGIC: &[u8; 4] = b"OCQ1";
 const HEADER: usize = 4 + 4 * 3 + 4 * 4;
@@ -170,6 +170,9 @@ mod tests {
     use super::*;
     use std::io::Read;
 
+    fn parts() -> usize {
+        serde_json::from_str::<serde_json::Value>(crate::CATALOG).unwrap()["parts"].as_array().unwrap().len()
+    }
     fn home() -> Vec<u8> {
         let mut data = Vec::new();
         flate2::read::GzDecoder::new(&include_bytes!("../../../apps/web/anatomy/survey-home.mesh")[..])
@@ -180,7 +183,7 @@ mod tests {
 
     #[test]
     fn unpacking_keeps_every_part_and_triangle_within_a_tenth_of_a_millimetre() {
-        let parts = crate::LAYERS.len() - 1;
+        let parts = parts();
         let source = home();
         let small = pack(&source, parts).unwrap();
         let back = unpack(&small).unwrap();
@@ -209,7 +212,7 @@ mod tests {
 
     #[test]
     fn damaged_files_are_refused() {
-        let small = pack(&home(), crate::LAYERS.len() - 1).unwrap();
+        let small = pack(&home(), parts()).unwrap();
         for n in [0, 3, 4, 31, 32, 500, small.len() - 1] {
             assert!(unpack(&small[..n]).is_none());
         }
@@ -220,6 +223,6 @@ mod tests {
         let mut foreign = small;
         let at = foreign.len() - 1;
         foreign[at] = 0x7f;
-        assert!(unpack(&foreign).is_none_or(|d| survey(&d, crate::LAYERS.len() - 1).is_none()));
+        assert!(unpack(&foreign).is_none_or(|d| survey(&d, parts()).is_none()));
     }
 }

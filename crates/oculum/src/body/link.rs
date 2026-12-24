@@ -73,8 +73,6 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(false) };
     /// A worker has had a picture on the screen.
     static PAINTED: Cell<bool> = const { Cell::new(false) };
-    /// The first worker has got the page's survey model.
-    static GIVEN: Cell<bool> = const { Cell::new(false) };
     /// The stage of a worker that has ended.
     static OLD: RefCell<Option<HtmlElement>> = const { RefCell::new(None) };
     static STARTED: Cell<f64> = const { Cell::new(0.) };
@@ -366,10 +364,6 @@ pub(super) fn connect() {
     worker.set_onmessage(Some(message.as_ref().unchecked_ref()));
     worker.set_onerror(Some(error.as_ref().unchecked_ref()));
     let sent = worker.post_message(&wasm_bindgen::module()).is_ok();
-    // The page has only one copy to give away. A replacement downloads its own.
-    if sent && !GIVEN.replace(true) {
-        crate::web::hand_over_survey(&worker);
-    }
     PORT.set(Some(Port { worker, stage: None, _message: message, _error: error }));
     if !sent {
         failed("the module could not be sent");

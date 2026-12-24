@@ -3,8 +3,9 @@
 //   bun scripts/startup.ts DIR [--net 4g,slow4g] [--screen desktop,phone] [--gpu none,fast,real] [--runs 3]
 //   bun scripts/startup.ts DIR --smoke     check that the site starts and reacts, for CI
 //
-// first picture  a body is on the screen, taken from recorded screen images, not from the DOM
-// turn           dragging changes the picture
+// first picture  a body is on the screen, taken from recorded screen images, not from the DOM: the
+//                still one of the start page
+// visible        the app is uncovered
 // press          pressing a button of the app has an effect
 // body           the first picture of the GPU renderer
 //
@@ -31,7 +32,7 @@ const LIMITS = { none: 60_000, '4g': 60_000, slow4g: 150_000 };
 const within = <T>(ms: number, work: Promise<T>): Promise<T | null> =>
   Promise.race([work.catch(() => null), Bun.sleep(ms).then(() => null)]);
 const note = (text: string) => { if (process.env.VERBOSE) console.error(text); };
-type Result = { picture: number | null; turn: number | null; press: number | null; body: number | null; bytes: Record<string, number>; errors: string[]; longest: number };
+type Result = { picture: number | null; visible: number | null; press: number | null; body: number | null; bytes: Record<string, number>; errors: string[]; longest: number };
 
 /** Closes a browser, also one that no longer answers. */
 async function quit(browser: any) {
@@ -60,14 +61,14 @@ const coloured = (judge: any, jpeg: string): Promise<number> => judge.evaluate(a
   return n / (120 * 160);
 }, jpeg);
 
-async function visit(net: keyof typeof NETS, screen: string, gpu: string, act: 'turn' | 'press'): Promise<Result> {
+async function visit(net: keyof typeof NETS, screen: string, gpu: string): Promise<Result> {
   const port = Number(opt.port);
   const server = serve(dir, port, net);
   const browser = await launch(gpu !== 'none');
   const context = await browser.newContext(SCREENS[screen]);
   const frames: { at: number; data: string }[] = [];
   let began = 0;
-  const result: Result = { picture: null, turn: null, press: null, body: null, bytes: {}, errors: [], longest: 0 };
+  const result: Result = { picture: null, visible: null, press: null, body: null, bytes: {}, errors: [], longest: 0 };
   try {
     const page = await context.newPage();
     page.on('pageerror', (e: Error) => result.errors.push(e.message.slice(0, 200)));
@@ -91,29 +92,18 @@ async function visit(net: keyof typeof NETS, screen: string, gpu: string, act: '
     began = Date.now();
     const since = () => Date.now() - began;
     await page.goto(`http://localhost:${port}/`, { waitUntil: 'commit' });
-    const { width, height } = SCREENS[screen].viewport;
-    const centre = [width * .5, height * .5];
-    if (act === 'turn') { await page.mouse.move(centre[0], centre[1]); }
-    let step = 0, seen = '';
+    let seen = '';
     let button: { x: number; y: number; width: number; height: number } | null = null;
     while (since() < LIMITS[net]) {
       const state = await within(5000, page.evaluate(() => {
         const w = window as any;
-        return { frames: w.__oculumFirst?.frames ?? 0, app: w.__oculum?.frames > 0, body: w.__oculum?.firstBodyMs ?? 0, sheet: w.__oculum?.ui?.sheet ?? 0 };
+        return { app: !!w.__oculumRevealed, body: w.__oculum?.firstBodyMs ?? 0, sheet: w.__oculum?.ui?.sheet ?? 0 };
       }));
-      if (process.env.VERBOSE && JSON.stringify(state) !== seen) note(`${since()} ${seen = JSON.stringify(state)} step ${step}`);
+      if (process.env.VERBOSE && JSON.stringify(state) !== seen) note(`${since()} ${seen = JSON.stringify(state)}`);
       if (state) {
         if (state.body && !result.body) { result.body = since(); result.bytes.body = await count(); }
-        if (act === 'turn' && !result.turn) {
-          if (state.frames >= 2) { result.turn = since(); result.bytes.turn = await count(); await within(3000, page.mouse.up()); }
-          else {
-            // Drag again and again, as an impatient reader does.
-            if (step % 6 === 0) await within(3000, page.mouse.up().then(() => page.mouse.move(centre[0], centre[1])).then(() => page.mouse.down()));
-            await within(3000, page.mouse.move(centre[0] + (step % 6) * 9, centre[1] + 2));
-            step++;
-          }
-        }
-        if (act === 'press' && !result.press) {
+        if (state.app && !result.visible) { result.visible = since(); result.bytes.visible = await count(); }
+        if (!result.press) {
           if (state.sheet) { result.press = since(); result.bytes.press = await count(); }
           else if (state.app) {
             // The app mirrors its buttons in a shadow root. Press where the button is drawn.
@@ -121,14 +111,13 @@ async function visit(net: keyof typeof NETS, screen: string, gpu: string, act: '
             if (button) await within(3000, page.mouse.click(button.x + button.width / 2, button.y + button.height / 2));
           }
         }
-        if (gpu === 'none' && (act === 'turn' ? result.turn : result.press)) break;
-        if (result.body && (act === 'turn' ? result.turn || state.frames === 0 : result.press)) break;
+        if (result.press && result.body) break;
       }
       await Bun.sleep(60);
     }
     await Bun.sleep(300);
     await within(3000, cdp.send('Page.stopScreencast'));
-    note(`${act}: ${JSON.stringify({ turn: result.turn, press: result.press, body: result.body })} after ${since()} ms, ${frames.length} images`);
+    note(`${JSON.stringify({ visible: result.visible, press: result.press, body: result.body })} after ${since()} ms, ${frames.length} images`);
     result.longest = await within(5000, page.evaluate(() => Math.max(0, ...(window as any).__long))) ?? 0;
   } finally {
     await quit(browser);
@@ -148,7 +137,7 @@ const seconds = (ms: number | null) => ms === null ? '   never' : `${(ms / 1000)
 if (opt.smoke) {
   let bad = false;
   for (const screen of ['desktop', 'phone']) {
-    const r = await visit('none', screen, 'fast', 'press');
+    const r = await visit('none', screen, 'fast');
     const why = [
       ...r.errors, ...(r.picture === null ? ['no body on the screen'] : []),
       ...(r.press === null ? ['a press had no effect'] : []), ...(r.body === null ? ['the body renderer gave no frame'] : []),
@@ -162,20 +151,16 @@ if (opt.smoke) {
 
 const table: Record<string, unknown>[] = [];
 for (const net of opt.net!.split(',') as (keyof typeof NETS)[]) for (const screen of opt.screen!.split(',')) for (const gpu of opt.gpu!.split(',')) {
-  const turns: Result[] = [], presses: Result[] = [];
-  for (let i = 0; i < Number(opt.runs); i++) {
-    turns.push(await visit(net, screen, gpu, 'turn'));
-    presses.push(await visit(net, screen, gpu, 'press'));
-  }
-  const all = [...turns, ...presses];
+  const all: Result[] = [];
+  for (let i = 0; i < Number(opt.runs); i++) all.push(await visit(net, screen, gpu));
   const row = {
-    net, screen, gpu, picture: middle(all.map(r => r.picture)), turn: middle(turns.map(r => r.turn)), press: middle(presses.map(r => r.press)),
-    body: middle(all.map(r => r.body)), bytesTurn: middle(turns.map(r => r.bytes.turn ?? null)), bytesPress: middle(presses.map(r => r.bytes.press ?? null)),
+    net, screen, gpu, picture: middle(all.map(r => r.picture)), visible: middle(all.map(r => r.visible)), press: middle(all.map(r => r.press)),
+    body: middle(all.map(r => r.body)), bytesVisible: middle(all.map(r => r.bytes.visible ?? null)), bytesPress: middle(all.map(r => r.bytes.press ?? null)),
     bytesBody: middle(all.map(r => r.bytes.body ?? null)), longest: Math.max(...all.map(r => r.longest)), errors: [...new Set(all.flatMap(r => r.errors))],
   };
   table.push(row);
   const mb = (n: number | null) => n === null ? '-' : `${(n / 1e6).toFixed(2)} MB`;
-  console.log(`${net.padEnd(6)} ${screen.padEnd(7)} ${gpu.padEnd(4)}  picture${seconds(row.picture)}  turn${seconds(row.turn)} (${mb(row.bytesTurn)})  press${seconds(row.press)} (${mb(row.bytesPress)})  body${seconds(row.body)} (${mb(row.bytesBody)})  longest task ${row.longest} ms${row.errors.length ? `  errors: ${row.errors.join(' | ')}` : ''}`);
+  console.log(`${net.padEnd(6)} ${screen.padEnd(7)} ${gpu.padEnd(4)}  picture${seconds(row.picture)}  visible${seconds(row.visible)} (${mb(row.bytesVisible)})  press${seconds(row.press)} (${mb(row.bytesPress)})  body${seconds(row.body)} (${mb(row.bytesBody)})  longest task ${row.longest} ms${row.errors.length ? `  errors: ${row.errors.join(' | ')}` : ''}`);
 }
 if (opt.json) await Bun.write(opt.json, JSON.stringify(table, null, 1));
 process.exit(0);

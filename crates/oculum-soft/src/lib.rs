@@ -61,6 +61,8 @@ pub struct Job {
     pub contrast: [f32; 4],
     /// No background: the picture has transparent pixels.
     pub cutout: bool,
+    /// With `cutout`: the outline of the skin and the shadow on the floor stay, half transparent.
+    pub veil: bool,
     /// Part of a pixel by which this sample is shifted, and which sample it is.
     pub shift: [f32; 2],
     pub sample: u32,
@@ -382,9 +384,15 @@ impl Painter {
                 let r2 = uv[0] * uv[0] + uv[1] * uv[1];
                 let texel = self.solid[at];
                 let (color, alpha) = if texel.id == 0 {
+                    // The shadow of the feet.
+                    let shadow = [(uv[0] - v[12]) * aspect * v[3] / 0.32, (uv[1] - floor) * v[3] / 0.048];
+                    let contact = 0.6 * (-(shadow[0] * shadow[0] + shadow[1] * shadow[1])).exp() * v[5].cos().max(0.) * (1. - organ);
                     let veil = self.ghost.get(at).map_or([0.; 4], |g| self.veil(*g));
-                    if self.job.cutout {
+                    if self.job.cutout && !self.job.veil {
                         ([veil[0], veil[1], veil[2]], 0.)
+                    } else if self.job.veil {
+                        let alpha = 1. - (1. - contact) * (1. - veil[3]);
+                        ([0, 1, 2].map(|i| veil[i] * veil[3] / alpha.max(1e-6)), alpha)
                     } else {
                         let glow = (-1.32 * r2).exp();
                         let mut back = [0.043 + 0.092 * glow, 0.050 + 0.098 * glow, 0.058 + 0.101 * glow];
@@ -394,9 +402,7 @@ impl Painter {
                             let mid = [0, 1, 2].map(|i| self.job.mood[i].max(0.).powf(1. / 2.2) * 0.72);
                             back = mix(back, mid.map(|m| m * (0.22 + 0.42 * fall)), organ);
                         }
-                        let shadow = [(uv[0] - v[12]) * aspect * v[3] / 0.32, (uv[1] - floor) * v[3] / 0.048];
-                        let contact = (-(shadow[0] * shadow[0] + shadow[1] * shadow[1])).exp() * v[5].cos().max(0.) * (1. - organ);
-                        let back = back.map(|b| b * (1. - 0.6 * contact));
+                        let back = back.map(|b| b * (1. - contact));
                         (mix(back, [veil[0], veil[1], veil[2]], veil[3]), 1.)
                     }
                 } else {

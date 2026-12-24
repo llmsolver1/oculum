@@ -6,7 +6,6 @@ members = [
     "crates/oculum-content",
     "crates/oculum-import",
     "crates/oculum-mesh",
-    "crates/oculum-first",
     "crates/oculum-unpack",
     "crates/oculum-core",
     "crates/oculum-optics",
