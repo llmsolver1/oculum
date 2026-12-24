@@ -27,6 +27,7 @@ pub static MORE: Icon = Icon {
 };
 outline!(LAYERS, "M12 3L3 8l9 5l9-5zM3 12l9 5l9-5M3 16l9 5l9-5");
 outline!(BACK, "M14 6l-6 6l6 6M8 12h12");
+outline!(ADJUST, "M4 8h9M17 8h3M13 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 16h3M11 16h9M7 16a2 2 0 1 0 4 0a2 2 0 1 0-4 0");
 outline!(CHEVRON_DOWN, "M6 9l6 6l6-6");
 outline!(CHEVRON_RIGHT, "M9 6l6 6l-6 6");
 outline!(CHEVRON_UP, "M6 15l6-6l6 6");

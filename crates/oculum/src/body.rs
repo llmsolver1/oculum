@@ -1489,8 +1489,10 @@ pub fn poll(b: &mut Body, t: f64, tx: &mut Tx, reading:bool) -> bool {
             tx.prewarm_shader(rune::ShaderSpec::new(include_str!("eye/resample.wgsl")));
         }
     }
+    // Before any way out of here: a guide can be open when the stage gets its first picture, and the
+    // preview of the body would lie over it for good.
     #[cfg(target_arch="wasm32")]
-    let received = receive(b, t, tx);
+    let received = receive(b, t, tx) | first::poll(b, tx);
     #[cfg(not(target_arch="wasm32"))]
     let received = false;
     // Look in on the worker while something is awaited; its messages wake the page earlier.

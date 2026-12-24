@@ -90,6 +90,8 @@ struct Studio {
     layers: [Option<Layer>; 64],
     /// It has drawn before. Drivers finish compiling at the first draw.
     used: bool,
+    /// Shaded size of the last picture, and the packs that were there.
+    last: ((u32, u32), u64),
 }
 thread_local! {
     static GPU: RefCell<Option<Studio>> = const { RefCell::new(None) };
@@ -1110,6 +1112,7 @@ impl Studio {
             targets: Vec::new(),
             layers: std::array::from_fn(|_| None),
             used: false,
+            last: ((0, 0), 0),
         })
     }
     fn upload(&self, contents: &[u8], usage: BufferUsages) -> Buffer {
@@ -1327,7 +1330,7 @@ impl Studio {
         .flat_map(f32::to_le_bytes)
         .collect();
         let targets = self.targets(inner, (width, height));
-        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(step_ms()));
+        let [triangles, pixels] = PIECES.with_borrow(|p| p.limits(step_ms(), 0));
         let mut pieces = std::collections::VecDeque::new();
         // Skip hidden meshes and join adjacent visible ranges, then cut them into pieces.
         let (mut draws, mut room) = (Vec::new(), triangles * 3);
@@ -1381,7 +1384,8 @@ impl Studio {
             depths: None,
             depth: None,
             flight: Flight::default(),
-            timed: std::mem::replace(&mut self.used, true),
+            // Textures of a new size and meshes that have just arrived would count as drawing.
+            timed: std::mem::replace(&mut self.used, true) && std::mem::replace(&mut self.last, (inner, ready)) == (inner, ready),
         }
     }
     /// Another picture may have been drawn since the last piece.

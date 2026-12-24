@@ -76,11 +76,12 @@ impl Mat4 {
 /// (in half stages). It is what a turn by about 15° does. A picture knows nothing about the sides
 /// it does not show, so beyond that it would only be torn apart.
 pub const PARALLAX: f32 = 0.4;
+/// From here on a quick picture of the view itself is worth its time: it fills what the last sharp
+/// one does not show. About 8°.
+pub const TURNED: f32 = 0.2;
 /// The same for a device that needs seconds for a picture: its pictures are coarse, and what is
 /// out of shape stays for long. About 4°.
 pub const PARALLAX_COARSE: f32 = 0.1;
-/// The same for a picture that is replaced within a tenth of a second or so.
-pub const PARALLAX_BRIEF: f32 = 0.9;
 
 /// A camera, where on the screen it looks, and the depths between which its subject lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +99,39 @@ impl Eye {
             [p[0] / p[3].max(1e-6), p[1] / p[3].max(1e-6)]
         });
         (a[0] - b[0]).hypot(a[1] - b[1])
+    }
+    /// How far front and back have moved apart between the picture of `self` and the camera `now`.
+    pub fn turned(&self, now: &Self) -> f32 {
+        self.matrix.inverse().map_or(f32::INFINITY, |back| self.parallax(&now.matrix.mul(&back)))
+    }
+    /// The picture of `self` no longer serves the camera `now`: it shows another side, or a part of the
+    /// stage at an edge is not on it, after zooming out or moving sideways. Zooming in needs nothing new.
+    pub fn misses(&self, now: &Self) -> bool {
+        const EDGE: f32 = 1.2;
+        let Some(back) = now.matrix.inverse() else { return true };
+        let to = self.matrix.mul(&back);
+        let z = (now.depths[0] + now.depths[1]) * 0.5;
+        let out = [[-1., -1.], [1., -1.], [-1., 1.], [1., 1.]].iter().any(|[x, y]| {
+            let p = to.apply([*x, *y, z, 1.]);
+            p[3] <= 0. || (p[0] / p[3]).abs().max((p[1] / p[3]).abs()) > EDGE
+        });
+        out || self.turned(now) > TURNED
+    }
+    /// A picture of `self` that has hardly begun is not worth its end: the camera `now` needs another
+    /// one, or sees everything much larger.
+    pub fn outdated(&self, now: &Self) -> bool {
+        self.misses(now) || self.matrix.inverse().is_none_or(|back| self.zoom(&now.matrix.mul(&back)) > 1.3)
+    }
+    /// How much larger `change` makes the subject.
+    pub fn zoom(&self, change: &Mat4) -> f32 {
+        let z = (self.depths[0] + self.depths[1]) * 0.5;
+        let at = |x: f32, y: f32| {
+            let p = change.apply([self.middle[0] + x, self.middle[1] + y, z, 1.]);
+            [p[0] / p[3].max(1e-6), p[1] / p[3].max(1e-6)]
+        };
+        let (o, a, b) = (at(0., 0.), at(0.01, 0.), at(0., 0.01));
+        // A turn makes one direction shorter. The longer one tells the zoom.
+        (a[0] - o[0]).hypot(a[1] - o[1]).max((b[0] - o[0]).hypot(b[1] - o[1])) * 100.
     }
     /// The change from the picture of `self` to the camera `now`, or as much of it as a picture
     /// can bear. `None` when nothing on the screen would move by more than a small part of a pixel.
@@ -224,6 +258,22 @@ pub fn jitter(n: u32) -> [f32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turn_and_zoom_are_told_apart() {
+        let eye = |half: f32, yaw: f32| body([0., 0.9, 0., half, yaw, 0., 0., 0.], 1.5);
+        let from = eye(0.5, 0.);
+        let change = |to: &Eye| to.matrix.mul(&from.matrix.inverse().unwrap());
+        assert!(from.turned(&eye(0.2, 0.)) < 1e-3, "a zoom is no turn");
+        assert!((from.zoom(&change(&eye(0.25, 0.))) - 2.).abs() < 0.01);
+        assert!((from.zoom(&change(&eye(0.5, 0.6))) - 1.).abs() < 0.01, "a turn is no zoom");
+        // Zoomed in it still shows everything, but a new one should have the new size.
+        assert!(!from.misses(&eye(0.25, 0.)) && from.outdated(&eye(0.25, 0.)));
+        assert!(!from.outdated(&eye(0.45, 0.02)) && from.misses(&eye(0.7, 0.)) && from.misses(&eye(0.5, 0.6)));
+        let aside = body([0.2, 0.9, 0., 0.5, 0., 0., 0., 0.], 1.5);
+        assert!(from.misses(&aside), "moved sideways by a quarter of the stage");
+        assert!(from.turned(&eye(0.5, 0.6)) > from.turned(&eye(0.5, 0.2)) && from.turned(&eye(0.5, 0.2)) > 0.);
+    }
 
     fn screen(m: &Eye, p: V3) -> [f32; 3] {
         let c = m.matrix.apply([p[0], p[1], p[2], 1.]);

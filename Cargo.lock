@@ -1989,6 +1989,7 @@ dependencies = [
  "imgref",
  "oculum-optics",
  "oculum-scene",
+ "oculum-stage",
  "png",
  "ravif",
  "rgb",

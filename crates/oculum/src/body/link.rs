@@ -541,7 +541,10 @@ fn receive(data: &JsValue) {
             let subject = SHOW.with_borrow(|s| s.as_ref().filter(|_| id >= SINCE.get()).map(|s| s.subject));
             if let Some(subject) = subject {
                 SUBJECT.set(Some(subject));
-                WAITS.set(None);
+                // The note goes when the picture is sharp, not when there is any.
+                if news.sharp {
+                    WAITS.set(None);
+                }
             } else if SUBJECT.get().is_none() {
                 SUBJECT.set(Some(0));
             }

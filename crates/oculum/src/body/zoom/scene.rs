@@ -193,7 +193,10 @@ fn film(z: &super::Ladder, source: &Source, w: f32, h: f32) -> Option<film::Look
 /// The worker has put a picture of a level on the stage.
 pub(in crate::body) fn shown(shot: Shot, news: News, ids: Option<Vec<u16>>) {
     STATE.with_borrow_mut(|s| {
-        s.shown = Some(shot);
+        // A step begins with its first sharp picture.
+        if news.sharp {
+            s.shown = Some(shot);
+        }
         if s.of != Some(shot) {
             (s.of, s.grid) = (Some(shot), None);
             s.points.clear();
