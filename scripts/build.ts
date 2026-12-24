@@ -188,12 +188,13 @@ for (const path of paths) {
 const page = await Bun.file(join(web, 'index.html')).text();
 const worker = await Bun.file(join(web, 'sw.js')).text();
 const build = createHash('sha256').update(JSON.stringify([files, page, worker, start])).digest('hex').slice(0, 16);
-const logo = async (kind: string) => `data:image/png;base64,${Buffer.from(await Bun.file(join(web, `start/logo-${kind}.png`)).bytes()).toString('base64')}`;
+// One picture for each density: the app puts letters on whole pixels.
+const logo = async (kind: string, sizes: number[]) => `image-set(${(await Promise.all(sizes.map(async n => `url(data:image/png;base64,${Buffer.from(await Bun.file(join(web, `start/logo-${kind}-${n}.png`)).bytes()).toString('base64')}) ${n}x`))).join(',')})`;
 const html = page
   .replaceAll('__STUDIO__', studio())
   .replaceAll('__ASPECT__', String(start.body.aspect))
   .replaceAll('__PLACES__', css(start))
-  .replaceAll('__LOGO_WIDE__', await logo('wide')).replaceAll('__LOGO_PHONE__', await logo('phone'))
+  .replaceAll('__LOGO_WIDE__', await logo('wide', [1, 2, 3])).replaceAll('__LOGO_PHONE__', await logo('phone', [2, 3]))
   .replaceAll('__BUILD_ID__', build)
   .replaceAll('__MODULES__', (await modules(stage)).join(' '))
   .replaceAll('__SURVEY__', `anatomy/survey-home.mesh?v=${encodeURIComponent(files['anatomy/survey-home.mesh'][0])}`)

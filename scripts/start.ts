@@ -18,9 +18,9 @@ export function place(start: Start, w: number, h: number) {
 /** The same as CSS. The first place holds for narrower windows too. */
 export function css(start: Start): string {
   const round = (v: number) => String(+v.toFixed(4));
-  return start.places.map(({ from, at }, i) => {
+  return ':root{--wide:__LOGO_WIDE__;--phone:__LOGO_PHONE__}' + start.places.map(({ from, at }, i) => {
     const size = start.body.half / at.half * 100, [lw, lh] = start.logos[at.logo];
-    const rules = `#logo{left:${round(at.x)}px;top:${round(at.y)}px;width:${lw}px;height:${lh}px;background-image:url(__LOGO_${at.logo.toUpperCase()}__)}`
+    const rules = `#logo{left:${round(at.x)}px;top:${round(at.y)}px;width:${lw}px;height:${lh}px;background-image:var(--${at.logo})}`
       + `#body{height:${round(size)}%;top:${round(50 + at.drop * 100 - size / 2)}%}`;
     return i ? `@media(min-width:${from}px){${rules}}` : rules;
   }).join('');
