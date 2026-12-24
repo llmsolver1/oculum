@@ -12,6 +12,7 @@ pub mod flight;
 pub mod guide;
 pub mod jobs;
 pub mod phases;
+pub mod level;
 pub mod plan;
 pub mod report;
 pub mod reproject;

@@ -10,6 +10,7 @@ use crate::body::{
     wire::*,
     worker::{self, Clock, Fault, Flight, Readback, Slice, compile, sampled_pass, step_ms, texture, whole_pass},
 };
+use oculum_stage::level;
 use oculum_mesh::{self as mesh, HOME, Layout, RESPIRATORY_CONTEXT, SURVEYS, SYSTEMS};
 use std::{
     cell::{Cell, RefCell},
@@ -453,6 +454,8 @@ fn progress_local() -> Option<f32> {
     }
     (total > 0).then(|| done as f32 / total as f32)
 }
+/// The slot of a part that is not drawn.
+const NOWHERE: u8 = u8::MAX;
 /// Inflated pack contents, kept in the browser's memory when it can inflate them.
 enum Mesh {
     Js(js_sys::Uint8Array),
@@ -470,22 +473,36 @@ pub(super) fn resident() -> u64 {
     let uploaded = GPU.with_borrow(|g| g.as_ref().map_or(0, Studio::uploaded)) | cpu::packs();
     ARRIVED.with_borrow(|a| a.iter().fold(uploaded, |m, x| m | 1 << x.pack))
 }
-/// A broad camera flight can reuse the resident survey, even after the
-/// full mesh has arrived. Keep fine geometry near a specimen and on sections.
-fn show(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
-    if job.choice.colors[id]==0 {return false;}
-    let part=&catalog().parts[id-1];
-    let source = part.pack();
-    if slot==RESPIRATORY_CONTEXT {
-        return job.choice.colors[id]!=0 && job.choice.mask & (1<<source)==0;
+/// Whether the pack in `slot` holds a model of the part that this view may be drawn from.
+fn stands(id: usize, slot: usize, ready: u64, job: &BodyJob) -> bool {
+    if job.choice.colors[id] == 0 {
+        return false;
     }
-    if job.choice.mask & (1<<source)==0 {return false;}
-    // A genuine software adapter keeps the coarse survey even for a settled view:
-    // the full layered geometry at 200k pixels still costs many seconds on SwiftShader.
-    let survey = (job.view[14]==0. || SOFTWARE.get()) && job.view[8]==0. && job.view[3]>0.135;
-    chosen(part, source, slot, ready, survey)
+    let part = &catalog().parts[id - 1];
+    let source = part.pack();
+    if slot == RESPIRATORY_CONTEXT {
+        return job.choice.mask & (1 << source) == 0;
+    }
+    if job.choice.mask & (1 << source) == 0 {
+        return false;
+    }
+    // A cut shows the inner sides too, which the coarse models do not have.
+    let coarse = part.primary() && job.view[8] == 0. && !cfg!(feature = "review") && slot == if part.overview() { HOME } else { SYSTEMS };
+    slot == source || coarse || ready & (1 << source) == 0
 }
-/// The same rule where the coarse models are for moving views only.
+/// Metres that the outline of a part may be off in the pack in `slot`: the limits of
+/// `oculum-import` (`survey.rs`, `pack.rs`).
+fn off(part: &super::Part, slot: usize) -> f32 {
+    match slot {
+        HOME if part.id == "FJ2810" => 0.000_5,
+        HOME | SYSTEMS => 0.001_1,
+        _ => {
+            let size: f32 = (0..3).map(|k| (part.bounds[1][k] - part.bounds[0][k]).powi(2)).sum();
+            (size.sqrt() * 0.000_4).clamp(0.000_015, 0.000_12)
+        }
+    }
+}
+/// The rule of the renderer without a GPU, where the coarse models are for moving views only.
 fn show_as(id: usize, slot: usize, ready: u64, job: &BodyJob, coarse: bool) -> bool {
     let part = &catalog().parts[id - 1];
     let source = part.pack();
@@ -514,7 +531,7 @@ fn drawable(job: &BodyJob) -> bool {
                 (job.choice.mask | SURVEYS) & (1 << slot) != 0
                     && layer.as_ref().is_some_and(|layer| {
                         layer.ranges.iter().any(|&(id, _)| {
-                            show(id, slot, ready, job)
+                            stands(id, slot, ready, job)
                                 && (!needs_solid || job.choice.colors[id] & 0x8000_0000 == 0)
                         })
                     })
@@ -896,6 +913,34 @@ pub(super) fn missing(job: &BodyJob) -> Option<String> {
 }
 
 impl Studio {
+    /// The slot that each part is drawn from, by part id, or `NOWHERE`. `rows`: pixels of the
+    /// finished picture from top to bottom.
+    fn levels(&self, job: &BodyJob, rows: u32) -> Vec<u8> {
+        let v = &job.view;
+        let shot = level::Shot {
+            pose: [v[0], v[1], v[2], v[3], v[4], v[5], v[12], v[13]],
+            aspect: v[6],
+            rows: rows as f32,
+            // Breathing and the female shape carry a part by less; a movement anywhere.
+            moves: if v[16] == 0. && !job.choice.walk { 0.03 } else { f32::INFINITY },
+        };
+        let ready = self.uploaded();
+        let mut models: Vec<Vec<level::Model>> = vec![vec![]; job.choice.colors.len() / 2];
+        for (slot, layer) in self.layers.iter().enumerate() {
+            let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS) & (1 << slot) != 0) else { continue };
+            for (id, span) in &layer.ranges {
+                if stands(*id, slot, ready, job) {
+                    let part = &catalog().parts[id - 1];
+                    if shot.sees(part.bounds) {
+                        models[*id].push(level::Model { slot: slot as u8, triangles: span.len() as u32 / 3, error: off(part, slot) });
+                    }
+                }
+            }
+        }
+        // A software adapter needs many seconds for the full models.
+        let budget = if SOFTWARE.get() { level::TRIANGLES / 5 } else if WORKER_HANDHELD.get() { level::TRIANGLES / 2 } else { level::TRIANGLES };
+        level::choose(&models, shot.scale(), budget).0.into_iter().map(|slot| slot.unwrap_or(NOWHERE)).collect()
+    }
     fn uploaded(&self) -> u64 {
         self.layers
             .iter()
@@ -1284,14 +1329,14 @@ impl Studio {
         let mut pieces = std::collections::VecDeque::new();
         // Skip hidden meshes and join adjacent visible ranges, then cut them into pieces.
         let (mut draws, mut room) = (Vec::new(), triangles * 3);
-        let ready = self.uploaded();
+        let (ready, levels) = (self.uploaded(), self.levels(job, height));
         let geometry = |draws: &mut Vec<(usize, Range<u32>)>, pieces: &mut std::collections::VecDeque<Piece>| {
             pieces.push_back(Piece::Geometry { draws: std::mem::take(draws), first: pieces.is_empty() });
         };
         for (i, layer) in self.layers.iter().enumerate() {
             let Some(layer) = layer.as_ref().filter(|_| (job.choice.mask | SURVEYS) & (1 << i) != 0) else { continue };
             let mut spans: Vec<Range<u32>> = Vec::new();
-            for (_, span) in layer.ranges.iter().filter(|(id, _)| show(*id, i, ready, job)) {
+            for (_, span) in layer.ranges.iter().filter(|(id, _)| levels[*id] == i as u8) {
                 match spans.last_mut() {
                     Some(last) if last.end == span.start => last.end = span.end,
                     _ => spans.push(span.clone()),
