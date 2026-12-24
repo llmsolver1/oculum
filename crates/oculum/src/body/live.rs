@@ -350,6 +350,21 @@ pub(super) fn settled() -> Option<(bool, Level)> {
         (l.told == (show.id, true) && !show.hand && !show.busy && wall() - l.waiting > 5_000.).then(|| (show.handheld, show.detail.level()))
     })
 }
+/// The step of a guide that is on the stage.
+pub(super) struct Open {
+    pub guide: u32,
+    pub step: usize,
+    pub level: Level,
+    pub handheld: bool,
+    pub hand: bool,
+}
+pub(super) fn open_guide() -> Option<Open> {
+    LIVE.with_borrow(|l| {
+        let show = l.show.as_ref()?;
+        let Scene::Guide { guide, pose } = &show.scene else { return None };
+        Some(Open { guide: *guide, step: pose.step as usize, level: show.detail.level(), handheld: show.handheld, hand: show.hand })
+    })
+}
 /// The guide on the stage.
 pub(super) fn guide() -> Option<u32> {
     LIVE.with_borrow(|l| match &l.show.as_ref()?.scene {
@@ -376,7 +391,7 @@ pub(super) async fn facts() -> Facts {
     };
     let Ok(Some((dev, queue))) = gpu::device() else { return facts };
     let Scene::Guide { guide, pose } = &show.scene else { return facts };
-    if let Ok(None) = guides::ready(&dev, &queue, *guide, pose.step as usize, show.handheld, show.detail.level(), Some(*guide)) {
+    if let Ok(None) = guides::ready(&dev, &queue, *guide, None, pose.step as usize, show.handheld, show.detail.level(), Some(*guide)) {
         let t = show.clock.time(wall());
         if let Ok(mut tests) = guides::measure(&dev, &queue, *guide, pose, t, show.size, show.handheld, show.detail.level()).await
             && let Ok((way, copy)) = super::worker::basics(&dev, &queue).await
@@ -425,7 +440,7 @@ pub(super) async fn step() -> Result<Did, (Id, Fault)> {
             Did::Wait(Phase::Preparing)
         }),
         Scene::Guide { guide, pose } => {
-            let did = guides::ready(&dev, &queue, *guide, pose.step as usize, show.handheld, show.detail.level(), Some(*guide)).map_err(failed)?;
+            let did = guides::ready(&dev, &queue, *guide, None, pose.step as usize, show.handheld, show.detail.level(), Some(*guide)).map_err(failed)?;
             LIVE.with_borrow_mut(|l| {
                 if did.is_none() && l.planner.asks_for_pauses() && let Scene::Guide { guide, pose } = &show.scene {
                     l.planner.quiet(guides::pauses(*guide, pose.step));

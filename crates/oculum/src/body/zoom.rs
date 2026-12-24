@@ -896,8 +896,24 @@ fn open_now(b: &mut Body, chain: usize, level: usize) {
 pub(crate) fn goto(s: &mut AppState, level: usize) {
     station::back(&mut s.body);
     s.body.spotlight = None;
-    s.body.zoom.go(level, !calm());
-    sync(&mut s.body);
+    change(&mut s.body, level, false);
+}
+/// Another level of the open chain, as soon as the renderer can draw the way there. Until then the open
+/// one stays as it is.
+fn change(b: &mut Body, level: usize, back: bool) {
+    if !waits_for_step(b, level, back) {
+        change_now(b, level, back);
+    }
+}
+fn change_now(b: &mut Body, level: usize, back: bool) {
+    if back {
+        b.zoom.visited.pop();
+    }
+    b.zoom.go(level, !calm());
+    if back {
+        b.zoom.visited.pop();
+    }
+    sync(b);
 }
 
 /// One level up, or back to the atlas from the first level.
@@ -931,10 +947,7 @@ pub(crate) fn step_up(b: &mut Body) {
         leave(b);
         return;
     };
-    b.zoom.visited.pop();
-    b.zoom.go(level, !calm());
-    b.zoom.visited.pop();
-    sync(b);
+    change(b, level, true);
 }
 
 /// Back to the level's own camera.
@@ -1495,6 +1508,8 @@ pub(crate) struct Wanted {
 enum Goal {
     /// `jump`: opened with [`jump`].
     Scene { chain: usize, level: usize, jump: bool },
+    /// Another step of the open guide. `back`: it retraces the way.
+    Step { level: usize, back: bool },
     /// A system of the body whose models are not here.
     System(usize),
 }
@@ -1504,7 +1519,7 @@ impl Wanted {
     pub(super) fn packs(&self, variant: u8) -> u64 {
         match self.goal {
             Goal::System(system) => system_packs(variant, system),
-            Goal::Scene { .. } => 0,
+            Goal::Scene { .. } | Goal::Step { .. } => 0,
         }
     }
 }
@@ -1543,6 +1558,20 @@ fn waits(b: &mut Body, chain: usize, level: usize, jump: bool) -> bool {
         return false;
     }
     hold(b, Goal::Scene { chain, level, jump })
+}
+/// The same for another step of the open guide.
+fn waits_for_step(b: &mut Body, level: usize, back: bool) -> bool {
+    forget(b);
+    let z = &b.zoom;
+    let level = level.min(z.chain().levels.len() - 1);
+    if z.chain().mesh.is_none() || level == z.level {
+        return false;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if guide::key(z.chain()).is_none_or(|key| super::link::step_ready(key, guide::step(z.chain(), z.level), guide::step(z.chain(), level))) {
+        return false;
+    }
+    hold(b, Goal::Step { level, back })
 }
 /// The same for a system of the body.
 pub(super) fn waits_for_system(b: &mut Body, system: usize) -> bool {
@@ -1593,11 +1622,16 @@ pub(crate) fn arrive(s: &mut AppState, tx: &mut Tx) -> bool {
     #[cfg(target_arch = "wasm32")]
     let ready = match w.goal {
         Goal::System(system) => system_here(b.variant, system),
+        Goal::Step { level, .. } => {
+            let z = &b.zoom;
+            let [from, to] = [z.level, level].map(|l| guide::step(z.chain(), l));
+            guide::key(z.chain()).is_none_or(|key| super::link::step_ready(key, from, to) || super::link::ready(key, Some(from), to).is_some())
+        }
         Goal::Scene { chain, level, .. } => {
             let c = &chains()[chain];
             match key(c) {
                 Ok(None) => false,
-                Ok(Some(key)) => super::link::ready(key, guide::step(c, level)).is_some(),
+                Ok(Some(key)) => super::link::ready(key, None, guide::step(c, level)).is_some(),
                 // The view says what is wrong with it.
                 Err(()) => true,
             }
@@ -1622,6 +1656,7 @@ pub(crate) fn arrive(s: &mut AppState, tx: &mut Tx) -> bool {
     match w.goal {
         Goal::Scene { chain, level, jump: true } => jump_now(b, chain, level),
         Goal::Scene { chain, level, .. } => open_now(b, chain, level),
+        Goal::Step { level, back } => change_now(b, level, back),
         Goal::System(system) => atlas_open_system(s, system),
     }
     true

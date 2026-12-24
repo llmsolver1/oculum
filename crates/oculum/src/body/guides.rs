@@ -12,7 +12,7 @@ use super::preparer::{self, News, Ready};
 use js_sys::Uint8Array;
 use oculum_scene::{
     Frame, Script,
-    gpu::{Anchor, Canvas, IdMap, Job, Quality, Renderer, SceneGpu, Slice as Cut, View},
+    gpu::{Anchor, Canvas, IdMap, Job, Look as Drawn, Quality, Renderer, SceneGpu, Slice as Cut, View},
 };
 use oculum_stage::{
     detail::Level,
@@ -52,6 +52,15 @@ struct Guide {
     /// The level whose shaders are ready.
     level: Option<Level>,
 }
+/// What is prepared while a step of a guide is shown.
+struct Plan {
+    /// Guide, step and level it is for.
+    of: (u32, usize, Level),
+    /// Every other step with its looks and those of the way there.
+    steps: Vec<(usize, Vec<Drawn>)>,
+    /// The steps that the page knows to be ready, a bit for each.
+    told: u64,
+}
 
 /// Where the labels of the last searched picture are, fixed to the joints that carry them.
 struct Look {
@@ -69,6 +78,7 @@ thread_local! {
     static USED: Cell<bool> = const { Cell::new(false) };
     /// Bytes of the scene that is being downloaded.
     static SIZE: Cell<u32> = const { Cell::new(0) };
+    static PLAN: RefCell<Option<Plan>> = const { RefCell::new(None) };
     /// The noise of the surfaces, once the preparer has made it. A new device needs it again.
     static NOISE: RefCell<Option<Uint8Array>> = const { RefCell::new(None) };
     /// Size and quality that the targets of the renderer were last made for.
@@ -120,6 +130,7 @@ pub(super) fn knows(key: u32) -> bool {
 /// Everything made by the lost device goes. The scene itself is kept.
 pub(super) fn forget_device() {
     RENDERER.set(None);
+    PLAN.set(None);
     SPARES.take();
     USED.set(false);
     MADE.set(None);
@@ -158,7 +169,9 @@ pub(super) fn prepare(dev: &Device, queue: &Queue, key: u32, step: usize, handhe
 /// Gets everything a picture of this step needs, one short piece for each display frame. `None`: it is
 /// all here. Nothing here waits for the GPU, so another view can be drawn between two pieces.
 /// `shown`: the guide on the stage, which stays.
-pub(super) fn ready(dev: &Device, queue: &Queue, key: u32, step: usize, handheld: bool, level: Level, shown: Option<u32>) -> Result<Option<Did>, Fault> {
+/// `from`: the step that is left for it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ready(dev: &Device, queue: &Queue, key: u32, from: Option<usize>, step: usize, handheld: bool, level: Level, shown: Option<u32>) -> Result<Option<Did>, Fault> {
     let scene = match GUIDES.with_borrow_mut(|guides| {
         // One scene at a time, and the one on the stage: they are large.
         for (_, other) in guides.iter_mut().filter(|(k, _)| **k != key && Some(**k) != shown) {
@@ -194,16 +207,19 @@ pub(super) fn ready(dev: &Device, queue: &Queue, key: u32, step: usize, handheld
             return Ok(Some(Did::Wait(share.map_or(Phase::Preparing, Phase::Loading))));
         }
     };
-    if GUIDES.with_borrow(|g| g.get(&key).is_some_and(|g| g.level == Some(level))) {
+    let quality = quality(handheld, level);
+    let looks = looks(key, &scene, from, step);
+    let known = GUIDES.with_borrow(|g| g.get(&key).is_some_and(|g| g.level == Some(level)));
+    // The stage asks with every picture. A step that is left for another one has its own way to wait.
+    if known && (shown == Some(key) && from.is_none() || RENDERER.with_borrow(|r| r.as_ref().is_some_and(|r| r.can(&looks, &quality)))) {
         return Ok(None);
     }
-    let quality = quality(handheld, level);
     let renderer = renderer(dev, queue);
     if let Some(message) = renderer.error() {
         return Err(Fault::Device(format!("a guide shader did not compile: {message}")));
     }
     // The shaders of this step compile while its shapes go up.
-    let [done, all] = renderer.prepare(dev, scene.facts.looks(step), &quality);
+    let [done, all] = renderer.prepare(dev, &looks, &quality);
     let gpu = GUIDES.with_borrow_mut(|g| {
         let slot = &mut g.get_mut(&key).expect("checked above").gpu;
         slot.get_or_insert_with(|| Rc::new(RefCell::new(renderer.take(dev, queue, &scene.facts)))).clone()
@@ -220,7 +236,6 @@ pub(super) fn ready(dev: &Device, queue: &Queue, key: u32, step: usize, handheld
         wake_in(SOON);
         return Ok(Some(Did::Wait(Phase::Preparing)));
     }
-    renderer.expect(&scene.facts.all_looks(step), &quality);
     GUIDES.with_borrow_mut(|g| g.get_mut(&key).expect("checked above").level = Some(level));
     Ok(None)
 }
@@ -260,8 +275,55 @@ fn renderer(dev: &Device, queue: &Queue) -> Rc<Renderer> {
     }
     renderer
 }
-/// While the stage has little to do: the shaders that all guides share, and those that later steps
-/// need, are compiled one by one. Returns when to go on, in ms.
+/// What a step needs, and the way to it from another one.
+fn looks(key: u32, scene: &Ready, from: Option<usize>, step: usize) -> Vec<Drawn> {
+    let mut looks = scene.facts.looks(step).to_vec();
+    let script = GUIDES.with_borrow(|g| g.get(&key).and_then(|g| g.script.clone().ok()));
+    if let (Some(script), Some(from)) = (script, from) {
+        looks.extend(scene.facts.way(&script, from, step));
+    }
+    looks
+}
+/// While a step is shown the others are prepared: the next one first, then the one after it, the one
+/// before, and the rest. A phone or tablet prepares only the two beside it.
+fn plan(renderer: &Renderer, (key, step, level): (u32, usize, Level), handheld: bool) {
+    if PLAN.with_borrow(|p| p.as_ref().is_some_and(|p| p.of == (key, step, level))) {
+        return;
+    }
+    let Some((scene, count)) = GUIDES.with_borrow(|g| match g.get(&key).map(|g| (&g.model, &g.script)) {
+        Some((Model::Here(scene), Ok(script))) => Some((scene.clone(), script.steps.len())),
+        _ => None,
+    }) else {
+        return;
+    };
+    let order = oculum_stage::guide::order(step, count, handheld);
+    let steps: Vec<_> = order.iter().map(|&to| (to, looks(key, &scene, Some(step), to))).collect();
+    // The way on from the next step is needed as soon as that one is open.
+    let mut all: Vec<Drawn> = vec![];
+    for (i, (to, looks_of)) in steps.iter().enumerate() {
+        all.extend(looks_of);
+        if i == 0 && *to + 1 < count {
+            all.extend(looks(key, &scene, Some(*to), *to + 1));
+        }
+    }
+    renderer.expect(&all, &quality(handheld, level));
+    PLAN.set(Some(Plan { of: (key, step, level), steps, told: 0 }));
+}
+/// Tells the page which steps can be opened at once.
+fn tell_steps(renderer: &Renderer, handheld: bool) {
+    let news = PLAN.with_borrow_mut(|plan| {
+        let plan = plan.as_mut()?;
+        let (key, step, level) = plan.of;
+        let quality = quality(handheld, level);
+        let ready = plan.steps.iter().filter(|(to, looks)| *to < 64 && renderer.can(looks, &quality)).fold(0u64, |mask, (to, _)| mask | 1 << to);
+        (std::mem::replace(&mut plan.told, ready) != ready).then_some((key, step, ready))
+    });
+    if let Some((key, from, ready)) = news {
+        super::worker::tell(&FromWorker::Steps { key, from, ready }, &[]);
+    }
+}
+/// While the stage has little to do: the shaders that all guides share, and those that the other steps
+/// of the open guide need, are compiled one by one. Returns when to go on, in ms.
 pub(super) fn ahead(dev: &Device, queue: &Queue) -> Option<f64> {
     if gpu::software() {
         return None;
@@ -271,7 +333,26 @@ pub(super) fn ahead(dev: &Device, queue: &Queue) -> Option<f64> {
         renderer(dev, queue).expect(&[], &quality(handheld, level));
         return Some(50.);
     };
-    if known.error().is_some() || known.ready() {
+    if known.error().is_some() {
+        return None;
+    }
+    let open = super::live::open_guide();
+    match open {
+        // Nothing beside a picture that the reader turns.
+        Some(open) if open.hand => return Some(250.),
+        Some(open) if GUIDES.with_borrow(|g| g.get(&open.guide).is_some_and(|g| g.level == Some(open.level))) => {
+            plan(&known, (open.guide, open.step, open.level), open.handheld);
+            tell_steps(&known, open.handheld);
+        }
+        Some(_) => {}
+        // The guide has been left.
+        None => {
+            if PLAN.take().is_some() {
+                known.expect(&[], &quality(false, Level::default()));
+            }
+        }
+    }
+    if known.ready() {
         return None;
     }
     if known.needs_noise() {
@@ -288,7 +369,7 @@ pub(super) fn ahead(dev: &Device, queue: &Queue) -> Option<f64> {
         }
     }
     known.poll(dev, queue);
-    Some(50.)
+    Some(30.)
 }
 
 /// Where the guide is seen from at `t` seconds into the step.
