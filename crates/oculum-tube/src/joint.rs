@@ -15,11 +15,14 @@ pub enum End {
     Short(u32, f32),
 }
 
+#[derive(Clone)]
 pub struct Tree {
     pub lines: Vec<Line>,
     pub ends: Vec<[End; 2]>,
     /// Coarse samples of each line, to measure distances to it.
     pub(crate) rough: Vec<Vec<Place>>,
+    /// A box around each tube.
+    pub bounds: Vec<[V3; 2]>,
 }
 
 /// Distance of a point from the side of a line, negative inside, and the way out.
@@ -38,6 +41,14 @@ pub(crate) fn side(rough: &[Place], p: V3) -> (f32, V3) {
 }
 
 impl Tree {
+    /// The ends of a line when only some parts are shown: without its vessel a branch has an end of
+    /// its own.
+    pub fn ends_among(&self, i: usize, shown: impl Fn(u32) -> bool) -> [End; 2] {
+        self.ends[i].map(|e| match e {
+            End::Branch(j) | End::Follows(j) | End::Short(j, _) if !shown(self.lines[j as usize].part) => End::Free,
+            e => e,
+        })
+    }
     /// `kin`: whether lines of two parts can be joined, such as artery with artery.
     pub fn new(lines: Vec<Line>, kin: impl Fn(u32, u32) -> bool) -> Self {
         let rough: Vec<Vec<Place>> = lines.iter().map(|l| l.sample(6)).collect();
@@ -78,7 +89,7 @@ impl Tree {
                 _ => End::Free,
             }
         };
-        let ends = (0..lines.len()).map(|i| [end(i, false), end(i, true)]).collect();
-        Self { lines, ends, rough }
+        let ends: Vec<_> = (0..lines.len()).map(|i| [end(i, false), end(i, true)]).collect();
+        Self { lines, ends, rough, bounds }
     }
 }

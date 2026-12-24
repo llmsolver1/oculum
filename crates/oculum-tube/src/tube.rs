@@ -96,55 +96,12 @@ fn walk(piece: &Piece, from: (f32, Place), to: (f32, Place), depth: u8, error: f
 }
 
 /// The tubes of all lines whose part is shown, in the order of the lines. `scale`: pixels for a
-/// metre in a box, so that what lies outside the picture can stay coarse.
-pub fn make(tree: &Tree, view: View, scale: impl Fn([V3; 2]) -> f32, shown: impl Fn(u32) -> bool, wall: impl Fn(u32) -> Wall) -> Mesh {
+/// metre.
+pub fn make(tree: &Tree, view: View, scale: f32, shown: impl Fn(u32) -> bool, wall: impl Fn(u32) -> Wall) -> Mesh {
     let mut out = Mesh::default();
-    for (i, line) in tree.lines.iter().enumerate() {
-        if !shown(line.part) {
-            continue;
-        }
-        let widest = line.knots.iter().map(|k| k.radius).fold(0., f32::max);
-        let pieces = line.pieces();
-        if widest <= 0. || pieces.is_empty() {
-            continue;
-        }
-        // Without its vessel a branch has an end of its own.
-        let ends = tree.ends[i].map(|e| match e {
-            End::Branch(j) | End::Follows(j) | End::Short(j, _) if !shown(tree.lines[j as usize].part) => End::Free,
-            e => e,
-        });
-        let mouths: Vec<Mouth> = (0..2)
-            .filter_map(|k| {
-                let End::Branch(j) = ends[k] else { return None };
-                let rough = &tree.rough[j as usize][..];
-                let Knot { at: end, radius: own } = line.knots[if k == 0 { 0 } else { line.knots.len() - 1 }];
-                let near = (0..rough.len()).min_by(|&a, &b| (dist(rough[a].at, end) - rough[a].radius).total_cmp(&(dist(rough[b].at, end) - rough[b].radius)))?;
-                let theirs = rough[near].radius;
-                let reach = 4. * (own + theirs);
-                // Until it is out of reach on both sides.
-                let far = |i: &usize| dist(rough[*i].at, end) > reach + theirs;
-                let from = (0..near).rev().find(far).unwrap_or(0);
-                let to = (near + 1..rough.len()).find(far).unwrap_or(rough.len() - 1);
-                Some(Mouth { rough: &rough[from..=to], end, reach, soft: 0.6 * own.min(theirs), last: k == 1 })
-            })
-            .collect();
-        let first = pieces[0].place(0.);
-        let mut places = vec![first];
-        let mut from = first;
-        let mut error = f32::INFINITY;
-        for p in &pieces {
-            let to = p.place(1.);
-            let own = view.error / scale(p.bounds()).max(1e-3);
-            error = error.min(own);
-            walk(p, (0., from), (1., to), 0, own, &mouths, &mut places);
-            from = to;
-        }
-        let shell = Shell { places: &places, ends, mouths: &mouths, error, open: view.open };
-        shell.add(sides(widest, error), None, &mut out);
-        let wall = wall(line.part);
-        if view.open && wall != Wall::Solid {
-            shell.add(sides(widest, error), Some(wall), &mut out);
-        }
+    for (i, line) in tree.lines.iter().enumerate().filter(|(_, l)| shown(l.part)) {
+        let ends = tree.ends_among(i, &shown);
+        one(tree, i, ends, view, scale, wall(line.part), &mut out);
         let end = out.tris.len() as u32;
         match out.parts.last_mut() {
             Some(last) if last.0 == line.part => last.1 = end,
@@ -152,6 +109,45 @@ pub fn make(tree: &Tree, view: View, scale: impl Fn([V3; 2]) -> f32, shown: impl
         }
     }
     out
+}
+
+/// The tube of one line. It depends on these arguments alone, so it can be kept by them.
+pub(crate) fn one(tree: &Tree, i: usize, ends: [End; 2], view: View, scale: f32, wall: Wall, out: &mut Mesh) {
+    let line = &tree.lines[i];
+    let error = view.error / scale.max(1e-3);
+    let widest = line.knots.iter().map(|k| k.radius).fold(0., f32::max);
+    let pieces = line.pieces();
+    if widest <= 0. || pieces.is_empty() {
+        return;
+    }
+    let mouths: Vec<Mouth> = (0..2)
+        .filter_map(|k| {
+            let End::Branch(j) = ends[k] else { return None };
+            let rough = &tree.rough[j as usize][..];
+            let Knot { at: end, radius: own } = line.knots[if k == 0 { 0 } else { line.knots.len() - 1 }];
+            let near = (0..rough.len()).min_by(|&a, &b| (dist(rough[a].at, end) - rough[a].radius).total_cmp(&(dist(rough[b].at, end) - rough[b].radius)))?;
+            let theirs = rough[near].radius;
+            let reach = 4. * (own + theirs);
+            // Until it is out of reach on both sides.
+            let far = |i: &usize| dist(rough[*i].at, end) > reach + theirs;
+            let from = (0..near).rev().find(far).unwrap_or(0);
+            let to = (near + 1..rough.len()).find(far).unwrap_or(rough.len() - 1);
+            Some(Mouth { rough: &rough[from..=to], end, reach, soft: 0.6 * own.min(theirs), last: k == 1 })
+        })
+        .collect();
+    let first = pieces[0].place(0.);
+    let mut places = vec![first];
+    let mut from = first;
+    for p in &pieces {
+        let to = p.place(1.);
+        walk(p, (0., from), (1., to), 0, error, &mouths, &mut places);
+        from = to;
+    }
+    let shell = Shell { places: &places, ends, mouths: &mouths, error, open: view.open };
+    shell.add(sides(widest, error), None, out);
+    if view.open && wall != Wall::Solid {
+        shell.add(sides(widest, error), Some(wall), out);
+    }
 }
 
 struct Shell<'a> {

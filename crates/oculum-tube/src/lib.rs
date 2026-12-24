@@ -5,12 +5,14 @@ pub mod codec;
 mod curve;
 mod fit;
 mod joint;
+mod store;
 mod tube;
 mod vector;
 
 pub use curve::Line;
 pub use fit::{Limits, fit};
 pub use joint::{End, Tree};
+pub use store::{Drawn, Picture, Store, level};
 pub use tube::{Mesh, View, Wall, make};
 pub use vector::V3;
 

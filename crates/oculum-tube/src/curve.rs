@@ -82,15 +82,6 @@ impl Line {
 }
 
 impl Piece {
-    /// A box around the tube of this piece.
-    pub fn bounds(&self) -> [V3; 2] {
-        let [a, b] = self.ends;
-        let grow = a.radius.max(b.radius);
-        // The curve lies within the hull of its Bézier points.
-        let hull = [a.at, mad(a.at, self.slopes[0], 1. / 3.), mad(b.at, self.slopes[1], -1. / 3.), b.at];
-        let side = |f: fn(f32, f32) -> f32, by: f32| std::array::from_fn(|k| hull.iter().map(|p| p[k]).reduce(f).unwrap() + by);
-        [side(f32::min, -grow), side(f32::max, grow)]
-    }
     pub fn place(&self, t: f32) -> Place {
         let [a, b] = self.ends;
         let (t2, t3) = (t * t, t * t * t);

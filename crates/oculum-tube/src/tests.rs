@@ -13,9 +13,7 @@ fn arc() -> Line {
     fit(1, &source, Limits::default()).unwrap()
 }
 const VIEW: View = View { error: 0.35, open: false };
-fn near(_: [V3; 2]) -> f32 {
-    10_000.
-}
+const NEAR: f32 = 10_000.;
 
 fn volume(m: &Mesh) -> f32 {
     m.tris.iter().map(|t| t.map(|i| sub(m.pos[i as usize], [0., 1.2, 0.]))).map(|[a, b, c]| dot(a, cross(b, c)) / 6.).sum()
@@ -51,7 +49,7 @@ fn a_tube_is_closed_faces_outward_and_is_as_round_as_the_screen_needs() {
     let tree = Tree::new(vec![arc()], |_, _| true);
     let mut last = 0;
     for scale in [500., 2_000., 10_000., 50_000.] {
-        let m = make(&tree, VIEW, |_| scale, |_| true, |_| Wall::Artery);
+        let m = make(&tree, VIEW, scale, |_| true, |_| Wall::Artery);
         assert_eq!(open_edges(&m), 0);
         assert!(m.tris.len() > last);
         last = m.tris.len();
@@ -79,7 +77,7 @@ fn a_branch_grows_softly_out_of_its_vessel() {
     assert_eq!(tree.ends[0], [End::Free; 2]);
     assert_eq!(tree.ends[1], [End::Branch(0), End::Free]);
     assert!(matches!(tree.ends[2][0], End::Short(0, d) if (d - 0.001_1).abs() < 1e-5));
-    let m = make(&tree, VIEW, near, |_| true, |_| Wall::Artery);
+    let m = make(&tree, VIEW, NEAR, |_| true, |_| Wall::Artery);
     let own = &m.tris[m.parts[0].1 as usize..m.parts[1].1 as usize];
     let used: Vec<usize> = own.iter().flatten().map(|&i| i as usize).collect();
     let from_axis = |p: V3| (p[0] * p[0] + p[2] * p[2]).sqrt();
@@ -94,19 +92,19 @@ fn a_branch_grows_softly_out_of_its_vessel() {
     }
     // Nothing of it is left deep inside, and alone it has an end of its own.
     assert!(used.iter().all(|&i| from_axis(m.pos[i]) > 0.005));
-    assert_eq!(open_edges(&make(&tree, VIEW, near, |p| p == 2, |_| Wall::Artery)), 0);
+    assert_eq!(open_edges(&make(&tree, VIEW, NEAR, |p| p == 2, |_| Wall::Artery)), 0);
 }
 
 #[test]
 fn a_cut_shows_wall_and_lumen() {
     let tree = Tree::new(vec![arc()], |_, _| true);
-    let solid = make(&tree, VIEW, near, |_| true, |_| Wall::Artery);
-    let open = make(&tree, View { open: true, ..VIEW }, near, |_| true, |_| Wall::Artery);
+    let solid = make(&tree, VIEW, NEAR, |_| true, |_| Wall::Artery);
+    let open = make(&tree, View { open: true, ..VIEW }, NEAR, |_| true, |_| Wall::Artery);
     assert_eq!(open_edges(&open), 0);
     // The wall takes 1 - (1 - 1/3)² of a small artery.
     let share = volume(&open) / volume(&solid);
     assert!((0.45..0.65).contains(&share), "{share}");
-    assert_eq!(make(&tree, View { open: true, ..VIEW }, near, |_| true, |_| Wall::Solid).tris.len(), solid.tris.len());
+    assert_eq!(make(&tree, View { open: true, ..VIEW }, NEAR, |_| true, |_| Wall::Solid).tris.len(), solid.tris.len());
     assert!((Wall::Artery.of(0.014_5) - 0.002).abs() < 1e-6 && (Wall::Vein.of(0.003) - 0.000_5).abs() < 1e-6);
 }
 
@@ -121,4 +119,35 @@ fn stored_lines_come_back_and_damage_is_refused() {
     }
     assert!((0..data.len()).all(|n| codec::unpack(&data[..n]).is_none()));
     assert!(codec::unpack(b"OCT1\xff\xff\xff\xff\x0f").is_none());
+}
+
+#[test]
+fn a_turn_makes_nothing_again_and_a_zoom_only_what_it_shows() {
+    let row = |i: u32| {
+        let y = i as f32 * 0.02;
+        Line { part: i, knots: knots(&[([0., y, 0.], 0.002), ([0.05, y + 0.005, 0.], 0.002), ([0.1, y, 0.], 0.002)]) }
+    };
+    let mut store = Store::new(Tree::new((0..50).map(row).collect(), |_, _| true), |_| Wall::Artery);
+    let (all, few) = (|_: [V3; 2]| true, |b: [V3; 2]| b[0][1] < 0.1);
+    let first = store.draw(VIEW, 1_000., |_| true, all);
+    assert_eq!((first.made, first.draws.len()), (50, 50));
+    // Another direction, the same size: nothing.
+    assert_eq!(store.draw(VIEW, 1_000., |_| true, all).made, 0);
+    assert_eq!(store.draw(VIEW, 1_000., |_| true, few).made, 0);
+    // Nearer: only the lines in the picture. Then back: nothing.
+    let near = store.draw(VIEW, 8_000., |_| true, few);
+    assert!(near.made > 0 && near.made < 8 && near.draws.len() == near.made, "{}", near.made);
+    assert_eq!(store.draw(VIEW, 1_000., |_| true, all).made, 0);
+    // A cut has other tubes.
+    assert_eq!(store.draw(View { open: true, ..VIEW }, 1_000., |_| true, few).made, near.made);
+    // What each draw names is the tube itself.
+    let again = store.draw(VIEW, 1_000., |p| p == 7, all);
+    let alone = make(&store.tree, VIEW, store::level(1_000.), |p| p == 7, |_| Wall::Artery);
+    assert_eq!((again.draws.len(), again.draws[0].part), (1, 7));
+    assert_eq!(again.draws[0].mesh.tris, alone.tris);
+    // Memory: the oldest go, never one of the open picture.
+    store.trim(0);
+    let kept = store.draw(VIEW, 1_000., |p| p == 7, all);
+    assert_eq!(kept.made, 0);
+    assert!(store.bytes() < 200_000, "{}", store.bytes());
 }

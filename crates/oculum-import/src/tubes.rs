@@ -12,7 +12,7 @@ use crate::{
     recipe::Library,
     render, survey,
 };
-use oculum_tube::{End, Knot, Limits, Line, Tree, View, Wall, codec, fit, make};
+use oculum_tube::{End, Knot, Limits, Line, Store, Tree, View, Wall, codec, fit, make};
 use rayon::prelude::*;
 use std::{fs, path::Path, time::Instant};
 
@@ -66,6 +66,14 @@ fn share(v: &mut [f64], at: f64) -> f64 {
 }
 fn dense(l: &Line, n: usize) -> Vec<(V3, f64)> {
     l.sample(n).iter().map(|p| (wide(p.at), f64::from(p.radius))).collect()
+}
+
+fn wall_of(layer: usize) -> Wall {
+    match layer {
+        3 => Wall::Artery,
+        4 => Wall::Vein,
+        _ => Wall::Solid,
+    }
 }
 
 struct Shot {
@@ -258,10 +266,10 @@ pub fn run(from: &Sources, table: &Path, web: &Path, out: &Path) -> Result<()> {
         println!("{name}: {} parts, {} against {}", parts.len(), gzip(&codec::pack(&some))?.len(), bytes(parts)?);
     }
     println!("== views (1800 rows): triangles in view today, ours in view / made, ms; outline px against the source, half / 99 % / largest, today and ours");
-    let wall = |part: u32| match layer_of(part) {
-        3 => Wall::Artery,
-        4 => Wall::Vein,
-        _ => Wall::Solid,
+    let wall = |part: u32| wall_of(layer_of(part));
+    let store = || {
+        let layers: Vec<usize> = rows.iter().map(|r| r.layer).collect();
+        Store::new(tree.clone(), move |part| wall_of(layers[part as usize - 1]))
     };
     for shot in &shots {
         let scale = ROWS / 2.0 / shot.half;
@@ -269,16 +277,30 @@ pub fn run(from: &Sources, table: &Path, web: &Path, out: &Path) -> Result<()> {
             let reach = [shot.half * 1.6, shot.half];
             (0..2).all(|k| hi[k] > shot.centre[k] - reach[k] && lo[k] < shot.centre[k] + reach[k])
         };
-        let zoom = |b: [[f32; 3]; 2]| if inside(wide(b[0]), wide(b[1])) { scale as f32 } else { 500.0 };
+        let zoom = oculum_tube::level(scale as f32);
         // From afar thin vessels keep more of it than they use.
         let view = View { error: if scale < 1500.0 { 0.5 } else { 0.32 }, open: false };
         let shown = |p: u32| shot.parts.binary_search(&p).is_ok();
-        let mut times: Vec<f64> = vec![];
-        let mut mesh = Default::default();
+        let seen_box = |b: [[f32; 3]; 2]| inside(wide(b[0]), wide(b[1]));
+        // From nothing, then the same view again, then nearer by a fifth from there.
+        let (mut times, mut again, mut nearer) = (vec![], vec![], vec![]);
         for _ in 0..5 {
-            let start = Instant::now();
-            mesh = make(&tree, view, zoom, shown, wall);
-            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            let mut store = store();
+            for (list, zoom) in [(&mut times, zoom), (&mut again, zoom), (&mut nearer, zoom * 1.2)] {
+                let start = Instant::now();
+                store.draw(view, zoom, shown, seen_box);
+                list.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        let mut store = store();
+        let drawn = store.draw(view, zoom, shown, seen_box);
+        let mut mesh = oculum_tube::Mesh::default();
+        for d in &drawn.draws {
+            let base = mesh.pos.len() as u32;
+            mesh.pos.extend(&d.mesh.pos);
+            mesh.normal.extend(&d.mesh.normal);
+            mesh.tris.extend(d.mesh.tris.iter().map(|t| t.map(|i| i + base)));
+            mesh.parts.push((d.part, mesh.tris.len() as u32));
         }
         let pos: Vec<V3> = mesh.pos.iter().map(|p| wide(*p)).collect();
         let seen = |pos: &[V3], tris: &[[u32; 3]]| {
@@ -313,12 +335,14 @@ pub fn run(from: &Sources, table: &Path, web: &Path, out: &Path) -> Result<()> {
         let line = |v: &mut Vec<f64>| format!("{:.2} / {:.2} / {:.2}", share(v, 0.5), share(v, 0.99), share(v, 1.0));
         let [a, b] = &mut all;
         println!(
-            "{}\t{:.1} px/mm\t{theirs}\t{} / {}\t{:.1} ms\t{}\t{}",
+            "{}\t{:.1} px/mm\t{theirs}\t{} / {}\t{:.1} ms, again {:.2}, nearer {:.1}\t{}\t{}",
             shot.name,
             scale / 1000.0,
             seen(&pos, &mesh.tris),
             mesh.tris.len(),
             share(&mut times, 0.5),
+            share(&mut again, 0.5),
+            share(&mut nearer, 0.5),
             line(a),
             line(b)
         );
