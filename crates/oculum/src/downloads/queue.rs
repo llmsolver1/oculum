@@ -38,6 +38,8 @@ const TRIES: u8 = 3;
 pub enum Outcome {
     /// Stored now, or already there (`hit`).
     Kept { hit: bool },
+    /// The browser was asked to load it, and may keep it for a while or not. It is not stored.
+    Hinted,
     Failed,
     /// The browser refuses to store more.
     Full,
@@ -80,6 +82,8 @@ pub struct Queue {
     copy: Vec<Path>,
     active: Vec<(Need, Path)>,
     kept: BTreeSet<Path>,
+    /// Asked for without a place to keep them: not again ahead, but the offline copy needs them.
+    hinted: BTreeSet<Path>,
     /// Counted along, because every frame of the page asks for it.
     done: Progress,
     tries: BTreeMap<Path, u8>,
@@ -132,6 +136,10 @@ impl Queue {
         self.copy.sort_by_key(|path| (rank(path), path.clone()));
         self.tries.clear();
         self.fetched = 0;
+        // Ask for every file again: only the service worker knows what is stored. It answers at once
+        // for a file that is there.
+        self.kept.clear();
+        self.done = self.count();
         self.state = CopyState::Running;
         self.settle();
     }
@@ -153,6 +161,7 @@ impl Queue {
         let ahead = self.wanted.iter().filter(|(need, path)| {
             let Some(bytes) = size(path) else { return false };
             self.open(path)
+                && !self.hinted.contains(path)
                 && (*need == Need::Next || (c.keeps && !c.metered && self.ahead + bytes <= AHEAD))
         });
         let copy = self.copy.iter().filter(|path| c.keeps && self.open(path));
@@ -191,6 +200,10 @@ impl Queue {
                     self.done.files += 1;
                     self.done.bytes += bytes;
                 }
+            }
+            Outcome::Hinted => {
+                self.ahead += self.sizes.get(&path).copied().unwrap_or(0);
+                self.hinted.insert(path);
             }
             Outcome::Failed => *self.tries.entry(path).or_default() += 1,
             Outcome::Full => {
@@ -343,9 +356,25 @@ mod tests {
         q.cancel_copy();
         q.finish(&first, KEPT);
         assert_eq!((q.state, q.next(&REST)), (CopyState::None, None));
+        // Every file is asked for again. What is stored costs no download.
         q.start_copy();
-        assert_eq!(drain(&mut q, REST), ["b"]);
+        assert_eq!(q.progress().files, 0);
+        assert_eq!(drain(&mut q, REST), ["a", "b"]);
         assert_eq!(q.state, CopyState::Done);
+    }
+
+    /// On a first visit files are asked for before the service worker can store them.
+    #[test]
+    fn the_copy_does_not_count_what_was_only_hinted() {
+        let mut q = queue(&[("a", 1), ("b", 1)]);
+        q.plan([(Need::Next, "a")]);
+        let path = q.next(&Conditions { keeps: false, ..REST }).unwrap();
+        q.finish(&path, Outcome::Hinted);
+        assert_eq!(q.next(&REST), None, "it is not asked for ahead twice");
+        assert_eq!(q.progress().files, 0);
+        q.start_copy();
+        assert_eq!(drain(&mut q, REST), ["a", "b"]);
+        assert_eq!((q.state, q.progress().files), (CopyState::Done, 2));
     }
 
     #[test]
@@ -357,7 +386,7 @@ mod tests {
         }
         assert_eq!(q.state, CopyState::Incomplete);
         q.start_copy();
-        assert_eq!(drain(&mut q, REST), ["a"]);
+        assert_eq!(drain(&mut q, REST), ["a", "b"]);
         assert_eq!(q.state, CopyState::Done);
 
         let mut q = queue(&[("a", 1), ("b", 1)]);

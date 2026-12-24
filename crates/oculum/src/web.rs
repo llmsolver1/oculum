@@ -110,7 +110,7 @@ pub async fn keep(path: &str) -> crate::downloads::Outcome {
     if !service_worker_active() {
         let hash = HASHES.with_borrow(|h| h.get(path).cloned()).unwrap_or_default();
         prefetch(&format!("{path}?v={}", js_sys::encode_uri_component(&hash)));
-        return Outcome::Kept { hit: false };
+        return Outcome::Hinted;
     }
     let Some(window) = web_sys::window() else { return Outcome::Failed };
     let request = window.fetch_with_str(&format!("offline-step?asset={name}"));
