@@ -59,7 +59,7 @@ export function fastGpu(ms: number) {
             g.fillStyle = '#7a4a3a';
             g.fillRect(w * .3, h * .1, w * .4, h * .8);
           }
-          const news = { t: m.Show.clock.t, ids, anchors: scene.March || scene.Guide ? [] : null, pixels: w * h, samples: 4, gpu_ms: null };
+          const news = { t: m.Show.clock.t, ids, anchors: scene.March || scene.Guide ? [] : null, pixels: w * h, samples: 4, sharp: true, gpu_ms: null };
           this.tell({ Shown: { id, news } }, ...(ids ? [new Uint16Array(ids[0] * ids[1]).fill(1).buffer] : []));
         }, ms);
       } else if (m.Job) {

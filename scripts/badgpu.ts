@@ -58,8 +58,7 @@ for (const [i, c] of CASES.entries()) {
     let last = await state(), gave = 0;
     while (seconds() < c.within + 60 && !last?.app && !last?.message) { await Bun.sleep(150); last = await state(); if (last?.fell) gave ||= seconds(); }
     const took = seconds();
-    // The body may follow the app, but not much later.
-    if (last?.app) for (const end = seconds() + 15; seconds() < end && !last?.body;) { await Bun.sleep(200); last = await state(); if (last?.fell) gave ||= seconds(); }
+    // The body is there when the app is uncovered, or the stage would be black.
     if (opt.pictures) { await Bun.sleep(800); await page.screenshot({ path: join(opt.pictures, `${i + 1}.png`) }); }
     const again = c.end === 'message' && last?.message ? await page.locator('#failed button').isVisible() : true;
     const right = c.end === 'gpu' ? last?.app && last.gpu === 'some' && !last.fell && starts === 1 : c.end === 'app' ? last?.app && last.body && last.fell : last?.message && again;
