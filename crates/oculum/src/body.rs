@@ -94,6 +94,9 @@ mod navigation_tests;
 #[cfg(test)]
 #[path = "body/tests/sexes.rs"]
 mod sex_tests;
+#[cfg(test)]
+#[path = "body/tests/blood.rs"]
+mod blood_tests;
 
 const LAYER_COUNT: usize = 19;
 // These views retain indexing for the mesh loader, classic study tools and atlas rails.
@@ -143,6 +146,16 @@ impl Part {
     /// A urinary organ of the female pelvis model.
     fn urinary(&self) -> bool {
         part_index(&self.id).is_some_and(|i| material::group("urinary:female").binary_search(&i).is_ok())
+    }
+    /// The layer whose colour a vessel has: 3 for blood rich in oxygen, 4 for blood poor in it. In the
+    /// circulation through the lungs the arteries carry the poor blood and the veins the rich.
+    fn blood(&self) -> usize {
+        let one_of = |key| part_index(&self.id).is_some_and(|i| material::group(key).binary_search(&i).is_ok());
+        match self.layer {
+            3 if one_of("pulmonary:arteries") => 4,
+            4 if one_of("pulmonary:veins") => 3,
+            layer => layer,
+        }
     }
     /// A close-up specimen of the `regional` pack, shown by itself.
     pub(crate) fn specimen(&self) -> bool {
@@ -1242,7 +1255,7 @@ fn part_color(p: &Part, shell: bool) -> u32 {
                 () => LAYERS[18].2,
             }
         }
-        _ => LAYERS[p.layer].2,
+        _ => LAYERS[p.blood()].2,
     }
 }
 /// Use the small shared bundle for isolated diaphragm and airway views. In a

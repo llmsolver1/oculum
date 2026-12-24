@@ -7,9 +7,9 @@
 {"irises":[],"parts":["ZA-3-134 e54940"],"title":"Left femoral artery"},
 {"irises":[],"parts":["ZA-3-85 e54940","ZA-3-329 e54940"],"title":"Digital arteries"},
 {"irises":[],"parts":["ZA-4-220 659ee0"],"title":"Superior vena cava"},
-{"irises":[],"parts":["ZA-3-346 e54940"],"title":"Right pulmonary artery"},
-{"irises":[],"parts":["ZA-3-213 e54940"],"title":"Left pulmonary artery"},
-{"irises":[],"parts":["ZA-4-120 659ee0"],"title":"Left upper pulmonary vein"},
+{"irises":[],"parts":["ZA-3-346 659ee0"],"title":"Right pulmonary artery"},
+{"irises":[],"parts":["ZA-3-213 659ee0"],"title":"Left pulmonary artery"},
+{"irises":[],"parts":["ZA-4-120 e54940"],"title":"Left upper pulmonary vein"},
 {"irises":[],"parts":["ZA-4-68 659ee0"],"title":"Portal vein"}
 ]},
 {"path":"anatomy/lists/respiratory-male.avif","female":false,"pictures":[
@@ -229,9 +229,9 @@
 {"irises":[],"parts":["ZA-3-134 e54940"],"title":"Left femoral artery"},
 {"irises":[],"parts":["ZA-3-85 e54940","ZA-3-329 e54940"],"title":"Digital arteries"},
 {"irises":[],"parts":["ZA-4-220 659ee0"],"title":"Superior vena cava"},
-{"irises":[],"parts":["ZA-3-346 e54940"],"title":"Right pulmonary artery"},
-{"irises":[],"parts":["ZA-3-213 e54940"],"title":"Left pulmonary artery"},
-{"irises":[],"parts":["ZA-4-120 659ee0"],"title":"Left upper pulmonary vein"},
+{"irises":[],"parts":["ZA-3-346 659ee0"],"title":"Right pulmonary artery"},
+{"irises":[],"parts":["ZA-3-213 659ee0"],"title":"Left pulmonary artery"},
+{"irises":[],"parts":["ZA-4-120 e54940"],"title":"Left upper pulmonary vein"},
 {"irises":[],"parts":["ZA-4-68 659ee0"],"title":"Portal vein"}
 ]},
 {"path":"anatomy/lists/respiratory-female.avif","female":true,"pictures":[

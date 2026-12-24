@@ -41,6 +41,11 @@ pub struct Asset {
     pub inflated: Option<[u8; 32]>,
 }
 
+/// SHA-256 in hex, to compare a file with the one that was made.
+pub fn digest(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 impl Asset {
     /// Whether a buffer is this file, either as shipped or already unpacked: some servers and
     /// browsers unpack gzip on the way. An asset without a digest is never accepted.
@@ -523,7 +528,7 @@ mod tests {
         let catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
         let ids = catalog["parts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap());
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for b in ids.take(6029).flat_map(|id| id.bytes().chain([b'\n'])) {
+        for b in ids.take(6029).flat_map(|id| id.bytes().chain(*b"\n")) {
             hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
         }
         assert_eq!(hash, 0x6bca19c1f4b83fb);

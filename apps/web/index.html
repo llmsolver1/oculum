@@ -230,8 +230,9 @@
       } catch {}
       // The app says so in "More options".
       window.__oculumFell = gaveUp;
-      const withoutGpu = why => {
-        if (window.__oculumFell || window.__oculum?.frames) return;
+      const withoutGpu = (why, asked) => {
+        // Once the app draws, Rune and the worker deal with faults themselves.
+        if (window.__oculumFell || window.__oculum?.frames && !asked) return;
         console.warn('The GPU does not work, so the CPU draws:', why);
         window.__oculumFell = true;
         // The program cannot change over once it has begun.
@@ -298,7 +299,7 @@
         whenQuiet();
       };
       const simple = document.getElementById('simple');
-      simple.onclick = () => withoutGpu('the reader does not want to wait');
+      simple.onclick = () => withoutGpu('the reader does not want to wait', true);
       // Count visible time only: a hidden tab draws nothing.
       let visible = 0, last = performance.now(), drawn = null, body = null, life = 0, heard = 0;
       const tick = () => {
@@ -311,11 +312,14 @@
         if (window.__oculumLife !== life) { life = window.__oculumLife; heard = visible; }
         if (!state.frames && window.__oculumGpu === 'some') {
           if (visible - heard > 15000) withoutGpu('no sign of life for 15 s');
-          // It works, but slowly. The reader may decide otherwise.
-          simple.hidden = visible < 30000;
         } else if (!state.frames && visible > 20000) { clearInterval(watch); fail(new Error('The browser did not draw the first picture.')); return; }
+        // It works, but slowly. The reader may decide otherwise.
+        simple.hidden = window.__oculumGpu !== 'some' || body !== null || visible < 30000;
+        // Never uncover an empty stage while the renderer is at work: a GPU may have to compile all its
+        // shaders first. Only when it is silent, or the CPU has had a minute, the app has to explain.
+        const empty = !straight && body === null && (window.__oculumGpu === 'some' ? visible - heard < 30000 : visible < 60000);
         const since = from => from === null ? -1 : visible - from;
-        if (state.frames > 0 && (state.summary?.sharp || state.shaderFailed || since(body) > 12000 || since(drawn) > (straight ? 1200 : 12000))) { done(); return; }
+        if (state.frames > 0 && (state.summary?.sharp || state.shaderFailed || since(body) > 12000 || (straight || body === null) && !empty && since(drawn) > (straight ? 1200 : 12000))) { done(); return; }
         slow = visible > 20000;
         again();
       };

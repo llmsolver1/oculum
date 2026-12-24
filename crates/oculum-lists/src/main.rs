@@ -1,10 +1,13 @@
 //! Makes the small pictures of the lists without a GPU and without the app: one AVIF sheet for each
 //! system and body below `apps/web/anatomy/lists`. `lists.json` there, written by a test of the app,
 //! says what stands in each picture. The same input gives the same bytes.
+//! After a change of a list the app writes `lists.next.json`. It becomes `lists.json` here, when all
+//! pictures are drawn, and `made.json` says from which text each sheet was made and what file it is.
+//! The app's own test compares both with the files, so a list never stands beside old pictures.
 //!     cargo run --release -p oculum-lists [-- PNG_DIR]
 use oculum_soft::{
     Job, Pack, Painter, Span,
-    sheet::{CELL, COLUMNS, frame, iris, size},
+    sheet::{CELL, COLUMNS, frame, iris, sheets, size},
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -67,9 +70,11 @@ impl Catalog {
 fn web() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web")
 }
-fn lists() -> Vec<List> {
-    let file = std::fs::read(web().join("anatomy/lists/lists.json")).expect("lists.json: scripts/lists.sh --lists");
-    serde_json::from_slice(&file).expect("a valid list")
+fn recipe(name: &str) -> std::io::Result<String> {
+    std::fs::read_to_string(web().join("anatomy/lists").join(name))
+}
+fn lists(recipe: &str) -> Vec<List> {
+    serde_json::from_str(recipe).expect("a valid list")
 }
 fn hex(hash: impl AsRef<[u8]>) -> String {
     hash.as_ref().iter().map(|b| format!("{b:02x}")).collect()
@@ -138,6 +143,7 @@ fn draw(p: &Picture, female: bool, catalog: &Catalog, models: &BTreeMap<usize, P
             contrast: [0.; 4],
             irises: irises.clone(),
             cutout: true,
+            veil: false,
             shift,
             sample: i as u32 + 1,
         };
@@ -181,7 +187,10 @@ fn pack(rgba: &[u8], [w, h]: [usize; 2]) -> Vec<u8> {
 
 fn main() {
     let plain = std::env::args().nth(1).map(PathBuf::from);
-    let (lists, catalog) = (lists(), Catalog::read());
+    let next = recipe("lists.next.json").ok();
+    let text = next.clone().unwrap_or_else(|| recipe("lists.json").expect("lists.json: scripts/lists.sh --lists"));
+    let texts: BTreeMap<&str, &str> = sheets(&text).collect();
+    let (lists, catalog) = (lists(&text), Catalog::read());
     let slots: BTreeSet<usize> = lists.iter().flat_map(|l| &l.pictures).flat_map(|p| catalog.drawn(p)).map(|(i, _)| catalog.parts[i].pack).collect();
     let models: BTreeMap<_, _> = slots.into_iter().map(|slot| (slot, model(slot))).collect();
     let (mut made, mut total) = (BTreeMap::new(), 0);
@@ -198,9 +207,14 @@ fn main() {
         }
         println!("{:<46} {:>3} pictures {:>7} bytes", l.path, l.pictures.len(), file.len());
         total += file.len();
-        made.insert(&l.path, serde_json::json!({ "pictures": l.pictures.len(), "inputs": inputs(l, &catalog), "file": hex(Sha256::digest(&file)) }));
+        made.insert(&l.path, serde_json::json!({ "pictures": l.pictures.len(), "inputs": inputs(l, &catalog), "list": oculum_mesh::digest(texts[&*l.path].as_bytes()), "file": hex(Sha256::digest(&file)) }));
     }
-    std::fs::write(web().join("anatomy/lists/made.json"), serde_json::to_string_pretty(&made).unwrap() + "\n").expect("a file");
+    // Only now that every picture is there.
+    let folder = web().join("anatomy/lists");
+    if next.is_some() {
+        std::fs::rename(folder.join("lists.next.json"), folder.join("lists.json")).expect("a file");
+    }
+    std::fs::write(folder.join("made.json"), serde_json::to_string_pretty(&made).unwrap() + "\n").expect("a file");
     println!("{} sheets, {total} bytes", lists.len());
 }
 
@@ -213,7 +227,7 @@ mod tests {
     #[test]
     fn every_list_has_its_current_pictures() {
         let made: serde_json::Value = serde_json::from_slice(&std::fs::read(web().join("anatomy/lists/made.json")).unwrap()).unwrap();
-        let (lists, catalog) = (lists(), Catalog::read());
+        let (lists, catalog) = (lists(&recipe("lists.json").unwrap()), Catalog::read());
         assert_eq!(made.as_object().unwrap().len(), lists.len(), "a sheet that no list uses");
         let mut total = 0;
         for l in &lists {
@@ -230,7 +244,7 @@ mod tests {
     /// The sheet of the smallest list, made again.
     #[test]
     fn the_same_input_gives_the_same_bytes() {
-        let (lists, catalog) = (lists(), Catalog::read());
+        let (lists, catalog) = (lists(&recipe("lists.json").unwrap()), Catalog::read());
         let l = lists.iter().min_by_key(|l| l.pictures.iter().map(|p| p.parts.len()).sum::<usize>()).unwrap();
         let slots: BTreeSet<usize> = l.pictures.iter().flat_map(|p| catalog.drawn(p)).map(|(i, _)| catalog.parts[i].pack).collect();
         let models = slots.into_iter().map(|slot| (slot, model(slot))).collect();

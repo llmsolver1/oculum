@@ -50,6 +50,7 @@
     {
       "files": [
         "../../anatomy/extras/README.md",
+        "../../anatomy/lists/*.avif", "../../anatomy/lists/*.json", "../../start/*.avif", "../../start/*.webp",
         "../../anatomy/extras/catalog.json",
         "../../anatomy/extras/*.mesh"
       ],

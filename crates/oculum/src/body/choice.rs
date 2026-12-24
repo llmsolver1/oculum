@@ -195,10 +195,11 @@ fn make(b: &Body) -> Choice {
             } else if organ && p.layer == 5 && is_valve_tissue(&p.name) {
                 // Leaflets, cusps and tendon cords: pale, glossy fibrous tissue.
                 0xe9d3c4
-            } else if organ && (p.layer == 3 || p.layer == 4) && material::group("heart:roots").binary_search(&i).is_ok() {
-                // On the heart the great-vessel roots read as vessel wall, not as the
-                // coronary branches beside them.
-                if p.layer == 3 { 0xb4554c } else { 0x6d3a52 }
+            } else if organ && b.only.is_some() && (p.layer == 3 || p.layer == 4) && material::group("heart:roots").binary_search(&i).is_ok() {
+                // On the opened heart the great-vessel roots read as vessel wall, not as the coronary
+                // branches beside them. In a system they have the colour of their blood, as their
+                // branches do.
+                if p.blood() == 3 { 0xb4554c } else { 0x6d3a52 }
             } else {
                 paint(p)
             };
