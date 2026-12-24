@@ -487,8 +487,8 @@ fn begin(dev: &Device, show: &Show, draw: &Draw) -> Painting {
     });
     match &show.scene {
         Scene::Body(job) => {
-            let known = LIVE.with_borrow(|l| l.looked.0 == draw.key);
-            Painting::Body(Box::new(gpu::Painting::new(job, size, share.max(1.).sqrt(), draw.t, shift, !draw.urgent || share >= 1., !known, show.cycle.filter(|_| draw.looped).map(|c| c.period))))
+            let (known, fine) = LIVE.with_borrow(|l| (l.looked.0 == draw.key, l.planner.fine(draw, share >= 1.)));
+            Painting::Body(Box::new(gpu::Painting::new(job, size, share.max(1.).sqrt(), draw.t, shift, fine, !known, show.cycle.filter(|_| draw.looped).map(|c| c.period))))
         }
         Scene::March { shader, params } => {
             let mut params = *params;

@@ -117,6 +117,10 @@ impl Draw {
     pub fn behind(&self) -> bool {
         self.home == Home::Behind
     }
+    /// The next one takes its place. Every other picture is kept, and more samples are added to it.
+    fn passes(&self) -> bool {
+        matches!(self.home, Home::Live | Home::Behind)
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Home {
@@ -366,6 +370,11 @@ impl<T: Clone> Planner<T> {
     /// A picture of so many pixels is one that the open view may stay with.
     pub fn sharp(&self, pixels: f32) -> bool {
         self.view.as_ref().is_some_and(|v| pixels >= v.least.min(v.full) * 0.99)
+    }
+    /// Whether to draw from the full models. The coarse ones are for a device that cannot follow a
+    /// motion otherwise, and for a first small picture. `whole`: a point for each pixel of the stage.
+    pub fn fine(&self, draw: &Draw, whole: bool) -> bool {
+        whole || !draw.urgent || !draw.passes() && self.sharp(draw.pixels)
     }
     /// Expected ms of a picture of so many pixels, or 0.
     pub fn takes(&self, pixels: f32) -> f32 {
@@ -630,6 +639,8 @@ mod tests {
     struct Log {
         /// (start, end, picture, urgent)
         drawn: Vec<(f64, f64, Picture, bool)>,
+        /// When each was finished.
+        draws: Vec<(f64, Draw)>,
         longest_slice: f64,
         /// Time from each change of view to the first display frame that shows it moved.
         response: Vec<f64>,
@@ -700,6 +711,7 @@ mod tests {
                         let ms = (a + b * draw.pixels * 1e-6) * load(start);
                         self.planner.done(draw, picture.clone(), Some(ms), self.now);
                         self.log.drawn.push((start, self.now, picture, draw.urgent));
+                        self.log.draws.push((self.now, draw));
                     }
                 }
             }
@@ -738,6 +750,42 @@ mod tests {
         ("old phone", Device(5., 250., steady)),
         ("software GPU", Device(40., 2_500., steady)),
     ];
+
+
+    /// Every picture that a breathing system keeps comes from the full models, from its first sample
+    /// on. Otherwise the coarse outline stays in the mean of the samples as a shadow.
+    #[test]
+    fn a_kept_picture_is_not_drawn_from_the_coarse_models() {
+        let stage = 3.2e6f32;
+        let v = View {
+            full: 3.6e6, kept: stage, least: 1.037e6, rate: 18.75, finish: 566., single: true, samples: 4,
+            cycle: Some(Cycle { period: 4., rate: 6. }), ..playing(1, None)
+        };
+        for (name, device) in [("card", Device(1., 1.5, steady)), ("good integrated", Device(6., 10., steady)), ("integrated", Device(12., 25., steady)), ("weak integrated", Device(25., 60., steady))] {
+            let mut sim = Sim::new(device);
+            sim.run(91_000., |now| (now <= 1_000.).then_some(v));
+            let rules: [(&str, fn(&Sim, &Draw) -> bool); 2] =
+                [("before", |_, d| !d.urgent || d.pixels >= 3.2e6), ("now", |s, d| s.planner.fine(d, d.pixels >= 3.2e6))];
+            for (rule, fine) in rules {
+                print!("{name:16} {rule:7} coarse {:4} of {:4} |", sim.log.draws.iter().filter(|d| !fine(&sim, &d.1)).count(), sim.log.draws.len());
+                for t in [1., 3., 5., 10., 20., 40., 80.] {
+                    // Share of the coarse models in what each moment of the breath shows.
+                    let mut shows = [None; 24];
+                    for (_, d) in sim.log.draws.iter().filter(|d| d.0 - 1_000. <= t * 1_000.) {
+                        let k = (d.t.rem_euclid(4.) * 6.).round() as usize % 24;
+                        let c = f32::from(u8::from(!fine(&sim, d)));
+                        let was = shows[k].unwrap_or(0.);
+                        shows[k] = Some(was + (c - was) / d.sample as f32);
+                    }
+                    let there: Vec<f32> = shows.into_iter().flatten().collect();
+                    let left = there.iter().sum::<f32>() / there.len().max(1) as f32;
+                    print!(" {t} s {:.0} %", left * 100.);
+                    assert!(rule == "before" || t < 80. || left == 0.);
+                }
+                println!();
+            }
+        }
+    }
 
     /// The numbers the owner asked for, on five devices. Run with `--nocapture` to see them.
     #[test]
