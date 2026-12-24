@@ -391,6 +391,9 @@ fn more_sheet(s: &AppState, w: f32, h: f32) -> El {
         .child(menu_row(&SLIDERS, "Graphics", Some("Low · Balanced · High".into()), Some(q), |s| {
             s.ui.sheet = Some(SheetKind::Graphics);
         }))
+        .children(crate::body::detail::report_state().map(|state| {
+            menu_row(&INFO, "Copy performance report", Some(state.into()), None, |_| crate::body::detail::copy_report())
+        }))
         .child(menu_row(&FULLSCREEN, "Full screen", None, None, |s| {
             s.ui.sheet = None;
             crate::toggle_fullscreen_native_safe();

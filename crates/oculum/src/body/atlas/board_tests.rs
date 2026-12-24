@@ -1,7 +1,7 @@
 use super::*;
 use oculum_stage::reproject::rotate_vec;
 
-const ROOM: Room = Room { bounds: [240., 80., 1040., 720.], corner: [820., 676., 1040., 900.] };
+const BOUNDS: Rect = [240., 80., 1040., 720.];
 
 /// Points on an upright body of three rounded blocks, 1 unit wide: a stand-in for the skeleton.
 fn body() -> Vec<[f32; 3]> {
@@ -52,7 +52,7 @@ impl Scene {
             held: !resting,
             playing: false,
             calm: false,
-            room: ROOM,
+            bounds: BOUNDS,
             most: 14,
             widest: 150.,
             page: 0,
@@ -180,7 +180,7 @@ fn after_a_turn_every_label_is_on_its_nearest_free_side() {
             // On the other side only if every level place on this one is taken.
             let taken = [30f32, 44., 60., 74., 86.].iter().all(|x| {
                 let there = placed(d, [x.copysign(from), 0.]);
-                ROOM.edge(signs::text_rect(there.at, there.offset, there.size)) < 1. || drawn.iter().any(|o| o.id != d.id && signs::conflict(&there, &placed(o, along(o))))
+                signs::edge(signs::text_rect(there.at, there.offset, there.size), BOUNDS) < 1. || drawn.iter().any(|o| o.id != d.id && signs::conflict(&there, &placed(o, along(o))))
             });
             assert!(taken, "{degrees}: {} hangs on the far side", d.name);
         }
@@ -283,7 +283,7 @@ fn another_point_does_not_make_a_label_jump() {
     let mut show = |x: f32| {
         now += 16.;
         let found = [Found { id: 3, point: [x, 0., 0.], rank: 0 }];
-        let view = View { key: 1, pose: 1, news: now as u64, resting: true, held: false, playing: true, calm: false, room: ROOM, most: 6, widest: 112., page: 0, found: &found, name: &|_| "Femur".into(), place: &|p| Some([600. + p[0], 300.]) };
+        let view = View { key: 1, pose: 1, news: now as u64, resting: true, held: false, playing: true, calm: false, bounds: BOUNDS, most: 6, widest: 112., page: 0, found: &found, name: &|_| "Femur".into(), place: &|p| Some([600. + p[0], 300.]) };
         board.frame(&view, now).0.first().cloned()
     };
     let mut last = None;
@@ -358,7 +358,7 @@ fn labels_go_with_the_tissue_of_a_playing_guide() {
             let (camera, truth) = (script.steps[step].camera_at(t), at(t));
             let place = |[x, y, z]: [f32; 3]| project(&camera, V3 { x, y, z });
             let found: Vec<Found> = (0..count).filter_map(|id| Some(Found { id, point: track.at(id, t, None)?, rank: id as u32 })).collect();
-            let view = View { key: 1, pose: 1, news: (t * 24.) as u64, resting: true, held: false, playing: true, calm: false, room: ROOM, most: 14, widest: 150., page: 0, found: &found, name: &|id| script.steps[step].labels[id].key.clone(), place: &place };
+            let view = View { key: 1, pose: 1, news: (t * 24.) as u64, resting: true, held: false, playing: true, calm: false, bounds: BOUNDS, most: 14, widest: 150., page: 0, found: &found, name: &|id| script.steps[step].labels[id].key.clone(), place: &place };
             let (drawn, again) = board.frame(&view, t as f64 * 1000.);
             assert!(drawn.is_empty() || again.is_some(), "it goes on while the step plays");
             let now: Vec<(Drawn, Point)> = drawn.into_iter().map(|d| { let p = d.line[0]; (d, p) }).collect();

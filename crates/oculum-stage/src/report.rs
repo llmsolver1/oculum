@@ -50,7 +50,6 @@ pub struct Facts {
     pub stage: [u32; 2],
     pub points: [u32; 2],
     pub detail: f32,
-    pub auto: bool,
     pub level: String,
     /// Expected ms that do not depend on the size, and for a megapixel.
     pub line: Option<[f32; 2]>,
@@ -103,7 +102,7 @@ impl Facts {
         line("Limits", self.limits.clone());
         line("View", self.scene.clone());
         line("Stage", format!("{} x {} pixels for {} x {} points", self.stage[0], self.stage[1], self.points[0], self.points[1]));
-        line("Detail", format!("{:.2} ({}), {}", self.detail, if self.auto { "Auto" } else { "chosen" }, self.level));
+        line("Detail", format!("{:.2}, {}", self.detail, self.level));
         if let Some([fixed, slope]) = self.line {
             line("Expected time", format!("{fixed:.1} ms and {slope:.1} ms for a megapixel"));
         }
@@ -159,13 +158,13 @@ mod tests {
 
     #[test]
     fn the_text_has_a_line_for_everything_that_is_known() {
-        let facts = Facts { adapter: "intel gen-9".into(), stage: [1920, 1080], points: [1920, 1080], detail: 0.3, auto: true, level: "medium".into(), ..Default::default() };
+        let facts = Facts { adapter: "intel gen-9".into(), stage: [1920, 1080], points: [1920, 1080], detail: 0.3, level: "medium".into(), ..Default::default() };
         let text = facts.text(&[("App", "b1234".into()), ("Browser", String::new())]);
         assert!(text.contains("App: b1234\n") && text.contains("Adapter: intel gen-9\n") && !text.contains("Browser"));
         let past = |at, ms, counted| Past { at, kpx: 2_073.6, sample: 1, ms, wall: ms + 9., counted, moves: "plays".into() };
         let seen = Facts { history: vec![past(5_000, 812., false), past(5_900, 61., true)], ..facts.clone() }.text(&[]);
         assert!(seen.contains("0.0, 2074, 1, 812, 821, plays, not counted") && seen.contains("0.9, 2074, 1, 61, 70, plays"), "{seen}");
-        assert!(text.contains("Detail: 0.30 (Auto), medium") && text.contains("Tests: not run"));
+        assert!(text.contains("Detail: 0.30, medium") && text.contains("Tests: not run"));
         let facts = Facts { tests: Some(Tests { whole: 10., half: 5.5, passes: vec![("main".into(), 7.2)], ..Default::default() }), ..facts };
         assert!(facts.text(&[]).contains("Passes: main 7.2\nLimited by: pixels"));
     }

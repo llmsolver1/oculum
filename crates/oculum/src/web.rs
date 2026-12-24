@@ -142,6 +142,13 @@ pub fn storage_get(key: &str) -> Option<String> {
     web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
 }
 
+/// Forgets a stored value.
+pub fn storage_remove(key: &str) {
+    if let Some(store) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = store.remove_item(key);
+    }
+}
+
 /// Stores a value for the next visit. The error says why it could not.
 pub fn storage_set(key: &str, value: &str) -> Result<(), String> {
     let store = web_sys::window()

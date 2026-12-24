@@ -51,24 +51,13 @@ impl Want {
         self.now.is_some_and(|now| now[0] * self.side(middle) > 0. && slope(now) <= GOOD_SLOPE)
     }
 }
-/// The part of the stage that labels may use: `bounds` without `corner`, where a control is.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Room {
-    pub bounds: Rect,
-    pub corner: Rect,
+fn inside(r: Rect, b: Rect) -> bool {
+    r[0] >= b[0] && r[1] >= b[1] && r[2] <= b[2] && r[3] <= b[3]
 }
-impl Room {
-    fn takes(&self, r: Rect) -> bool {
-        let b = self.bounds;
-        r[0] >= b[0] && r[1] >= b[1] && r[2] <= b[2] && r[3] <= b[3] && !overlap(r, self.corner)
-    }
-    /// 1 inside, 0 when `rect` lies more than a little outside or over the corner.
-    pub fn edge(&self, [l, t, r, b]: Rect) -> f32 {
-        let (o, c) = (self.bounds, self.corner);
-        let out = (o[0] - l).max(o[1] - t).max(r - o[2]).max(b - o[3]);
-        let over = (r - c[0]).min(c[2] - l).min(b - c[1]).min(c[3] - t);
-        1. - (out.max(over).max(0.) / 16.).min(1.)
-    }
+/// 1 inside `bounds`, 0 when the rectangle lies more than a little outside.
+pub(super) fn edge([l, t, r, b]: Rect, bounds: Rect) -> f32 {
+    let o = bounds;
+    1. - ((o[0] - l).max(o[1] - t).max(r - o[2]).max(b - o[3]).max(0.) / 16.).min(1.)
 }
 
 /// Where the text of a label is.
@@ -133,14 +122,14 @@ pub(super) fn conflict(a: &Placed, b: &Placed) -> bool {
 }
 
 /// Every place a label could have, the best first. `middle`: where the subject's middle is.
-fn options(want: &Want, room: &Room, middle: f32) -> Vec<Point> {
+fn options(want: &Want, bounds: Rect, middle: f32) -> Vec<Point> {
     let near = want.side(middle);
     let mut all: Vec<(f32, Point)> = Vec::with_capacity(91);
     let mut offer = |offset: Point, bonus: f32| {
         let rect = text_rect(want.at, offset, want.size);
         // It does not cover the middle of the subject, whichever side it hangs on.
         let crosses = near * ((rect[0] + rect[2]) * 0.5 - middle) < 0.;
-        if !room.takes(rect) || crosses {
+        if !inside(rect, bounds) || crosses {
             return;
         }
         // A longer level line is better than a slanted one, and that better than the far side.
@@ -165,20 +154,20 @@ fn options(want: &Want, room: &Room, middle: f32) -> Vec<Point> {
 
 /// Shares labels out over pages of at most `most`, the first of `wants` first. Each entry of a page
 /// is an index and an offset. One that fits nowhere is left out.
-pub(super) fn place(wants: &[Want], room: &Room, middle: f32, most: usize) -> Vec<Vec<(usize, Point)>> {
+pub(super) fn place(wants: &[Want], bounds: Rect, middle: f32, most: usize) -> Vec<Vec<(usize, Point)>> {
     let mut pages: Vec<Vec<(usize, Placed)>> = Vec::new();
     // What stays is there first; the others go round it.
     for (i, want) in wants.iter().enumerate() {
-        if let (Some(page), Some(offset), true) = (want.hold, want.now, within(want.at, room.bounds)) {
+        if let (Some(page), Some(offset), true) = (want.hold, want.now, within(want.at, bounds)) {
             pages.resize_with(pages.len().max(page + 1), Vec::new);
             pages[page].push((i, Placed { at: want.at, offset, size: want.size }));
         }
     }
     for (i, want) in wants.iter().enumerate() {
-        if want.hold.is_some() || !within(want.at, room.bounds) {
+        if want.hold.is_some() || !within(want.at, bounds) {
             continue;
         }
-        let options = options(want, room, middle);
+        let options = options(want, bounds, middle);
         let Some(&first) = options.first() else { continue };
         let placed = |offset| Placed { at: want.at, offset, size: want.size };
         // With hundreds of structures only the last pages still have room.

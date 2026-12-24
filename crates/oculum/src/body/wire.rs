@@ -57,8 +57,6 @@ pub(crate) struct Show {
     /// Points of the page that it covers.
     pub points: [u32; 2],
     pub detail: Detail,
-    /// The device chooses the detail.
-    pub auto: bool,
     /// The reader moves the view.
     pub hand: bool,
     pub clock: Clock,
@@ -229,23 +227,13 @@ pub(crate) enum FromWorker {
     Slow { id: Id },
     /// View `id` cannot be drawn. `fatal`: the renderer itself is broken, not just this view.
     Failed { id: Id, message: String, fatal: bool },
-    /// What the reader gets for the detail of the open view.
-    Speed(Speed),
+    /// The detail that suits the device, when that has changed.
+    Suits(Detail),
     Report(Box<Facts>),
     /// Job `id` has ended. Sent exactly once per job. The pixels of a preview may follow.
     Done { id: Id, outcome: Outcome },
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Speed {
-    /// What suits the device, when that has changed.
-    pub auto: Option<Detail>,
-    /// ms of a full picture of the open view, how many the finished one consists of, and pictures
-    /// a second while something moves.
-    pub picture: f32,
-    pub samples: u32,
-    pub rate: f32,
-}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Packs {
     pub resident: u64,
@@ -439,7 +427,6 @@ mod tests {
             handheld: true,
             points: [450, 310],
             detail: Detail::default(),
-            auto: true,
             hand: false,
             clock: Clock { t: 0.1, at: 1.8e12 + 0.25, playing: true, end: Some(9.) },
             cycle: Some(Cycle { period: 0.8, rate: 30. }),
@@ -479,7 +466,7 @@ mod tests {
         };
         let show = Show {
             id: 123_456, scene: Scene::Body(Box::new(job)), size: [2560, 1600], handheld: false, points: [1280, 800],
-            detail: Detail::default(), auto: true, hand: true, clock: Clock { t: 123.456_789, at: 1.8e12 + 0.123, playing: true, end: None },
+            detail: Detail::default(), hand: true, clock: Clock { t: 123.456_789, at: 1.8e12 + 0.123, playing: true, end: None },
             cycle: Some(Cycle { period: 4.2, rate: 6. }), still: Some(0.), slow: false, busy: false, labels: true, calm: false,
             subject: u64::MAX, joins: false, space: Some(0),
             film: Some(super::super::film::Look { set: "packs/atlas/film/manifest.json".into(), step: "home-female".into(), yaw: 31.234_567, pitch: 12.345_678, at: [0.5; 2], height: 1., next: vec![] }),

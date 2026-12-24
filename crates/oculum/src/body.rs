@@ -13,7 +13,7 @@ mod add;
 mod archive;
 mod atlas;
 mod compare;
-mod detail;
+pub(crate) mod detail;
 mod content;
 #[cfg(test)]
 mod controls;
@@ -1392,7 +1392,6 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
             handheld,
             points: [w as u32, h as u32],
             detail: detail::current(),
-            auto: detail::chosen().is_none(),
             hand: moving && b.flight.is_none(),
             clock: plan::Clock {
                 t: b.anim_t,

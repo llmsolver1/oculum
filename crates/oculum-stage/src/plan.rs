@@ -378,13 +378,6 @@ impl<T: Clone> Planner<T> {
         let cost = self.costs.get(&v.kind).filter(|c| c.fit.tested(v.least))?;
         Some([v.full, v.full.min(cost.play.size())].map(|pixels| cost.fit.predict(pixels).unwrap_or(0.)))
     }
-    /// How many samples of so many ms the finished picture of the open view will have.
-    pub fn affords(&self, ms: f32) -> u32 {
-        self.view.as_ref().map_or(1, |v| match (v.finish / ms.max(0.1)) as u32 {
-            n if n < FEW => 1,
-            n => n.min(v.samples),
-        })
-    }
     /// Expected ms that no picture of the open view goes below, and for a megapixel.
     pub fn line(&self) -> Option<[f32; 2]> {
         let fit = &self.costs.get(&self.view.as_ref()?.kind)?.fit;
@@ -482,7 +475,7 @@ impl<T: Clone> Planner<T> {
                 self.still_at = Some(t);
                 (self.goal, self.rested_at) = (None, now);
             }
-            // As many samples as fit into the time that the reader wants to wait.
+            // As many samples as fit into the time that the detail allows.
             let (_, have) = self.still.quality();
             if self.goal.is_none()
                 && have > 0

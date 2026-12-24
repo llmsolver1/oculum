@@ -14,7 +14,7 @@ use super::{
     worker::{Did, Fault, Slice, tell, wall},
 };
 use js_sys::Uint16Array;
-use oculum_stage::detail::{self, Auto, Level};
+use oculum_stage::detail::{Auto, Level};
 use std::{
     cell::RefCell,
     hash::{DefaultHasher, Hash, Hasher},
@@ -99,8 +99,6 @@ pub(super) struct Live {
     /// The detail that suits the device, and one whose shaders are still being compiled.
     auto: Option<Auto>,
     next: Option<oculum_stage::detail::Detail>,
-    /// What the page was last told about it.
-    speed: Speed,
     /// The last pictures of something that moves: when, and pixels.
     moving: std::collections::VecDeque<(f64, f32)>,
     played: Option<[f32; 3]>,
@@ -128,7 +126,6 @@ thread_local! {
         blocked: None,
         auto: None,
         next: None,
-        speed: Speed::default(),
         moving: Default::default(),
         played: None,
         last: [0.; 2],
@@ -310,37 +307,27 @@ fn suit(dev: &Device, queue: &Queue, show: &Show) {
     let guide = if let Scene::Guide { guide, .. } = show.scene { Some(guide) } else { None };
     let now = wall();
     let news = LIVE.with_borrow_mut(|l| {
-        let [ms, plays] = l.planner.expects()?;
+        let [ms, _] = l.planner.expects()?;
         // Never during a step, and not for a size or a level that is only on its way.
         let rests = !l.planner.runs(now) && !show.hand && l.next.is_none();
         // Only the shaders of guides know levels.
-        if show.auto && guide.is_some() {
+        if guide.is_some() {
             let auto = l.auto.get_or_insert_with(|| Auto::new(Some(show.detail)));
             if rests && l.planner.sure() && auto.detail() == show.detail && auto.judge(ms, now) {
                 l.next = Some(auto.detail());
             }
         }
-        let speed = Speed { auto: None, picture: ms, samples: l.planner.affords(ms), rate: detail::rate(plays) };
-        if let Some(next) = l.next {
-            // Another level needs other shaders. They are compiled first.
-            if guide.is_some_and(|guide| !guides::prepare(dev, queue, guide, show.handheld, next.level())) {
-                super::worker::wake_in(60.);
-                return None;
-            }
-            l.next = None;
-            l.speed = Speed { auto: Some(next), ..speed };
-            return Some(l.speed);
-        }
-        let differs = |a: f32, b: f32| (a - b).abs() > 0.15 * b.abs().max(0.1);
-        let old = l.speed;
-        if old.samples == speed.samples && !differs(old.picture, speed.picture) && !differs(old.rate, speed.rate) {
+        let next = l.next?;
+        // Another level needs other shaders. They are compiled first.
+        if guide.is_some_and(|guide| !guides::prepare(dev, queue, guide, show.handheld, next.level())) {
+            super::worker::wake_in(60.);
             return None;
         }
-        l.speed = speed;
-        Some(speed)
+        l.next = None;
+        Some(next)
     });
-    if let Some(speed) = news {
-        tell(&FromWorker::Speed(speed), &[]);
+    if let Some(detail) = news {
+        tell(&FromWorker::Suits(detail), &[]);
     }
 }
 /// The level that guides are drawn at now.
@@ -353,7 +340,7 @@ pub(super) async fn facts() -> Facts {
     let show = LIVE.with_borrow(|l| l.show.clone());
     let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, history: l.history.iter().cloned().collect(), ..Default::default() });
     let Some(show) = show else { return facts };
-    (facts.stage, facts.points, facts.detail, facts.auto) = (show.size, show.points, show.detail.0, show.auto);
+    (facts.stage, facts.points, facts.detail) = (show.size, show.points, show.detail.0);
     facts.level = format!("{:?}", show.detail.level()).to_lowercase();
     facts.scene = match &show.scene {
         Scene::Body(_) => "atlas".into(),
