@@ -85,7 +85,7 @@ pub(super) struct View<'a> {
     pub found: &'a [Found],
     pub name: &'a dyn Fn(usize) -> String,
     /// The place of a point on the stage.
-    pub place: &'a dyn Fn([f32; 3]) -> Option<Point>,
+    pub place: &'a dyn Fn(usize, [f32; 3]) -> Option<Point>,
 }
 #[derive(Default)]
 pub(super) struct Board {
@@ -117,7 +117,7 @@ impl Board {
             if !view.held || self.signs.iter().all(|s| s.leaves) || self.away(view, |s| s.mark) {
                 self.moved = now;
                 for s in &mut self.signs {
-                    s.mark = (view.place)(s.point).unwrap_or(s.mark);
+                    s.mark = (view.place)(s.id, s.point).unwrap_or(s.mark);
                 }
             }
         }
@@ -152,7 +152,7 @@ impl Board {
             if alpha <= 0.004 {
                 continue;
             }
-            let Some(p) = (view.place)(s.point) else { continue };
+            let Some(p) = (view.place)(s.id, s.point) else { continue };
             let slip = s.slip.at(at);
             let (p, offset) = ([p[0] + slip[0], p[1] + slip[1]], s.offset.at(at));
             let rect = signs::text_rect(p, offset, s.size);
@@ -188,7 +188,7 @@ impl Board {
     fn away(&self, view: &View, mark: impl Fn(&Sign) -> Point) -> bool {
         self.signs.iter().filter(|s| !s.leaves && s.next.is_none()).any(|s| {
             let m = mark(s);
-            (view.place)(s.point).is_some_and(|p| (p[0] - m[0]).hypot(p[1] - m[1]) > MOVED)
+            (view.place)(s.id, s.point).is_some_and(|p| (p[0] - m[0]).hypot(p[1] - m[1]) > MOVED)
         })
     }
 
@@ -197,7 +197,7 @@ impl Board {
         for s in &mut self.signs {
             let found = view.found.iter().find(|f| f.id == s.id).filter(|_| !s.leaves);
             if let Some(f) = found.filter(|f| f.point != s.point && s.next.is_none()) {
-                match ((view.place)(s.point), (view.place)(f.point)) {
+                match ((view.place)(s.id, s.point), (view.place)(f.id, f.point)) {
                     // The renderer has chosen another point: appear there anew.
                     (Some(a), Some(b)) if (a[0] - b[0]).hypot(a[1] - b[1]) > signs::JUMP => s.next = Some((f.point, s.offset.to)),
                     (Some(a), Some(b)) => {
@@ -220,7 +220,7 @@ impl Board {
             if s.next.is_some() && (view.calm || s.fade.at(now) <= 0.) {
                 let (point, offset) = s.next.take().unwrap();
                 (s.point, s.offset, s.slip) = (found.map_or(point, |f| f.point), Glide::still(offset), Slip::default());
-                if let Some(p) = (view.place)(s.point) {
+                if let Some(p) = (view.place)(s.id, s.point) {
                     (s.at, s.mark) = (p, p);
                 }
             }
@@ -233,7 +233,7 @@ impl Board {
     /// on the same side, and fade over to the other. Otherwise only new structures get a place.
     fn arrange(&mut self, view: &View, anew: bool, now: f64) {
         let old = |id: usize| self.signs.iter().find(|s| s.id == id && !s.leaves);
-        let mut entries: Vec<(Found, Point)> = view.found.iter().filter_map(|f| Some((*f, (view.place)(f.point)?))).collect();
+        let mut entries: Vec<(Found, Point)> = view.found.iter().filter_map(|f| Some((*f, (view.place)(f.id, f.point)?))).collect();
         let [low, high] = entries.iter().fold([f32::MAX, f32::MIN], |[l, h], (_, at)| [l.min(at[0]), h.max(at[0])]);
         let middle = (low + high) * 0.5;
         let want = |f: &Found, at: Point, size: Point| {

@@ -28,6 +28,7 @@ mod skin;
 mod sources;
 mod survey;
 mod tri;
+mod tubes;
 mod voxels;
 mod zip;
 
@@ -40,8 +41,11 @@ const USAGE: &str = "usage:
   oculum-import compare <Startup.blend> <anatomy folder> <out.tsv>
   oculum-import build <Startup.blend> <bp3d.zip> <hra-female.glb> <apps/web> <report.tsv>
   oculum-import try <Startup.blend> <bp3d.zip> <hra-female.glb> <id,id,...> [<x,y,z,half> <yaw,pitch> <out.png>]
+  oculum-import tubes <Startup.blend> <bp3d.zip> <hra-female.glb> <apps/web> <out folder>
   oculum-import check <apps/web>
   oculum-import survey <apps/web>
+  oculum-import middle <apps/web>
+  oculum-import levels <apps/web> <layer> <survey.mesh> <middle.mesh> <x,y,z,half> <yaw,pitch> <out.png>
   oculum-import voxels <apps/web>
   oculum-import landmarks <apps/web> <anchors.rs>
   oculum-import sources <apps/web>
@@ -151,6 +155,24 @@ fn view(file: &str, terms: &str, at: &str, turn: &str, out: &str) -> Result<()> 
     draw(solids, at, turn, out)
 }
 
+/// The parts of a layer from two files with their own tables and from the full models, side by side.
+fn levels(web: &Path, layer: usize, files: [&str; 2], at: &str, turn: &str, out: &str) -> Result<()> {
+    let own: Vec<_> = survey::parts(web, false)?.into_iter().filter(|i| i.layer == layer).collect();
+    let mut sets = vec![];
+    for file in files {
+        let own: Vec<_> = survey::read(Path::new(file))?
+            .into_iter()
+            .filter_map(|(id, g)| own.iter().find(|i| i.id == id).map(|i| (i.part.clone(), g)))
+            .collect();
+        sets.push(own);
+    }
+    sets.push(own.into_iter().map(|i| (i.part, i.geometry)).collect());
+    for (k, set) in sets.into_iter().enumerate() {
+        draw(solids(set), at, turn, &out.replace(".png", &format!("-{k}.png")))?;
+    }
+    Ok(())
+}
+
 fn solids(packed: Vec<(shipped::Part, shipped::Geometry)>) -> Vec<render::Solid> {
     let mut solids = vec![];
     const LAYERS: [V3; 16] = [
@@ -241,8 +263,14 @@ fn main() -> Result<()> {
             let web = Path::new(web);
             pack::run(&sources(blend, bp3d, hra), &table(), web, Path::new(report))?;
             survey::run(web)?;
+            survey::middle(web)?;
             manifest::run(web)
         }
+        ["middle", web] => {
+            survey::middle(Path::new(web))?;
+            manifest::run(Path::new(web))
+        }
+        ["levels", web, layer, coarse, middle, at, turn, out] => levels(Path::new(web), layer.parse()?, [coarse, middle], at, turn, out),
         ["try", blend, bp3d, hra, ids, ref picture @ ..] => {
             let from = sources(blend, bp3d, hra);
             let parts = pack::try_parts(&from, &table(), &ids.split(',').collect::<Vec<_>>())?;
@@ -251,9 +279,13 @@ fn main() -> Result<()> {
                 _ => Ok(()),
             }
         }
+        ["tubes", blend, bp3d, hra, web, out] => {
+            tubes::run(&sources(blend, bp3d, hra), &table(), Path::new(web), Path::new(out))
+        }
         ["check", web] => check::run(Path::new(web)),
         ["survey", web] => {
             survey::run(Path::new(web))?;
+            survey::middle(Path::new(web))?;
             manifest::run(Path::new(web))
         }
         ["voxels", web] => voxels::run(Path::new(web)),

@@ -114,7 +114,8 @@ fn shorter(whole: &Bounds, pos: &[V3]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn reduce(item: &Item, error: f64) -> Small {
+/// `steps`: of the position grid, per metre.
+fn reduce(item: &Item, error: f64, steps: f64) -> Small {
     let g = &item.geometry;
     let mut full = Tri {
         pos: g.pos.clone(),
@@ -142,7 +143,8 @@ fn reduce(item: &Item, error: f64) -> Small {
     let mut keep = vec![];
     for piece in full.pieces() {
         let b = Bounds::of(&full.subset(&piece).pos);
-        if dist(b.lo, b.hi) > 0.0015_f64.min(size * 0.2) {
+        // Nearer than the overview they can be seen.
+        if error <= MIDDLE[0].2 || dist(b.lo, b.hi) > 0.0015_f64.min(size * 0.2) {
             keep.extend(piece);
         }
     }
@@ -152,7 +154,7 @@ fn reduce(item: &Item, error: f64) -> Small {
         full.subset(&keep)
     };
     // A thin part can lose its ends: then try again, finer.
-    let (mut error, mut thin, mut steps) = (error, 0.7, GRID);
+    let (mut error, mut thin, mut steps) = (error, 0.7, steps);
     let mut small = loop {
         let limit = Limit {
             error,
@@ -246,6 +248,7 @@ pub fn read(path: &Path) -> Result<Vec<(u32, Geometry)>> {
             let n = |k: usize| f64::from(i16::from_le_bytes([x[k], x[k + 1]])) / 32767.0;
             g.pos.push([f(0), f(4), f(8)]);
             g.normal.push([n(12), n(14), n(16)]);
+            g.tendon.push(n(18) as f32);
         }
         for k in (i..i + indices * 4).step_by(12) {
             let t = [word(k)?, word(k + 4)?, word(k + 8)?];
@@ -302,13 +305,108 @@ fn check(items: &[&Item], data: &[u8], error: f64) -> Result<()> {
 /// Name, whether it holds the layers of the first view, and the error limit in metres.
 const TIERS: [(&str, bool, f64); 2] = [("home", true, 0.0011), ("systems", false, 0.001)];
 
+/// The level between the overview and the full models: file, layer, and metres that the outline may
+/// be off, half a pixel where the whole body fills a sharp screen. `MIDDLE` in `oculum-mesh`.
+/// Then the metres that 99 % of the points of each single part have to keep.
+const MIDDLE: [(&str, usize, f64, f64); 2] = [("bones", 0, 0.000_5, 0.000_57), ("muscles", 1, 0.000_5, 0.000_7)];
+
+/// Distances of the full model from a reduced one, in metres, smallest first.
+fn lost(item: &Item, small: &Small) -> Vec<f64> {
+    let tree = Bvh::new(&small.pos, &small.tris);
+    let step = (item.geometry.pos.len() / 2_000).max(1);
+    let mut far: Vec<f64> = item.geometry.pos.iter().step_by(step).map(|p| tree.closest(*p, 0.05).map_or(0.05, |h| h.distance)).collect();
+    far.sort_by(f64::total_cmp);
+    far
+}
+fn at(sorted: &[f64], share: f64) -> f64 {
+    sorted[((sorted.len() - 1) as f64 * share) as usize] * 1000.0
+}
+
+/// How much of a surface is tendon: the mean, and the share of the area where it is more than half.
+fn tendon(pos: &[V3], tendon: &[f32], tris: &[[u32; 3]]) -> [f64; 2] {
+    let (mut area, mut mean, mut most) = (0.0, 0.0, 0.0);
+    for t in tris {
+        let [a, b, c] = t.map(|i| pos[i as usize]);
+        let size = len(cross(sub(b, a), sub(c, a)));
+        let share = t.iter().map(|&i| f64::from(tendon[i as usize])).sum::<f64>() / 3.0;
+        area += size;
+        mean += size * share;
+        if share > 0.5 {
+            most += size;
+        }
+    }
+    [mean / area.max(1e-30), most / area.max(1e-30)]
+}
+/// Both shares of a reduced muscle may differ by so much from the full model.
+const TENDON: f64 = 0.05;
+fn pale(item: &Geometry, small: (&[V3], &[f32], &[[u32; 3]])) -> f64 {
+    let (a, b) = (tendon(&item.pos, &item.tendon, &item.tris), tendon(small.0, small.1, small.2));
+    (a[0] - b[0]).abs().max((a[1] - b[1]).abs())
+}
+
+pub fn middle(web: &Path) -> Result<()> {
+    let items = parts(web, false)?;
+    for (name, layer, error, most) in MIDDLE {
+        let own: Vec<&Item> = items.iter().filter(|i| i.layer == layer).collect();
+        // Small and thin parts lose more than the limit says: these again, finer, until 99 % of
+        // their points are right.
+        let made: Vec<(Small, Vec<f64>, f64, u32)> = own
+            .par_iter()
+            .map(|i| {
+                let (mut limit, mut rounds, mut first) = (error, 0, None);
+                loop {
+                    let small = reduce(i, limit, GRID * 4.0);
+                    let far = lost(i, &small);
+                    let worst = at(&far, 0.99);
+                    let before = *first.get_or_insert(worst);
+                    let right = worst <= most * 1000.0 && pale(&i.geometry, (&small.pos, &small.tendon, &small.tris)) <= TENDON * 0.9;
+                    if right || rounds == 8 {
+                        if !right {
+                            // It cannot be reduced: as it is.
+                            let g = &i.geometry;
+                            let whole = Small { id: i.id, pos: g.pos.clone(), normal: g.normal.clone(), tendon: g.tendon.clone(), tris: g.tris.clone() };
+                            break (whole, vec![0.0], before, rounds);
+                        }
+                        break (small, far, before, rounds);
+                    }
+                    (limit, rounds) = (limit * 0.8, rounds + 1);
+                }
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..own.len()).collect();
+        order.sort_by(|a, b| made[*b].2.total_cmp(&made[*a].2));
+        println!("{name}: {} of {} parts made finer; the worst at first, mm at 99 %, then now:", made.iter().filter(|m| m.3 > 0).count(), own.len());
+        for &k in order.iter().take(12) {
+            println!("  {:.2} -> {:.2}  {}", made[k].2, at(&made[k].1, 0.99), own[k].part.name);
+        }
+        let mut far: Vec<f64> = made.iter().flat_map(|m| m.1.iter().copied()).collect();
+        far.sort_by(f64::total_cmp);
+        let small: Vec<Small> = made.into_iter().map(|m| m.0).collect();
+        let data = encode(&small);
+        check(&own, &data, error)?;
+        let packed = gzip(&data)?;
+        println!(
+            "middle-{name}: {} triangles of {}, {} bytes, off {:.2} / {:.2} / {:.2} / {:.2} mm (half, 90 %, 99 %, all)",
+            small.iter().map(|s| s.tris.len()).sum::<usize>(),
+            own.iter().map(|i| i.geometry.tris.len()).sum::<usize>(),
+            packed.len(),
+            at(&far, 0.5),
+            at(&far, 0.9),
+            at(&far, 0.99),
+            at(&far, 1.0)
+        );
+        fs::write(web.join(format!("anatomy/middle-{name}.mesh")), packed)?;
+    }
+    Ok(())
+}
+
 pub fn run(web: &Path) -> Result<()> {
     let items = parts(web, false)?;
     let anatomy = web.join("anatomy");
     let hers = group(web, "urinary:female")?;
     for (name, home, error) in TIERS {
         let own: Vec<&Item> = items.iter().filter(|i| first(i, &hers) == home).collect();
-        let small: Vec<Small> = own.par_iter().map(|i| reduce(i, error)).collect();
+        let small: Vec<Small> = own.par_iter().map(|i| reduce(i, error, GRID)).collect();
         let data = encode(&small);
         check(&own, &data, error)?;
         let packed = gzip(&data)?;
@@ -355,6 +453,27 @@ pub fn run(web: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_middle_level_is_as_pale_as_the_full_muscles() {
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web");
+        let items = parts(&web, false).unwrap();
+        let small = read(&web.join("anatomy/middle-muscles.mesh")).unwrap();
+        let mut pure = 0;
+        for (id, g) in &small {
+            let item = items.iter().find(|i| i.id == *id).unwrap();
+            let off = pale(&item.geometry, (&g.pos, &g.tendon, &g.tris));
+            assert!(off <= TENDON, "{}: tendon off by {off:.3}", item.part.name);
+            pure += usize::from(tendon(&g.pos, &g.tendon, &g.tris)[0] > 0.95);
+        }
+        assert!(pure > 40, "only {pure} pure tendons");
+        // Without the tendons it fails.
+        let bare = small.iter().filter(|(id, g)| {
+            let item = items.iter().find(|i| i.id == *id).unwrap();
+            pale(&item.geometry, (&g.pos, &vec![0.0; g.pos.len()], &g.tris)) > TENDON
+        });
+        assert!(bare.count() > 200);
+    }
 
     #[test]
     fn the_shipped_overviews_show_the_shipped_parts() {

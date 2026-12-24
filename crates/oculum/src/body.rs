@@ -21,6 +21,7 @@ mod exams;
 #[cfg(target_arch = "wasm32")]
 mod cpu;
 mod choice;
+mod living;
 mod steer;
 #[cfg(test)]
 mod start_tests;
@@ -1326,8 +1327,11 @@ fn send_body(s: &AppState, w: f32, h: f32, density: f32, now: i64) {
     let choice = choice::of(b);
     let walking = choice.walk;
     // Seen from near, the home view needs its full models like any other.
-    let next = b.wanted.map_or(0, |w| w.packs(b.variant));
-    gpu::request(choice.mask | next, home && next == 0 && b.half > 0.6, handheld);
+    let rows = quality::stage_size([w, h], density, handheld, detail::current())[1] as f32;
+    let scale = oculum_stage::level::scale(rows, b.view_half(b.half, w, h));
+    // A system that is to open next shows the whole body.
+    let next = b.wanted.map_or(0, |w| gpu::needs(w.packs(b.variant), 0., false));
+    gpu::request(gpu::needs(choice.mask, scale, b.plane != 0) | next, home && next == 0 && b.half > 0.6, handheld);
     let axis = b.plane.unsigned_abs().saturating_sub(1) as usize;
     let mut motion = b.muscle.uniform();
     if walking {

@@ -14,7 +14,7 @@ struct Manifest {
     schema: u32,
     order: u32,
     sources: Vec<Source>,
-    /// Files with their own part table (OCS1): the surveys and the respiratory bundle.
+    /// Files with their own part table (OCS1): the surveys, the middle level and the respiratory bundle.
     #[serde(default)]
     composites: Vec<Composite>,
     /// What only one of the two bodies has.
@@ -196,7 +196,7 @@ fn main() {
         concepts: vec![],
     };
     let mut keys = BTreeSet::new();
-    let mut slots = [false; 61]; // slots 61–63 are composite OCS1 files
+    let mut slots = [false; 59]; // slots 59–63 are composite OCS1 files
     let mut defs = String::new();
     let mut files = String::new();
     let mut composites = String::new();
@@ -213,7 +213,7 @@ fn main() {
             .unwrap()
             .replace('\\', "/");
         for c in &manifest.composites {
-            assert!(builtin && (61..64).contains(&c.slot), "composite slot");
+            assert!(builtin && (59..64).contains(&c.slot), "composite slot");
             let a = asset(&root, &prefix, &c.asset, "mesh", 0);
             composites.push_str(&format!("({}, {a}),\n", c.slot));
         }

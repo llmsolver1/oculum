@@ -17,6 +17,7 @@ members = [
     "crates/oculum-wgslcheck",
     "crates/oculum-scene",
     "crates/oculum-stage",
+    "crates/oculum-tube",
     "crates/oculum-soft",
     "crates/oculum-bake",
     "crates/oculum-inspect",
@@ -43,6 +44,7 @@ oculum-physiology = { path = "crates/oculum-physiology" }
 oculum-pathways = { path = "crates/oculum-pathways" }
 oculum-scene = { path = "crates/oculum-scene" }
 oculum-stage = { path = "crates/oculum-stage" }
+oculum-tube = { path = "crates/oculum-tube" }
 oculum-soft = { path = "crates/oculum-soft" }
 
 [profile.dev]

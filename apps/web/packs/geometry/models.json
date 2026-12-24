@@ -2,9 +2,11 @@
   "schema": 1,
   "order": 0,
   "composites": [
+    {"slot":59,"file":"middle-muscles.mesh","bytes":2474510,"sha256":"6bad9f7274ca8d63619332a1a61265045e51a957796451f7273f183e8c63abd8","inflated":"11cd2548f25920e36d14d313f411051f68ec6b4bad106ee2141c8918f6bef365"},
+    {"slot":60,"file":"middle-bones.mesh","bytes":633708,"sha256":"4a0e870ff8573e64dfd94616fd8c348a6e78a2777b395d29198b82512aa83ea6","inflated":"d08d5ddbd0ea321d0e770c03829e3ad1d20a04c89b2dcf685e01cb106ab6b976"},
     {"slot":61,"file":"respiratory-context.mesh","bytes":1617036,"sha256":"734abeae32ebee1a18b6db2879642d803068f842c89d8b05bb3383e53198e43f","inflated":"b476a5b5f7043070c280bb9ef56bf42a8cd2f693f8ac28496561cb954a54e3f8"},
     {"slot":62,"file":"survey-home.mesh","bytes":1494869,"sha256":"ac4d1594735bab920f55b83edc0c0a7a4d79662d9c22a1327840c6f1dbc4e306","inflated":"53cd3f135b9819d9452230baa917c8a7623080c639e28dd96c0dd73abdb40994"},
-    {"slot":63,"file":"survey-systems.mesh","bytes":1524274,"sha256":"61283a29e63c4e4a95f7111dc8c50138b0ae35f671f528e535783c40a8bac951","inflated":"dbe488874b10cba0659628a349139e9c7c4d2d880119c8b175f0b37e8ccf602a"}
+    {"slot":63,"file":"survey-systems.mesh","bytes":1524281,"sha256":"7aa1976658384ffb10a63e361f70f77a7268814b404796c2c173720e99ba6e93","inflated":"c24fcb0cc4ec63b76fd4c397b3f094630f91ea56e804137bded2d23d0c67b5b8"}
   ],
   "sources": [
     {
@@ -50,11 +52,11 @@
           "layer": 1,
           "files": [
             {"file":"detail/muscular-arm.mesh","region":"arm","priority":1,"bytes":1243409,"sha256":"73032074a291cf52c05d016dd5837ced13123d5a2810b532516356ab93506db9","inflated":"b8952fe5a802ba856e6260db797f178795a9f1caa05ed3b9b77ec6524c1b79ca"},
-            {"file":"detail/muscular-foot.mesh","region":"foot","priority":2,"bytes":870152,"sha256":"633705aa697a8b46242d5b2e2f77fdd7e5b00102bd101707a5b46773edbf7727","inflated":"1a9a68e5f947d88980ec0fe012c27633c062b337a51e604d5c66f272366f9246"},
+            {"file":"detail/muscular-foot.mesh","region":"foot","priority":2,"bytes":870213,"sha256":"a070248424f498a4e48e980b70b29b064c3c9475d4a4a8ce1241fdd9e6fb60b3","inflated":"dca8c79e31131f8d6ca904f2097610e855486a2215f6eda6d8a14958da1fb8cb"},
             {"file":"detail/muscular-hand.mesh","region":"hand","priority":2,"bytes":441461,"sha256":"361198fbd399d3368a66de2cb50da45ce642e38587711380874b66ca7f764379","inflated":"92a35297956c2d02d790633bc98a092c8fcb6ff83e71dc30426eec9e57766093"},
-            {"file":"detail/muscular-head.mesh","region":"head","priority":0,"bytes":2959733,"sha256":"7dce1b3c197c3c8d806c055dec928a7796ef509bd3f2adae7d661eec17e0a0d3","inflated":"965bda2fa1be57e025986171451b01ec64eaef8dd4fbd769e12487eee1e2f286"},
+            {"file":"detail/muscular-head.mesh","region":"head","priority":0,"bytes":2959689,"sha256":"e6e36d2f5d9aead4b6c62033d361cf89974975c6432c5ec92bb81db4f42ae704","inflated":"194d0417d0f5b0603647deb5df83309b8bc5108198c363a97a495f36e42a1f17"},
             {"file":"detail/muscular-leg.mesh","region":"leg","priority":1,"bytes":2169378,"sha256":"64bb0722ea03273c3fb8eb3fc059d080f0767bf782e209cb9a3cd76f24516bee","inflated":"90d9d05d8b58485404798d32801cb787a1c4fd80972c97b45e9bb4b228823e92"},
-            {"file":"detail/muscular-trunk.mesh","region":"trunk","priority":0,"bytes":6352873,"sha256":"d0dfa298266e6d27e1688602424fa14fe5971ce4696fe088f0c2b995797298b8","inflated":"ad564d8ae1f2243d8332782869bebfa2441ae593d1b34b167b694a5993f262a0"}
+            {"file":"detail/muscular-trunk.mesh","region":"trunk","priority":0,"bytes":6352815,"sha256":"9a6dc87c47d4fc14ff9fd3218bbc3de3cd53be096e261c6d07e99a7e9cdc3dc9","inflated":"577f393332d256131b7f3a0b8ed113504cec545454048f37a433db65106dc207"}
           ],
           "primary": true
         },

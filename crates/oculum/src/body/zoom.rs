@@ -1531,7 +1531,10 @@ fn system_packs(variant: u8, system: usize) -> u64 {
 #[cfg(target_arch = "wasm32")]
 fn system_here(variant: u8, system: usize) -> bool {
     let here = super::gpu::resident_bits();
-    here & (1 << oculum_mesh::SYSTEMS) != 0 || system_packs(variant, system) & !here == 0 || super::gpu::failed_detail().is_some()
+    let packs = system_packs(variant, system);
+    // Its middle models are enough where it has them.
+    let least = super::gpu::needs(packs, 0., false);
+    here & (1 << oculum_mesh::SYSTEMS) != 0 || packs & !here == 0 || least & !here == 0 || super::gpu::failed_detail().is_some()
 }
 #[cfg(test)]
 thread_local! {

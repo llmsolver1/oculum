@@ -311,9 +311,10 @@ impl Track {
             return before.or(after).and_then(|((_, p), _)| p);
         };
         let (ta, tb) = (ta + sa, tb + sb);
-        // Nothing is known of a longer gap: what was seen last counts.
+        // Nothing is known of a longer gap: what was seen last counts, unless the picture of this
+        // very moment is there. The first pictures of a step are drawn ahead of its time.
         if tb - ta > 0.7 {
-            return if t - ta < tb - t || period.is_none() { a } else { b };
+            return if tb - t > 1e-3 && (t - ta < tb - t || period.is_none()) { a } else { b };
         }
         match (a, b) {
             (Some(a), Some(b)) => {

@@ -131,3 +131,15 @@ fn names_break_between_words_into_even_lines() {
         assert!(l.len() <= 3 && l.iter().all(|l| l.chars().count() <= 24), "{l:?}");
     }
 }
+
+/// The picture of a step that is drawn ahead has its own places, however long nothing was seen.
+#[test]
+fn a_picture_drawn_ahead_has_its_own_places() {
+    let mut track = Track::default();
+    track.add(0., vec![(1, [0.; 3])]);
+    track.add(1.6, vec![(1, [9.; 3])]);
+    for period in [None, Some(8.)] {
+        assert_eq!(track.at(1, 1.6, period), Some([9.; 3]));
+        assert_eq!(track.at(1, 0.4, period), Some([0.; 3]));
+    }
+}

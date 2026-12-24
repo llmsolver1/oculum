@@ -257,7 +257,7 @@ ZA-1-4	Left external abdominal oblique muscle	object External abdominal oblique 
 ZA-1-5	Right external abdominal oblique muscle	object External abdominal oblique muscle.r; over -0.265 0.043 0 0.0736; above 0.955	fleshy part: lateral to the line from the ninth costal cartilage to the anterior superior iliac spine
 ZA-1-6	Left internal abdominal oblique muscle	object Internal abdominal oblique muscle.l	
 ZA-1-7	Right internal abdominal oblique muscle	object Internal abdominal oblique muscle.r	
-ZA-1-8	Linea alba	object Linea alba	
+ZA-1-8	Linea alba	object Linea alba; all tendon	
 ZA-1-9	Left pyramidalis muscle	object Pyramidalis muscle.l	
 ZA-1-10	Right pyramidalis muscle	object Pyramidalis muscle.r	
 ZA-1-11	Left quadratus lumborum muscle	object Quadratus lumborum muscle.l	
@@ -317,8 +317,8 @@ ZA-1-64	Left sternocleidomastoid muscle	object Sternocleidomastoid muscle.l
 ZA-1-65	Right sternocleidomastoid muscle	object Sternocleidomastoid muscle.r	
 ZA-1-66	Left anterior belly of digastric muscle	object Anterior belly of digastric muscle.l	
 ZA-1-67	Right anterior belly of digastric muscle	object Anterior belly of digastric muscle.r	
-ZA-1-68	Left intermediate tendon of digastric muscle	object Intermediate tendon of digastric muscle.l	
-ZA-1-69	Right intermediate tendon of digastric muscle	object Intermediate tendon of digastric muscle.r	
+ZA-1-68	Left intermediate tendon of digastric muscle	object Intermediate tendon of digastric muscle.l; all tendon	
+ZA-1-69	Right intermediate tendon of digastric muscle	object Intermediate tendon of digastric muscle.r; all tendon	
 ZA-1-70	Left posterior belly of digastric muscle	object Posterior belly of digastric muscle.l	
 ZA-1-71	Right posterior belly of digastric muscle	object Posterior belly of digastric muscle.r	
 ZA-1-72	Left geniohyoid muscle	object Geniohyoid muscle.l	
@@ -333,8 +333,8 @@ ZA-1-80	Left inferior oblique muscle	object Inferior oblique muscle.l
 ZA-1-81	Right inferior oblique muscle	object Inferior oblique muscle.r	
 ZA-1-82	Left inferior rectus muscle	object Inferior rectus muscle.l	
 ZA-1-83	Right inferior rectus muscle	object Inferior rectus muscle.r	
-ZA-1-84	Left inferior tarsus	object Inferior tarsus.l	
-ZA-1-85	Right inferior tarsus	object Inferior tarsus.r	
+ZA-1-84	Left inferior tarsus	object Inferior tarsus.l; all tendon	
+ZA-1-85	Right inferior tarsus	object Inferior tarsus.r; all tendon	
 ZA-1-86	Left lateral rectus muscle	object Lateral rectus muscle.l	
 ZA-1-87	Right lateral rectus muscle	object Lateral rectus muscle.r	
 ZA-1-88	Left levator palpebrae superioris	object Levator palpebrae superioris.l	
@@ -345,8 +345,8 @@ ZA-1-92	Left superior oblique muscle	object Superior oblique muscle.l
 ZA-1-93	Right superior oblique muscle	object Superior oblique muscle.r	
 ZA-1-94	Left superior rectus muscle	object Superior rectus muscle.l	
 ZA-1-95	Right superior rectus muscle	object Superior rectus muscle.r	
-ZA-1-96	Left superior tarsus	object Superior tarsus.l	
-ZA-1-97	Right superior tarsus	object Superior tarsus.r	
+ZA-1-96	Left superior tarsus	object Superior tarsus.l; all tendon	
+ZA-1-97	Right superior tarsus	object Superior tarsus.r; all tendon	
 ZA-1-98	Left trochlea of superior oblique muscle	object Trochlea of superior oblique muscle.l	
 ZA-1-99	Right trochlea of superior oblique muscle	object Trochlea of superior oblique muscle.r	
 ZA-1-100	Left deep part of masseter	object Deep part of masseter.l	
@@ -754,8 +754,8 @@ ZA-1-502	Left lateral patellar retinaculum	object Lateral patellar retinaculum.l
 ZA-1-503	Right lateral patellar retinaculum	object Lateral patellar retinaculum.r; all tendon	
 ZA-1-504	Left medial patellar retinaculum	object Medial patellar retinaculum.l; all tendon	
 ZA-1-505	Right medial patellar retinaculum	object Medial patellar retinaculum.r; all tendon	
-ZA-1-506	Left superficial transverse metatarsal ligament	object Superficial transverse metatarsal ligament.l	
-ZA-1-507	Right superficial transverse metatarsal ligament	object Superficial transverse metatarsal ligament.r	
+ZA-1-506	Left superficial transverse metatarsal ligament	object Superficial transverse metatarsal ligament.l; all tendon	
+ZA-1-507	Right superficial transverse metatarsal ligament	object Superficial transverse metatarsal ligament.r; all tendon	
 ZA-1-508	Left superior extensor retinaculum of ankle	object Superior extensor retinaculum of ankle.l; all tendon	
 ZA-1-509	Right superior extensor retinaculum of ankle	object Superior extensor retinaculum of ankle.r; all tendon	
 ZA-1-510	Left superior fibular retinaculum	drape Fibula.l + Calcaneus.l + Fibularis longus muscle.l + Fibularis brevis muscle.l; 0.107 0.067 -0.053 0.012; 0.09 0.042 -0.066 0.016; -1 0 0.7; 0.0008	no source has it (the original gives its name to another band): modelled from its textbook course, from the lateral malleolus to the calcaneus over the fibular tendons
