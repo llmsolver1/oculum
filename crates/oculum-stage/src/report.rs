@@ -65,6 +65,14 @@ pub struct Facts {
     pub expects: Option<[f32; 2]>,
     /// Display frames lately: all, with a moved picture, with more than one picture.
     pub frames: [u32; 3],
+    /// While the reader's hand moved the view lately: display frames, and how many of them showed a new
+    /// picture. And ms from the page's message to that picture: the middle, and the longest.
+    pub hand: [u32; 2],
+    pub lag: Option<[f32; 2]>,
+    /// The processor draws: ms of its last picture. Then most of the rest is unknown.
+    pub processor: Option<f32>,
+    /// MB on the GPU: models of the body, of the guides.
+    pub memory: [f32; 2],
     /// Pictures of a motion lately, and those that were not in step with the time.
     pub steps: [u32; 2],
     /// The last pictures, the oldest first.
@@ -95,6 +103,27 @@ pub fn limit(t: &Tests) -> String {
     out
 }
 
+/// The kind of an iPad, from its screen in points: a browser there says that it is a Mac. `touch`: points
+/// that it can feel. Screens of the same size stay together, because nothing tells them apart.
+pub fn tablet(platform: &str, touch: u32, screen: [u32; 2]) -> Option<&'static str> {
+    if !(platform == "iPad" || platform == "MacIntel" && touch > 1) {
+        return None;
+    }
+    let [a, b] = screen;
+    Some(match (a.max(b), a.min(b)) {
+        (1376, 1032) => "iPad Pro 13 inches (M4 or newer)",
+        (1366, 1024) => "iPad Pro 12.9 inches or iPad Air 13 inches",
+        (1210, 834) => "iPad Pro 11 inches (M4 or newer)",
+        (1194, 834) => "iPad Pro 11 inches",
+        (1180, 820) => "iPad Air 10.9 or 11 inches, or iPad of the 10th generation or newer",
+        (1133, 744) => "iPad mini of the 6th generation or newer",
+        (1112, 834) => "iPad Air of the 3rd generation or iPad Pro 10.5 inches",
+        (1080, 810) => "iPad of the 7th to 9th generation",
+        (1024, 768) => "an older iPad or iPad mini",
+        _ => "an iPad of unknown kind",
+    })
+}
+
 impl Facts {
     /// `page`: lines that only the page knows, such as the browser.
     pub fn text(&self, page: &[(&str, String)]) -> String {
@@ -107,10 +136,20 @@ impl Facts {
         for (name, value) in page {
             line(name, value.clone());
         }
+        line("Drawn by", match self.processor {
+            Some(ms) => format!("the processor, without a GPU: {ms:.0} ms for the last picture"),
+            None => "the GPU (WebGPU)".into(),
+        });
         line("Adapter", self.adapter.clone());
         line("Features", self.features.clone());
+        if self.processor.is_none() && !self.adapter.is_empty() {
+            line("GPU notes times", if self.features.contains("TIMESTAMP_QUERY") { "yes" } else { "no: times are measured from outside" }.into());
+        }
         line("Limits", self.limits.clone());
         line("View", self.scene.clone());
+        if self.memory.iter().any(|mb| *mb > 0.) {
+            line("Models on the GPU", format!("{:.0} MB of the body, {:.0} MB of guides", self.memory[0], self.memory[1]));
+        }
         line("Stage", format!("{} x {} pixels for {} x {} points", self.stage[0], self.stage[1], self.points[0], self.points[1]));
         line("Detail", format!("{:.2}, {}", self.detail, self.level));
         if let Some([fixed, slope]) = self.line {
@@ -125,6 +164,12 @@ impl Facts {
             n => format!("{n} samples; open the address with ?edges=off for the time with one"),
         });
         line("Display frames", format!("{}, {:.0} % with a moved picture, {:.0} % with several", self.frames[0], share(self.frames[1], self.frames[0]), share(self.frames[2], self.frames[0])));
+        if self.hand[0] > 0 {
+            line("Turning by hand", format!("{} display frames, {:.0} % with a new picture", self.hand[0], share(self.hand[1], self.hand[0])));
+        }
+        if let Some([middle, longest]) = self.lag {
+            line("From the hand to the picture", format!("{middle:.0} ms, {longest:.0} ms at most, without the time the browser takes to report the finger and to show the picture"));
+        }
         line("Steps of motion", format!("{}, {:.0} % uneven", self.steps[0], share(self.steps[1], self.steps[0])));
         line("Last picture", format!("{:.0} thousand pixels, {:.0} samples", self.picture[0], self.picture[1]));
         if let Some([rate, size, usage]) = self.playing {
@@ -174,6 +219,20 @@ mod tests {
         assert!(limit(&Tests { copy: 9., ..t.clone() }).contains("9 GB/s"));
         assert!(limit(&Tests { cpu: 90., ..t.clone() }).starts_with("the CPU"));
         assert!(limit(&Tests { cold: 150., ..t }).ends_with("After a rest it is 2.5 times slower: its clock falls"));
+    }
+
+    /// Without a GPU there was no report at all, so an older iPad could tell us nothing.
+    #[test]
+    fn a_tablet_says_what_it_is_and_who_draws() {
+        assert_eq!(tablet("MacIntel", 5, [820, 1180]), tablet("iPad", 5, [1180, 820]));
+        assert!(tablet("MacIntel", 5, [1080, 810]).unwrap().contains("7th to 9th"));
+        assert_eq!((tablet("MacIntel", 0, [1512, 982]), tablet("Win32", 10, [1180, 820])), (None, None));
+        let old = Facts { processor: Some(212.4), stage: [1640, 1180], points: [820, 590], ..Default::default() }.text(&[]);
+        assert!(old.contains("Drawn by: the processor, without a GPU: 212 ms") && !old.contains("GPU notes times"), "{old}");
+        let new = Facts { adapter: "apple".into(), features: "(empty)".into(), hand: [120, 118], lag: Some([14., 31.]), memory: [88., 23.], ..Default::default() }.text(&[]);
+        for part in ["Drawn by: the GPU", "GPU notes times: no", "120 display frames, 98 % with a new picture", "14 ms, 31 ms at most", "88 MB of the body, 23 MB of guides"] {
+            assert!(new.contains(part), "{part}: {new}");
+        }
     }
 
     #[test]

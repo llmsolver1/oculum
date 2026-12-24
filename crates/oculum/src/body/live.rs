@@ -116,6 +116,9 @@ pub(super) struct Live {
     /// its moment, and when it was shown.
     steps: [u32; 2],
     moment: (f64, f64),
+    /// Under the hand lately: display frames, those with a new picture, and ms from the page's message to it.
+    hand: [u32; 2],
+    lag: std::collections::VecDeque<f32>,
 }
 
 thread_local! {
@@ -144,6 +147,8 @@ thread_local! {
         frames: [0; 3],
         steps: [0; 2],
         moment: (0., 0.),
+        hand: [0; 2],
+        lag: Default::default(),
         since: 0.,
         moments: Vec::new(),
         announced: Stage::default(),
@@ -411,10 +416,15 @@ pub(super) fn level() -> Level {
     LIVE.with_borrow(|l| l.show.as_ref().map_or_else(Level::default, |s| s.detail.level()))
 }
 
+fn middle_and_most(list: &std::collections::VecDeque<f32>) -> Option<[f32; 2]> {
+    let mut all: Vec<f32> = list.iter().copied().collect();
+    all.sort_by(f32::total_cmp);
+    Some([*all.get(all.len() / 2)?, *all.last()?])
+}
 /// What the performance report says about this view, with its tests if it is a guide.
 pub(super) async fn facts() -> Facts {
     let show = LIVE.with_borrow(|l| l.show.clone());
-    let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, history: l.history.iter().cloned().collect(), direct: l.planner.direct(), expects: l.planner.expects(), frames: l.frames, steps: l.steps, ..Default::default() });
+    let mut facts = LIVE.with_borrow(|l| Facts { line: l.planner.line(), picture: l.last, playing: l.played, history: l.history.iter().cloned().collect(), direct: l.planner.direct(), expects: l.planner.expects(), frames: l.frames, steps: l.steps, hand: l.hand, lag: middle_and_most(&l.lag), ..Default::default() });
     let Some(show) = show else { return facts };
     (facts.stage, facts.points, facts.detail) = (show.size, show.points, show.detail.0);
     facts.level = format!("{:?}", show.detail.level()).to_lowercase();
@@ -585,7 +595,7 @@ async fn finish(dev: &Device, queue: &Queue, run: Running) -> Result<(), (Id, Fa
     };
     let news = LIVE.with_borrow_mut(|l| {
         let base = l.planner.base(&draw).cloned();
-        let about = |p: &mut Picture| (p.space, p.subject, p.joins, p.t) = (show.space, show.subject, show.joins, draw.t);
+        let about = |p: &mut Picture| (p.space, p.subject, p.joins, p.t, p.asked) = (show.space, show.subject, show.joins, draw.t, if show.hand { show.clock.at } else { 0. });
         let keep = |painted| {
             let mut enc = dev.create_command_encoder(&Default::default());
             let picture = l.screen.as_ref()?.keep(dev, &mut enc, painted, base.as_ref(), draw.sample, about);
@@ -700,7 +710,7 @@ fn smooth(t: f64) -> f64 {
 impl Live {
     /// Returns whether the next display frame will look different by itself.
     fn draw_stage(&mut self, dev: &Device, queue: &Queue, now: f64) -> Result<bool, Fault> {
-        let Live { screen: Some(screen), planner, show: Some(show), shown, fading, waiting, since, under, frames, steps, moment, .. } = self else { return Ok(false) };
+        let Live { screen: Some(screen), planner, show: Some(show), shown, fading, waiting, since, under, frames, steps, moment, hand, lag, .. } = self else { return Ok(false) };
         let Some(blend) = planner.now(now) else { return Ok(false) };
         let picture = blend.picture;
         if let Some(old) = shown.as_ref().filter(|old| !Rc::ptr_eq(old, picture)) {
@@ -720,6 +730,16 @@ impl Live {
             if show.clock.runs(now) && now - at < 1_000. && shown.as_ref().is_some_and(|old| old.subject == picture.subject) {
                 steps[0] += 1;
                 steps[1] += u32::from(((picture.t - t) * 1e3 - (now - at)).abs() > 25.);
+            }
+        }
+        if show.hand {
+            hand[0] += 1;
+            if picture.asked > 0. && shown.as_ref().is_none_or(|old| !Rc::ptr_eq(old, picture)) {
+                hand[1] += 1;
+                lag.push_back((now - picture.asked) as f32);
+                if lag.len() > 100 {
+                    lag.pop_front();
+                }
             }
         }
         *shown = Some(picture.clone());

@@ -66,6 +66,8 @@ struct Cpu {
     before: Option<(OffscreenCanvas, f64)>,
     /// Pixels a small picture may have.
     pace: f32,
+    /// ms of the last picture, and its pixels.
+    last: (f32, f32),
     /// The canvas needs the picture again.
     fresh: bool,
     told: Id,
@@ -79,6 +81,19 @@ thread_local! {
 /// The atlas is drawn here from now on: there is no GPU, or only a simulated one.
 pub(super) fn start() {
     ON.set(true);
+}
+/// What the performance report says where the processor draws.
+pub(super) fn describe(facts: &mut Facts) {
+    if !on() {
+        return;
+    }
+    CPU.with_borrow(|c| {
+        facts.processor = Some(c.last.0);
+        facts.picture = [c.last.1 / 1e3, c.samples as f32];
+        if let Some(show) = &c.show {
+            (facts.stage, facts.points, facts.scene) = (show.size, show.points, "atlas".into());
+        }
+    });
 }
 pub(super) fn on() -> bool {
     ON.get()
@@ -251,6 +266,7 @@ fn finish() {
         let sample = painter.job.sample;
         let now = c.show.clone()?;
         let current = Rc::ptr_eq(&show, &now) || matches!((&show.scene, &now.scene), (Scene::Body(a), Scene::Body(b)) if a == b) && show.size == now.size;
+        c.last = (ms as f32, (w * h) as f32);
         if fine {
             blend(&mut c.sum, &painter.rgba, sample);
             // A model has come since it was begun: once more, with it.

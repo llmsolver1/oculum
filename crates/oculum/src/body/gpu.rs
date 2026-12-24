@@ -134,6 +134,9 @@ pub(in crate::body) fn adapter_info() -> String { ADAPTER.with_borrow(|s| s.clon
 pub(super) fn describe(facts: &mut Facts) {
     facts.edges = if edges() { EDGE_SAMPLES } else { 1 };
     facts.adapter = adapter_info();
+    cpu::describe(facts);
+    let bytes = GPU.with_borrow(|g| g.as_ref().map_or(0, |g| g.layers.iter().flatten().map(|l| l.vertices.size() + l.indices.size() + l.surface.as_ref().map_or(0, Buffer::size)).sum::<u64>()));
+    facts.memory = [bytes as f32 / 1e6, super::guides::bytes() as f32 / 1e6];
     RAW.with_borrow(|raw| {
         let Some((dev, _)) = raw else { return };
         let limits = dev.limits();
